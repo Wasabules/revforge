@@ -145,7 +145,7 @@ stop growing beyond about 65 m (0.2 s).
 
 ## Dry tracks per source
 
-For a game that spatializes itself (FMOD, Wwise, Unity): `revforge_sound_render_sources` renders the six sources of the car,
+For a game that spatializes itself (FMOD, Wwise, Unity): `revforge_sound_render_sources` renders the ten sources of the car,
 each in pascals at 1 m from it, in the day's air, as the mix receives them, before any path to the ear (directivity, body
 masking, air, delay, ground, head, cabin). 1.0 is 1 Pa, i.e. 94 dB SPL. Place each one where
 `revforge_sound_source_position` says, and let the spatializer apply distance (reference distance 1 m, inverse distance),
@@ -159,6 +159,7 @@ directivity and occlusion.
 | `BAY` | the block, valvetrain, injection, turbo, through the bonnet |
 | `UNDERFLOOR` | the line under the floor, the gearbox |
 | `ROAD` | tyres and wind |
+| `WHEEL_FRONT_LEFT`, `WHEEL_FRONT_RIGHT`, `WHEEL_REAR_LEFT`, `WHEEL_REAR_RIGHT` | each wheel: squeal, kerbs, gravel, grass, bottoming. Silent until a vehicle model gives its wheels (`EngineSound::setChassis`, carried by `SoundDrive::hasChassis`; see "The sounds of the chassis" in docs/model.md) |
 
 Measured levels at 1 m (RMS over one second, in neutral): idle 0.02 to 0.5 Pa (60 to 87 dB); full load at the limiter 0.8 to
 4 Pa (92 to 107 dB) on stock and sporty exhausts, up to 60 Pa (129 dB) on a straight-piped V10, with pop peaks of several
@@ -205,9 +206,9 @@ quarter more than native:
 | `city_14` | 0.99 s | 1.10 s | 1.22 s (4.1 %) | 1.35 s (4.5 %) |
 | `v8_cross_plane` | 1.55 s | 1.72 s | 1.92 s (6.4 %) | 2.09 s (7.0 %) |
 
-Memory per car: about 1.0 MB with its sound (the delay lines of the six sources take 384 KB at 48 kHz; the cabin and exhaust
+Memory per car: about 1.3 MB with its sound (the delay lines of the ten sources take 640 KB at 48 kHz; the cabin and exhaust
 convolutions most of the rest), about 20 KB without sound (physics only), plus its memo when the engine has expensive tables
-(a few to a few tens of kilobytes). The library's WebAssembly module has a fixed memory of 16 MB, without growth: about fifteen
+(a few to a few tens of kilobytes). The library's WebAssembly module has a fixed memory of 16 MB, without growth: about twelve
 cars with sound, or hundreds without (`REVFORGE_LIBRARY_MEMORY_MB` at configure time to change it). Configuring a car (creating
 it, changing its engine) costs from under a millisecond to some tens of milliseconds (a calibrated boost control): do it outside
 the audio thread when you can.

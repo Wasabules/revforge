@@ -337,7 +337,8 @@ registers; the timbres remain to be listened to.
 
 ## Where you listen from
 
-Six sources are placed on the car (`Source`, `carAcousticsOf`): outlets A and B, intake, engine bay, underfloor, road. The
+Ten sources are placed on the car (`Source`, `carAcousticsOf`): outlets A and B, intake, engine bay, underfloor, road, and the
+four wheels, silent without the chassis sounds ("The sounds of the chassis"). The
 starter is in the bay, the turbo at the intake, the gearbox under the floor, in the middle (at the rear for a rear engine).
 No gain is entered per position: everything follows from this layout and from `SoundField`, in this order:
 
@@ -2897,3 +2898,101 @@ The tests' threshold is 1 %; the largest gap, 0.34 %, is the rear-wheel drive sp
 - The copy of the body is longitudinal only: lateral speed is reserved, nothing yaws or drifts. It becomes a six-degree-of-freedom body at step 3, with the combined-slip tyre and its deflection, which will also hold the car still on a slope.
 - An electric car in forward does not roll back: its motor stays at rest. The site and the WASM do not expose this path yet, nor the differentials.
 - Listening remains to be done: the squeal now follows the wheel that slips the most, and a wheel locked under braking (`--preset city_14 --scenario host --seconds 16 --host-brake 12`).
+
+## The sounds of the chassis
+
+What the wheels do, not the engine: the squeal of a sliding tyre, the impacts of a kerb or of rumble strips, gravel, grass, a suspension that bottoms out. They come from the state of each wheel, which the vehicle model of step 3 will give (`docs/vehicule.md`, § 8 for what follows); until then, a test bench stands in for it. Code: `core/include/revforge/chassis_drive.hpp` (the input), `core/src/chassis_sound.cpp` (`ChassisSound`), `core/src/chassis_bench.cpp` (the bench); tests: `tests/chassis_sound_test.cpp`.
+
+**Nothing changes without them.** Until `EngineSound::setChassis` is called, nothing runs and the four wheel sources stay silent: the 83 earlier fingerprints, `golden_host_*` included, `check_wasm.mjs` and `check_library.mjs` are identical to the bit. A car at rest on asphalt, wheels given, also sounds bit for bit as without them (a test checks it). With the wheels, the one-dimensional squeal of `setRoad` falls silent: each wheel squeals for itself.
+
+### The input
+
+Per wheel, at every physics step (`ChassisWheel`, in the order of `driveline.hpp`):
+
+| Quantity | Unit | What the sound does with it |
+|---|---|---|
+| `at` | m, car frame | where the wheel's source is (`Source::WheelFrontLeft`…), 10 cm above the contact; it follows only beyond 2 cm |
+| `loadN` | N | the squeal (a wheel in the air does not squeal), the contact patch, the strength of impacts |
+| `slipLongMs`, `slipLatMs` | m/s | the sliding speed in the contact patch: squeal, rubbing, gravel scraping |
+| `rollMs`, `radiusM` | m/s, m | what the tread travels: gravel thrown, grass, what comes back every turn |
+| `ground` | `Ground` | asphalt, rumble strips, kerb, grass, gravel, gravel trap |
+| `reliefM` | m | where the contact is along the relief, advancing as the wheel rolls |
+| `bumpStopN` | N | the bump stop bottoming out |
+| `travelM`, `damperNsPerM` | m, N·s/m | the damper's knock over a bump (off relief) |
+| `unsprungKg`, `tyreNPerM`, `springNPerM` | kg, N/m | the wheel the sound makes follow the relief (defaults: the compact of § 3 of the study) |
+| `treadMm` | mm | the tread rubber thickness: the pitch of the squeal |
+
+and the car's speed (`ChassisDrive::speedMs`). The relief belongs to the ground (`reliefOf`): one table, for the physics that moves the wheel and for the sound. `restingChassis` places the wheels of a car at rest.
+
+**Cadence.** States arrive every millisecond or at the host's step; everything is synthesized at the audio rate and smoothed by 32-sample ramps. Speeds (along the relief, of suspension travel) are measured between two marks separated by rendered sound: several received at once, when a block of sound lasts longer than a physics step, count as one. The tracked position catches up with the last mark in 20 ms, without jumps. `SoundDrive` carries them (`hasChassis`, applied after everything else); `blendSoundDrive` blends continuous quantities, the position on the relief included, and switches the ground: nothing accumulates, impacts being born of the position or of a draw.
+
+**Sources.** Four more, one per wheel, after the road: the first six keep their index (`rf_source_*`, `REVFORGE_SOURCE_*`). Like the road, the body does not mask them, and they enter the cabin through the floor and the wheel arches (the road group of `CabinPath`). What the body shakes enters directly at the head (`CabinPath::process`, `chassis`), like the engine mounts. Each sound draws from its own generator, one per sound and per wheel: a squealing wheel changes nothing for the others, and nothing shifts the engine's draws. The four extra delay lines take 256 KB at 48 kHz; the site's module still fits in its 4 MB (`check_wasm.mjs`).
+
+### The squeal
+
+**Cause.** The self-excited vibration of sliding tread blocks, born of the falling branch of friction (Senda et al., 1984). **The pitch** is that of a block in shear: f = (1/2π)·√(E / (ρ·t²·(4.5 + 4t²/b²))), E = 5.88 MPa, ρ = 1050 kg/m³, t the rubber thickness minus 2 mm, b = 25 mm (assumed): 700 Hz for 9.7 mm, 2200 Hz for 4.4 mm, as Senda. **Threshold**: from 0.8 m/s of total sliding at 30 km/h to 1.75 m/s at 60 km/h (Sakai, Senda), held beyond; **level** rises over 0.5 m/s to a plateau of 3.5 Pa at 1 m (Senda: 2 to 5 Pa at 1.2 m; Sakai: 1.5 Pa brought to 1 m), independent of load above 800 N (assumed); broadband rubbing goes with it, at most 0.2 Pa before the threshold (the background of Senda's drum), 0.6 times the lines after. On grass and gravel, nothing (assumed).
+
+**What the recordings taught** (eleven takes, `tools/analyze_chassis.py crissement`): a fundamental from 650 to 1550 Hz (often near 1 kHz, half-worn tyres; the bench's default is 7.2 to 7.9 mm, 1000 to 1100 Hz), 2f from −8 to −15 dB (median −10), 3f near −15, 4f near −19; clear lines that move: 1.4 to 3 % frequency standard deviation and 0.35 to 0.47 in level, from 5 to 20 Hz, partly every turn of the wheel (beads at 8.6 Hz on a burnout); several lines at once (one per tyre); a pitch that falls while sliding, by 10 to 20 % in 0.3 to 2 s; as much energy outside the lines as in them. So the sound is one oscillator per wheel, whose four harmonics keep their phase (one voice, like the 2f/f coherence of the cleanest takes), modulated at random and every turn, whose pitch falls as the rubber heats (assumed cause: its modulus drops; Senda already credits heating with the rise of the threshold with speed).
+
+| | Synthesis (bench, at 5 m) | Recordings |
+|---|---:|---:|
+| 2f, 3f, 4f against f | −14 to −16; −23; −27 to −30 dB | −8 to −15; −19 to −28; −22 to −40 |
+| Frequency, standard deviation | 2.7 to 4.1 % | 2.7 to 3.5 % |
+| Level, standard deviation | 0.40 to 0.42 | 0.44 to 0.49 |
+| Lines against broadband | −2 to +3 dB | −1 to +6 dB |
+| Pitch glide | −9 to −17 % | −1 to −24 % |
+
+### Kerbs and rumble strips
+
+**Cause.** The wheel follows the relief as the contact patch sees it (a moving average over 1.5 times its length, load over inflation and width, assumed), with its unsprung mass, the tyre, the spring and the damper, integrated every sample: their force on the body goes through its modes (seven, from 31 to 250 Hz, assumed) to the head, 0.015 Pa per newton (fitted, see below; of the order of usual body transfer functions, from memory). Outside, the tyre radiates: tread blocks hitting each sharp edge (one impact per groove edge, climbing out more than dropping in), and a noisy slap following the velocity the relief imposes on a 30 mm block, in the tyre's band (500 Hz to 2.5 kHz: NCHRP 1107, nothing from the tyre below 400 Hz). The shaken body also radiates outside, as a dipole (0.001 Pa at 1 m per newton, computed). A relief fades in and out over three pitches, around its mean height: one does not enter it with a step.
+
+**Reliefs.** Milled strips: 178 mm grooves, 13 mm deep, 305 mm pitch (NCHRP 641). Circuit kerb: **no published profile**; a 0.30 m, 13 mm wave, that of a sinusoidal strip (assumed). The slap is fitted to this wave: 1.5 Pa(A) at 1 m from a wheel at 97 km/h, i.e. 83 to 89 dB(A) at 7.6 m for one side of the car (NCHRP 1107). Grooves come out much louder, as the studies that led to sinusoidal strips say.
+
+| Measure | Synthesis | Reference |
+|---|---:|---:|
+| Rate, 60 and 120 km/h | 55.6 and 111.0 Hz for 55.6 and 111.1 | v / pitch |
+| Kerb at 7.5 m, 97 km/h, far side | 82.6 dB(A) (road and engine: 76) | 83 to 89 dB(A) at 7.6 m (NCHRP 1107) |
+| Cabin, kerb, 97 km/h | 77.6 dB(A) (62.4 before) | 73 to 80.5 (NCHRP 1107); 74 to 85 (Asano, 9 to 15 mm, 40 to 80 km/h); 58 to 63 without strips |
+| Cabin, milled strips, 97 km/h | 81 dB(A) | same |
+| Harmonics in the cabin, strips, 108 km/h | 0, −30, −33, −35, −35, −43, −39… | 0, −20, −23, −25, −31, −38, −43… (motorway exit) |
+| Harmonics outside | from 66 to 800 Hz within ±10 dB | flat from 200 Hz to 1 kHz, then −3 dB per harmonic |
+
+In the cabin the fundamental dominates as in the recording, but harmonics 2 to 4 are 10 dB too low; beyond the seventh they range from −2 to +13 dB around the recording.
+
+### Gravel
+
+**Cause** (Kebig, 2013): the tread crushes stones and throws some under the body. The crackle: dense grains (2000 per metre travelled, 700 for the big stones of a gravel trap; assumed), of exponential strength, flat from 150 Hz to 2 kHz, following the tread speed and the scraping of a slide. Throws: 15 per second per wheel above 50 km/h, few below 30 (Kebig), log-normal strength with a 3 dB standard deviation; each one clicks, rings the underbody (3.6 kHz) and knocks a hollow panel (1 kHz, one stone in two); that panel is also a cabin wall and radiates into it without crossing anything, mostly its hollow note (the "ping" becomes a "thud", Wyerman). The gravel trap: 16 to 32 mm stones, thrown less but hitting harder (assumed).
+
+| Measure | Synthesis | Reference |
+|---|---:|---:|
+| Near the tyre, 50 km/h: impacts per second | 14 | 13 to 26 (two takes, microphone near the tyre) |
+| Median prominence, 9th decile | 16.1; 19.6 dB | 14.2 to 15.3; 18.3 to 20.9 dB |
+| Share of the highs carried by impacts | 0.31 | 0.25 to 0.61 |
+| Octaves against 1 kHz (125 Hz to 8 kHz) | −2, +1, +2, 0, −3, −10, −20 | −3/−12, −1/−8, +1/0, 0, −6/−4, −13/−11, −18/−17 |
+| Outside at 7.5 m, 50 km/h, against asphalt | +3.6 dB(A) | +4 dB(A) (Leipus 2010) |
+| Cabin at 60 km/h, octaves in dB(A) | 1 k: 63.5; 2 k: 56; 4 k: 52.5; 8 k: 46; 16 k: 35 | 63-66; 55-56; 51-53; 44-50; 35-44 (Kebig) |
+| Cabin, impacts per second, prominence | 63; 20.6 dB | 26; 15.3 dB (Honda CR-V) |
+
+In the cabin, impacts stand out more than in the Honda recording: the crackle passes through the walls, which strip its highs, while struck panels radiate directly.
+
+### Grass
+
+**No publication and no recording.** Assumed, at its simplest: road rolling noise loses 6 dB under wheels on grass (`rollingShare`), a faint rubbing (0.12 Pa at 1 m at 72 km/h, 700 Hz) is added, and nothing squeals.
+
+### Bottoming out
+
+The bump stop force and the damper's knock over a bump go through the same body modes as the relief: a dull thump in the cabin, proportional to the force (a test checks it), faint outside. **No source**: the frequency and level of a real bottoming; no recording was found. On the bench (8 cm at 50 km/h, bump stop at 2.8 kN front and 2.1 kN rear), from 53 to 71 dB(A) in the cabin, LAF.
+
+### The test bench
+
+`--scenario chassis --bench NAME [--kmh N]` (cli/render.cpp, `ChassisBench`): `turn` (a turn at 55 km/h that slides more and more, front first), `lockup` (locked wheels from 90 km/h), `kerb` (left wheels on a kerb, 60 km/h), `rumble` (milled strips, 100 km/h), `gravel_trap` (off into a gravel trap at 80 km/h), `gravel_road` (gravel road at 50 km/h), `grass` (right wheels on grass at 60 km/h), `bottoming` (an 8 cm bump at 50 km/h). Speeds, slips and load transfers follow hand-written laws; only the suspension is integrated at 1 ms, over the relief and bumps, so that travel and bump stop have a cause. The engine follows the bench's speed, which it reaches first, silently. Nine fingerprints (`golden_chassis_*`) keep their sound.
+
+### The one-dimensional squeal
+
+It stays as it is, and the study says it is wrong: a band-pass at 1650 Hz (the pitch of a worn tyre, or of a harmonic, when recordings sit near 1 kHz), without harmonics, and a 2.5 m/s longitudinal threshold, higher than anything published for cornering. Changing it is a choice, which would change the fingerprints: it was not made.
+
+### What remains assumed, and what to listen to
+
+- Assumed: the block width (25 mm), the load below which a tyre no longer squeals, the pitch glide by heating (measured, its cause not), the silence of the squeal on grass and gravel; the envelopment by the contact patch, the 30 mm block, the body modes and their damping, the kerb profile; the grains per metre, the share of the panel in the cabin, the stones of a trap; everything about grass and bottoming.
+- Fitted to published levels, not derived: the body transfer function (rumble strips), the tyre slap (NCHRP 1107), the edge impacts (harmonics of a recording), the crackle and panels (Leipus, Kebig).
+- None of these measures says a sound is right. Nothing has been listened to: the squeal risks the "organ" (too many stable lines) or the "latex balloon", gravel the "rain", the kerb the "drone", bottoming the "drum".
