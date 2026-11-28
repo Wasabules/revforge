@@ -1379,7 +1379,7 @@ revforge_terrain* revforge_terrain_create_flat(double grade_percent, int32_t sur
 
 revforge_terrain* revforge_terrain_create_heights(int32_t nx, int32_t ny, double cell_m, double origin_x, double origin_y, int32_t surface, revforge_error* error) {
     clearError(error);
-    // 4 millions de points au plus (32 Mo) : une carte plus grande ne tient pas dans le module WebAssembly.
+    // 4 millions de points au plus (32 Mo, 8 octets chacun) ; le module WebAssembly de la bibliothèque (16 Mo) en tient bien moins.
     if (surface < 0 || surface >= REVFORGE_GROUNDS || nx < 2 || ny < 2 || static_cast<int64_t>(nx) * ny > (1 << 22) || !(cell_m > 0.0)) {
         fail(error, REVFORGE_ERROR_ARGUMENT, "map size, cell or surface out of range");
         return nullptr;
