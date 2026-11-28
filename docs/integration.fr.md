@@ -145,7 +145,7 @@ au-delà de 65 m environ (0,2 s).
 
 ## Les pistes sèches par source
 
-Pour un jeu qui spatialise lui-même (FMOD, Wwise, Unity) : `revforge_sound_render_sources` rend les six sources de la voiture,
+Pour un jeu qui spatialise lui-même (FMOD, Wwise, Unity) : `revforge_sound_render_sources` rend les dix sources de la voiture,
 chacune en pascals à 1 m d'elle, dans l'air du jour, telles que les reçoit le mélange, avant tout trajet jusqu'à l'oreille
 (directivité, masquage par la caisse, air, retard, sol, tête, habitacle). 1,0 vaut 1 Pa, soit 94 dB SPL. Placer chacune là où le
 dit `revforge_sound_source_position`, et laisser le spatialiseur appliquer la distance (distance de référence 1 m, inverse de la
@@ -159,6 +159,7 @@ distance), la directivité et l'occultation.
 | `BAY` | le bloc, la distribution, l'injection, le turbo, à travers le capot |
 | `UNDERFLOOR` | la ligne sous le plancher, la boîte |
 | `ROAD` | les pneus et le vent |
+| `WHEEL_FRONT_LEFT`, `WHEEL_FRONT_RIGHT`, `WHEEL_REAR_LEFT`, `WHEEL_REAR_RIGHT` | chaque roue : crissement, vibreurs, gravier, herbe, talonnement. Muettes tant qu'un modèle de véhicule ne donne pas ses roues (`EngineSound::setChassis`, transporté par `SoundDrive::hasChassis` ; voir « Les sons du châssis » dans docs/modele.md) |
 
 Niveaux mesurés à 1 m (efficaces sur une seconde, au point mort) : au ralenti, de 0,02 à 0,5 Pa (60 à 87 dB) ; à pleine charge
 au rupteur, de 0,8 à 4 Pa (92 à 107 dB) sur les lignes d'origine et sportives, jusqu'à 60 Pa (129 dB) sur un V10 en ligne
@@ -207,10 +208,10 @@ réel. Le WebAssembly coûte environ un quart de plus que le natif :
 | `city_14` | 0,99 s | 1,10 s | 1,22 s (4,1 %) | 1,35 s (4,5 %) |
 | `v8_cross_plane` | 1,55 s | 1,72 s | 1,92 s (6,4 %) | 2,09 s (7,0 %) |
 
-Mémoire par voiture : environ 1,0 Mo avec son son (les lignes à retard des six sources prennent 384 ko à 48 kHz, les convolutions
+Mémoire par voiture : environ 1,3 Mo avec son son (les lignes à retard des dix sources prennent 640 ko à 48 kHz, les convolutions
 de l'habitacle et de l'échappement l'essentiel du reste), environ 20 ko sans son (la physique seule), plus son mémo quand le moteur
 a des tables coûteuses (de quelques ko à quelques dizaines). Le module WebAssembly de la bibliothèque a une mémoire fixe de 16 Mo,
-sans croissance : une quinzaine de voitures avec son, ou des centaines sans (`REVFORGE_LIBRARY_MEMORY_MB` à la configuration pour
+sans croissance : une douzaine de voitures avec son, ou des centaines sans (`REVFORGE_LIBRARY_MEMORY_MB` à la configuration pour
 la changer). Configurer une voiture (la créer, changer son moteur) coûte de moins d'une milliseconde à quelques dizaines (une
 régulation de pression étalonnée) : à faire hors du fil audio quand on le peut.
 

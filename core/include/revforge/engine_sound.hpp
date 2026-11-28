@@ -5,6 +5,7 @@
 #include <memory>
 #include <vector>
 
+#include "revforge/chassis_drive.hpp"
 #include "revforge/cold_start.hpp"
 #include "revforge/combustion.hpp"
 #include "revforge/ecu.hpp"
@@ -129,6 +130,17 @@ public:
     void setKnock(const KnockDrive& drive);
     /** Les combustions qui ont cliqueté depuis le début. */
     std::uint32_t knocks() const;
+    /**
+     * Les roues, à chaque pas de la physique (chassis_drive.hpp) : crissement, vibreurs, gravier, herbe, talonnement, chacun à
+     * sa roue (`Source::WheelFrontLeft`…), et ce que la caisse fait entendre dans l'habitacle. Le crissement de `setRoad` se tait
+     * alors : chaque roue crie pour elle-même. Sans cet appel, rien ne tourne et rien ne s'entend.
+     */
+    void setChassis(const ChassisDrive& drive);
+    /** Ce que le son a compris des roues, pour l'affichage et les essais : crissement (0 à 1) et sa note, cadence du relief, cailloux. */
+    float chassisSquealShare(int wheel) const;
+    float chassisSquealHz(int wheel) const;
+    float chassisReliefHz(int wheel) const;
+    std::uint32_t chassisStones() const;
     /**
      * Tout l'état du modèle de conduite d'un coup (sound_drive.hpp) : les appels ci-dessus, dans leur ordre, chacun seulement si
      * son drapeau `has…` le dit, puis le régime. `box` : la boîte de cette voiture (`DrivingModel::box`), pour `setGearbox`.

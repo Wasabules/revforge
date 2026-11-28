@@ -54,36 +54,25 @@ constexpr double kEspMinSpeedMs = 5.0;
 
 }  // namespace
 
-const SurfaceSpec& surfaceSpec(Surface surface) {
-    // Bitume ou béton sec : la référence (Wong, tableaux 1.1 et 1.2, d'après Taborek 1957 et Bosch).
-    static const SurfaceSpec asphalt{1.0, 0.0, 0.0, 0.0, 0.5};
-    // Vibreur : aucune adhérence publiée, la surface reste une route (supposé). Faute de profil public de vibreur automobile, le
-    // relief d'une bande fraisée routière : 178 mm sur un pas de 305 mm, 13 mm de profondeur (NCHRP 641, via NCHRP 1107, vu cité).
-    static const SurfaceSpec kerb{1.0, 0.0, 0.305, 0.013, 178.0 / 305.0};
+const SurfaceSpec& surfaceSpec(Ground ground) {
+    // Bitume ou béton sec : la référence (Wong, tableaux 1.1 et 1.2, d'après Taborek 1957 et Bosch). Une bande rugueuse et un vibreur
+    // restent une route : aucune adhérence publiée (supposé) ; leur relief est celui de chassis_drive.hpp (`reliefOf`).
+    static const SurfaceSpec road{1.0, 0.0};
     // Herbe sèche : μ 0,45 (Cenek, Jamieson et McLarin) ; f_R 0,10, au bas des 0,1 à 0,35 d'un champ (Wong ; supposé pour un gazon).
-    static const SurfaceSpec grass{0.45, 0.10, 0.0, 0.0, 0.5};
+    static const SurfaceSpec grass{0.45, 0.10};
     // Gravier de route tassé : μ 0,6 au sommet (Wong) ; λ 0,7, f_R 0,03 (entre 0,02 roulé et 0,05 non revêtu).
-    static const SurfaceSpec gravel{0.7, 0.03, 0.0, 0.0, 0.5};
+    static const SurfaceSpec gravel{0.7, 0.03};
     // Bac à graviers : ≈ 0,3 g en roue libre (Ambrož, Trajkovski et Kunc, 2020), l'enfoncement traduit en roulement (supposé).
-    static const SurfaceSpec trap{0.6, 0.30, 0.0, 0.0, 0.5};
-    switch (surface) {
-        case Surface::Kerb: return kerb;
-        case Surface::Grass: return grass;
-        case Surface::Gravel: return gravel;
-        case Surface::GravelTrap: return trap;
-        case Surface::Asphalt: break;
+    static const SurfaceSpec trap{0.6, 0.30};
+    switch (ground) {
+        case Ground::Grass: return grass;
+        case Ground::Gravel: return gravel;
+        case Ground::GravelTrap: return trap;
+        case Ground::Asphalt:
+        case Ground::RumbleStrip:
+        case Ground::Kerb: break;
     }
-    return asphalt;
-}
-
-double surfaceRelief(const SurfaceSpec& spec, double positionM) {
-    if (spec.reliefPitchM <= 0.0 || spec.reliefDepthM <= 0.0) return 0.0;
-    const double turns = positionM / spec.reliefPitchM;
-    const double phase = turns - std::floor(turns);
-    if (phase >= spec.reliefShare) return 0.0;
-    // Un creux en cosinus surélevé : la roue y descend sans marche.
-    const double u = phase / spec.reliefShare;
-    return -spec.reliefDepthM * 0.5 * (1.0 - portable::cos(2.0 * kPi * u));
+    return road;
 }
 
 Quat quatFromAxisAngle(const Vec3& axis, double angle) {
@@ -109,6 +98,11 @@ void Vehicle::configure() {
     for (int i = 0; i < kWheels; ++i) line.inertia[static_cast<std::size_t>(i)] = spec_.wheelInertia[i];
     model_.setDriveline(line);
 
+    // Le repère acoustique de la voiture (carAcousticsOf) : au sol, au milieu de sa longueur ; l'essieu arrière à rearAxleM de l'arrière.
+    {
+        const BodySpec& body = bodySpec(spec_.body);
+        acousticX_ = -0.5 * static_cast<double>(body.lengthM) + static_cast<double>(body.rearAxleM) - spec_.rear.xM;
+    }
     // Chaque coin à l'équilibre statique : la roue au rayon chargé, la caisse à la hauteur de son centre de gravité suspendu.
     for (int i = 0; i < kWheels; ++i) {
         const AxleSpec& a = spec_.axle(i);
@@ -328,7 +322,7 @@ void Vehicle::step(const VehicleInput& in) {
     finish(in.dt);
 }
 
-void Vehicle::stepAlone(double dt, const VehicleControls& controls, const Ground& ground, const Vec3& gravity) {
+void Vehicle::stepAlone(double dt, const VehicleControls& controls, const Terrain& ground, const Vec3& gravity) {
     if (dt <= 0.0) return;
     begin(dt);
     while (pending_ >= kStep) {
@@ -375,7 +369,7 @@ void Vehicle::finish(double dt) {
     out_.sideslip = std::fabs(local.x) > 0.5 ? portable::atan2(local.y, std::fabs(local.x)) : 0.0;
 }
 
-void Vehicle::substep(const VehicleControls& controls, const Vec3& gravity, const Ground* ground) {
+void Vehicle::substep(const VehicleControls& controls, const Vec3& gravity, const Terrain* ground) {
     clock_ += kStep;
     const Quat q = body_.orientation;
     const Vec3 w = omegaBody_;
@@ -425,7 +419,7 @@ void Vehicle::substep(const VehicleControls& controls, const Vec3& gravity, cons
         const Plane& plane = planes_[k];
         const SurfaceSpec& surface = surfaceSpec(plane.surface);
         // Le relief fin du revêtement, sous la roue, à la place qu'elle a sur lui.
-        wk.relief = plane.hit ? surfaceRelief(surface, c.relief) : 0.0;
+        wk.relief = plane.hit ? static_cast<double>(reliefHeightM(reliefOf(plane.surface), c.relief)) : 0.0;
         const Vec3 n = plane.normal;
         const double height = plane.hit ? dot(centerWorld - plane.point, n) - wk.relief : 1e9;
         const double deflection = axle.tyre.radiusM - height;
@@ -750,17 +744,24 @@ void Vehicle::substep(const VehicleControls& controls, const Vec3& gravity, cons
         s.travelM = c.z - zStatic_[i];
         s.travelMs = c.zRate;
         s.bumpStopN = stops[k];
+        // Pour les sons du châssis (chassis_drive.hpp) : le contact dans le repère acoustique de la voiture (au sol, au milieu de sa
+        // longueur), ses glissements, son roulement, son sol et sa place sur le relief, la butée, le débattement, et le coin.
+        const AxleSpec& axle = spec_.axle(i);
         WheelSoundState& t = trace_[static_cast<std::size_t>(slot)][k];
-        t.slipSpeedX = static_cast<float>(s.slipSpeedX);
-        t.slipSpeedY = static_cast<float>(s.slipSpeedY);
+        t.at = Point3{static_cast<float>(wk.contact.x + acousticX_), static_cast<float>(wk.contact.y), static_cast<float>(wk.contact.z + spec_.sprungCgHeightM)};
         t.loadN = static_cast<float>(s.loadN);
-        t.speedMs = static_cast<float>(std::sqrt(wk.vx * wk.vx + wk.vy * wk.vy));
-        t.reliefPositionM = static_cast<float>(c.relief);
-        t.reliefM = static_cast<float>(wk.relief);
+        t.slipLongMs = static_cast<float>(s.slipSpeedX);
+        t.slipLatMs = static_cast<float>(s.slipSpeedY);
+        t.rollMs = static_cast<float>(omega * r);
+        t.radiusM = static_cast<float>(axle.tyre.radiusM - s.loadN / axle.tyre.verticalNPerM);
+        t.ground = planes_[k].hit ? planes_[k].surface : Ground::Asphalt;
+        t.reliefM = c.relief;
+        t.bumpStopN = static_cast<float>(stops[k] > 0.0 ? stops[k] : 0.0);
         t.travelM = static_cast<float>(s.travelM);
-        t.bumpStopN = static_cast<float>(stops[k]);
-        t.surface = static_cast<unsigned char>(s.surface);
-        t.contact = wk.contact_;
+        t.damperNsPerM = static_cast<float>(c.zRate >= 0.0 ? axle.bumpDamping : axle.reboundDamping);
+        t.unsprungKg = static_cast<float>(axle.unsprungKg);
+        t.tyreNPerM = static_cast<float>(axle.tyre.verticalNPerM);
+        t.springNPerM = static_cast<float>(axle.springNPerM);
     }
     if (substeps_ < kMaxSubsteps) ++substeps_;
 }
@@ -777,8 +778,9 @@ SoundDrive Vehicle::soundDrive() const {
     d.roadSlipMs = static_cast<float>(slip);
     // Les roues, pour les sons du châssis : leur état au dernier sous-pas.
     d.hasChassis = true;
+    d.chassis.speedMs = static_cast<float>(length(body_.velocity));
     const int last = substeps_ > 0 ? substeps_ - 1 : 0;
-    for (int i = 0; i < kWheels; ++i) d.wheels[i] = trace_[static_cast<std::size_t>(last)][static_cast<std::size_t>(i)];
+    d.chassis.wheels = trace_[static_cast<std::size_t>(last)];
     return d;
 }
 

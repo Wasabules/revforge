@@ -38,6 +38,8 @@ add_library(revforge_core STATIC
   core/src/starter_sound.cpp
   core/src/gearbox.cpp
   core/src/gearbox_sound.cpp
+  core/src/chassis_sound.cpp
+  core/src/chassis_bench.cpp
   core/src/driving_model.cpp
   core/src/driving_wheels.cpp
   core/src/driveline.cpp
@@ -131,7 +133,7 @@ else()
   target_link_libraries(revforge-render PRIVATE revforge_core)
 
   enable_testing()
-  add_executable(revforge_tests tests/main.cpp tests/engine_sound_test.cpp tests/engine_config_test.cpp tests/driving_model_test.cpp tests/powertrain_test.cpp tests/gearbox_test.cpp tests/acoustics_test.cpp tests/starter_test.cpp tests/shift_modes_test.cpp tests/turbo_test.cpp tests/consumption_test.cpp tests/retro_body_test.cpp tests/air_filter_test.cpp tests/turbo_pipe_test.cpp tests/anti_lag_test.cpp tests/valvetrain_test.cpp tests/supercharger_test.cpp tests/carburetor_test.cpp tests/rotary_test.cpp tests/jonctions_test.cpp tests/architecture_test.cpp tests/atmosphere_test.cpp tests/thermal_test.cpp tests/combustion_test.cpp tests/ecu_test.cpp tests/injection_test.cpp tests/cam_test.cpp tests/valve_float_test.cpp tests/boost_control_test.cpp tests/twin_turbo_test.cpp tests/charge_air_test.cpp tests/two_stroke_test.cpp tests/tyre_test.cpp tests/cold_start_test.cpp tests/depart_test.cpp tests/demarreur_test.cpp tests/roues_test.cpp tests/preset_reader_test.cpp tests/library_test.cpp tests/tmeasy_test.cpp tests/vehicule_test.cpp)
+  add_executable(revforge_tests tests/main.cpp tests/engine_sound_test.cpp tests/engine_config_test.cpp tests/driving_model_test.cpp tests/powertrain_test.cpp tests/gearbox_test.cpp tests/acoustics_test.cpp tests/starter_test.cpp tests/shift_modes_test.cpp tests/turbo_test.cpp tests/consumption_test.cpp tests/retro_body_test.cpp tests/air_filter_test.cpp tests/turbo_pipe_test.cpp tests/anti_lag_test.cpp tests/valvetrain_test.cpp tests/supercharger_test.cpp tests/carburetor_test.cpp tests/rotary_test.cpp tests/jonctions_test.cpp tests/architecture_test.cpp tests/atmosphere_test.cpp tests/thermal_test.cpp tests/combustion_test.cpp tests/ecu_test.cpp tests/injection_test.cpp tests/cam_test.cpp tests/valve_float_test.cpp tests/boost_control_test.cpp tests/twin_turbo_test.cpp tests/charge_air_test.cpp tests/two_stroke_test.cpp tests/tyre_test.cpp tests/cold_start_test.cpp tests/depart_test.cpp tests/demarreur_test.cpp tests/roues_test.cpp tests/chassis_sound_test.cpp tests/preset_reader_test.cpp tests/library_test.cpp tests/tmeasy_test.cpp tests/vehicule_test.cpp)
   target_include_directories(revforge_tests PRIVATE tests/vendor core/src)
   target_link_libraries(revforge_tests PRIVATE revforge_core)
   target_compile_definitions(revforge_tests PRIVATE REVFORGE_PRESETS_JSON="${CMAKE_CURRENT_SOURCE_DIR}/presets/presets.json")
@@ -364,15 +366,28 @@ else()
   # La traction et son différentiel libre ; l'intégrale de 16 cylindres, son central Torsen. Nouvelles, sans rien changer aux autres.
   golden(host_city 4d029895 --preset city_14 --scenario host --seconds 8)
   golden(host_w16_torsen 773e8cb6 --preset w16_hypercar --scenario host --center-diff torsen --seconds 6)
+  # Les sons du châssis (chassis_sound.cpp), sur leur banc (chassis_bench.cpp) : nouvelles, sans rien changer aux autres.
+  # Crissement en virage et roues bloquées, vibreur à 60 et 120 km/h, bandes rugueuses, gravier et bac, herbe, talonnement ;
+  # trois d'entre elles dans l'habitacle, où passe la caisse.
+  golden(chassis_turn 2004bcf4 --preset city_14 --scenario chassis --bench turn)
+  golden(chassis_lockup 0be15b61 --preset city_14 --scenario chassis --bench lockup)
+  golden(chassis_kerb_60 83c41c3f --preset city_14 --scenario chassis --bench kerb)
+  golden(chassis_kerb_120 562b767b --preset city_14 --scenario chassis --bench kerb --kmh 120)
+  golden(chassis_rumble_cabin 90b2e8c1 --preset city_14 --scenario chassis --bench rumble --listener cabin)
+  golden(chassis_gravel_trap 2b17e6a0 --preset city_14 --scenario chassis --bench gravel_trap)
+  golden(chassis_gravel_road_cabin b9fee5c2 --preset city_14 --scenario chassis --bench gravel_road --listener cabin)
+  golden(chassis_grass 234c97f6 --preset city_14 --scenario chassis --bench grass)
+  golden(chassis_bottoming_cabin c6e5f81e --preset city_14 --scenario chassis --bench bottoming --listener cabin)
   # Le 0 à 100 de l'hôte, face au modèle interne au même départ : à comparer plus tard avec le WASM.
   add_test(NAME host_zero_to_100 COMMAND revforge-render --out none --preset hot_hatch_turbo --scenario host --center-diff locked --seconds 9)
   set_tests_properties(host_zero_to_100 PROPERTIES PASS_REGULAR_EXPRESSION "Host 0-100 km/h: 6\\.8[0-9][0-9] s \\(host step 1/60 s\\); internal model: 6\\.8[0-9][0-9] s")
   # La brique véhicule (étape 3, vehicle.hpp) : ses essais sur le châssis de référence et sous l'hôte de test, le son suivant le
-  # modèle de la brique. Nouvelles empreintes, rien d'autre ne bouge ; de quoi comparer, plus tard, le natif et le WASM.
-  golden(vehicle_skidpad_city 0f098611 --preset city_14 --scenario skidpad --seconds 10)
-  golden(vehicle_slalom_host e5b75a3b --preset hot_hatch_turbo --scenario slalom --host on)
-  golden(vehicle_step_semislick d79a5d5f --preset flat_six --scenario step-steer --tyre semislick)
-  golden(vehicle_brake_city 85952dd2 --preset city_14 --scenario brake)
+  # modèle de la brique, et les sons du châssis ses roues réelles. Nouvelles empreintes, rien d'autre ne bouge ; de quoi comparer,
+  # plus tard, le natif et le WASM.
+  golden(vehicle_skidpad_city dcfcfe47 --preset city_14 --scenario skidpad --seconds 10)
+  golden(vehicle_slalom_host f4ed35d4 --preset hot_hatch_turbo --scenario slalom --host on)
+  golden(vehicle_step_semislick b688427a --preset flat_six --scenario step-steer --tyre semislick)
+  golden(vehicle_brake_city ea35d428 --preset city_14 --scenario brake)
   add_test(NAME vehicle_brake_distance COMMAND revforge-render --out none --preset city_14 --scenario brake)
   set_tests_properties(vehicle_brake_distance PROPERTIES PASS_REGULAR_EXPRESSION "Braking from 100 km/h: 40\\.[0-9][0-9] m in 2\\.9[0-9] s")
   # `--fuel` se lit à sa valeur : petrol ou diesel, le carburant ; 0 ou 1, l'affichage de la consommation. Un diesel n'a pas d'étincelle.

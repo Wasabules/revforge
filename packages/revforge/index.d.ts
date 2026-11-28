@@ -5,11 +5,11 @@ export declare const SHIFT_MODE: Readonly<{ normal: 0; eco: 1; sport: 2; track: 
 export declare const SCENARIO: Readonly<{ city: 0; stop_and_go: 1; country: 2; motorway: 3; mountain: 4; drag: 5; track: 6; hill_start: 7; towing: 8 }>;
 export declare const START: Readonly<{ warm: 0; cold: 1; half_hour: 2; two_hours: 3 }>;
 export declare const LISTENER: Readonly<{ outside: 0; cabin: 1; bay: 2; front: 3; side: 4; far: 5; pipe: 6 }>;
-export declare const SOURCES: readonly ['exhaustA', 'exhaustB', 'intake', 'bay', 'underfloor', 'road'];
+export declare const SOURCES: readonly ['exhaustA', 'exhaustB', 'intake', 'bay', 'underfloor', 'road', 'wheelFrontLeft', 'wheelFrontRight', 'wheelRearLeft', 'wheelRearRight'];
 export declare const STATE_FLAGS: Readonly<{
   running: 0x1; cranking: 0x2; stalled: 0x4; cut: 0x8; shifting: 0x10; electric: 0x20; boxBroken: 0x40; startFailed: 0x80; lugging: 0x100;
 }>;
-export declare const ABI_VERSION: 1;
+export declare const ABI_VERSION: 2;
 
 export type DriverName = keyof typeof DRIVER;
 export type ShiftModeName = keyof typeof SHIFT_MODE;
@@ -138,7 +138,7 @@ declare abstract class Voice {
   setListenerPose(pose: ListenerPose): void;
   readonly levelDbA: number;
   sourcePosition(source: SourceName | number): Vec3;
-  /** Les six pistes sèches (Pa à 1 m), dans l'ordre de `SOURCES` : vues valables jusqu'au rendu suivant. */
+  /** Les pistes sèches (Pa à 1 m), dans l'ordre de `SOURCES` : vues valables jusqu'au rendu suivant. */
   renderSources(frames: number): Float32Array[];
 }
 

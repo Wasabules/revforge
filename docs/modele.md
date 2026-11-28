@@ -341,9 +341,10 @@ Un test ne suffit pas à juger ces lignes : à la même charge et au même endro
 
 ## D'où l'on écoute
 
-Six sources sont placées sur la voiture (`Source`, `carAcousticsOf`) : sorties A et B, admission, compartiment moteur, plancher,
-route. Le démarreur est dans le compartiment, le turbo à l'admission, la boîte sous le plancher, au milieu (à l'arrière d'un
-moteur arrière). Aucun gain n'est saisi par position : tout découle de ce plan et de `SoundField`, dans cet ordre :
+Dix sources sont placées sur la voiture (`Source`, `carAcousticsOf`) : sorties A et B, admission, compartiment moteur, plancher,
+route, et les quatre roues, muettes sans les sons du châssis (« Les sons du châssis »). Le démarreur est dans le compartiment, le
+turbo à l'admission, la boîte sous le plancher, au milieu (à l'arrière d'un moteur arrière). Aucun gain n'est saisi par
+position : tout découle de ce plan et de `SoundField`, dans cet ordre :
 
 1. **Directivité** de la bouche, selon l'angle et ka (Levine et Schwinger, par un pôle et un zéro par angle), plus l'effet de l'écoulement
    (1 + M cos θ, Masovic). Au-delà de ka ≈ 5, le jet diffuse : le gain sur l'axe plafonne.
@@ -2923,6 +2924,104 @@ Le seuil des tests est 1 % ; le plus grand écart, 0,34 %, est celui de la propu
 - Une électrique en marche avant ne recule pas : son moteur reste à l'arrêt. Le site et le WASM n'exposent pas encore ce chemin, ni les différentiels.
 - L'écoute reste à faire : le crissement suit maintenant la roue qui glisse le plus, et une roue bloquée au freinage (`--preset city_14 --scenario host --seconds 16 --host-brake 12`).
 
+## Les sons du châssis
+
+Ce que font les roues, et pas le moteur : le crissement d'un pneu qui glisse, les chocs d'un vibreur ou de bandes rugueuses, le gravier, l'herbe, une suspension qui talonne. Ils naissent de l'état de chaque roue, que donnera le modèle de véhicule de l'étape 3 (`docs/vehicule.md`, § 8 pour ce qui suit) ; en attendant, un banc d'essai le remplace. Code : `core/include/revforge/chassis_drive.hpp` (l'entrée), `core/src/chassis_sound.cpp` (`ChassisSound`), `core/src/chassis_bench.cpp` (le banc) ; essais : `tests/chassis_sound_test.cpp`.
+
+**Rien ne change sans eux.** Tant que `EngineSound::setChassis` n'a pas été appelé, rien ne tourne et les quatre sources des roues restent muettes : les 83 empreintes d'avant, `golden_host_*` compris, `check_wasm.mjs` et `check_library.mjs` sont identiques au bit près. Une voiture au repos sur l'enrobé, roues données, sonne aussi au bit près comme sans elles (un essai le vérifie). Avec les roues, le crissement de `setRoad`, à une dimension, se tait : chaque roue crie pour elle-même.
+
+### L'entrée
+
+Par roue, à chaque pas de la physique (`ChassisWheel`, dans l'ordre de `driveline.hpp`) :
+
+| Grandeur | Unité | Ce qu'en fait le son |
+|---|---|---|
+| `at` | m, repère de la voiture | la place de la source de la roue (`Source::WheelFrontLeft`…), à 10 cm au-dessus du contact ; elle ne suit qu'au-delà de 2 cm |
+| `loadN` | N | le crissement (une roue en l'air ne crie pas), l'aire de contact, la force des chocs |
+| `slipLongMs`, `slipLatMs` | m/s | la vitesse de glissement dans l'aire de contact : crissement, frottement, gravier qui racle |
+| `rollMs`, `radiusM` | m/s, m | ce que parcourt la bande de roulement : projections de gravier, herbe, ce qui revient à chaque tour |
+| `ground` | `Ground` | enrobé, bandes rugueuses, vibreur, herbe, gravier, bac à graviers |
+| `reliefM` | m | la position du contact le long du relief, qui avance en roulant |
+| `bumpStopN` | N | la butée qui talonne |
+| `travelM`, `damperNsPerM` | m, N·s/m | le coup d'amortisseur sur une bosse (hors relief) |
+| `unsprungKg`, `tyreNPerM`, `springNPerM` | kg, N/m | la roue que le son fait suivre au relief (défauts : la compacte du § 3 de l'étude) |
+| `treadMm` | mm | l'épaisseur de gomme : la note du crissement |
+
+et la vitesse de la voiture (`ChassisDrive::speedMs`). Le relief appartient au sol (`reliefOf`) : une seule table, pour la physique qui fait bouger la roue et pour le son. `restingChassis` place les roues d'une voiture au repos.
+
+**La cadence.** Les états arrivent à 1 ms ou au pas de l'hôte ; tout se synthétise à la fréquence audio et se lisse par rampes de 32 échantillons. Les vitesses (le long du relief, de débattement) se mesurent entre deux repères séparés par du son rendu : plusieurs reçus d'un coup, quand un bloc de son dure plus qu'un pas de physique, n'en font qu'un. La position suivie rejoint le dernier repère en 20 ms, sans saut. `SoundDrive` les transporte (`hasChassis`, appliqué après tout le reste) ; `blendSoundDrive` mêle les grandeurs continues, position sur le relief comprise, et fait basculer le sol : rien ne s'y cumule, les chocs naissant de la position ou d'un tirage.
+
+**Les sources.** Quatre de plus, une par roue, après la route : les six premières gardent leur indice (`rf_source_*`, `REVFORGE_SOURCE_*`). Comme la route, la caisse ne les masque pas, et elles entrent dans l'habitacle par le plancher et les passages de roues (le groupe de la route de `CabinPath`). Ce que la caisse fait vibrer entre directement à la tête (`CabinPath::process`, `chassis`), comme les supports moteur. Chaque son tire de son propre générateur, un par son et par roue : une roue qui crie ne change rien aux autres, et rien ne décale les tirages du moteur. Les quatre lignes à retard de plus prennent 256 ko à 48 kHz ; le module du site tient toujours dans ses 4 Mo (`check_wasm.mjs`).
+
+### Le crissement
+
+**La cause.** La vibration auto-entretenue des pains de gomme qui glissent, née de la branche descendante du frottement (Senda et al., 1984). **La note** est celle d'un pain en cisaillement : f = (1/2π)·√(E / (ρ·t²·(4,5 + 4t²/b²))), E = 5,88 MPa, ρ = 1050 kg/m³, t l'épaisseur de gomme moins 2 mm, b = 25 mm (supposé) : 700 Hz pour 9,7 mm, 2200 Hz pour 4,4 mm, comme Senda. **Le seuil** : de 0,8 m/s de glissement total à 30 km/h à 1,75 m/s à 60 km/h (Sakai, Senda), tenu au-delà ; **le niveau** monte en 0,5 m/s jusqu'au palier de 3,5 Pa à 1 m (Senda : 2 à 5 Pa à 1,2 m ; Sakai : 1,5 Pa ramenés à 1 m), sans dépendre de la charge au-dessus de 800 N (supposé) ; un frottement large l'accompagne, au plus 0,2 Pa avant le seuil (le fond du banc de Senda), 0,6 fois les raies ensuite. Sur l'herbe et le gravier, rien (supposé).
+
+**Ce que les enregistrements ont appris** (onze prises, `tools/analyze_chassis.py crissement`) : une fondamentale de 650 à 1550 Hz (souvent vers 1 kHz, des pneus usés à moitié ; le défaut du banc est 7,2 à 7,9 mm, 1000 à 1100 Hz), 2f de −8 à −15 dB (médiane −10), 3f vers −15, 4f vers −19 ; des raies nettes mais qui bougent : 1,4 à 3 % d'écart type de fréquence et 0,35 à 0,47 de niveau, de 5 à 20 Hz, dont une part au tour de roue (des perles à 8,6 Hz sur un patinage sur place) ; plusieurs raies à la fois (une par pneu) ; une note qui descend pendant le glissement, de 10 à 20 % en 0,3 à 2 s ; autant d'énergie hors des raies que dedans. Le son est donc un oscillateur par roue, dont les quatre harmoniques gardent leur phase (une seule voix, comme la cohérence 2f/f des prises les plus propres), modulé au hasard et à chaque tour, et dont la note descend quand la gomme s'échauffe (cause supposée : le module baisse ; Senda prête déjà à l'échauffement la montée du seuil avec la vitesse).
+
+| | Synthèse (banc, à 5 m) | Enregistrements |
+|---|---:|---:|
+| 2f, 3f, 4f face à f | −14 à −16 ; −23 ; −27 à −30 dB | −8 à −15 ; −19 à −28 ; −22 à −40 |
+| Fréquence, écart type | 2,7 à 4,1 % | 2,7 à 3,5 % |
+| Niveau, écart type | 0,40 à 0,42 | 0,44 à 0,49 |
+| Raies face au bruit large | −2 à +3 dB | −1 à +6 dB |
+| Glissement de la note | −9 à −17 % | −1 à −24 % |
+
+### Les vibreurs et les bandes rugueuses
+
+**La cause.** La roue suit le relief que voit l'aire de contact (moyenne glissante sur 1,5 fois sa longueur, charge sur gonflage et largeur, supposé), avec sa masse non suspendue, le pneu, le ressort et l'amortisseur, intégrés à chaque échantillon : leur force sur la caisse passe par ses modes (sept, de 31 à 250 Hz, supposés) jusqu'à la tête, 0,015 Pa par newton (calé, voir plus bas ; de l'ordre des fonctions de transfert de caisse usuelles, de mémoire). Dehors, le pneu rayonne : les pains de gomme qui heurtent chaque arête franche (un choc par arête de rainure, la remontée plus que la descente), et un claquement bruité qui suit la vitesse qu'impose le relief à un pain de 30 mm, dans la bande du pneu (500 Hz à 2,5 kHz : NCHRP 1107, rien du pneu sous 400 Hz). La caisse secouée rayonne aussi dehors, comme un dipôle (0,001 Pa à 1 m par newton, calculé). Le relief entre et s'efface en trois pas, autour de sa hauteur moyenne : on n'y entre pas d'une marche.
+
+**Les reliefs.** Bandes fraisées : rainures de 178 mm, 13 mm de profondeur, au pas de 305 mm (NCHRP 641). Vibreur de circuit : **aucun profil publié** ; une vague au pas de 0,30 m et de 13 mm, celle d'une bande sinusoïdale (supposé). Le claquement est calé sur cette vague : 1,5 Pa(A) à 1 m d'une roue à 97 km/h, soit 83 à 89 dB(A) à 7,6 m pour un côté de la voiture (NCHRP 1107). Les rainures en sortent bien plus fortes, comme le disent les études qui ont mené aux bandes sinusoïdales.
+
+| Mesure | Synthèse | Référence |
+|---|---:|---:|
+| Cadence, 60 et 120 km/h | 55,6 et 111,0 Hz pour 55,6 et 111,1 | v / pas |
+| Vibreur à 7,5 m, 97 km/h, côté opposé | 82,6 dB(A) (route et moteur : 76) | 83 à 89 dB(A) à 7,6 m (NCHRP 1107) |
+| Habitacle, vibreur, 97 km/h | 77,6 dB(A) (62,4 avant) | 73 à 80,5 (NCHRP 1107) ; 74 à 85 (Asano, 9 à 15 mm, 40 à 80 km/h) ; 58 à 63 sans bande |
+| Habitacle, bandes fraisées, 97 km/h | 81 dB(A) | idem |
+| Harmoniques dans l'habitacle, bandes, 108 km/h | 0, −30, −33, −35, −35, −43, −39… | 0, −20, −23, −25, −31, −38, −43… (sortie d'autoroute) |
+| Harmoniques dehors | de 66 à 800 Hz à ±10 dB | plates de 200 Hz à 1 kHz, puis −3 dB par harmonique |
+
+Dans l'habitacle, la fondamentale domine comme sur la prise, mais les harmoniques 2 à 4 sont 10 dB trop bas ; au-delà de la septième, ils vont de −2 à +13 dB autour de la prise.
+
+### Le gravier
+
+**La cause** (Kebig, 2013) : la bande de roulement écrase des cailloux, et en projette sous la caisse. Le crépitement : des grains serrés (2000 par mètre parcouru, 700 pour les gros cailloux d'un bac ; supposé), d'une force exponentielle, d'un spectre plat de 150 Hz à 2 kHz, qui suit la vitesse de la bande et le raclement d'un glissement. Les projections : 15 par seconde et par roue au-delà de 50 km/h, peu sous 30 (Kebig), d'une force log-normale de 3 dB d'écart type ; chacune claque, fait tinter le bas de caisse (3,6 kHz) et sonner creux une tôle (1 kHz, un caillou sur deux) ; cette tôle est aussi une paroi de l'habitacle et y rayonne sans rien traverser, surtout sa note creuse (le « ping » devient un « thud », Wyerman). Le bac à graviers : des cailloux de 16 à 32 mm, qui volent moins mais frappent plus fort (supposé).
+
+| Mesure | Synthèse | Référence |
+|---|---:|---:|
+| Près du pneu, 50 km/h : chocs par seconde | 14 | 13 à 26 (deux prises au micro près du pneu) |
+| Saillie médiane, 9e décile | 16,1 ; 19,6 dB | 14,2 à 15,3 ; 18,3 à 20,9 dB |
+| Part des aigus dans les chocs | 0,31 | 0,25 à 0,61 |
+| Octaves face à 1 kHz (125 Hz à 8 kHz) | −2, +1, +2, 0, −3, −10, −20 | −3/−12, −1/−8, +1/0, 0, −6/−4, −13/−11, −18/−17 |
+| Dehors à 7,5 m, 50 km/h, face à l'enrobé | +3,6 dB(A) | +4 dB(A) (Leipus 2010) |
+| Habitacle à 60 km/h, octaves en dB(A) | 1 k : 63,5 ; 2 k : 56 ; 4 k : 52,5 ; 8 k : 46 ; 16 k : 35 | 63-66 ; 55-56 ; 51-53 ; 44-50 ; 35-44 (Kebig) |
+| Habitacle, chocs par seconde, saillie | 63 ; 20,6 dB | 26 ; 15,3 dB (Honda CR-V) |
+
+Dans l'habitacle, les chocs ressortent plus que sur la prise de la Honda : le crépitement y passe par les parois, qui en retirent les aigus, quand les tôles frappées rayonnent directement.
+
+### L'herbe
+
+**Aucune publication et aucun enregistrement.** Supposé, au plus simple : le roulement de la route perd 6 dB sous les roues dans l'herbe (`rollingShare`), un frottement faible (0,12 Pa à 1 m à 72 km/h, 700 Hz) s'y ajoute, et rien n'y crie.
+
+### Le talonnement
+
+La force de la butée et le coup d'amortisseur sur une bosse passent par les mêmes modes de caisse que le relief : un choc sourd dans l'habitacle, proportionnel à la force (un essai le vérifie), faible dehors. **Sans source** : la fréquence et le niveau d'un talonnement réel ; aucun enregistrement n'a été trouvé. Sur le banc (8 cm à 50 km/h, butée de 2,8 kN à l'avant et 2,1 kN à l'arrière), de 53 à 71 dB(A) dans l'habitacle, en LAF.
+
+### Le banc d'essai
+
+`--scenario chassis --bench NOM [--kmh N]` (cli/render.cpp, `ChassisBench`) : `turn` (virage à 55 km/h qui glisse peu à peu, l'avant d'abord), `lockup` (roues bloquées depuis 90 km/h), `kerb` (roues gauches sur un vibreur, 60 km/h), `rumble` (bandes fraisées, 100 km/h), `gravel_trap` (sortie dans un bac à 80 km/h), `gravel_road` (route en gravier à 50 km/h), `grass` (roues droites dans l'herbe à 60 km/h), `bottoming` (bosse de 8 cm à 50 km/h). Vitesses, glissements et reports de charge suivent des lois écrites à la main ; seule la suspension est intégrée à 1 ms, sur le relief et les bosses, pour que débattement et butée aient une cause. Le moteur suit la vitesse du banc, qu'il rejoint d'abord sans son. Neuf empreintes (`golden_chassis_*`) en gardent le son.
+
+### Le crissement à une dimension
+
+Il reste tel quel, et l'étude le dit faux : un passe-bande à 1650 Hz (la note d'un pneu usé, ou d'un harmonique, quand les prises sont vers 1 kHz), sans harmoniques, et un seuil de 2,5 m/s en long, plus haut que tout ce qui est publié en travers. Le changer est un choix, qui changerait les empreintes : il n'a pas été fait.
+
+### Ce qui reste supposé, et ce qu'il faut écouter
+
+- Supposés : la largeur des pains (25 mm), la charge sous laquelle un pneu ne crie plus, le glissement de la note par l'échauffement (mesuré, sa cause non), le silence du crissement sur l'herbe et le gravier ; l'enveloppement par l'aire de contact, le pain de 30 mm, les modes de la caisse et leur amortissement, le profil du vibreur ; le nombre de grains par mètre, la part de la tôle dans l'habitacle, les cailloux d'un bac ; tout ce qui touche l'herbe et le talonnement.
+- Calés sur des niveaux publiés, pas dérivés : la fonction de transfert de la caisse (bandes rugueuses), le claquement du pneu (NCHRP 1107), les chocs d'arête (harmoniques d'une prise), le crépitement et les tôles (Leipus, Kebig).
+- Aucune de ces mesures ne dit qu'un son est juste. Rien n'a été écouté : le crissement risque l'« orgue » (trop de raies stables) ou le « ballon en latex », le gravier la « pluie », le vibreur le « bourdon », le talonnement le « tambour ».
+
 ## La dynamique du véhicule
 
 L'étape 3 de Revforge dans un jeu : la **brique véhicule**. Le moteur physique du jeu garde la caisse suspendue, un solide avec ses collisions ; Revforge prend tout ce qui tourne et touche la route : moteur, embrayage, boîte et différentiels (ceux de « Les roues d'un hôte »), et maintenant les quatre roues avec leur débattement, leurs pneus, leur suspension, leurs freins et leur direction. Elle suit l'étude `docs/vehicule.md`, qui fixe le contrat (§ 1), le pneu (§ 2), la suspension (§ 3), la direction (§ 4), les freins (§ 5), l'air (§ 6), la validation (§ 7) et le châssis de référence (§ 9) ; cette section dit ce qui en est fait, ce qui s'en écarte, et pourquoi. Code : `core/include/revforge/vehicle.hpp` (la brique), `tmeasy.hpp` (le pneu), `chassis.hpp` (le châssis par carrosserie), `proving_ground.hpp` (sols, hôte de test, pilote), `steering_assist.hpp` (les aides de la manette) ; tests : `tests/vehicule_test.cpp`, `tests/tmeasy_test.cpp`.
@@ -2994,13 +3093,15 @@ Le test les retrouve : C_α de 32,9 à 60,6 kN/rad de 2 à 8 kN, à 3 % près ; 
 
 **La carcasse** (le premier ordre de Rill, § 4.2) : un ressort amorti, c·x + d·ẋ, dont la vitesse ẋ fait que sa force égale celle du régime établi au glissement qu'il voit, (v*·d + f)·ẋ = f·(r·Ω − v) − |r·Ω|·c·x, f la dérivée globale F/s. **La variante d'arrêt** retire v_N du terme de transport : à l'arrêt, la carcasse garde sa force, comme un ressort. Elle borne aussi la force : par l'ellipse des sommets tant que le pneu adhère ; quand il glisse, chaque composante par celle du régime établi, sans quoi une roue bloquée, sans transport, verrait sa carcasse s'enrouler. La déformation avance par Euler semi-implicite : en long, la force est exactement linéaire en la vitesse de roulement de fin de pas, ce qui donne à la roue sa pente sans approximation ; en travers, explicite face à la caisse (ω·h ≈ 0,02, loin de la limite).
 
-| Revêtement | λ | f_R | Relief | Source |
+Le sol est celui des sons du châssis (`Ground`, chassis_drive.hpp) : une seule table, et un seul relief (`reliefOf`, `reliefHeightM`), pour la physique qui fait bouger la roue et pour le son. La brique n'y ajoute que ce que le pneu en voit (`surfaceSpec`) :
+
+| Sol (`Ground`) | λ | f_R | Relief (`reliefOf`) | Source |
 |---|---|---|---|---|
-| Bitume ou béton sec | 1 | celle du pneu | | Wong, tableaux 1.1 et 1.2 |
-| Vibreur | 1 | celle du pneu | creux de 13 mm, 178 mm tous les 305 mm, en cosinus | aucune adhérence ni profil publiés : ceux d'une bande fraisée routière (NCHRP 641, via NCHRP 1107, vu cité), supposé |
-| Herbe sèche | 0,45 | 0,10 | | Cenek et al. ; f_R au bas de la plage d'un champ (supposé) |
-| Gravier de route | 0,7 | 0,03 | | Wong |
-| Bac à graviers | 0,6 | 0,30 | | Ambrož et al. 2020 ; l'enfoncement en roulement (supposé) |
+| Enrobé (`Asphalt`) | 1 | celle du pneu | | Wong, tableaux 1.1 et 1.2 |
+| Bandes rugueuses (`RumbleStrip`), vibreur (`Kerb`) | 1 | celle du pneu | rainures de 178 mm tous les 305 mm, 13 mm ; vagues de 0,30 m et 13 mm | aucune adhérence publiée, la surface reste une route (supposé) ; les reliefs : « Les sons du châssis » |
+| Herbe sèche (`Grass`) | 0,45 | 0,10 | | Cenek et al. ; f_R au bas de la plage d'un champ (supposé) |
+| Gravier de route (`Gravel`) | 0,7 | 0,03 | | Wong |
+| Bac à graviers (`GravelTrap`) | 0,6 | 0,30 | | Ambrož et al. 2020 ; l'enfoncement en roulement (supposé) |
 
 ### La couture avec l'étape 2
 
@@ -3067,7 +3168,7 @@ La traînée C_x·S de la carrosserie, à la masse volumique du jour, au centre 
 
 ### Le châssis de référence
 
-La copie livrée à elle-même (`stepAlone`, § 9) : rien ne la recale, et son sol est sondé à chaque sous-pas. Il n'y a qu'un code ; ce que valident les tests est ce qui tourne dans un jeu. Les sols : `FlatGround` (plan, incliné, avec des bandes d'autres revêtements) et `HeightGround` (une carte de hauteurs, bilinéaire, sa normale tirée du gradient). L'hôte de test, `RigidHost`, joue le rôle d'un jeu : un solide intégré à sa cadence par Euler semi-implicite, ses rayons, `Vehicle::step`, puis la force et le couple appliqués ; `setMidpoint` avance sa position de la vitesse moyenne du pas, pour séparer son erreur d'intégration de celle de la brique. Le pilote, `PathDriver`, suit un chemin au point visé (pure pursuit), avec un terme intégral pour tenir un rayon, ou par l'essieu avant (écart de cap et écart latéral, la courbure en anticipation) là où le chemin frôle les plots ; il régule sa vitesse.
+La copie livrée à elle-même (`stepAlone`, § 9) : rien ne la recale, et son sol est sondé à chaque sous-pas. Il n'y a qu'un code ; ce que valident les tests est ce qui tourne dans un jeu. Les sols, derrière l'interface `Terrain` (un rayon, comme celui d'un jeu) : `FlatGround` (plan, incliné, avec des bandes d'autres sols) et `HeightGround` (une carte de hauteurs, bilinéaire, sa normale tirée du gradient). L'hôte de test, `RigidHost`, joue le rôle d'un jeu : un solide intégré à sa cadence par Euler semi-implicite, ses rayons, `Vehicle::step`, puis la force et le couple appliqués ; `setMidpoint` avance sa position de la vitesse moyenne du pas, pour séparer son erreur d'intégration de celle de la brique. Le pilote, `PathDriver`, suit un chemin au point visé (pure pursuit), avec un terme intégral pour tenir un rayon, ou par l'essieu avant (écart de cap et écart latéral, la courbure en anticipation) là où le chemin frôle les plots ; il régule sa vitesse.
 
 ### La validation
 
@@ -3126,11 +3227,11 @@ Plus : un pas de l'hôte n'alloue rien et rend le même résultat à chaque fois
 
 ### Le son des roues
 
-Les sons du châssis sont faits ailleurs ; la brique leur rend, par roue, à chaque sous-pas de 1 ms (`substepCount`, `substepWheel`) et dans `SoundDrive` (son dernier sous-pas, `hasChassis`, `wheels[4]`, mélangé en ligne droite par `blendSoundDrive`) : les vitesses de glissement dans l'aire de contact en long (r·Ω − v_x) et en travers (−v_y), la charge, la vitesse du contact, le revêtement, la position de la roue sur son relief et la hauteur du relief, le débattement et la force des butées, le contact. `Vehicle::soundDrive` rend aussi celui du modèle, la route lue sur les quatre roues (vitesse de la caisse, plus fort glissement combiné). Rien n'y est synthétisé ici.
+Les sons du châssis (« Les sons du châssis », plus haut) entendent les roues réelles de la brique. Elle remplit, à chaque sous-pas de 1 ms (`substepCount`, `substepWheel`), une `ChassisWheel` par roue (chassis_drive.hpp) : le contact dans le repère acoustique de la voiture (au sol, au milieu de sa longueur), la charge, les vitesses de glissement dans l'aire de contact en long (r·Ω − v_x) et en travers (−v_y), la vitesse périphérique r·Ω, le rayon sous charge, le sol et la place de la roue sur son relief (le chemin roulé), la force de la butée de compression, le débattement, l'amortisseur dans son régime, la masse non suspendue et les raideurs du pneu et du ressort ; l'épaisseur de gomme garde le défaut des sons (8 mm, supposé). `Vehicle::soundDrive` les pose dans `SoundDrive` (`hasChassis`, `chassis`, au dernier sous-pas, avec `ChassisDrive::speedMs`), avec ce que rend le modèle : `EngineSound::apply` les fait entendre, et les scénarios de la ligne de commande aussi. Le crissement au skidpad et aux freinages ajoute 10 à 13 dB(A) au rendu ; l'écoute reste à faire.
 
 ### La ligne de commande
 
-`revforge-render --preset city_14 --scenario skidpad|step-steer|brake|slalom` fait rouler la brique sur le châssis de référence (ou sous l'hôte de test, `--host on`, à `--host-hz`), le son suivant son modèle comme d'habitude, et écrit ses mesures et ce qu'elle coûte. `--tyre touring|summer|sport|semislick`, `--abs`, `--esp`, `--tcs on|off`, `--kmh`, `--steer-deg`, et `--body` pour la carrosserie. Quatre empreintes (`golden_vehicle_*`) et la distance de freinage de la citadine (`vehicle_brake_distance`) les tiennent.
+`revforge-render --preset city_14 --scenario skidpad|step-steer|brake|slalom` fait rouler la brique sur le châssis de référence (ou sous l'hôte de test, `--host on`, à `--host-hz`), le son suivant son modèle comme d'habitude, et écrit ses mesures et ce qu'elle coûte. `--tyre touring|summer|sport|semislick`, `--abs`, `--esp`, `--tcs on|off`, `--kmh`, `--steer-deg`, et `--body` pour la carrosserie. Le son du châssis y suit les roues réelles. Quatre empreintes (`golden_vehicle_*`) et la distance de freinage de la citadine (`vehicle_brake_distance`) les tiennent.
 
 ### Le coût
 

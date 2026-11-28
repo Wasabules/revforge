@@ -13,13 +13,13 @@ namespace revforge {
  */
 
 /** Un sol plan, incliné le long de x du monde (pente en %), d'un revêtement, avec des bandes d'un autre (vibreur, herbe…). */
-class FlatGround : public Ground {
+class FlatGround : public Terrain {
 public:
     static constexpr int kMaxPatches = 16;
 
-    explicit FlatGround(double gradePercent = 0.0, Surface surface = Surface::Asphalt);
+    explicit FlatGround(double gradePercent = 0.0, Ground surface = Ground::Asphalt);
     /** Une bande d'un autre revêtement, de x0 à x1 et de y0 à y1 (m, monde). */
-    void addPatch(double x0, double x1, double y0, double y1, Surface surface);
+    void addPatch(double x0, double x1, double y0, double y1, Ground surface);
     GroundContact probe(const Vec3& origin, const Vec3& direction, double reach) const override;
     /** La hauteur du sol à la verticale de ce point (m). */
     double heightAt(double x) const { return slope_ * x; }
@@ -27,19 +27,19 @@ public:
 private:
     struct Patch {
         double x0, x1, y0, y1;
-        Surface surface;
+        Ground surface;
     };
     double slope_ = 0.0;
     Vec3 normal_{0.0, 0.0, 1.0};
-    Surface surface_ = Surface::Asphalt;
+    Ground surface_ = Ground::Asphalt;
     std::array<Patch, kMaxPatches> patches_{};
     int patchCount_ = 0;
 };
 
 /** Une carte de hauteurs (m), au pas `cellM`, interpolée bilinéairement ; sa normale tirée du gradient. Hors de la carte : z = 0. */
-class HeightGround : public Ground {
+class HeightGround : public Terrain {
 public:
-    HeightGround(int nx, int ny, double cellM, double originX, double originY, Surface surface = Surface::Asphalt);
+    HeightGround(int nx, int ny, double cellM, double originX, double originY, Ground surface = Ground::Asphalt);
     void setHeight(int ix, int iy, double z) { heights_[static_cast<std::size_t>(iy * nx_ + ix)] = z; }
     double heightAt(double x, double y) const;
     Vec3 normalAt(double x, double y) const;
@@ -49,7 +49,7 @@ private:
     double cellAt(int ix, int iy) const;
     int nx_, ny_;
     double cell_, ox_, oy_;
-    Surface surface_;
+    Ground surface_;
     std::vector<double> heights_;
 };
 
@@ -60,7 +60,7 @@ private:
  */
 class RigidHost {
 public:
-    RigidHost(Vehicle& vehicle, const Ground& ground, double hz);
+    RigidHost(Vehicle& vehicle, const Terrain& ground, double hz);
     /**
      * Euler semi-implicite (par défaut, comme un moteur de jeu) : la position avance de la vitesse de fin de pas, d'où un écart de
      * (h/2)·Δv à la trajectoire exacte qui ne vient pas de Revforge. Vrai : de la vitesse moyenne du pas (position et orientation),
@@ -76,7 +76,7 @@ public:
 
 private:
     Vehicle& vehicle_;
-    const Ground& ground_;
+    const Terrain& ground_;
     double dt_;
     double time_ = 0.0;
     bool midpoint_ = false;

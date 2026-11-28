@@ -18,11 +18,11 @@ double clamp(double v, double low, double high) { return v < low ? low : (v > hi
 
 // ── Le sol plan ──
 
-FlatGround::FlatGround(double gradePercent, Surface surface) : slope_(gradePercent / 100.0), surface_(surface) {
+FlatGround::FlatGround(double gradePercent, Ground surface) : slope_(gradePercent / 100.0), surface_(surface) {
     normal_ = normalized(Vec3{-slope_, 0.0, 1.0});
 }
 
-void FlatGround::addPatch(double x0, double x1, double y0, double y1, Surface surface) {
+void FlatGround::addPatch(double x0, double x1, double y0, double y1, Ground surface) {
     if (patchCount_ >= kMaxPatches) return;
     patches_[static_cast<std::size_t>(patchCount_++)] = Patch{x0, x1, y0, y1, surface};
 }
@@ -48,7 +48,7 @@ GroundContact FlatGround::probe(const Vec3& origin, const Vec3& direction, doubl
 
 // ── La carte de hauteurs ──
 
-HeightGround::HeightGround(int nx, int ny, double cellM, double originX, double originY, Surface surface)
+HeightGround::HeightGround(int nx, int ny, double cellM, double originX, double originY, Ground surface)
     : nx_(nx), ny_(ny), cell_(cellM), ox_(originX), oy_(originY), surface_(surface), heights_(static_cast<std::size_t>(nx * ny), 0.0) {}
 
 double HeightGround::cellAt(int ix, int iy) const {
@@ -112,7 +112,7 @@ GroundContact HeightGround::probe(const Vec3& origin, const Vec3& direction, dou
 
 // ── L'hôte de test ──
 
-RigidHost::RigidHost(Vehicle& vehicle, const Ground& ground, double hz) : vehicle_(vehicle), ground_(ground), dt_(1.0 / hz) {}
+RigidHost::RigidHost(Vehicle& vehicle, const Terrain& ground, double hz) : vehicle_(vehicle), ground_(ground), dt_(1.0 / hz) {}
 
 void RigidHost::place(const RigidState& state) {
     state_ = state;

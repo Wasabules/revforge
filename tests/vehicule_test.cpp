@@ -413,7 +413,7 @@ TEST_CASE("véhicule : une bosse fait battre la roue vers 12 Hz, et la butée re
     // Une marche de 6 cm à 40 km/h sous la roue avant gauche : la roue bat, l'amortisseur l'éteint ; la butée travaille.
     const Powertrain p = bodyCar(Body::City);
     Vehicle car(p);
-    HeightGround bump(400, 40, 0.05, -10.0, -1.0, Surface::Asphalt);
+    HeightGround bump(400, 40, 0.05, -10.0, -1.0, Ground::Asphalt);
     for (int ix = 0; ix < 400; ++ix) {
         const double x = -10.0 + ix * 0.05;
         for (int iy = 0; iy < 40; ++iy) bump.setHeight(ix, iy, x > 3.0 && x < 3.5 ? 0.06 : 0.0);
@@ -1128,7 +1128,7 @@ TEST_CASE("véhicule : l'antipatinage par les freins tire mieux une traction, un
         car.setAids(aids);
         // La roue avant gauche sur l'herbe (λ 0,45), les autres sur le bitume.
         FlatGround ground;
-        ground.addPatch(-10.0, 200.0, 0.2, 5.0, Surface::Grass);
+        ground.addPatch(-10.0, 200.0, 0.2, 5.0, Ground::Grass);
         RigidState s;
         s.position = {0.0, 0.0, car.rideHeightM()};
         car.place(s);
@@ -1182,7 +1182,7 @@ TEST_CASE("véhicule : le son reçoit l'état de chaque roue, sur le vibreur com
     const Powertrain p = bodyCar(Body::City);
     Vehicle car(p);
     FlatGround ground;
-    ground.addPatch(10.0, 40.0, -5.0, 5.0, Surface::Kerb);
+    ground.addPatch(10.0, 40.0, -5.0, 5.0, Ground::Kerb);
     RigidState s;
     s.position = {0.0, 0.0, car.rideHeightM()};
     s.velocity = {20.0, 0.0, 0.0};
@@ -1196,9 +1196,9 @@ TEST_CASE("véhicule : le son reçoit l'état de chaque roue, sur le vibreur com
         CHECK(car.substepCount() <= 17);
         for (int k = 0; k < car.substepCount(); ++k) {
             const WheelSoundState& w = car.substepWheel(k, kFrontLeft);
-            if (w.surface == static_cast<unsigned char>(Surface::Kerb)) {
+            if (w.ground == Ground::Kerb) {
                 ++kerbSubsteps;
-                reliefMin = std::min(reliefMin, static_cast<double>(w.reliefM));
+                reliefMin = std::min(reliefMin, static_cast<double>(reliefHeightM(reliefOf(w.ground), w.reliefM)));
                 travelMin = std::min(travelMin, static_cast<double>(w.travelM));
                 travelMax = std::max(travelMax, static_cast<double>(w.travelM));
             }
@@ -1211,14 +1211,15 @@ TEST_CASE("véhicule : le son reçoit l'état de chaque roue, sur le vibreur com
     CHECK(reliefMin < -0.010);
     CHECK(travelSpan > 0.003);
     CHECK(d.hasChassis);
-    CHECK(d.wheels[kFrontLeft].loadN > 0.0f);
+    CHECK(d.chassis.wheels[kFrontLeft].loadN > 0.0f);
     // Bloquée au freinage, la roue glisse de toute la vitesse du contact.
     ctl.brake = 1.0;
     VehicleAids aids = noAids(false);
     car.setAids(aids);
     for (int i = 0; i < 60; ++i) car.stepAlone(1.0 / 60.0, ctl, ground);
     const WheelState& locked = car.output().wheels[kFrontLeft];
-    MESSAGE("roue bloquée : glissement de " << -locked.slipSpeedX << " m/s pour un contact à " << car.soundDrive().wheels[kFrontLeft].speedMs << " m/s");
+    MESSAGE("roue bloquée : glissement de " << -locked.slipSpeedX << " m/s, la voiture à " << car.soundDrive().chassis.speedMs << " m/s");
     CHECK(locked.omega == 0.0);
-    CHECK(car.soundDrive().wheels[kFrontLeft].slipSpeedX < -1.0f);
+    CHECK(car.soundDrive().chassis.wheels[kFrontLeft].slipLongMs < -1.0f);
+    CHECK(car.soundDrive().chassis.wheels[kFrontLeft].rollMs == 0.0f);
 }

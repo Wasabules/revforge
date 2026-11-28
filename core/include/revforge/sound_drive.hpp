@@ -3,6 +3,7 @@
 #include <type_traits>
 
 #include "revforge/cam.hpp"
+#include "revforge/chassis_drive.hpp"
 #include "revforge/cold_start.hpp"
 #include "revforge/combustion.hpp"
 #include "revforge/ecu.hpp"
@@ -13,37 +14,15 @@
 namespace revforge {
 
 /**
- * Une roue, pour les sons du châssis (crissement, vibreur, gravier, talonnement : docs/vehicule.md, § 8) : ce que la brique véhicule
- * (vehicle.hpp) rend de chaque roue à son dernier sous-pas de 1 ms. Elle les rend aussi à chaque sous-pas (`Vehicle::substepWheel`).
- * Tout à zéro sans elle.
- */
-struct WheelSound {
-    /** Vitesse de glissement dans l'aire de contact (m/s) : en long r·Ω − v_x, en travers −v_y (repère de la roue). */
-    float slipSpeedX = 0.0f;
-    float slipSpeedY = 0.0f;
-    /** Charge du pneu (N), et vitesse du contact sur le sol (m/s). */
-    float loadN = 0.0f;
-    float speedMs = 0.0f;
-    /** La position de la roue sur le relief de son revêtement (m, le chemin roulé), et la hauteur du relief sous elle (m, négative en creux). */
-    float reliefPositionM = 0.0f;
-    float reliefM = 0.0f;
-    /** Débattement depuis l'équilibre (m, positif en compression), et force des butées (N, positive en compression). */
-    float travelM = 0.0f;
-    float bumpStopN = 0.0f;
-    /** Le revêtement (`Surface`, vehicle.hpp), et le pneu touche le sol. */
-    unsigned char surface = 0;
-    bool contact = false;
-};
-
-/**
  * Tout ce que le modèle de conduite donne au son à un instant, en une seule valeur : `DrivingModel::soundDrive` la remplit,
  * `EngineSound::apply` la pose, dans l'ordre des appels qu'elle remplace (`setDrive`, `setTurbo`, `setTurboB`,
  * `setSupercharger`, `setEcu`, `setCharge`, `setStarter`, `setStart`, `setRoad`, `setGearbox`, `setKnock`, `setCam`,
- * `setTargetRpm`). Copiable octet par octet, sans allocation : elle passe du fil de la physique au fil du son par une
- * `Mailbox` (mailbox.hpp), ou d'un module WebAssembly à l'autre.
+ * `setChassis`, `setTargetRpm`). Copiable octet par octet, sans allocation : elle passe du fil de la physique au fil du son par
+ * une `Mailbox` (mailbox.hpp), ou d'un module WebAssembly à l'autre.
  *
  * Les drapeaux `has…` disent ce que l'appelant sait : faux, l'appel correspondant n'a pas lieu, et le son déduit ce qui
- * manque du régime (voir `EngineSound`). Le modèle de conduite les met tous à vrai.
+ * manque du régime (voir `EngineSound`). Le modèle de conduite les met tous à vrai, sauf `hasChassis` : seul un modèle de
+ * véhicule à quatre roues sait ce que fait chacune.
  */
 struct SoundDrive {
     /** Le régime (tr/min) : `setTargetRpm`. */
@@ -88,9 +67,9 @@ struct SoundDrive {
     KnockDrive knock;
     CamDrive cam;
 
-    /** Les quatre roues de la brique véhicule (avant gauche, avant droite, arrière gauche, arrière droite) ; faux sans elle. */
+    /** `setChassis` (chassis_drive.hpp), après tout le reste : les roues d'un modèle de véhicule. Faux : rien ne tourne. */
     bool hasChassis = false;
-    WheelSound wheels[4];
+    ChassisDrive chassis;
 };
 
 static_assert(std::is_trivially_copyable_v<SoundDrive>, "SoundDrive passe d'un fil à l'autre par copie d'octets");

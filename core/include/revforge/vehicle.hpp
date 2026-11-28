@@ -3,6 +3,7 @@
 #include <array>
 
 #include "revforge/chassis.hpp"
+#include "revforge/chassis_drive.hpp"
 #include "revforge/driveline.hpp"
 #include "revforge/driving_model.hpp"
 #include "revforge/sound_drive.hpp"
@@ -24,23 +25,18 @@ namespace revforge {
  * Mètres, secondes, newtons, radians. Les roues : avant gauche, avant droite, arrière gauche, arrière droite (driveline.hpp).
  */
 
-/** Les revêtements (docs/vehicule.md, § 2, « Les revêtements »). Le mouillé, la neige et la glace sont hors champ. */
-enum class Surface { Asphalt, Kerb, Grass, Gravel, GravelTrap };
-
-/** Ce que porte un revêtement : son adhérence, sa résistance au roulement, et son relief fin, que la roue suit à chaque milliseconde. */
+/**
+ * Ce que porte un sol pour le pneu (docs/vehicule.md, § 2, « Les revêtements ») : son adhérence et sa résistance au roulement. Le sol
+ * lui-même, `Ground`, et son relief fin (`reliefOf`, `reliefHeightM`) sont ceux de chassis_drive.hpp : une seule définition, pour la
+ * physique qui fait bouger la roue et pour le son. Le mouillé, la neige et la glace sont hors champ.
+ */
 struct SurfaceSpec {
     /** λ_μ du revêtement, rapporté au bitume sec (il multiplie s_M, F_M, s_S et F_S du pneu). */
     double grip = 1.0;
     /** Résistance au roulement f_R ; 0 : celle du pneu. */
     double rolling = 0.0;
-    /** Le relief : des creux de cette profondeur (m), répétés à ce pas (m), sur cette part du pas ; 0 : lisse. */
-    double reliefPitchM = 0.0;
-    double reliefDepthM = 0.0;
-    double reliefShare = 0.5;
 };
-const SurfaceSpec& surfaceSpec(Surface surface);
-/** La hauteur du relief (m, négative dans un creux) à cette position de la roue sur lui (m). */
-double surfaceRelief(const SurfaceSpec& spec, double positionM);
+const SurfaceSpec& surfaceSpec(Ground ground);
 
 /** L'état d'un solide, au centre de gravité de la caisse suspendue : position, orientation, vitesses (repère du monde). */
 struct RigidState {
@@ -60,7 +56,7 @@ struct GroundContact {
     Vec3 normal{0.0, 0.0, 1.0};
     /** Vitesse du sol au contact (m/s) : une plateforme mobile ; zéro d'ordinaire. */
     Vec3 velocity;
-    Surface surface = Surface::Asphalt;
+    Ground surface = Ground::Asphalt;
     /** Un facteur d'adhérence que l'hôte ajoute au revêtement (1 : rien). */
     double grip = 1.0;
 };
@@ -127,7 +123,7 @@ struct WheelState {
     double alignNm = 0.0;
     double gripUsed = 0.0;
     bool contact = false;
-    Surface surface = Surface::Asphalt;
+    Ground surface = Ground::Asphalt;
     /** La position de la roue sur le relief de son revêtement (m, le chemin roulé), et la hauteur du relief sous elle (m). */
     double reliefPositionM = 0.0;
     double reliefM = 0.0;
@@ -142,8 +138,8 @@ struct WheelState {
     bool absActive = false;
 };
 
-/** Ce que le son reçoit d'une roue à chaque sous-pas (sound_drive.hpp) : de quoi synthétiser crissement, vibreur, gravier et talonnement. */
-using WheelSoundState = WheelSound;
+/** Ce que le son reçoit d'une roue (chassis_drive.hpp), à chaque sous-pas : glissements, charge, roulement, sol et relief, butée, débattement, et le coin. */
+using WheelSoundState = ChassisWheel;
 
 /** Ce que Revforge rend à chaque pas de l'hôte. */
 struct VehicleOutput {
@@ -168,9 +164,9 @@ struct VehicleOutput {
  * Le sol, pour le châssis de référence et les hôtes de test : un rayon depuis `origin`, le long de `direction` (unitaire), jusqu'à
  * `reach`. C'est ce que ferait le moteur physique d'un jeu.
  */
-class Ground {
+class Terrain {
 public:
-    virtual ~Ground() = default;
+    virtual ~Terrain() = default;
     virtual GroundContact probe(const Vec3& origin, const Vec3& direction, double reach) const = 0;
 };
 
@@ -220,7 +216,7 @@ public:
      * Le châssis de référence (docs/vehicule.md, § 9) : la copie livrée à elle-même. Elle n'est recalée sur rien, et son sol est
      * sondé à chaque sous-pas. Les essais de validation et la ligne de commande la font rouler.
      */
-    void stepAlone(double dt, const VehicleControls& controls, const Ground& ground, const Vec3& gravity = {0.0, 0.0, -9.81});
+    void stepAlone(double dt, const VehicleControls& controls, const Terrain& ground, const Vec3& gravity = {0.0, 0.0, -9.81});
     /** La copie de la caisse, maintenant. */
     const RigidState& state() const { return body_; }
     /** L'accélération de la caisse au dernier sous-pas (m/s², repère du monde, gravité comprise). */
@@ -229,7 +225,10 @@ public:
     /** Les sous-pas du dernier pas, pour le son : leur nombre, et l'état de chaque roue à chacun. */
     int substepCount() const { return substeps_; }
     const WheelSoundState& substepWheel(int substep, int wheel) const { return trace_[static_cast<std::size_t>(substep)][static_cast<std::size_t>(wheel)]; }
-    /** Ce que le son doit savoir : celui du modèle, la route lue sur les quatre roues (vitesse, plus fort glissement combiné). */
+    /**
+     * Ce que le son doit savoir : celui du modèle, la route lue sur les quatre roues (vitesse, plus fort glissement combiné), et les
+     * sons du châssis (`hasChassis`, `chassis`) remplis par les roues du dernier sous-pas.
+     */
     SoundDrive soundDrive() const;
 
 private:
@@ -254,13 +253,13 @@ private:
         Vec3 point;
         Vec3 normal{0.0, 0.0, 1.0};
         Vec3 velocity;
-        Surface surface = Surface::Asphalt;
+        Ground surface = Ground::Asphalt;
         double grip = 1.0;
     };
 
     void configure();
     void begin(double dt);
-    void substep(const VehicleControls& controls, const Vec3& gravity, const Ground* ground);
+    void substep(const VehicleControls& controls, const Vec3& gravity, const Terrain* ground);
     void finish(double dt);
     void steerAngles(double steeringWheel, std::array<double, kWheels>& steer) const;
     void updateBrakes(const VehicleControls& controls, const std::array<double, kWheels>& sx, const std::array<double, kWheels>& vx);
@@ -298,6 +297,8 @@ private:
     int substeps_ = 0;
     std::array<std::array<WheelSoundState, kWheels>, kMaxSubsteps> trace_{};
     double lastSpeedAlong_ = 0.0;
+    // Du repère de la caisse au repère acoustique de la voiture (carAcousticsOf), en long (m).
+    double acousticX_ = 0.0;
 };
 
 }  // namespace revforge
