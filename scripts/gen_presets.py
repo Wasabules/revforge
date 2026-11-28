@@ -38,6 +38,8 @@ CYCLE = {"four_stroke": "FourStroke", "two_stroke": "TwoStroke"}
 OIL_GRADE = {"5w30": "Sae5W30", "0w20": "Sae0W20", "10w40": "Sae10W40", "15w40": "Sae15W40", "20w50": "Sae20W50", "sae30": "Sae30"}
 BODY = {"city": "City", "compact": "Compact", "coupe": "Coupe", "supercar": "Supercar", "van": "Van", "retro": "Retro"}
 DRIVE = {"front": "Front", "rear": "Rear", "all": "All"}
+# Les différentiels, que lisent seulement les roues d'un hôte : mêmes noms que --front-diff, --rear-diff et --center-diff de la CLI.
+DIFFERENTIAL = {"open": "Open", "locked": "Locked", "clutch": "ClutchPack", "torsen": "Torsen", "viscous": "Viscous"}
 GEARBOX = {"synchro": "Synchro", "dog": "Dog", "sequential": "Sequential", "dual_clutch": "DualClutch", "converter": "Converter", "reducer": "Reducer"}
 TEETH = {"helical": "Helical", "spur": "Spur"}
 FAMILY = {"matched": "Matched", "short": "Short", "close": "Close", "long": "Long", "custom": "Custom"}
@@ -90,10 +92,13 @@ def main(source, target):
             f"FuelSystem::{FUEL_SYSTEM[p.get('fuelSystem', 'injection')]}, {tuning(p)}}}"
         )
         electric = "true" if p.get("electric") else "false"
-        # Pas de valeur par défaut pour la voiture : chaque préréglage la donne en entier.
+        # Pas de valeur par défaut pour la voiture : chaque préréglage la donne en entier. Ses différentiels, eux, sont optionnels :
+        # absents, libres, et un central à 50:50, comme CarConfig.
         car = (
             f"{{Body::{BODY[p['body']]}, {p['massKg']}, {p['rimInch']}, Drive::{DRIVE[p['drive']]}, "
-            f"EnginePlacement::{PLACEMENT[p['placement']]}, Insulation::{INSULATION[p['insulation']]}}}"
+            f"EnginePlacement::{PLACEMENT[p['placement']]}, Insulation::{INSULATION[p['insulation']]}, false, "
+            f"Differential::{DIFFERENTIAL[p.get('frontDiff', 'open')]}, Differential::{DIFFERENTIAL[p.get('rearDiff', 'open')]}, "
+            f"Differential::{DIFFERENTIAL[p.get('centerDiff', 'open')]}, {real(p.get('centerSplit', 0.5))}}}"
         )
         # La boîte : tout est optionnel, un champ absent laisse le choix au constructeur (zéro).
         ratios = ", ".join(f"{float(r)}f" for r in str(p.get("boxRatios", "")).split(",") if r)
