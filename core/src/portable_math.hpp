@@ -63,4 +63,23 @@ inline double atan(double x) {
     return negative ? -r : r;
 }
 
+/** Arc tangente de y/x dans son quadrant, de −π à π : celle d'au-dessus, ramenée au quadrant. atan2(0, 0) vaut 0. */
+inline double atan2(double y, double x) {
+    if (x > 0.0) return atan(y / x);
+    if (x < 0.0) return y >= 0.0 ? atan(y / x) + kPi : atan(y / x) - kPi;
+    if (y > 0.0) return kPi / 2.0;
+    if (y < 0.0) return -kPi / 2.0;
+    return 0.0;
+}
+
+/** Arc sinus, par l'arc tangente : x hors de [−1, 1] est ramené à ses bornes. */
+inline double asin(double x) {
+    if (x >= 1.0) return kPi / 2.0;
+    if (x <= -1.0) return -kPi / 2.0;
+    return atan2(x, std::sqrt(1.0 - x * x));
+}
+
+/** Tangente, par le sinus et le cosinus d'ici. */
+inline double tan(double x) { return sin(x) / cos(x); }
+
 }  // namespace revforge::portable

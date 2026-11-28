@@ -49,6 +49,30 @@ TEST_CASE("pneu : l'arc tangente portable suit celle de la bibliothèque") {
     CHECK(worst < 1e-14);
 }
 
+TEST_CASE("pneu : l'arc tangente à deux arguments, l'arc sinus et la tangente portables suivent la bibliothèque") {
+    double worst = 0.0;
+    for (int i = -60; i <= 60; ++i) {
+        for (int j = -60; j <= 60; ++j) {
+            const double y = i * 0.173 * (1.0 + 0.3 * (j % 3));
+            const double x = j * 0.211 * (1.0 + 0.2 * (i % 4));
+            worst = std::max(worst, std::fabs(portable::atan2(y, x) - std::atan2(y, x)));
+        }
+    }
+    CHECK(worst < 1e-14);
+    CHECK(portable::atan2(0.0, 0.0) == 0.0);
+    CHECK(portable::atan2(1.0, 0.0) == doctest::Approx(portable::kPi / 2.0));
+    CHECK(portable::atan2(-1.0, 0.0) == doctest::Approx(-portable::kPi / 2.0));
+    double worstAsin = 0.0, worstTan = 0.0;
+    for (int i = -999; i <= 999; ++i) {
+        const double x = i / 1000.0;
+        worstAsin = std::max(worstAsin, std::fabs(portable::asin(x) - std::asin(x)));
+        const double a = x * 1.5;
+        worstTan = std::max(worstTan, std::fabs(portable::tan(a) - std::tan(a)) / (1.0 + std::fabs(std::tan(a))));
+    }
+    CHECK(worstAsin < 1e-13);
+    CHECK(worstTan < 1e-12);
+}
+
 TEST_CASE("pneu : la force culmine vers 11 % de glissement, puis retombe") {
     const double peak = tyrePeakSlip();
     // Le sommet entre 8 et 12 % de glissement, et c'est bien un sommet.
