@@ -307,6 +307,14 @@ CarAcoustics carAcousticsOf(const CarConfig& car, const EngineProfile& profile) 
     place(Source::Underfloor, {underX, 0.0f, 0.12f}, 0.35f);
     // Les pneus et le vent : répartis sur toute la voiture.
     place(Source::Road, {0.0f, 0.0f, 0.12f}, static_cast<float>(body.wheelbaseM) / 2.0f);
+    // Chaque roue, pour les sons du châssis : au bas du pneu, sur la voie (la largeur moins 0,25 m, docs/vehicule.md, § 3).
+    // Un pneu n'est pas un point : on ne s'approche pas plus près de lui que son rayon, à peu près. Un hôte les déplace.
+    const float halfTrack = (body.widthM - 0.25f) / 2.0f;
+    for (int wheel = 0; wheel < kWheelSources; ++wheel) {
+        const float x = wheel < 2 ? frontAxle : rearAxle;
+        const float y = wheel % 2 == 0 ? halfTrack : -halfTrack;
+        place(wheelSource(wheel), {x, y, kWheelSourceHeightM}, kWheelSourceExtentM);
+    }
     return a;
 }
 

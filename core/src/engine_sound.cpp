@@ -6,6 +6,7 @@
 #include <limits>
 
 #include "acoustics.hpp"
+#include "chassis_sound.hpp"
 #include "dsp.hpp"
 #include "exhaust_line.hpp"
 #include "gearbox_sound.hpp"
@@ -338,6 +339,11 @@ struct EngineSound::State {
     bool superchargerDriven = false;
     SuperchargerDrive superchargerIn;
     GearboxSound gearbox;
+    // Les sons du châssis (chassis_sound.hpp), chacun à sa roue : rien ne tourne tant que `setChassis` n'a pas été appelé.
+    ChassisSound chassis;
+    bool chassisOn = false;
+    // Ce que les suspensions font entendre dans l'habitacle, déjà à la tête (Pa), pour cet échantillon.
+    float chassisCabin = 0.0f;
     // L'injection directe : le tic des injecteurs et de la pompe, à son propre générateur. Rien ne tourne sans elle.
     InjectorSound injectors;
     bool direct = false;
@@ -620,6 +626,7 @@ struct EngineSound::State {
           starter(static_cast<float>(sampleRate)),
           supercharger(static_cast<float>(sampleRate)),
           gearbox(static_cast<float>(sampleRate)),
+          chassis(static_cast<float>(sampleRate)),
           injectors(static_cast<float>(sampleRate)),
           controlDt(static_cast<float>(kControlSamples) / static_cast<float>(sampleRate)),
           line(static_cast<float>(sampleRate)),
@@ -1367,9 +1374,13 @@ struct EngineSound::State {
         crankHush = 1.0f - 0.85f * starterLevel;
         const float carSpeed = km::coerceIn(roadSpeed / kRoadSpeedRef, 0.0f, 3.0f);
         roadLevel += (carSpeed - roadLevel) * smoothing(0.1f);
-        squealLevel += (km::coerceIn((km::abs(roadSlip) - 2.5f) / 5.0f, 0.0f, 1.0f) - squealLevel) * smoothing(0.04f);
+        // Avec les sons du châssis, chaque roue crie pour elle-même : le crissement de la route, à une dimension, se tait.
+        const float squealSlip = chassisOn ? 0.0f : roadSlip;
+        squealLevel += (km::coerceIn((km::abs(squealSlip) - 2.5f) / 5.0f, 0.0f, 1.0f) - squealLevel) * smoothing(0.04f);
         const float at70 = roadLevel * kRoadSpeedRef / 19.44f;
         tyreLevel = kTyrePa * km::pow(at70, 1.7f);
+        // Et le roulement suit le sol sous les roues : l'herbe l'étouffe (supposé). Exactement 1 sur l'enrobé.
+        if (chassisOn) tyreLevel *= chassis.rollingShare();
         windLevel = kWindPa * at70 * at70 * at70;
         hashLevel = (0.8f + 0.2f * km::sqrt(rpmFrac)) * (0.6f + 0.4f * load) * (a.diesel ? 3.0f : 2.0f);
         if (sohc) hashLevel *= kSohcHash;
@@ -2195,6 +2206,14 @@ struct EngineSound::State {
             }
             stem(Source::Road) += road * eventGain;
         }
+        // Les sons du châssis : chacun à sa roue, et ce que la caisse fait entendre dans l'habitacle. Sur le bus d'événements,
+        // comme la route : ils se fondent avec elle quand le son change de moteur ou s'éteint.
+        if (chassisOn) {
+            std::array<float, kWheels> wheels{};
+            chassis.sample(wheels, chassisCabin);
+            for (int k = 0; k < kWheels; ++k) stem(wheelSource(k)) += wheels[static_cast<std::size_t>(k)] * eventGain;
+            chassisCabin *= eventGain;
+        }
     }
 
     float& stem(Source source) { return stems[static_cast<std::size_t>(source)]; }
@@ -2208,6 +2227,7 @@ struct EngineSound::State {
         --controlLeft;
         stems.fill(0.0f);
         structure = 0.0f;
+        chassisCabin = 0.0f;
         if (active.electric) electricSample();
         else combustionSample();
         surroundings();
@@ -2226,7 +2246,7 @@ struct EngineSound::State {
         field.process(stems, l, r);
         if (cabinActive) {
             float insideL = 0.0f, insideR = 0.0f;
-            cabin.process(stems, structure, insideL, insideR, stereo);
+            cabin.process(stems, structure, insideL, insideR, stereo, chassisCabin);
             l += insideL * cabinLevel;
             r += insideR * cabinLevel;
             cabinLevel += cabinStep;
@@ -2346,6 +2366,25 @@ void EngineSound::setRoad(float speedMs, float slipMs) {
     s_->roadSlip = slipMs;
 }
 
+void EngineSound::setChassis(const ChassisDrive& drive) {
+    s_->chassisOn = true;
+    s_->chassis.setDrive(drive);
+    // Chaque roue rayonne là où l'hôte la met. Le contact bouge de quelques millimètres à chaque pas, avec la suspension : la
+    // source ne suit qu'au-delà de 2 cm, sans refaire sa géométrie à chaque pas.
+    for (int k = 0; k < kWheels; ++k) {
+        const Point3& at = drive.wheels[static_cast<std::size_t>(k)].at;
+        const Point3 wanted{at.x, at.y, at.z + kWheelSourceHeightM};
+        const Point3& now = s_->field.placeOf(wheelSource(k));
+        const float dx = wanted.x - now.x, dy = wanted.y - now.y, dz = wanted.z - now.z;
+        if (dx * dx + dy * dy + dz * dz > 0.02f * 0.02f) s_->field.movePlace(wheelSource(k), wanted);
+    }
+}
+
+float EngineSound::chassisSquealHz(int wheel) const { return s_->chassis.squealHz(wheel); }
+float EngineSound::chassisSquealShare(int wheel) const { return s_->chassis.squealShare(wheel); }
+float EngineSound::chassisReliefHz(int wheel) const { return s_->chassis.reliefHz(wheel); }
+std::uint32_t EngineSound::chassisStones() const { return s_->chassis.stones(); }
+
 void EngineSound::setGearbox(const GearboxSpec& spec, const GearboxDrive& drive) {
     if (!s_->gearboxKnown || !(spec == s_->gearboxSpec)) {
         s_->gearboxSpec = spec;
@@ -2375,6 +2414,7 @@ void EngineSound::apply(const SoundDrive& d, const GearboxSpec* box) {
         setKnock(d.knock);
         setCam(d.cam);
     }
+    if (d.hasChassis) setChassis(d.chassis);
     setTargetRpm(d.rpm);
 }
 

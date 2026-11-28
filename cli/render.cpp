@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "revforge/architecture.hpp"
+#include "revforge/chassis_bench.hpp"
 #include "revforge/driving_model.hpp"
 #include "revforge/engine_sound.hpp"
 #include "revforge/line_host.hpp"
@@ -28,8 +29,11 @@ constexpr int kTick = 128;
 
 void usage() {
     std::puts(
-        "revforge-render --out file.wav|-|none [--preset ID | settings] [--scenario lap|blips|launch|launch_control|start|steady|passby|rattle|shifts|turbo|grind|reverse|clutchblips|idle|cruise|wltc|tipin|soak|host]\n"
+        "revforge-render --out file.wav|-|none [--preset ID | settings] [--scenario lap|blips|launch|launch_control|start|steady|passby|rattle|shifts|turbo|grind|reverse|clutchblips|idle|cruise|wltc|tipin|soak|host|chassis]\n"
         "  --scenario tipin  held at --rpm in third, then flat out: prints the torque of the first second\n"
+        "  --scenario chassis --bench turn|lockup|kerb|rumble|gravel_trap|gravel_road|grass|bottoming [--kmh N]\n"
+        "                    the sounds of the chassis on a test bench: wheel states every millisecond, the engine following\n"
+        "                    the bench's speed (it gets there first, silently)\n"
         "  --scenario launch_control  brake and throttle held for 3 s, then the brake released: prints the 0-100 km/h from the release\n"
         "  --scenario soak   a minute at a standstill, then three flat-out starts: prints the charge-air temperatures\n"
         "  --scenario host   the wheels of a host: a one-dimensional body steps at --host-hz (60), Revforge takes the four wheels;\n"
@@ -834,12 +838,54 @@ void hostDrive(EngineSound& sound, DrivingModel& model, Output& out, int rate, c
 
 }  // namespace
 
+/**
+ * Le banc des sons du châssis (chassis_bench.hpp) : les états de chaque roue à chaque milliseconde, donnés au son au fil des
+ * échantillons, et le moteur qui suit la vitesse du banc. Il y arrive d'abord sans rien rendre ; le roulement suit la vitesse
+ * du banc. Écrit ce que le son a compris : crissement, cadence du relief, cailloux.
+ */
+void chassisBench(EngineSound& sound, DrivingModel& model, Output& out, int rate, const Powertrain& powertrain, ChassisBenchKind kind, double kmh,
+                  SpeedFollower& driver) {
+    ChassisBench bench(kind, powertrain.profile().car, kmh, static_cast<double>(powertrain.car.massKg));
+    // Le moteur rejoint la vitesse du banc, sans son : une minute au plus, puis une seconde tenue.
+    const double startKmh = bench.startMs() * 3.6;
+    double settled = 0.0;
+    for (int i = 0; i < 60000 && settled < 1.0; ++i) {
+        driver.drive(model, 0.001, startKmh);
+        settled = std::fabs(model.speedKmh() - startKmh) < 1.0 ? settled + 0.001 : 0.0;
+    }
+    float squeal = 0.0f, relief = 0.0f;
+    std::size_t done = 0;
+    for (long ms = 0; done < out.frames(); ++ms) {
+        bench.step();
+        // Roues bloquées : pied au fond sur le frein. Sinon, le conducteur suit la vitesse du banc.
+        if (bench.brake() > 0.5) model.stepPedal(0.001, 0.0, 1.0);
+        else driver.drive(model, 0.001, bench.speedMs() * 3.6);
+        sound.apply(model.soundDrive(), &model.box());
+        // Le roulement et le vent suivent la voiture du banc ; les glissements sont ceux de ses roues.
+        sound.setRoad(static_cast<float>(bench.speedMs()), 0.0f);
+        sound.setChassis(bench.drive());
+        const std::size_t until = std::min(out.frames(), static_cast<std::size_t>((ms + 1) * rate / 1000));
+        if (until > done) {
+            out.render(sound, done, static_cast<int>(until - done));
+            done = until;
+        }
+        for (int k = 0; k < kWheels; ++k) {
+            squeal = std::max(squeal, sound.chassisSquealShare(k));
+            relief = std::max(relief, sound.chassisReliefHz(k));
+        }
+    }
+    std::printf("Chassis bench %s from %.0f km/h: squeal %.2f (front left %.0f Hz), relief up to %.1f Hz, %u stones thrown\n", chassisBenchName(kind), startKmh, squeal,
+                sound.chassisSquealHz(0), relief, static_cast<unsigned>(sound.chassisStones()));
+}
+
 int main(int argc, char** argv) {
     std::string out, scenario = "lap", presetId, at;
     bool stereo = false, showDb = false, walk = false, showFuel = false, showKnock = false, showValves = false;
     ShiftMode shiftMode = ShiftMode::Normal;
     DriveScenario driveScenario = DriveScenario::City;
     double kmh = 90.0;
+    bool kmhGiven = false;
+    ChassisBenchKind benchKind = ChassisBenchKind::Turn;
     double batteryPct = 100.0;
     double crankMaxS = 10.0;
     int attempts = 1;
@@ -952,7 +998,15 @@ int main(int argc, char** argv) {
         else if (arg == "--battery") batteryPct = std::atof(value.c_str());
         else if (arg == "--crank-max") crankMaxS = std::atof(value.c_str());
         else if (arg == "--attempts") attempts = std::max(std::atoi(value.c_str()), 1);
-        else if (arg == "--kmh") kmh = std::atof(value.c_str());
+        else if (arg == "--kmh") {
+            kmh = std::atof(value.c_str());
+            kmhGiven = true;
+        } else if (arg == "--bench") {
+            if (!chassisBenchOf(value.c_str(), benchKind)) {
+                std::fprintf(stderr, "Unknown bench: %s\n", value.c_str());
+                return 2;
+            }
+        }
         else if (arg == "--walk") walk = value != "0";
         else if (arg == "--placement") { car.placement = pick<EnginePlacement>(value, {{"front", EnginePlacement::Front}, {"mid", EnginePlacement::Mid}, {"rear", EnginePlacement::Rear}}); customCar = true; }
         else if (arg == "--insulation") { car.insulation = pick<Insulation>(value, {{"stripped", Insulation::Stripped}, {"light", Insulation::Light}, {"standard", Insulation::Standard}, {"comfort", Insulation::Comfort}, {"luxury", Insulation::Luxury}}); customCar = true; }
@@ -1134,6 +1188,7 @@ int main(int argc, char** argv) {
         else if (scenario == "tipin") seconds = 16;
         else if (scenario == "launch_control") seconds = 16;
         else if (scenario == "soak") seconds = 170;
+        else if (scenario == "chassis") seconds = static_cast<int>(ChassisBench(benchKind, CarAcoustics{}).duration());
         else if (scenario == "host") seconds = 20;
     }
     EngineSound sound(rate);
@@ -1188,6 +1243,8 @@ int main(int argc, char** argv) {
         wltc(sound, model, output, rate, driver);
     } else if (scenario == "tipin") {
         tipIn(sound, model, output, rate, rpm, wheelRadiusM(powertrain.car));
+    } else if (scenario == "chassis") {
+        chassisBench(sound, model, output, rate, powertrain, benchKind, kmhGiven ? kmh : 0.0, driver);
     } else if (scenario == "host") {
         hostDrive(sound, model, output, rate, powertrain, hostHz, hostBrakeS);
     } else if (scenario == "soak") {

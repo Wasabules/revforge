@@ -80,6 +80,27 @@ GearboxDrive mixGearbox(const GearboxDrive& a, const GearboxDrive& b, float t) {
     return out;
 }
 
+ChassisDrive mixChassis(const ChassisDrive& a, const ChassisDrive& b, float t) {
+    // Rien ne se cumule ici : les chocs d'un vibreur naissent de la position sur le relief, qui avance continûment, et ceux du
+    // gravier d'un tirage. Tout ce qui varie suit une droite ; le sol et les réglages du coin basculent.
+    ChassisDrive out = b;
+    out.speedMs = mix(a.speedMs, b.speedMs, t);
+    for (std::size_t k = 0; k < out.wheels.size(); ++k) {
+        const ChassisWheel& p = a.wheels[k];
+        const ChassisWheel& q = b.wheels[k];
+        ChassisWheel& w = out.wheels[k];
+        w.at = {mix(p.at.x, q.at.x, t), mix(p.at.y, q.at.y, t), mix(p.at.z, q.at.z, t)};
+        w.loadN = mix(p.loadN, q.loadN, t);
+        w.slipLongMs = mix(p.slipLongMs, q.slipLongMs, t);
+        w.slipLatMs = mix(p.slipLatMs, q.slipLatMs, t);
+        w.rollMs = mix(p.rollMs, q.rollMs, t);
+        w.reliefM = p.reliefM + (q.reliefM - p.reliefM) * static_cast<double>(t);
+        w.bumpStopN = mix(p.bumpStopN, q.bumpStopN, t);
+        w.travelM = mix(p.travelM, q.travelM, t);
+    }
+    return out;
+}
+
 }  // namespace
 
 SoundDrive blendSoundDrive(const SoundDrive& from, const SoundDrive& to, float share) {
@@ -104,6 +125,7 @@ SoundDrive blendSoundDrive(const SoundDrive& from, const SoundDrive& to, float s
     out.gearbox = mixGearbox(from.gearbox, to.gearbox, t);
     out.knock = mixKnock(from.knock, to.knock, t);
     out.cam.phaserDeg = mix(from.cam.phaserDeg, to.cam.phaserDeg, t);
+    if (from.hasChassis && to.hasChassis) out.chassis = mixChassis(from.chassis, to.chassis, t);
     return out;
 }
 

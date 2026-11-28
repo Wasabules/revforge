@@ -55,7 +55,7 @@ extern "C" {
  * `revforge_car_sound_setup`) change d'une façon qu'un programme compilé avant ne supporte pas. Une structure qui commence par
  * `size` grandit sans changer l'ABI : la bibliothèque n'écrit et ne lit que ce que l'appelant déclare.
  */
-#define REVFORGE_ABI_VERSION 1
+#define REVFORGE_ABI_VERSION 2
 
 /** `REVFORGE_VERSION` de la bibliothèque chargée : (majeur << 16) | (mineur << 8) | correctif. */
 REVFORGE_API uint32_t revforge_version(void);
@@ -155,7 +155,12 @@ REVFORGE_API const char* revforge_preset_description(int32_t index);
 #define REVFORGE_SOURCE_BAY 3        /* le bloc, la distribution, l'injection, le turbo, à travers le capot */
 #define REVFORGE_SOURCE_UNDERFLOOR 4 /* la ligne sous le plancher, la boîte */
 #define REVFORGE_SOURCE_ROAD 5       /* les pneus, le vent */
-#define REVFORGE_SOURCES 6
+/* Chaque roue : crissement, vibreur, gravier, herbe, talonnement. Muettes tant qu'aucun modèle de véhicule ne donne ses roues. */
+#define REVFORGE_SOURCE_WHEEL_FRONT_LEFT 6
+#define REVFORGE_SOURCE_WHEEL_FRONT_RIGHT 7
+#define REVFORGE_SOURCE_WHEEL_REAR_LEFT 8
+#define REVFORGE_SOURCE_WHEEL_REAR_RIGHT 9
+#define REVFORGE_SOURCES 10
 
 /* ── La voiture entière ────────────────────────────────────────────────────────────────────────────────────────────────── */
 
@@ -351,7 +356,7 @@ REVFORGE_API void revforge_sound_set_listener_pose(revforge_sound* sound, const 
 /** Fil audio : `frames` échantillons dans les tampons de l'appelant. `right` NULL : un seul canal. N'alloue rien. */
 REVFORGE_API void revforge_sound_render(revforge_sound* sound, float* left, float* right, int32_t frames);
 /**
- * Fil audio, pour un jeu qui spatialise lui-même (FMOD, Wwise, Unity…) : les six sources (`REVFORGE_SOURCE_*`), chacune en
+ * Fil audio, pour un jeu qui spatialise lui-même (FMOD, Wwise, Unity…) : les sources (`REVFORGE_SOURCE_*`), chacune en
  * pascals à 1 m d'elle, avant tout trajet jusqu'à l'oreille. `sources` : `REVFORGE_SOURCES` tampons de `frames` échantillons
  * (NULL saute une source). 1,0 vaut 1 Pa (94 dB SPL) ; voir docs/integration.md pour le gain conseillé et la place de chaque
  * source sur la voiture (`revforge_sound_source_position`).

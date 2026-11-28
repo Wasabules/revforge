@@ -134,6 +134,6 @@ test("les erreurs remontent avec leur code et leur place dans le JSON ; l'état 
   assert.ok(state.running);
   assert.ok(state.coolantC < 30, `eau ${state.coolantC} °C`);
   const sources = car.renderSources(BLOCK);
-  assert.equal(sources.length, 6);
+  assert.equal(sources.length, 10);
   assert.ok(sources[0].some((x) => x !== 0));
 });

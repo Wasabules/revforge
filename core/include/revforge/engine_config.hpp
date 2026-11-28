@@ -143,8 +143,21 @@ struct Point3 {
  * Les bruits placés sur la voiture. Pour en ajouter un : une valeur ici, sa place dans `carAcousticsOf`
  * (powertrain.cpp), son niveau dans le mélange d'EngineSound. Tout le reste en découle : distance,
  * sol, masquage, oreilles, habitacle, dB(A).
+ *
+ * Les quatre roues viennent après la route : les sons du châssis (crissement, vibreur, gravier, talonnement), chacun à sa
+ * roue, dans l'ordre de driveline.hpp. Elles restent muettes, et ne coûtent rien, tant que `EngineSound::setChassis` n'a pas
+ * été appelé. Le site lit les six premières par leur indice (`rf_source_*`) : on n'en insère pas avant elles.
  */
-enum class Source { ExhaustA, ExhaustB, Intake, Bay, Underfloor, Road, Count };
+enum class Source { ExhaustA, ExhaustB, Intake, Bay, Underfloor, Road, WheelFrontLeft, WheelFrontRight, WheelRearLeft, WheelRearRight, Count };
+/** La source de la roue `wheel` (0 à 3, ordre de driveline.hpp). */
+inline constexpr Source wheelSource(int wheel) { return static_cast<Source>(static_cast<int>(Source::WheelFrontLeft) + wheel); }
+inline constexpr int kWheelSources = 4;
+/** Une roue rayonne près du sol, du bas du pneu ; on ne l'approche pas plus près que son rayon, à peu près (supposé). */
+inline constexpr float kWheelSourceHeightM = 0.1f;
+inline constexpr float kWheelSourceExtentM = 0.25f;
+inline constexpr bool isWheelSource(Source source) {
+    return static_cast<int>(source) >= static_cast<int>(Source::WheelFrontLeft) && static_cast<int>(source) <= static_cast<int>(Source::WheelRearRight);
+}
 inline constexpr int kSources = static_cast<int>(Source::Count);
 
 struct SourcePlace {

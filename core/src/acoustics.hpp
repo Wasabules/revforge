@@ -151,6 +151,14 @@ public:
     const Point3& position() const { return head_; }
     const Point3& target() const { return target_; }
 
+    /**
+     * Déplace une source dans la voiture (une roue que l'hôte place) : sa géométrie se refait au prochain `control`, en rampe,
+     * sans clic. Sans allocation. Ne change rien si elle est déjà là.
+     */
+    void movePlace(Source source, const Point3& at);
+    /** Où est cette source en ce moment. */
+    const Point3& placeOf(Source source) const { return emitters_[static_cast<std::size_t>(source)].place.at; }
+
     /** À appeler tous les `controlSamples` échantillons. */
     void control(int controlSamples);
     /** Un échantillon : `in` en pascals à 1 m de chaque source. Sortie : pression aux oreilles, ou au centre de la tête en mono. */
@@ -199,6 +207,7 @@ private:
         std::array<Ear, 2> ears{};
         SourcePlace place{};
         bool enabled = true;
+        bool moved = false;
         float flowCos = 0.0f;  // cosinus de l'angle entre l'axe de sortie et la tête
         float mirrorCoherence = 1.0f;
     };
@@ -215,6 +224,7 @@ private:
     bool stereo_ = false;
     bool dirty_ = true;
     bool snap_ = true;
+    bool movedAny_ = false;
     CarAcoustics car_;
     std::array<Emitter, kSources> emitters_;
     Point3 head_{}, target_{};
@@ -261,8 +271,11 @@ public:
 
     /** Calcule les filtres de cette voiture : long, à faire pendant un silence. */
     void setCar(const CarAcoustics& car);
-    /** `structure` : force dans les supports moteur, en unités de pression à la tête. */
-    void process(const std::array<float, kSources>& in, float structure, float& left, float& right, bool stereo);
+    /**
+     * `structure` : force dans les supports moteur, en unités de pression à la tête. `chassis` : ce que les suspensions font
+     * entrer par la caisse (vibreur, bosse, talonnement), déjà en pascals à la tête (`ChassisSound`) : 0 sans sons du châssis.
+     */
+    void process(const std::array<float, kSources>& in, float structure, float& left, float& right, bool stereo, float chassis = 0.0f);
     void reset();
 
     static constexpr int kGroups = 3;

@@ -591,6 +591,24 @@ void SoundField::control(int controlSamples) {
         }
         outsideStep_ = 0.0f;
     }
+    // Une source déplacée (une roue que l'hôte place) : seule sa géométrie se refait si la tête n'a pas bougé ; sinon, c'est fait.
+    if (movedAny_) {
+        for (int i = 0; i < kSources; ++i) {
+            Emitter& emitter = emitters_[static_cast<std::size_t>(i)];
+            if (!emitter.moved) continue;
+            emitter.moved = false;
+            if (!moving) updateEmitter(emitter, i, controlSamples, false);
+        }
+        movedAny_ = false;
+    }
+}
+
+void SoundField::movePlace(Source source, const Point3& at) {
+    Emitter& emitter = emitters_[static_cast<std::size_t>(source)];
+    if (emitter.place.at == at) return;
+    emitter.place.at = at;
+    emitter.moved = true;
+    movedAny_ = true;
 }
 
 void SoundField::updateGeometry(int controlSamples, bool snap, bool cut) {
@@ -668,7 +686,7 @@ void SoundField::updateEmitter(Emitter& e, int index, int controlSamples, bool s
 
     // Le masquage par la caisse : 10·log10(1 + f/fc), soit 3 dB par octave au-delà de fc, avec fc = c/(40·excès).
     // Les pneus sont aux quatre coins, et le plancher rayonne par ses côtés : la caisse ne les cache pas.
-    const float excess = source == Source::Road || source == Source::Underfloor ? 0.0f : pathExcessM(from, head_, car_);
+    const float excess = source == Source::Road || source == Source::Underfloor || isWheelSource(source) ? 0.0f : pathExcessM(from, head_, car_);
     if (excess > 1e-3f) {
         const float fc = soundSpeed_ / (40.0f * excess);
         e.maskLow.set(fc * 1.2f, 0.32f, rate_);
@@ -1022,11 +1040,15 @@ void CabinPath::reset() {
     for (dsp::Convolver& filter : filters_) filter.reset();
 }
 
-void CabinPath::process(const std::array<float, kSources>& in, float structure, float& left, float& right, bool stereo) {
+void CabinPath::process(const std::array<float, kSources>& in, float structure, float& left, float& right, bool stereo, float chassis) {
     const auto at = [&in](Source source) { return in[static_cast<std::size_t>(source)]; };
     float sum = filters_[0].process(at(Source::ExhaustA) + at(Source::ExhaustB));
     sum += filters_[1].process(at(Source::Bay) + at(Source::Intake));
-    sum += filters_[2].process(at(Source::Road) + at(Source::Underfloor));
+    // Les roues entrent comme la route, par le plancher et les passages de roues. Muettes, elles n'ajoutent que des zéros.
+    const float wheels = (at(Source::WheelFrontLeft) + at(Source::WheelFrontRight)) + (at(Source::WheelRearLeft) + at(Source::WheelRearRight));
+    sum += filters_[2].process(at(Source::Road) + at(Source::Underfloor) + wheels);
+    // Ce que les suspensions font entrer par la caisse : déjà la pression à la tête, il ne traverse aucune paroi.
+    sum += chassis;
     // Les modes s'ajoutent à ce qui entre : c'est le bourdonnement quand un ordre moteur tombe dessus.
     float modal = 0.0f;
     for (std::size_t i = 0; i < modes_.size(); ++i) {

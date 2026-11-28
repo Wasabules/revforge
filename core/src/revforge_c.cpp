@@ -56,6 +56,10 @@ static_assert(sizeof(revforge_sound_input) == 48 && offsetof(revforge_sound_inpu
 static_assert(sizeof(revforge_listener_pose) == 44 && offsetof(revforge_listener_pose, forward) == 16 && offsetof(revforge_listener_pose, seconds) == 40);
 static_assert(sizeof(revforge_error) == 268 && offsetof(revforge_error, message) == 12);
 
+// Les pistes sèches : une par `Source`, dans le même ordre (engine_config.hpp).
+static_assert(REVFORGE_SOURCES == kSources && REVFORGE_SOURCE_ROAD == static_cast<int>(Source::Road) &&
+              REVFORGE_SOURCE_WHEEL_FRONT_LEFT == static_cast<int>(Source::WheelFrontLeft) && REVFORGE_SOURCE_WHEEL_REAR_RIGHT == static_cast<int>(Source::WheelRearRight));
+
 static_assert(std::is_trivially_copyable_v<SoundFrame>, "un état passe en octets");
 static_assert(std::is_trivially_copyable_v<SoundSetup>, "une configuration passe en octets");
 

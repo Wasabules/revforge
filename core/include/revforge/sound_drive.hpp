@@ -3,6 +3,7 @@
 #include <type_traits>
 
 #include "revforge/cam.hpp"
+#include "revforge/chassis_drive.hpp"
 #include "revforge/cold_start.hpp"
 #include "revforge/combustion.hpp"
 #include "revforge/ecu.hpp"
@@ -16,11 +17,12 @@ namespace revforge {
  * Tout ce que le modèle de conduite donne au son à un instant, en une seule valeur : `DrivingModel::soundDrive` la remplit,
  * `EngineSound::apply` la pose, dans l'ordre des appels qu'elle remplace (`setDrive`, `setTurbo`, `setTurboB`,
  * `setSupercharger`, `setEcu`, `setCharge`, `setStarter`, `setStart`, `setRoad`, `setGearbox`, `setKnock`, `setCam`,
- * `setTargetRpm`). Copiable octet par octet, sans allocation : elle passe du fil de la physique au fil du son par une
- * `Mailbox` (mailbox.hpp), ou d'un module WebAssembly à l'autre.
+ * `setChassis`, `setTargetRpm`). Copiable octet par octet, sans allocation : elle passe du fil de la physique au fil du son par
+ * une `Mailbox` (mailbox.hpp), ou d'un module WebAssembly à l'autre.
  *
  * Les drapeaux `has…` disent ce que l'appelant sait : faux, l'appel correspondant n'a pas lieu, et le son déduit ce qui
- * manque du régime (voir `EngineSound`). Le modèle de conduite les met tous à vrai.
+ * manque du régime (voir `EngineSound`). Le modèle de conduite les met tous à vrai, sauf `hasChassis` : seul un modèle de
+ * véhicule à quatre roues sait ce que fait chacune.
  */
 struct SoundDrive {
     /** Le régime (tr/min) : `setTargetRpm`. */
@@ -64,6 +66,10 @@ struct SoundDrive {
     GearboxDrive gearbox;
     KnockDrive knock;
     CamDrive cam;
+
+    /** `setChassis` (chassis_drive.hpp), après tout le reste : les roues d'un modèle de véhicule. Faux : rien ne tourne. */
+    bool hasChassis = false;
+    ChassisDrive chassis;
 };
 
 static_assert(std::is_trivially_copyable_v<SoundDrive>, "SoundDrive passe d'un fil à l'autre par copie d'octets");
