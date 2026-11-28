@@ -1,5 +1,6 @@
 #include "revforge/combustion.hpp"
 
+#include <algorithm>
 #include <cmath>
 
 #include "memo_access.hpp"

@@ -21,6 +21,10 @@ jobs:
       - uses: actions/checkout@v4
       - run: sudo apt-get install -y ninja-build
       - uses: mymindstorm/setup-emsdk@v14
+        # La version qui a servi à vérifier la parité au bit près avec le natif : une autre peut changer la bibliothèque mathématique
+        # du WebAssembly, ou ses inclusions (la plus récente n'inclut plus <algorithm> par <cmath>).
+        with:
+          version: 6.0.13
       - uses: actions/setup-node@v4
         with:
           node-version: 24
