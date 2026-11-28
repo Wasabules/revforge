@@ -141,8 +141,8 @@ TyreSubstep tyreSubstep(const TmeasySpec& spec, const TyreCarcass& carcass, cons
         return out;
     }
     const double w = in.rollingMs;
-    const double transport = std::fabs(w);
-    const double vStar = transport + spec.referenceSpeedMs;
+    const double vStar = std::fabs(w) + spec.referenceSpeedMs;
+    const double transport = spec.standstill ? std::fabs(w) : vStar;
     // Le carrossage : un glissement latéral de plus, proportionnel au roulement, qui donne C_γ·γ en régime établi (C_γ = 0,9·F_z
     // par radian, TNO). Il s'éteint à l'arrêt, comme le glissement de carrossage de Rill, porté par la rotation de la roue.
     const TmeasyPoints py = tmeasyPoints(spec, true, in.loadN, in.lambda);
@@ -153,6 +153,16 @@ TyreSubstep tyreSubstep(const TmeasySpec& spec, const TyreCarcass& carcass, cons
     out.steady = tmeasySteady(spec, in.loadN, out.sx, out.sy, in.lambda);
     const double fx = out.steady.perSlipX;
     const double fy = out.steady.perSlipY;
+    if (!spec.carcass) {
+        // Sans carcasse : la force du régime établi, sa pente sécante pour la roue, sans borne ni déformation.
+        out.forceX = out.steady.fx;
+        out.slopeX = fx / vStar;
+        out.limitX = 1e300;
+        out.forceY = out.steady.fy;
+        out.trailM = tmeasyTrailM(spec, in.loadN, out.sy, in.lambda);
+        out.alignNm = -out.trailM * out.forceY;
+        return out;
+    }
 
     // En long : ẋ(w) = A + B·w, F(w) = c·x + (c·h + d)·ẋ(w).
     const double cx = spec.carcassX, dx = spec.dampingX;
@@ -194,7 +204,7 @@ TyreSubstep tyreSubstep(const TmeasySpec& spec, const TyreCarcass& carcass, cons
 }
 
 void commitTyre(const TmeasySpec& spec, TyreCarcass& carcass, const TyreSubstep& step, double wNext, double appliedX, bool saturatedX, double dt) {
-    if (step.steady.peakX <= 0.0) {
+    if (step.steady.peakX <= 0.0 || !spec.carcass) {
         carcass = {};
         return;
     }

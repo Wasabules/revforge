@@ -61,6 +61,12 @@ private:
 class RigidHost {
 public:
     RigidHost(Vehicle& vehicle, const Ground& ground, double hz);
+    /**
+     * Euler semi-implicite (par défaut, comme un moteur de jeu) : la position avance de la vitesse de fin de pas, d'où un écart de
+     * (h/2)·Δv à la trajectoire exacte qui ne vient pas de Revforge. Vrai : de la vitesse moyenne du pas (position et orientation),
+     * pour mesurer ce que la brique, elle, doit au pas de l'hôte.
+     */
+    void setMidpoint(bool midpoint) { midpoint_ = midpoint; }
     /** Pose la caisse et la voiture (`Vehicle::place`). */
     void place(const RigidState& state);
     void step(const VehicleControls& controls);
@@ -73,6 +79,7 @@ private:
     const Ground& ground_;
     double dt_;
     double time_ = 0.0;
+    bool midpoint_ = false;
     RigidState state_;
 };
 

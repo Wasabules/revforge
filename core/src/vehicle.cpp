@@ -685,14 +685,16 @@ void Vehicle::substep(const VehicleControls& controls, const Vec3& gravity, cons
     steerTorque_ += rack / st.ratio * (1.0 - assist);
 
     // ── Intégration : Euler semi-implicite, les vitesses puis les positions ──
-    body_.velocity += rotate(q, a) * kStep;
-    omegaBody_ += alpha * kStep;
     for (int i = 0; i < kWheels; ++i) corners_[static_cast<std::size_t>(i)].zRate += zAccel[static_cast<std::size_t>(i)] * kStep;
-    body_.position += body_.velocity * kStep;
-    const Quat spinQ{0.0, omegaBody_.x, omegaBody_.y, omegaBody_.z};
-    const Quat dq = q * spinQ;
-    body_.orientation = normalized(Quat{q.w + 0.5 * kStep * dq.w, q.x + 0.5 * kStep * dq.x, q.y + 0.5 * kStep * dq.y, q.z + 0.5 * kStep * dq.z});
-    body_.angularVelocity = rotate(body_.orientation, omegaBody_);
+    if (copy_) {
+        body_.velocity += rotate(q, a) * kStep;
+        omegaBody_ += alpha * kStep;
+        body_.position += body_.velocity * kStep;
+        const Quat spinQ{0.0, omegaBody_.x, omegaBody_.y, omegaBody_.z};
+        const Quat dq = q * spinQ;
+        body_.orientation = normalized(Quat{q.w + 0.5 * kStep * dq.w, q.x + 0.5 * kStep * dq.x, q.y + 0.5 * kStep * dq.y, q.z + 0.5 * kStep * dq.z});
+        body_.angularVelocity = rotate(body_.orientation, omegaBody_);
+    }
     for (int i = 0; i < kWheels; ++i) {
         Corner& c = corners_[static_cast<std::size_t>(i)];
         c.z += c.zRate * kStep;

@@ -136,6 +136,7 @@ void RigidHost::step(const VehicleControls& controls) {
     const VehicleOutput& out = vehicle_.output();
     const double m = vehicle_.sprungMassKg();
     const Vec3 inertia = vehicle_.sprungInertia();
+    const Vec3 vBefore = state_.velocity;
     state_.velocity += (out.forceN * (1.0 / m) + in.gravity) * dt_;
     const Vec3 w = unrotate(q, state_.angularVelocity);
     const Vec3 tau = unrotate(q, out.torqueNm);
@@ -143,8 +144,9 @@ void RigidHost::step(const VehicleControls& controls) {
     const Vec3 gyro = cross(w, iw);
     const Vec3 alpha{(tau.x - gyro.x) / inertia.x, (tau.y - gyro.y) / inertia.y, (tau.z - gyro.z) / inertia.z};
     const Vec3 wNext = w + alpha * dt_;
-    state_.position += state_.velocity * dt_;
-    const Quat spin{0.0, wNext.x, wNext.y, wNext.z};
+    state_.position += (midpoint_ ? (vBefore + state_.velocity) * 0.5 : state_.velocity) * dt_;
+    const Vec3 wTurn = midpoint_ ? (w + wNext) * 0.5 : wNext;
+    const Quat spin{0.0, wTurn.x, wTurn.y, wTurn.z};
     const Quat dq = q * spin;
     state_.orientation = normalized(Quat{q.w + 0.5 * dt_ * dq.w, q.x + 0.5 * dt_ * dq.x, q.y + 0.5 * dt_ * dq.y, q.z + 0.5 * dt_ * dq.z});
     state_.angularVelocity = rotate(state_.orientation, wNext);

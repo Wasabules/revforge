@@ -786,7 +786,13 @@ void DrivingModel::autoGear(bool wantsToMove) {
     const double rpmNow = toRpm(omega_);
     const double downshiftRpm = downshiftFloor(shiftMap_, ShiftMode::Normal);
     if (gear_ == 0 && wantsToMove) {
-        beginShift(1);
+        // Les roues d'un hôte : une voiture qui roule déjà (la brique véhicule peut la poser en roulant) prend le rapport que sa
+        // vitesse tient. Partie de l'arrêt, c'est toujours la première, comme dans le modèle interne.
+        int first = 1;
+        if (wheels_) {
+            while (first < gearing_.gears && rpmInGear(first) > upshiftRpm() * 0.8) ++first;
+        }
+        beginShift(first);
     } else if (gear_ > 0 && !wantsToMove && speedKmh() < kNeutralBelowKmh) {
         // Le robot débraye pour laisser le moteur tourner, et sort le rapport : plus rien ne pousse les dents.
         gear_ = 0;

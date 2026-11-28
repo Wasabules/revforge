@@ -199,6 +199,11 @@ public:
     const DrivingModel& model() const { return model_; }
     void setAids(const VehicleAids& aids) { aids_ = aids; }
     const VehicleAids& aids() const { return aids_; }
+    /**
+     * Pour la contre-épreuve des essais du contrat : sans copie, la caisse reste figée à l'état de l'hôte pendant ses sous-pas, et
+     * ses forces de pneu sont celles d'une caisse qui ne bouge pas, comme si elles étaient calculées une fois par pas de l'hôte.
+     */
+    void setBodyCopy(bool enabled) { copy_ = enabled; }
 
     /** Une fois, au montage : la masse et le tenseur d'inertie (diagonal, repère de la caisse) que l'hôte donne à son solide. */
     double sprungMassKg() const { return spec_.sprungKg; }
@@ -275,6 +280,7 @@ private:
     ChassisSpec spec_;
     DrivingModel model_;
     VehicleAids aids_;
+    bool copy_ = true;
     RigidState body_;
     Vec3 omegaBody_;  // vitesse angulaire, repère de la caisse
     Vec3 accel_;

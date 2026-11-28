@@ -47,6 +47,16 @@ struct TmeasySpec {
     double dampingY = 250.0;
     /** v_N (m/s) : Rill, « v_N = 0,01 m/s was chosen here ». */
     double referenceSpeedMs = 0.01;
+    /**
+     * La variante d'arrêt de Rill : v_N retirée du terme de transport, le pneu à l'arrêt garde sa force. Faux : le modèle de base, où la
+     * carcasse se détend à l'arrêt et la voiture rampe en pente (pour la contre-épreuve des essais).
+     */
+    bool standstill = true;
+    /**
+     * La dynamique de la carcasse. Faux : la force du régime établi, au glissement de chaque sous-pas, sans déformation ni relaxation,
+     * comme un pneu « à glissement » de moteur de jeu (pour la contre-épreuve des essais).
+     */
+    bool carcass = true;
     /** Raideur de carrossage rapportée à la charge (par radian) : ≈ 0,9 (TNO, calculé ; 0,85 chez Bakker). */
     double camberPerLoad = 0.9;
     /** Résistance au roulement f_R = f0 + f1·(V/100) + f4·(V/100)⁴, V en km/h (Pauwelussen ; f0 retrouve 0,0095 à 80 km/h). */

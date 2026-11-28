@@ -144,7 +144,8 @@ TEST_CASE("TMeasy : à l'arrêt, la carcasse tient sa force (variante d'arrêt),
     // Une masse de 300 kg tenue par un pneu dont la roue est bloquée, poussée par 1 kN : le pneu doit la tenir sans qu'elle glisse.
     // Contre-épreuve : avec v_N dans le terme de transport (le modèle de base de Rill), la force se détend et la masse rampe.
     auto creep = [](bool standstill) {
-        const TmeasySpec spec;
+        TmeasySpec spec;
+        spec.standstill = standstill;
         const double mass = 300.0, push = 1000.0, dt = 0.001;
         TyreCarcass carcass;
         double v = 0.0, x = 0.0;
@@ -154,14 +155,7 @@ TEST_CASE("TMeasy : à l'arrêt, la carcasse tient sa force (variante d'arrêt),
             in.loadN = 3000.0;
             in.vx = v;
             in.rollingMs = 0.0;
-            TyreSubstep s = tyreSubstep(spec, carcass, in, dt);
-            if (!standstill) {
-                // Le transport garde v_N : la carcasse se détend comme dans le modèle de base.
-                const double vStar = spec.referenceSpeedMs;
-                const double f = s.steady.perSlipX;
-                s.rateX = (-f * v - vStar * spec.carcassX * carcass.x) / (vStar * spec.dampingX + f);
-                s.forceX = spec.carcassX * carcass.x + (spec.carcassX * dt + spec.dampingX) * s.rateX;
-            }
+            const TyreSubstep s = tyreSubstep(spec, carcass, in, dt);
             const double fx = s.forceX;
             commitTyre(spec, carcass, s, 0.0, fx, false, dt);
             v += (push + fx) / mass * dt;
