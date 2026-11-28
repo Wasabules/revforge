@@ -205,7 +205,8 @@ public:
 
     /**
      * Pose la voiture : sa caisse à cet état, les suspensions à l'équilibre statique, les roues roulant à sa vitesse, les pneus
-     * détendus. `heightM` : la hauteur du sol sous le centre de gravité (m) — la caisse est posée à sa hauteur d'équilibre au-dessus.
+     * détendus, la boîte au point mort (le robot engage le rapport que tient la vitesse). Sur sol plan, le centre de gravité
+     * suspendu se pose à `rideHeightM()` au-dessus du sol pour être à l'équilibre.
      */
     void place(const RigidState& body);
     /** La hauteur d'équilibre du centre de gravité suspendu au-dessus du sol (m). */

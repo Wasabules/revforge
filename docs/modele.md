@@ -2967,7 +2967,7 @@ Repères : le monde est celui de l'hôte, z vers le haut (il convertit ses axes)
 | Rotation des roues | 4 | implicite face à la pente du pneu, avec la transmission et les différentiels de l'étape 2 |
 | Déformation de la carcasse, en long et en travers | 8 | premier ordre de Rill |
 
-**Les coins suivent la caisse en travers.** Chaque masse non suspendue coulisse le long de l'axe de la caisse ; dans son plan, elle est menée par la caisse. Leur inertie entre donc dans celle de la caisse : un système 6 × 6 (la caisse et les coins, projetés sur son plan), symétrique défini positif, factorisé une fois (Cholesky) aux centres des roues à l'équilibre, et résolu à chaque sous-pas. La force rendue à l'hôte est celle que reçoit la caisse suspendue seule : la masse de son solide est bien la masse suspendue.
+**Les coins suivent la caisse en travers.** Chaque masse non suspendue coulisse le long de l'axe de la caisse ; dans le plan de la caisse (son x et son y), elle est menée par elle. Leur inertie entre donc dans celle de la caisse : un système 6 × 6 (la caisse et les coins, projetés sur son plan), symétrique défini positif, factorisé une fois (Cholesky) aux centres des roues à l'équilibre, et résolu à chaque sous-pas. La force rendue à l'hôte est celle que reçoit la caisse suspendue seule : la masse de son solide est bien la masse suspendue.
 
 **Où s'appliquent les forces (§ 1).** Le pneu agit au contact ; la force latérale de chaque roue, redirigée vers le centre de roulis de son essieu, ajoute à la caisse une force verticale −F_y·h_cr/y (et l'inverse au coin) : le report géométrique. De même pour la longitudinale et l'anti-plongée ou l'anti-cabrage (0 % par défaut, faute de source). La rotation de chaque roue renvoie à la caisse −I·ω̇ autour de son axe (la réaction du moteur et des freins, moins ce que le pneu prend) et son gyroscope, −I·ω·(Ω × axe).
 
@@ -3055,7 +3055,7 @@ L'essieu rigide du coupé des années 80 garde sa roue droite (Reimpell : 0) ; n
 | Répartition avant | 0,77 / 0,74 / 0,68 / 0,58 / 0,72 / 0,70 | l'étude, d'après R13-H (β ≥ ψ + 0,8·h/L) |
 | Frein à main | le couple de l'étude, à l'échelle de la masse | l'étude |
 | Montée de la pression | 0,17 s de zéro au maximum : plus de 550 bar/s à l'avant au freinage d'urgence, 60 à 100 bar pendant la régulation (TRL PPR 227, 2008, lu) ; le maximum, 104 bar, fait 1,3 fois la pression de blocage | calculé |
-| ABS | lâche au-delà de s_x = −0,16, maintient dès que la roue réaccélère, remonte en escalier sous −0,07, au-dessus de 1,5 m/s (seuils supposés) ; baisse à 1500 bar/s (brevet EP 1 874 602, pas une mesure), remontée à 250 bar/s (supposé) | BMW, Fundamentals of ABS (lu) |
+| ABS | lâche au-delà de s_x = −0,16, maintient dès que la roue réaccélère, remonte en escalier quand le glissement est revenu au-dessus de −0,07 (s_x > −0,07), au-dessus de 1,5 m/s (seuils supposés) ; baisse à 1500 bar/s (brevet EP 1 874 602, pas une mesure), remontée à 250 bar/s (supposé) | BMW, Fundamentals of ABS (lu) |
 | Antipatinage par les freins | freine la roue motrice qui patine au-delà de s_x = 0,2 (supposé), comme un différentiel qui se bloque | |
 | ESP | consigne v·δ/(L·(1 + v²/v_ch²)), v_ch tirée de 3 °/g, bornée par 0,85·μ·g/v ; survirage : la roue avant extérieure freinée, sous-virage : l'arrière intérieure ; au-delà de 5° de dérive, plus fort | Rajamani (de mémoire) ; brevet US 5 671 143 (lu) ; seuils et gain supposés |
 

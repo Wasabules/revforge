@@ -2894,6 +2894,228 @@ The tests' threshold is 1 %; the largest gap, 0.34 %, is the rear-wheel drive sp
 
 - Assumed: a free wheel's inertia for every rim, the brakes' authority (1.5), the handbrake, the centre's 50:50 split, the symmetric ramps and the preload of the plate differential, the axle viscous coupling equal to the centre one, the slope of the host's tyre reaction against contact speed.
 - No ABS, no brake-based slip control, no actively controlled locking (DCCD, ACD): their fixed settings only. The viscous "hump", wear and heating of the plates are missing.
-- The copy of the body is longitudinal only: lateral speed is reserved, nothing yaws or drifts. It becomes a six-degree-of-freedom body at step 3, with the combined-slip tyre and its deflection, which will also hold the car still on a slope.
+- The copy of the body is longitudinal only: lateral speed is reserved, and nothing drifts or yaws. Step 3's vehicle brick makes it a six-degree-of-freedom body, with the combined-slip tyre and its deflection, which holds the car still on a slope ("Vehicle dynamics").
 - An electric car in forward does not roll back: its motor stays at rest. The site and the WASM do not expose this path yet, nor the differentials.
 - Listening remains to be done: the squeal now follows the wheel that slips the most, and a wheel locked under braking (`--preset city_14 --scenario host --seconds 16 --host-brake 12`).
+
+## Vehicle dynamics
+
+Step 3 of Revforge in a game: the **vehicle brick**. The game's physics engine keeps the sprung body, a rigid body with its collisions; Revforge takes everything that turns and touches the road: engine, clutch, gearbox and differentials (those of "The wheels of a host"), and now the four wheels with their travel, their tyres, their suspension, their brakes and their steering. It follows the study `docs/vehicule.md`, which sets the contract (§ 1), the tyre (§ 2), the suspension (§ 3), the steering (§ 4), the brakes (§ 5), the air (§ 6), the validation (§ 7) and the reference chassis (§ 9); this section says what has been made of it, where it departs from it, and why. Code: `core/include/revforge/vehicle.hpp` (the brick), `tmeasy.hpp` (the tyre), `chassis.hpp` (the chassis per body style), `proving_ground.hpp` (grounds, test host, driver), `steering_assist.hpp` (the gamepad aids); tests: `tests/vehicule_test.cpp`, `tests/tmeasy_test.cpp`.
+
+**The internal path and that of step 2 do not move.** The Pacejka tyre (`tyre.hpp`) remains the one of the internal model and of a host's wheels (`WheelLink::Tyre` and `Torque`); TMeasy only serves in the brick. All existing fingerprints, `golden_host_*` included, are identical, and so is `check_wasm.mjs`.
+
+### The contract
+
+Once, at set-up: `Vehicle car(powertrain)` (or with an adjusted `ChassisSpec`, and a `Memo*`). The host sets its rigid body to `sprungMassKg()` and `sprungInertia()` (diagonal, body frame); it casts its rays from `attachment(i)` (body frame), along `suspensionAxis()`, over `rayLength()`. `place(state)` sets the car down, suspensions at equilibrium, wheels rolling at its speed: a car can appear already moving.
+
+Then, at each host step, **before** its own physics step: `car.step(VehicleInput)`, and it applies `car.output().forceN` and `torqueNm` within that same step.
+
+| Input (`VehicleInput`) | Unit | Note |
+|---|---|---|
+| `dt` | s | the host's step |
+| `body`: position, orientation (body → world quaternion), velocities | m, m/s, rad/s | at the sprung body's centre of gravity, world frame (z up) |
+| `gravity` | m/s² | the copy applies it; the host applies it alone to its body |
+| `ground[i]`: `hit`, `point`, `normal`, `velocity`, `surface`, `grip` | m, m/s | the ground plane under the wheel during the step, its velocity (platform), its surface, a grip factor from the host; `distanceM` is informative |
+| `controls`: steering wheel (rad), accelerator, brake, handbrake, ignition | | the lever and the gears through `model()` |
+| `wind` | m/s | optional |
+
+| Output (`VehicleOutput`) | Unit | Note |
+|---|---|---|
+| `forceN`, `torqueNm` | N, N·m | averaged over the step, about the sprung centre of gravity, world frame, gravity excluded: tyres, springs, dampers, bars, bump stops, air, reaction of the engine and the wheels |
+| `wheels[i]` | | the corner's force on the body and its point; wheel centre (body frame), rotation angle, steer angle, camber; κ, α, Rill's slips, slip velocities; load, tyre forces, self-aligning moment, share of grip; surface, relief, travel, bump stop; drive and brake torques, pressure, ABS |
+| `end` | | the copy at the end of the step: the host sees from it whether it has diverged |
+| `steeringTorqueNm` | N·m | what the road sends back to the steering wheel, assistance deducted |
+| `absActive`, `tractionActive`, `stabilityActive`, `yawTarget`, `sideslip` | | what the aids are doing |
+
+Frames: the world is the host's, z up (it converts its axes); the body frame is that of ISO 8855, x forwards, y to the left, z up. The wheels: front left, front right, rear left, rear right.
+
+**The fixed step.** Revforge advances in substeps of 1 ms, never of another length: at 60 Hz it makes 16 or 17 and keeps the remainder. As for a host's wheels, the last force is extended over that remainder and removed at the next step: the sum of the returned impulses is that of the substeps.
+
+**The copy of the body.** Reset to the host at the start of each step; its corners, its wheels and its tyres, however, belong to Revforge and keep their state. If a wall has hit the body, the copy is wrong for one step, then resets.
+
+### What is integrated every millisecond
+
+| Degrees of freedom | Number | Integration |
+|---|---|---|
+| Sprung body | 6 | semi-implicit Euler (velocities, then positions), orientation as a renormalised quaternion; angular velocity in the body frame, Euler's equation, explicit gyroscopic term (Baraff, SIGGRAPH 1997) |
+| Travel of each corner (the unsprung mass) | 4 | semi-implicit Euler, along the body's z axis |
+| Wheel rotation | 4 | implicit against the tyre's slope, with the driveline and differentials of step 2 |
+| Carcass deflection, longitudinal and lateral | 8 | Rill's first order |
+
+**The corners follow the body laterally.** Each unsprung mass slides along the body's axis; in the body's plane (its x and y), it is carried along by the body. Their inertia therefore enters the body's: a 6 × 6 system (the body and the corners, projected onto its plane), symmetric positive definite, factorised once (Cholesky) at the wheel centres at equilibrium, and solved at each substep. The force returned to the host is the one the sprung body alone receives: the mass of its rigid body is indeed the sprung mass.
+
+**Where the forces apply (§ 1).** The tyre acts at the contact; each wheel's lateral force, redirected towards its axle's roll centre, adds a vertical force −F_y·h_cr/y to the body (and the opposite to the corner): the geometric load transfer. Likewise for the longitudinal force and anti-dive or anti-squat (0 % by default, for lack of a source). Each wheel's rotation returns −I·ω̇ about its axis to the body (the reaction of the engine and the brakes, minus what the tyre takes) and its gyroscopic term, −I·ω·(Ω × axis).
+
+**The ground.** The plane the host found, held during its step; the wheel follows it by moving with the copy. The surface's fine relief (a kerb) is added to it every millisecond, at the wheel's position on it: the path the wheel has rolled over it, which the sound also receives.
+
+### The tyre: TMeasy
+
+Rill's tyre (`tmeasy.hpp`), in combined slip: a normalised generalised slip (Rill, eq. 3.128 to 3.133), a rational fraction up to the peak, then a cubic up to full sliding. The slips are Rill's, s_x = (r·Ω − v_x)/(r·|Ω| + v_N), s_y = −v_y/(r·|Ω| + v_N). The parameter set is the one the study recommends (§ 2, "The recommended set"): the shape of the TNO MF 6.1 205/60R15 example, calculated, and what TNO does not give, from Chrono and Rill.
+
+| Quantity | at F_N | at 2·F_N | Source |
+|---|---|---|---|
+| dF_x0/F_z; s_xM; F_xM/F_z; s_xS; F_xS/F_z | 21.7; 0.12; 1.04; 0.50; 0.74 | 23.5; 0.12; 0.96; 0.50; 0.71 | TNO, calculated; s_xS assumed |
+| dF_y0/F_z; s_yM; F_yM/F_z; s_yS; F_yS/F_yM | 13.3; 0.16; 0.88; 0.97; 0.83 | 7.6; 0.23; 0.81; 1.07; 0.85 | TNO, calculated; Chrono |
+| (n/L)₀; s_0y; s_Ey | 0.178; 0.16; 0.97 | 0.19; 0.20; 1.07 | Rill, Chrono |
+| Carcass c_x; d_x; c_y; d_y; v_N | 160 kN/m; 500 N·s/m; 180 kN/m; 250 N·s/m; 0.01 m/s | | Rill |
+
+The test finds them again: C_α from 32.9 to 60.6 kN/rad from 2 to 8 kN, within 3 %; μ_y 0.88 and 0.81, peak at 9.0° and 12.8°.
+
+- **Load**: the forces follow Rill's parabola through F_N and 2·F_N (eq. 3.109), the slips a straight line (eq. 3.110). Beyond 2·F_N, the per-newton value at 2·F_N (assumed: the parabola would come back down there until it vanished around 13 kN). F_N follows the tyre's load index: 4 kN × maximum load / 615 kg (Chrono's rule, scaled to TNO, assumed), the indices of the study's sizes being taken from memory (assumed): 185/65R15 88, 225/45R17 91, 235/40R18 95, 245/35R20 95, 305/30R21 104, 215/65R16C 109, 195/60R14 86.
+- **Camber**: one more lateral slip, carried by the wheel's rotation (it dies out at a standstill), which gives TNO's camber stiffness, 0.9·F_z per radian, in steady state. The peak does not change: the curve shifts.
+- **The self-aligning moment**: Rill's pneumatic trail, which vanishes before the F_y peak, over a contact length 2·√(r₀·Δz); with (n/L)₀ = 0.178, it gives 27 mm at 4 kN, TNO's 28 mm (calculated). The trail's slips follow λ (assumed).
+- **λ_μ** multiplies s_M, F_M, s_S and F_S (Rill, eq. 3.111), without touching the slope: touring 1, summer 1.12, sport 1.18, semi-slick 1.30 (`TyreGrade`, § 2), times the surface, times the host's factor.
+- **Rolling resistance**: Pauwelussen, f_R = 0.0082 + 0.0015·(V/100) + 0.0003·(V/100)⁴ (0.0095 at 80 km/h), or the surface's. It acts as a friction on the wheel, F_z·f_R·r, which the driveline treats as a brake: the stopped wheel stays held.
+
+**The carcass** (Rill's first order, § 4.2): a damped spring, c·x + d·ẋ, whose velocity ẋ makes its force equal the steady-state force at the slip it sees, (v*·d + f)·ẋ = f·(r·Ω − v) − |r·Ω|·c·x, f the global derivative F/s. **The standstill variant** removes v_N from the transport term: at a standstill, the carcass keeps its force, like a spring. It also bounds the force: by the ellipse of the peaks as long as the tyre grips; when it slides, each component by the steady-state one, otherwise a locked wheel, with no transport, would see its carcass wind up. The deflection advances by semi-implicit Euler: longitudinally, the force is exactly linear in the end-of-step rolling speed, which gives the wheel its slope without approximation; laterally, explicit against the body (ω·h ≈ 0.02, far from the limit).
+
+| Surface | λ | f_R | Relief | Source |
+|---|---|---|---|---|
+| Dry asphalt or concrete | 1 | the tyre's | | Wong, tables 1.1 and 1.2 |
+| Kerb | 1 | the tyre's | 13 mm dips, 178 mm every 305 mm, as a cosine | no published grip or profile: those of a milled road rumble strip (NCHRP 641, via NCHRP 1107, seen quoted), assumed |
+| Dry grass | 0.45 | 0.10 | | Cenek et al.; f_R at the bottom of a field's range (assumed) |
+| Road gravel | 0.7 | 0.03 | | Wong |
+| Gravel trap | 0.6 | 0.30 | | Ambrož et al. 2020; the sinkage when rolling (assumed) |
+
+### The seam with step 2
+
+The driveline receives from each wheel, every millisecond, the TMeasy tyre's force and its slope. `DrivingModel::substepWheels(controls, WheelSubstep)` makes one substep of the engine, the clutch, the gearbox and their logic, like `stepWheels`, but with, for each wheel: the speed of its contact, the torque its tyre opposes to it (F_x·r), its slope (r²·dF_x/dw, never negative), its bound (the standstill variant), and what its brakes and its rolling resistance can give. `Driveline` integrates the wheel implicitly against this slope, with the differentials, exactly as with the Pacejka tyre or the host's tyres; `reactionSaturated` says whether the reaction stayed at its bound (the tyre slides). The brick reads back the force actually received (`reactionUsedNm`) for the body: nothing is lost between the wheel and the body.
+
+`WheelLink::Tyre` and `Torque`, and their tests, are intact: the new path passes a null pointer everywhere else. Two things are added to the path of a host's wheels, with no effect on step 2: `setWheelOmegas` (a car set down while rolling), and the robot which, wheels attached and the car already moving, engages the gear its speed can hold instead of first; from a standstill it is still first, and the `golden_host_*` fingerprints do not move.
+
+### The suspension
+
+The study's choices per body style (§ 3 and summary), and the rest calculated for the car's mass, rim and engine position (`chassisSpecOf`): the test finds the stiffnesses, dampings, sprung masses, centres of gravity, inertias and turning-circle diameters of the study's table within 3 %.
+
+| | City | Compact | Coupe | Supercar | Van | Retro |
+|---|---|---|---|---|---|---|
+| Front / rear frequencies | 1.15 / 1.30 Hz | 1.25 / 1.40 | 1.45 / 1.60 | 1.70 / 1.85 | 1.10 / 1.30 | 1.10 / 1.25 |
+| ζ (bump 2/3, rebound 3/2; beyond 0.1 m/s, 1/3 and 3/4) | 0.25 | 0.27 | 0.32 | 0.40 | 0.25 | 0.22 |
+| Front roll share; target gradient | 0.65; 6.0 °/g | 0.63; 5.0 | 0.57; 3.5 | 0.48; 2.0 | 0.62; 7.0 | 0.58; 5.5 |
+| Roll centres | 80 / 150 mm | 80 / 120 | 60 / 100 | 50 / 80 | 100 / 200 | 100 / 150 |
+| Travel; bump stop engaged before the end | 90 / 100 mm; 25 | 95 / 105; 25 | 75 / 85; 20 | 60 / 70; 20 | 110 / 120; 30 | 90 / 100; 25 |
+| Unsprung masses; vertical tyre stiffness | 38 / 33 kg; 200 kN/m | 42 / 40; 230 | 45 / 45; 250 | 50 / 55; 280 / 300 | 60 / 65; 300 | 33 / 32; 190 |
+| Suspensions (assumed, by class) | MacPherson, twist beam | MacPherson, twist beam | MacPherson, multi-link | double wishbone, multi-link | MacPherson, twist beam | MacPherson, rigid axle |
+
+**The anti-roll bars depart from the study.** The study computes them as what the springs lack for the target gradient, with rigid tyres and without the moment of gravity on the centre of gravity that roll displaces; its bars of 13.3 and 1.6 kN·m/rad give the city car 7.7 °/g measured instead of 6. Yet the target gradient is that of measured cars, body relative to the ground: here, the total stiffness satisfies m_s·g·h'/(K − m_s·g·h') = gradient, each axle in series with its tyres (`rollGradientDegPerG`). The bars are stiffer (21 kN·m/rad at the front of the city car), and the city car rolls at 6.2 °/g measured.
+
+**The bump stops**: zero before engagement, then a stiffness that starts from the spring's and grows tenfold over the engagement length, k·10^(x/e), and goes on that way beyond it (assumed, after the shape of the DuPont patent). The same in rebound (assumed). The wheel hops at 12 Hz on its tyre and its spring (11 to 13 Hz published).
+
+### Steering and understeer
+
+Steering ratio, maximum steer angle of the inner wheel and Ackermann share per body style (the study's summary); the rack stops when the inner wheel reaches its maximum steer angle, and the test finds the study's turning-circle diameters (9.8 to 11.6 m).
+
+The study shows that the tyres and load transfer give only 0.1 to 0.7 °/g of understeer, when measured cars show about 3. What is missing is modelled by the **kinematics and compliances** of each suspension (`axleKinematics`), sourced by research done for this step:
+
+| Effect | Front (MacPherson) | Rear (twist beam) | Rear (multi-link) | Sources |
+|---|---|---|---|---|
+| Compliance under the moment about the kingpin (at the front, steering with the steering wheel held) | 0.4 °/100 N·m | 0.1 °/100 N·m, oversteering | 0.1 | Chen, thesis, Leeds 1997, Michelin K&C of the Hyundai X2: 0.33 to 0.49 (read); 0.40 to 1.6 at the front, 0 to 0.25 at the rear (seen quoted) |
+| Lateral-force steer | 0.05 °/kN, understeering | 0.03 °/kN | 0.105 °/kN | Kawata et al., Trans. JSME 2023, and Ogawa and Kawata 2026, four front-wheel-drive cars on the ABD rig: 0.02 to 0.09 (read); FSAE forum, 0.03 (seen quoted, weak); Huang and Tsai, Appl. Sci. 2019 (read) |
+| Roll steer | 0.05 °/° | 0.02 °/° (assumed) | 0.023 °/° | Milliken, MMM manual, 4 °/m (read); Chen, 3.4 to 9.7 °/m (read); Huang and Tsai (read) |
+| Camber kept in roll (1: the wheel follows the body) | 0.85 (0.80 double wishbone) | 0.55 | 0.80 | Reimpell, Stoll and Betzler (seen quoted); Chen, 0.93 (read) |
+| Lateral-force camber | 0.2 °/kN | 0.2 | 0.2 | Danielsson and González Cocaña, Chalmers 2015 (read) |
+| Mechanical trail at the ground | 18 mm | | | Jacobson, Vehicle Dynamics Compendium, Chalmers 2017: 15 to 20 mm (read) |
+
+The rigid axle of the 80s coupé keeps its wheel upright (Reimpell: 0); neither steer nor compliance is sourced for it (assumed zero). Nothing has been fudged in the tyre: with these compliances, the gradient measured at constant radius is 2.2 °/g (city car), 2.3 (compact), 2.8 (van), within the 3 ± 1 °/g tolerance. Vilela and Barbosa (2011, read) likewise attribute 1.95 to 2.24 °/g to compliances on two cars measured at 3.85 and 4.03 °/g.
+
+**The steering torque**: Σ (M_z − trail·F_y) of the front wheels, brought to the steering wheel through the steering ratio, minus the assistance, from 95 % at a standstill to 85 % beyond 60 km/h (assumed, after the Explorer). Without assistance, its on-centre gradient, 23 N·m/g at 100 km/h, matches the measured manual steering (20.7 N·m/g, Chen) and the 7 to 33 N·m/g of production cars (Balachandran and Gerdes 2015, read); with 85 %, it falls to 3.5 N·m/g: production assistance helps little on centre, which a law of speed alone does not do.
+
+**The gamepad and keyboard aids** (`SteeringAssist`, § 4) are driving aids, applied to the input before the brick, and switch off for a steering wheel: a 12 % dead zone and a 140 % gamma (AC Advanced Gamepad Assist), a limited steering rate, slower at high speed (assumed), steering bounded to what the front tyres hold (the μ·g turn plus their slip angle at the peak), released in countersteer.
+
+### Brakes and aids
+
+| | Value | Source |
+|---|---|---|
+| Total torque, at maximum pressure | 1.3·μ·m·g·r (μ = 1, 1.2 for the supercar); the 1.3 margin assumed | the study, § 5 |
+| Front share | 0.77 / 0.74 / 0.68 / 0.58 / 0.72 / 0.70 | the study, after R13-H (β ≥ ψ + 0.8·h/L) |
+| Handbrake | the study's torque, scaled to the mass | the study |
+| Pressure rise | 0.17 s from zero to the maximum: more than 550 bar/s at the front in emergency braking, 60 to 100 bar during regulation (TRL PPR 227, 2008, read); the maximum, 104 bar, is 1.3 times the lock-up pressure | calculated |
+| ABS | releases beyond s_x = −0.16, holds as soon as the wheel accelerates again, reapplies in steps once the slip is back above −0.07 (s_x > −0.07), above 1.5 m/s (thresholds assumed); pressure drop at 1500 bar/s (patent EP 1 874 602, not a measurement), rise at 250 bar/s (assumed) | BMW, Fundamentals of ABS (read) |
+| Brake-based slip control | brakes the driven wheel that spins beyond s_x = 0.2 (assumed), like a differential that locks | |
+| ESP | target v·δ/(L·(1 + v²/v_ch²)), v_ch drawn from 3 °/g, bounded by 0.85·μ·g/v; oversteer: the outer front wheel braked, understeer: the inner rear; beyond 5° of sideslip, harder | Rajamani (from memory); patent US 5,671,143 (read); thresholds and gain assumed |
+
+Each aid can be switched off (`VehicleAids`). The ABS runs at 2 to 10 cycles per second depending on the car (2 to 15 published), and reaches 94 % of an ideal stop for the city car (all tyres at their peak, 40.7 m).
+
+### Aerodynamics
+
+The drag C_x·S of the body style, at the day's air density, at the centre of pressure, halfway up the body (assumed), along the relative wind; the lift C_z·S of each axle (§ 6): +0.05 / +0.10 m² for the city car down to −0.15 / −0.25 for the supercar. It enters the tyres' load.
+
+### The reference chassis
+
+The copy left to itself (`stepAlone`, § 9): nothing resets it, and its ground is probed at each substep. There is only one code; what the tests validate is what runs in a game. The grounds: `FlatGround` (a plane, inclined, with strips of other surfaces) and `HeightGround` (a height map, bilinear, its normal drawn from the gradient). The test host, `RigidHost`, plays the part of a game: a rigid body integrated at its own rate by semi-implicit Euler, its rays, `Vehicle::step`, then the force and torque applied; `setMidpoint` advances its position by the step's mean velocity, to separate its integration error from the brick's. The driver, `PathDriver`, follows a path towards a look-ahead point (pure pursuit), with an integral term to hold a radius, or by the front axle (heading error and lateral error, the curvature as feed-forward) where the path grazes the cones; it controls its speed.
+
+### Validation
+
+The tests of § 7, on the reference chassis. The tolerances are the study's. A gap that remains is not corrected by fudging a parameter: the test then checks what the model does, the gap bounded, and it is written here.
+
+| # | Test | Target | Obtained | Gap | Status |
+|---|---|---|---|---|---|
+| 1 | Skidpad 45.72 m, city car | 0.82 ± 0.03 g | 0.757 | −8 % | out of tolerance |
+| 2 | same, compact | 0.84 ± 0.03 | 0.765 | −9 % | out |
+| 3 | same, compact on summer tyres | 0.95 ± 0.04 | 0.815 | −14 % | out |
+| 4 | same, coupé on sport tyres (sets λ) | 0.97 ± 0.05 | 0.920 | −5 % | met |
+| 5 | same, supercar on sport tyres | 1.04 ± 0.05 | 0.951 | −9 % | out |
+| 6 | same, supercar on semi-slicks | 1.11 ± 0.03 | 1.036 | −7 % | out |
+| 7 | same, van | 0.79 ± 0.03 | 0.715 | −9 % | out |
+| 8 | Skidpad 30.48 m, 80s coupé | 0.78 ± 0.04 | 0.788 | +1 % | met |
+| 9 | Understeer gradient at constant radius | 3.0 ± 1.0 °/g, K > 0 | 2.21 / 2.29 / 2.76 (city car, compact, van) | | met |
+| 10 | K by method | constant speed > constant radius > constant steer | 2.24; 2.29; 2.55 °/g | order not reproduced | all three within 0.5 °/g |
+| 11 | Slowly Increasing Steer, city car | A = 25.0 ± 1.5° | 22.6° | −10 % | out |
+| 12 | same, compact | 24 to 35° | 24.7° | | met |
+| 13 | same, van | 29.4 to 35.6° | 33.4° | | met |
+| 14 | Roll gradient | 5.5 ± 1.5 °/g | 6.2 / 5.2 / 5.8 (city car, compact, 80s coupé) | | met |
+| 15 | Zero sideslip, city car | 51 ± 10 km/h | 51.4 km/h | | met |
+| 16 | Step steer, yaw response time | 0.18 ± 0.05 s | 0.167 s | | met |
+| 17 | same, yaw peak; overshoot | 0.30 ± 0.08 s; 20 to 45 % | 0.41 s; 21 % | late peak | overshoot met |
+| 18 | same, a_y response and peak | 0.27 ± 0.05; 0.50 ± 0.1 s | 0.44; 0.83 s | slow | out |
+| 19 | Astra H, reproduced | 0.569 g/rad, 0.282 s⁻¹ ± 5 % | 0.593; 0.302 | +4 %; +7 % | a_y met, yaw out |
+| 20 | Sine with dwell, at 1.07 s | ≥ 1.83 m (2.8 to 3.8 observed) | 2.79 / 2.71 m | | met |
+| 21 | same, yaw with ESP | ≤ 35 % and ≤ 20 % | 0.8 % and 0.04 % | | met |
+| 22 | Braking 100-0, city car, summer, +200 kg | 34.5 ± 2 m | 40.3 m | +17 % | out |
+| 23 | same, compact | 34.5 ± 2 | 39.3 | +14 % | out |
+| 24 | same, coupé, sport | 33.5 ± 1.5 | 36.3 | +8 % | out |
+| 25 | same, supercar, sport, hot brakes | 31.0 ± 1.5 | 35.1 | +13 % | out |
+| 26 | same, semi-slicks | 29 ± 1 | 32.8 | +13 % | out |
+| 27 | same, van | 37.0 ± 2 | 41.2 | +11 % | out |
+| 28 | same, 80s, without ABS | 45 ± 4 | 53.1 | +18 % | out: wheels locked |
+| 29 | 18 m slalom, city car | 62 ± 3 km/h | 56.9 | −8 % | out |
+| 30 | same, compact | 64.5 ± 2.5 | 58.0 | −10 % | out |
+| 31 | same, supercar | 72 ± 1.5 | 60.9 | −15 % | out |
+| 32, 33 | ISO 3888-2 | 76 ± 5; 70 ± 4 km/h | | | not reproduced |
+
+**Why the grip-limited tests stay below the measurements.** The skidpads, the braking tests and the slaloms are all 5 to 18 % short, in the same direction. The grip level comes from the TNO tyre (μ_x 1.04, μ_y 0.88 at 4 kN, a touring tyre) and from the study's λ_μ; yet the study calibrated the sport and semi-slick level on a static calculation where each tyre is at its peak (0.87 g for the compact), which the simulated car does not reach: its inner front wheel, almost unloaded, spins with the open differential, and the four tyres do not reach their peak at the same slip angle. Under braking there are also the ABS (94 % of an ideal stop, which would already give 40.7 m for the city car on touring tyres) and the body diving, without anti-dive (0 %, for lack of a source): the rear lightens almost to the point of lifting at each cycle. The tests bound the gap (skidpad at most 15 % below the measurement, braking at most 20 % above, slalom at most 20 % below), and hold the order of the tyres. What will raise it is a recent measured tyre, a sourced anti-dive, and a test driver better than the path follower; not a fudged tyre.
+
+**The rest.** The city car's Slowly Increasing Steer (−10 %) follows its understeer, 2.2 °/g against about 3 for the cars cited. The step steer: the yaw responds in time, but the body's sideslip builds up slowly (the TNO rear tyre, with a low cornering stiffness compared with recent tyres, and a roll damped at ζ ≈ 0.2), hence a late lateral acceleration; it is not roll steer (with it removed, the delay remains). The Astra's yaw gain is 7 % too high: its steering ratio is not known (14.5 assumed). The order of Dixit's methods comes from the non-linearities of steering and tyres at low speed, which the model, almost linear from 0.1 to 0.4 g, does not have. Braking without ABS locks the wheels, whereas the 1985 testers braked at the threshold. The ISO 3888-2 avoidance is not reproduced: the course, rebuilt from an extract of the standard and, for the cones, from memory, would demand more than 2 g at 76 km/h, a sign that it is wrong; the test is kept, skipped.
+
+**The contract tests**, and their counter-tests:
+
+| Test | Obtained | Counter-test |
+|---|---|---|
+| 20 % slope, handbrake, from 5 to 65 s | 0.009 mm (reference chassis), 0.003 mm (host at 60 Hz); < 1 mm | without the standstill variant: 12.9 mm; without the carcass: 215 mm |
+| Same trajectory at 50 and 60 Hz, 10 s of open slalom (steering in 100 ms stages) | 0.27 cm; < 1 cm | without the copy of the body: 2.9 cm. A host using semi-implicit Euler adds its own error to it, (h/2)·Δv: 1.15 cm, which does not come from Revforge |
+| Start and stop at 50 Hz: changes of direction of the lateral velocity less than 100 ms apart, below 3 m/s | 0 | tyre forces once per step (no copy, no carcass): 463; without the copy alone: 13; without the carcass alone: 218 |
+| Native and WASM bit for bit | the code compiles to WASM; `check_wasm.mjs` holds the existing paths | the brick is not exposed yet: the `golden_vehicle_*` fingerprints will serve for the comparison |
+| Nothing moves without a car | all existing fingerprints identical | |
+
+Also: a host step allocates nothing and returns the same result every time; the wheel hops at about 12 Hz; a 6 cm bump at 40 km/h works the bump stop; the steering torque; brake-based slip control pulls a front-wheel drive with one wheel on the grass better (33 km/h in 5 s, against 26 without); the gamepad aids; the state of the wheels in the sound, on a kerb and with a locked wheel.
+
+### The sound of the wheels
+
+The chassis sounds are made elsewhere; the brick hands them, per wheel, at each 1 ms substep (`substepCount`, `substepWheel`) and in `SoundDrive` (its last substep, `hasChassis`, `wheels[4]`, blended linearly by `blendSoundDrive`): the slip velocities in the contact patch, longitudinal (r·Ω − v_x) and lateral (−v_y), the load, the contact speed, the surface, the wheel's position on its relief and the relief's height, the travel and the bump-stop force, the contact. `Vehicle::soundDrive` also returns the model's, the road read on the four wheels (body speed, strongest combined slip). Nothing is synthesised here.
+
+### The command line
+
+`revforge-render --preset city_14 --scenario skidpad|step-steer|brake|slalom` drives the brick on the reference chassis (or under the test host, `--host on`, at `--host-hz`), the sound following its model as usual, and writes its measurements and what it costs. `--tyre touring|summer|sport|semislick`, `--abs`, `--esp`, `--tcs on|off`, `--kmh`, `--steer-deg`, and `--body` for the body style. Four fingerprints (`golden_vehicle_*`) and the city car's braking distance (`vehicle_brake_distance`) hold them.
+
+### The cost
+
+Measured on the development machine: **91 µs per 1/60 s step** for one car, under the test host, i.e. 5.4 µs per 1 ms substep (four tyres, suspension, body, and the driveline with the engine, its thermal model and its logic); 54 µs per 1/120 s step. A game that runs ten cars at 60 Hz spends less than a millisecond per frame on it.
+
+### What is assumed, and what is missing
+
+- Assumed: s_xS = 0.5, the extrapolation beyond 2·F_N, the load indices of the study's sizes, the trail's slips scaled by λ, the kerb's relief, the f_R of grass and of the gravel trap, the suspensions by class, the roll steer of the twist-beam axle, the rigid axle without compliance, the bump-stop law, the rebound stop, the damper's knee at 0.1 m/s, zero anti-dive, the tyre's unloaded radius (r_D + deflection/3, Rill from memory), the ABS thresholds and rates other than the rise, brake-based slip control, the ESP thresholds and gain, the centre of pressure, the gamepad aids, the Astra's steering ratio.
+- The E = −0.45 of the Pacejka tyre (`tyre.hpp`) has no published support (the study, § 2): it is not corrected here; that decision is reserved for the user.
+- No inflation pressure, no temperature, no wear of the tyre; no wet, no snow; no enveloping of a short obstacle; the height map is held flat during the host's step.
+- Caster and kingpin inclination do not change camber under steering; the roll centres do not migrate; the lateral inertia of the corners acts at the wheel centre, not along the arms.
+- The steering assistance depends only on speed; the engine does not reduce its torque when the ESP brakes.
+- The brick is exposed neither by the C API, nor by the WASM, nor by the site: another agent will do it. Listening to its renders remains to be done.
