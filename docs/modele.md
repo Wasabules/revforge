@@ -2919,6 +2919,228 @@ Le seuil des tests est 1 % ; le plus grand écart, 0,34 %, est celui de la propu
 
 - Supposés : l'inertie d'une roue libre pour toutes les jantes, l'autorité des freins (1,5), le frein à main, la répartition du central à 50:50, les rampes symétriques et la précharge de l'autobloquant à disques, le visqueux d'essieu égal au central, la pente de la réaction des pneus de l'hôte selon la vitesse du contact.
 - Pas d'ABS, pas d'antipatinage par les freins, pas de blocage piloté (DCCD, ACD) : leurs réglages fixes seulement. L'effet « bosse » du visqueux, l'usure et l'échauffement des disques manquent.
-- La copie de la caisse est en long seulement : la vitesse latérale est réservée, et rien ne dérive ni ne tourne. Elle devient un solide à six degrés de liberté à l'étape 3, avec le pneu combiné et sa déformation, qui tiendront aussi la voiture arrêtée en côte.
+- La copie de la caisse est en long seulement : la vitesse latérale est réservée, et rien ne dérive ni ne tourne. La brique véhicule de l'étape 3 en fait un solide à six degrés de liberté, avec le pneu combiné et sa déformation, qui tient la voiture arrêtée en côte (« La dynamique du véhicule »).
 - Une électrique en marche avant ne recule pas : son moteur reste à l'arrêt. Le site et le WASM n'exposent pas encore ce chemin, ni les différentiels.
 - L'écoute reste à faire : le crissement suit maintenant la roue qui glisse le plus, et une roue bloquée au freinage (`--preset city_14 --scenario host --seconds 16 --host-brake 12`).
+
+## La dynamique du véhicule
+
+L'étape 3 de Revforge dans un jeu : la **brique véhicule**. Le moteur physique du jeu garde la caisse suspendue, un solide avec ses collisions ; Revforge prend tout ce qui tourne et touche la route : moteur, embrayage, boîte et différentiels (ceux de « Les roues d'un hôte »), et maintenant les quatre roues avec leur débattement, leurs pneus, leur suspension, leurs freins et leur direction. Elle suit l'étude `docs/vehicule.md`, qui fixe le contrat (§ 1), le pneu (§ 2), la suspension (§ 3), la direction (§ 4), les freins (§ 5), l'air (§ 6), la validation (§ 7) et le châssis de référence (§ 9) ; cette section dit ce qui en est fait, ce qui s'en écarte, et pourquoi. Code : `core/include/revforge/vehicle.hpp` (la brique), `tmeasy.hpp` (le pneu), `chassis.hpp` (le châssis par carrosserie), `proving_ground.hpp` (sols, hôte de test, pilote), `steering_assist.hpp` (les aides de la manette) ; tests : `tests/vehicule_test.cpp`, `tests/tmeasy_test.cpp`.
+
+**Le chemin interne et celui de l'étape 2 ne bougent pas.** Le pneu de Pacejka (`tyre.hpp`) reste celui du modèle interne et des roues d'un hôte (`WheelLink::Tyre` et `Torque`) ; TMeasy ne sert que dans la brique. Toutes les empreintes existantes, `golden_host_*` comprises, sont identiques, et `check_wasm.mjs` aussi.
+
+### Le contrat
+
+Une fois, au montage : `Vehicle car(powertrain)` (ou avec un `ChassisSpec` retouché, et un `Memo*`). L'hôte règle son solide sur `sprungMassKg()` et `sprungInertia()` (diagonal, repère de la caisse) ; il lance ses rayons depuis `attachment(i)` (repère de la caisse), le long de `suspensionAxis()`, sur `rayLength()`. `place(état)` pose la voiture, suspensions à l'équilibre, roues roulant à sa vitesse : une voiture peut apparaître en roulant.
+
+Puis, à chaque pas de l'hôte, **avant** son propre pas physique : `car.step(VehicleInput)`, et il applique `car.output().forceN` et `torqueNm` dans ce même pas.
+
+| Entrée (`VehicleInput`) | Unité | Note |
+|---|---|---|
+| `dt` | s | le pas de l'hôte |
+| `body` : position, orientation (quaternion caisse → monde), vitesses | m, m/s, rad/s | au centre de gravité de la caisse suspendue, repère du monde (z vers le haut) |
+| `gravity` | m/s² | la copie l'applique ; l'hôte l'applique seul à sa caisse |
+| `ground[i]` : `hit`, `point`, `normal`, `velocity`, `surface`, `grip` | m, m/s | le plan du sol sous la roue pendant le pas, sa vitesse (plateforme), son revêtement, un facteur d'adhérence de l'hôte ; `distanceM` est informatif |
+| `controls` : volant (rad), accélérateur, frein, frein à main, contact | | le levier et les rapports par `model()` |
+| `wind` | m/s | facultatif |
+
+| Sortie (`VehicleOutput`) | Unité | Note |
+|---|---|---|
+| `forceN`, `torqueNm` | N, N·m | moyens sur le pas, autour du centre de gravité suspendu, repère du monde, gravité exclue : pneus, ressorts, amortisseurs, barres, butées, air, réaction du moteur et des roues |
+| `wheels[i]` | | force du coin sur la caisse et son point ; centre de la roue (repère de la caisse), angle de rotation, braquage, carrossage ; κ, α, glissements de Rill, vitesses de glissement ; charge, forces du pneu, moment d'autoalignement, part de l'adhérence ; revêtement, relief, débattement, butée ; couples de transmission et de frein, pression, ABS |
+| `end` | | la copie en fin de pas : l'hôte y voit s'il a divergé |
+| `steeringTorqueNm` | N·m | ce que la route renvoie au volant, assistance déduite |
+| `absActive`, `tractionActive`, `stabilityActive`, `yawTarget`, `sideslip` | | ce que font les aides |
+
+Repères : le monde est celui de l'hôte, z vers le haut (il convertit ses axes) ; la caisse est celle de l'ISO 8855, x vers l'avant, y vers la gauche, z vers le haut. Les roues : avant gauche, avant droite, arrière gauche, arrière droite.
+
+**Le pas fixe.** Revforge avance par sous-pas de 1 ms, jamais d'une autre longueur : à 60 Hz il en fait 16 ou 17 et garde le reste. Comme pour les roues d'un hôte, la dernière force se prolonge sur ce reste et se retire au pas suivant : la somme des impulsions rendues est celle des sous-pas.
+
+**La copie de la caisse.** Recalée sur l'hôte au début de chaque pas ; ses coins, ses roues et ses pneus, eux, sont à Revforge et gardent leur état. Si un mur a touché la caisse, la copie se trompe pendant un pas, puis se recale.
+
+### Ce qui est intégré à chaque milliseconde
+
+| Degrés de liberté | Nombre | Intégration |
+|---|---|---|
+| Caisse suspendue | 6 | Euler semi-implicite (vitesses, puis positions), orientation en quaternion renormalisé ; vitesse angulaire dans le repère de la caisse, équation d'Euler, gyroscope explicite (Baraff, SIGGRAPH 1997) |
+| Débattement de chaque coin (la masse non suspendue) | 4 | Euler semi-implicite, le long de l'axe z de la caisse |
+| Rotation des roues | 4 | implicite face à la pente du pneu, avec la transmission et les différentiels de l'étape 2 |
+| Déformation de la carcasse, en long et en travers | 8 | premier ordre de Rill |
+
+**Les coins suivent la caisse en travers.** Chaque masse non suspendue coulisse le long de l'axe de la caisse ; dans son plan, elle est menée par la caisse. Leur inertie entre donc dans celle de la caisse : un système 6 × 6 (la caisse et les coins, projetés sur son plan), symétrique défini positif, factorisé une fois (Cholesky) aux centres des roues à l'équilibre, et résolu à chaque sous-pas. La force rendue à l'hôte est celle que reçoit la caisse suspendue seule : la masse de son solide est bien la masse suspendue.
+
+**Où s'appliquent les forces (§ 1).** Le pneu agit au contact ; la force latérale de chaque roue, redirigée vers le centre de roulis de son essieu, ajoute à la caisse une force verticale −F_y·h_cr/y (et l'inverse au coin) : le report géométrique. De même pour la longitudinale et l'anti-plongée ou l'anti-cabrage (0 % par défaut, faute de source). La rotation de chaque roue renvoie à la caisse −I·ω̇ autour de son axe (la réaction du moteur et des freins, moins ce que le pneu prend) et son gyroscope, −I·ω·(Ω × axe).
+
+**Le sol.** Le plan que l'hôte a trouvé, tenu pendant son pas ; la roue le suit en se déplaçant avec la copie. Le relief fin du revêtement (un vibreur) s'y ajoute à chaque milliseconde, à la place de la roue sur lui : le chemin qu'elle y a roulé, que reçoit aussi le son.
+
+### Le pneu : TMeasy
+
+Le pneu de Rill (`tmeasy.hpp`), en glissement combiné : un glissement généralisé normé (Rill, éq. 3.128 à 3.133), une fraction rationnelle jusqu'au sommet puis une cubique jusqu'au glissement franc. Les glissements sont ceux de Rill, s_x = (r·Ω − v_x)/(r·|Ω| + v_N), s_y = −v_y/(r·|Ω| + v_N). Le jeu de paramètres est celui que recommande l'étude (§ 2, « Le jeu recommandé ») : la forme de l'exemple TNO MF 6.1 205/60R15, calculée, et ce que TNO ne donne pas, de Chrono et de Rill.
+
+| Grandeur | à F_N | à 2·F_N | Source |
+|---|---|---|---|
+| dF_x0/F_z ; s_xM ; F_xM/F_z ; s_xS ; F_xS/F_z | 21,7 ; 0,12 ; 1,04 ; 0,50 ; 0,74 | 23,5 ; 0,12 ; 0,96 ; 0,50 ; 0,71 | TNO, calculé ; s_xS supposé |
+| dF_y0/F_z ; s_yM ; F_yM/F_z ; s_yS ; F_yS/F_yM | 13,3 ; 0,16 ; 0,88 ; 0,97 ; 0,83 | 7,6 ; 0,23 ; 0,81 ; 1,07 ; 0,85 | TNO, calculé ; Chrono |
+| (n/L)₀ ; s_0y ; s_Ey | 0,178 ; 0,16 ; 0,97 | 0,19 ; 0,20 ; 1,07 | Rill, Chrono |
+| Carcasse c_x ; d_x ; c_y ; d_y ; v_N | 160 kN/m ; 500 N·s/m ; 180 kN/m ; 250 N·s/m ; 0,01 m/s | | Rill |
+
+Le test les retrouve : C_α de 32,9 à 60,6 kN/rad de 2 à 8 kN, à 3 % près ; μ_y 0,88 et 0,81, sommet à 9,0° et 12,8°.
+
+- **La charge** : les forces suivent la parabole de Rill par F_N et 2·F_N (éq. 3.109), les glissements une droite (éq. 3.110). Au-delà de 2·F_N, la valeur par newton de 2·F_N (supposé : la parabole y redescendrait jusqu'à s'annuler vers 13 kN). F_N suit l'indice de charge du pneu : 4 kN × charge maximale / 615 kg (la règle de Chrono, rapportée à TNO, supposé), les indices des tailles de l'étude étant pris de mémoire (supposés) : 185/65R15 88, 225/45R17 91, 235/40R18 95, 245/35R20 95, 305/30R21 104, 215/65R16C 109, 195/60R14 86.
+- **Le carrossage** : un glissement latéral de plus, porté par la rotation de la roue (il s'éteint à l'arrêt), qui donne la raideur de carrossage de TNO, 0,9·F_z par radian, en régime établi. Le sommet ne change pas : la courbe se décale.
+- **Le moment d'autoalignement** : la chasse pneumatique de Rill, qui s'annule avant le sommet de F_y, sur une longueur de contact 2·√(r₀·Δz) ; avec (n/L)₀ = 0,178, elle donne 27 mm à 4 kN, les 28 mm de TNO (calculé). Les glissements de la chasse suivent λ (supposé).
+- **λ_μ** multiplie s_M, F_M, s_S et F_S (Rill, éq. 3.111), sans toucher la pente : tourisme 1, été 1,12, sport 1,18, semi-slick 1,30 (`TyreGrade`, § 2), fois le revêtement, fois le facteur de l'hôte.
+- **La résistance au roulement** : Pauwelussen, f_R = 0,0082 + 0,0015·(V/100) + 0,0003·(V/100)⁴ (0,0095 à 80 km/h), ou celle du revêtement. Elle agit comme un frottement sur la roue, F_z·f_R·r, que la transmission traite comme un frein : la roue arrêtée reste tenue.
+
+**La carcasse** (le premier ordre de Rill, § 4.2) : un ressort amorti, c·x + d·ẋ, dont la vitesse ẋ fait que sa force égale celle du régime établi au glissement qu'il voit, (v*·d + f)·ẋ = f·(r·Ω − v) − |r·Ω|·c·x, f la dérivée globale F/s. **La variante d'arrêt** retire v_N du terme de transport : à l'arrêt, la carcasse garde sa force, comme un ressort. Elle borne aussi la force : par l'ellipse des sommets tant que le pneu adhère ; quand il glisse, chaque composante par celle du régime établi, sans quoi une roue bloquée, sans transport, verrait sa carcasse s'enrouler. La déformation avance par Euler semi-implicite : en long, la force est exactement linéaire en la vitesse de roulement de fin de pas, ce qui donne à la roue sa pente sans approximation ; en travers, explicite face à la caisse (ω·h ≈ 0,02, loin de la limite).
+
+| Revêtement | λ | f_R | Relief | Source |
+|---|---|---|---|---|
+| Bitume ou béton sec | 1 | celle du pneu | | Wong, tableaux 1.1 et 1.2 |
+| Vibreur | 1 | celle du pneu | creux de 13 mm, 178 mm tous les 305 mm, en cosinus | aucune adhérence ni profil publiés : ceux d'une bande fraisée routière (NCHRP 641, via NCHRP 1107, vu cité), supposé |
+| Herbe sèche | 0,45 | 0,10 | | Cenek et al. ; f_R au bas de la plage d'un champ (supposé) |
+| Gravier de route | 0,7 | 0,03 | | Wong |
+| Bac à graviers | 0,6 | 0,30 | | Ambrož et al. 2020 ; l'enfoncement en roulement (supposé) |
+
+### La couture avec l'étape 2
+
+La transmission reçoit de chaque roue, à chaque milliseconde, la force du pneu TMeasy et sa pente. `DrivingModel::substepWheels(commandes, WheelSubstep)` fait un sous-pas du moteur, de l'embrayage, de la boîte et de leur logique, comme `stepWheels`, mais avec, pour chaque roue : la vitesse de son contact, le couple que son pneu lui oppose (F_x·r), sa pente (r²·dF_x/dw, jamais négative), sa borne (la variante d'arrêt), et ce que peuvent donner ses freins et son roulement. `Driveline` intègre la roue implicitement face à cette pente, avec les différentiels, exactement comme avec le pneu de Pacejka ou ceux de l'hôte ; `reactionSaturated` dit si la réaction est restée à sa borne (le pneu glisse). La brique relit la force vraiment reçue (`reactionUsedNm`) pour la caisse : rien ne se perd entre la roue et la caisse.
+
+`WheelLink::Tyre` et `Torque`, et leurs tests, sont intacts : le nouveau chemin passe un pointeur nul partout ailleurs. Deux choses s'ajoutent au chemin des roues d'un hôte, sans effet sur l'étape 2 : `setWheelOmegas` (une voiture posée en roulant), et le robot qui, roues branchées et voiture déjà lancée, engage le rapport que sa vitesse tient au lieu de la première ; parti de l'arrêt, c'est toujours la première, et les empreintes `golden_host_*` ne bougent pas.
+
+### La suspension
+
+Les choix de l'étude par carrosserie (§ 3 et synthèse), et le reste calculé pour la masse, la jante et la place du moteur de la voiture (`chassisSpecOf`) : le test retrouve les raideurs, les amortissements, les masses suspendues, les centres de gravité, les inerties et les diamètres de braquage du tableau de l'étude à 3 % près.
+
+| | City | Compact | Coupe | Supercar | Van | Retro |
+|---|---|---|---|---|---|---|
+| Fréquences avant / arrière | 1,15 / 1,30 Hz | 1,25 / 1,40 | 1,45 / 1,60 | 1,70 / 1,85 | 1,10 / 1,30 | 1,10 / 1,25 |
+| ζ (compression 2/3, détente 3/2 ; au-delà de 0,1 m/s, 1/3 et 3/4) | 0,25 | 0,27 | 0,32 | 0,40 | 0,25 | 0,22 |
+| Part avant au roulis ; gradient visé | 0,65 ; 6,0 °/g | 0,63 ; 5,0 | 0,57 ; 3,5 | 0,48 ; 2,0 | 0,62 ; 7,0 | 0,58 ; 5,5 |
+| Centres de roulis | 80 / 150 mm | 80 / 120 | 60 / 100 | 50 / 80 | 100 / 200 | 100 / 150 |
+| Débattements ; butée engagée avant la fin | 90 / 100 mm ; 25 | 95 / 105 ; 25 | 75 / 85 ; 20 | 60 / 70 ; 20 | 110 / 120 ; 30 | 90 / 100 ; 25 |
+| Masses non suspendues ; pneu vertical | 38 / 33 kg ; 200 kN/m | 42 / 40 ; 230 | 45 / 45 ; 250 | 50 / 55 ; 280 / 300 | 60 / 65 ; 300 | 33 / 32 ; 190 |
+| Trains (supposé, par classe) | MacPherson, torsion | MacPherson, torsion | MacPherson, multibras | double triangle, multibras | MacPherson, torsion | MacPherson, rigide |
+
+**Les barres antiroulis s'écartent de l'étude.** Elle les calcule comme ce qui manque aux ressorts pour le gradient visé, pneus rigides et sans le moment de la pesanteur sur le centre de gravité que le roulis déplace ; ses barres de 13,3 et 1,6 kN·m/rad donnent à la citadine 7,7 °/g mesurés au lieu de 6. Or le gradient visé est celui de voitures mesurées, caisse par rapport au sol : ici, la raideur totale vérifie m_s·g·h'/(K − m_s·g·h') = gradient, chaque essieu en série avec ses pneus (`rollGradientDegPerG`). Les barres sont plus raides (21 kN·m/rad à l'avant de la citadine), et la citadine roule à 6,2 °/g mesurés.
+
+**Les butées** : nulles avant l'engagement, puis une raideur qui part de celle du ressort et décuple sur la longueur d'engagement, k·10^(x/e), et continue ainsi au-delà (supposé, d'après la forme du brevet DuPont). La même en détente (supposé). La roue bat à 12 Hz sur son pneu et son ressort (11 à 13 Hz publiés).
+
+### La direction et le sous-virage
+
+Démultiplication, braquage maximal de la roue intérieure et part d'Ackermann par carrosserie (synthèse de l'étude) ; la crémaillère s'arrête quand la roue intérieure atteint son braquage maximal, et le test retrouve les diamètres de braquage de l'étude (9,8 à 11,6 m).
+
+L'étude montre que les pneus et le report de charge ne donnent que 0,1 à 0,7 °/g de sous-virage, quand les voitures mesurées en font environ 3. Ce qui manque est modélisé par les **cinématiques et élasticités** de chaque train (`axleKinematics`), sourcées par une recherche faite pour cette étape :
+
+| Effet | Avant (MacPherson) | Arrière (torsion) | Arrière (multibras) | Sources |
+|---|---|---|---|---|
+| Élasticité sous le moment autour du pivot (direction volant tenu à l'avant) | 0,4 °/100 N·m | 0,1 °/100 N·m, survireur | 0,1 | Chen, thèse, Leeds 1997, K&C Michelin de la Hyundai X2 : 0,33 à 0,49 (lu) ; 0,40 à 1,6 à l'avant, 0 à 0,25 à l'arrière (vu cité) |
+| Braquage sous la force latérale | 0,05 °/kN, sous-vireur | 0,03 °/kN | 0,105 °/kN | Kawata et al., Trans. JSME 2023, et Ogawa et Kawata 2026, quatre tractions au banc ABD : 0,02 à 0,09 (lu) ; forum FSAE, 0,03 (vu cité, faible) ; Huang et Tsai, Appl. Sci. 2019 (lu) |
+| Braquage au roulis | 0,05 °/° | 0,02 °/° (supposé) | 0,023 °/° | Milliken, manuel MMM, 4 °/m (lu) ; Chen, 3,4 à 9,7 °/m (lu) ; Huang et Tsai (lu) |
+| Carrossage gardé au roulis (1 : la roue suit la caisse) | 0,85 (0,80 double triangle) | 0,55 | 0,80 | Reimpell, Stoll et Betzler (vu cité) ; Chen, 0,93 (lu) |
+| Carrossage sous la force latérale | 0,2 °/kN | 0,2 | 0,2 | Danielsson et González Cocaña, Chalmers 2015 (lu) |
+| Chasse mécanique au sol | 18 mm | | | Jacobson, Vehicle Dynamics Compendium, Chalmers 2017 : 15 à 20 mm (lu) |
+
+L'essieu rigide du coupé des années 80 garde sa roue droite (Reimpell : 0) ; ni braquage ni élasticité n'y sont sourcés (supposés nuls). Rien n'a été tordu dans le pneu : avec ces élasticités, le gradient mesuré à rayon constant est de 2,2 °/g (citadine), 2,3 (compacte), 2,8 (fourgon), dans la tolérance de 3 ± 1 °/g. Vilela et Barbosa (2011, lu) attribuent de même 1,95 à 2,24 °/g aux élasticités sur deux voitures mesurées à 3,85 et 4,03 °/g.
+
+**Le couple au volant** : Σ (M_z − chasse·F_y) des roues avant, ramené au volant par la démultiplication, moins l'assistance, de 95 % à l'arrêt à 85 % au-delà de 60 km/h (supposé, d'après l'Explorer). Sans assistance, son gradient autour du centre, 23 N·m/g à 100 km/h, rejoint la direction manuelle mesurée (20,7 N·m/g, Chen) et les 7 à 33 N·m/g des voitures de série (Balachandran et Gerdes 2015, lu) ; avec 85 %, il tombe à 3,5 N·m/g : les assistances de série aident peu autour du centre, ce qu'une loi selon la vitesse seule ne fait pas.
+
+**Les aides de la manette et du clavier** (`SteeringAssist`, § 4) sont des aides de conduite, appliquées à la commande avant la brique, et se coupent pour un volant : zone morte de 12 % et gamma de 140 % (AC Advanced Gamepad Assist), vitesse de braquage limitée, plus lente à haute vitesse (supposée), braquage borné à ce que tiennent les pneus avant (le virage de μ·g plus leur dérive au sommet), relâché en contre-braquage.
+
+### Les freins et les aides
+
+| | Valeur | Source |
+|---|---|---|
+| Couple total, pression au maximum | 1,3·μ·m·g·r (μ = 1, 1,2 en supercar) ; la marge de 1,3 supposée | l'étude, § 5 |
+| Répartition avant | 0,77 / 0,74 / 0,68 / 0,58 / 0,72 / 0,70 | l'étude, d'après R13-H (β ≥ ψ + 0,8·h/L) |
+| Frein à main | le couple de l'étude, à l'échelle de la masse | l'étude |
+| Montée de la pression | 0,17 s de zéro au maximum : plus de 550 bar/s à l'avant au freinage d'urgence, 60 à 100 bar pendant la régulation (TRL PPR 227, 2008, lu) ; le maximum, 104 bar, fait 1,3 fois la pression de blocage | calculé |
+| ABS | lâche au-delà de s_x = −0,16, maintient dès que la roue réaccélère, remonte en escalier sous −0,07, au-dessus de 1,5 m/s (seuils supposés) ; baisse à 1500 bar/s (brevet EP 1 874 602, pas une mesure), remontée à 250 bar/s (supposé) | BMW, Fundamentals of ABS (lu) |
+| Antipatinage par les freins | freine la roue motrice qui patine au-delà de s_x = 0,2 (supposé), comme un différentiel qui se bloque | |
+| ESP | consigne v·δ/(L·(1 + v²/v_ch²)), v_ch tirée de 3 °/g, bornée par 0,85·μ·g/v ; survirage : la roue avant extérieure freinée, sous-virage : l'arrière intérieure ; au-delà de 5° de dérive, plus fort | Rajamani (de mémoire) ; brevet US 5 671 143 (lu) ; seuils et gain supposés |
+
+Chaque aide se coupe (`VehicleAids`). L'ABS cycle de 2 à 10 cycles par seconde selon la voiture (2 à 15 publiés), et atteint 94 % d'un arrêt idéal de la citadine (tous les pneus à leur sommet, 40,7 m).
+
+### L'aérodynamique
+
+La traînée C_x·S de la carrosserie, à la masse volumique du jour, au centre de poussée, à mi-hauteur de la caisse (supposé), le long du vent relatif ; la portance C_z·S de chaque essieu (§ 6) : +0,05 / +0,10 m² pour la citadine jusqu'à −0,15 / −0,25 pour la supercar. Elle entre dans la charge des pneus.
+
+### Le châssis de référence
+
+La copie livrée à elle-même (`stepAlone`, § 9) : rien ne la recale, et son sol est sondé à chaque sous-pas. Il n'y a qu'un code ; ce que valident les tests est ce qui tourne dans un jeu. Les sols : `FlatGround` (plan, incliné, avec des bandes d'autres revêtements) et `HeightGround` (une carte de hauteurs, bilinéaire, sa normale tirée du gradient). L'hôte de test, `RigidHost`, joue le rôle d'un jeu : un solide intégré à sa cadence par Euler semi-implicite, ses rayons, `Vehicle::step`, puis la force et le couple appliqués ; `setMidpoint` avance sa position de la vitesse moyenne du pas, pour séparer son erreur d'intégration de celle de la brique. Le pilote, `PathDriver`, suit un chemin au point visé (pure pursuit), avec un terme intégral pour tenir un rayon, ou par l'essieu avant (écart de cap et écart latéral, la courbure en anticipation) là où le chemin frôle les plots ; il régule sa vitesse.
+
+### La validation
+
+Les essais du § 7, sur le châssis de référence. Les tolérances sont celles de l'étude. Un écart qui reste n'est pas corrigé en tordant un paramètre : le test vérifie alors ce que le modèle fait, l'écart borné, et il est écrit ici.
+
+| # | Essai | Visé | Obtenu | Écart | Statut |
+|---|---|---|---|---|---|
+| 1 | Skidpad 45,72 m, citadine | 0,82 ± 0,03 g | 0,757 | −8 % | hors tolérance |
+| 2 | idem, compacte | 0,84 ± 0,03 | 0,765 | −9 % | hors |
+| 3 | idem, compacte en pneus d'été | 0,95 ± 0,04 | 0,815 | −14 % | hors |
+| 4 | idem, coupé en pneus sport (fixe λ) | 0,97 ± 0,05 | 0,920 | −5 % | tenu |
+| 5 | idem, supercar en pneus sport | 1,04 ± 0,05 | 0,951 | −9 % | hors |
+| 6 | idem, supercar en semi-slicks | 1,11 ± 0,03 | 1,036 | −7 % | hors |
+| 7 | idem, fourgon | 0,79 ± 0,03 | 0,715 | −9 % | hors |
+| 8 | Skidpad 30,48 m, coupé des années 80 | 0,78 ± 0,04 | 0,788 | +1 % | tenu |
+| 9 | Gradient de sous-virage à rayon constant | 3,0 ± 1,0 °/g, K > 0 | 2,21 / 2,29 / 2,76 (citadine, compacte, fourgon) | | tenu |
+| 10 | K selon la méthode | vitesse constante > rayon constant > volant constant | 2,24 ; 2,29 ; 2,55 °/g | ordre non reproduit | les trois à 0,5 °/g près |
+| 11 | Slowly Increasing Steer, citadine | A = 25,0 ± 1,5° | 22,6° | −10 % | hors |
+| 12 | idem, compacte | 24 à 35° | 24,7° | | tenu |
+| 13 | idem, fourgon | 29,4 à 35,6° | 33,4° | | tenu |
+| 14 | Gradient de roulis | 5,5 ± 1,5 °/g | 6,2 / 5,2 / 5,8 (citadine, compacte, coupé des années 80) | | tenu |
+| 15 | Dérive nulle, citadine | 51 ± 10 km/h | 51,4 km/h | | tenu |
+| 16 | Échelon, temps de réponse du lacet | 0,18 ± 0,05 s | 0,167 s | | tenu |
+| 17 | idem, pic du lacet ; dépassement | 0,30 ± 0,08 s ; 20 à 45 % | 0,41 s ; 21 % | pic en retard | dépassement tenu |
+| 18 | idem, réponse et pic de a_y | 0,27 ± 0,05 ; 0,50 ± 0,1 s | 0,44 ; 0,83 s | lent | hors |
+| 19 | Astra H recopiée | 0,569 g/rad, 0,282 s⁻¹ ± 5 % | 0,593 ; 0,302 | +4 % ; +7 % | a_y tenu, lacet hors |
+| 20 | Sinus avec palier, à 1,07 s | ≥ 1,83 m (2,8 à 3,8 observés) | 2,79 / 2,71 m | | tenu |
+| 21 | idem, lacet avec ESP | ≤ 35 % et ≤ 20 % | 0,8 % et 0,04 % | | tenu |
+| 22 | Freinage 100-0, citadine, été, +200 kg | 34,5 ± 2 m | 40,3 m | +17 % | hors |
+| 23 | idem, compacte | 34,5 ± 2 | 39,3 | +14 % | hors |
+| 24 | idem, coupé, sport | 33,5 ± 1,5 | 36,3 | +8 % | hors |
+| 25 | idem, supercar, sport, freins chauds | 31,0 ± 1,5 | 35,1 | +13 % | hors |
+| 26 | idem, semi-slicks | 29 ± 1 | 32,8 | +13 % | hors |
+| 27 | idem, fourgon | 37,0 ± 2 | 41,2 | +11 % | hors |
+| 28 | idem, années 80, sans ABS | 45 ± 4 | 53,1 | +18 % | hors : roues bloquées |
+| 29 | Slalom de 18 m, citadine | 62 ± 3 km/h | 56,9 | −8 % | hors |
+| 30 | idem, compacte | 64,5 ± 2,5 | 58,0 | −10 % | hors |
+| 31 | idem, supercar | 72 ± 1,5 | 60,9 | −15 % | hors |
+| 32, 33 | ISO 3888-2 | 76 ± 5 ; 70 ± 4 km/h | | | non reproduit |
+
+**Pourquoi les essais limités par l'adhérence restent sous la mesure.** Les skidpads, les freinages et les slaloms sont tous de 5 à 18 % en deçà, dans le même sens. Le niveau d'adhérence vient du pneu TNO (μ_x 1,04, μ_y 0,88 à 4 kN, un pneu de tourisme) et des λ_μ de l'étude ; or celle-ci a calé le niveau sport et semi-slick sur un calcul statique où chaque pneu est à son sommet (0,87 g pour la compacte), que la voiture simulée n'atteint pas : sa roue avant intérieure, presque déchargée, patine avec le différentiel libre, et les quatre pneus n'atteignent pas leur sommet à la même dérive. Au freinage s'ajoutent l'ABS (94 % d'un arrêt idéal, qui donnerait déjà 40,7 m pour la citadine en pneus de tourisme) et la caisse qui plonge, sans anti-plongée (0 %, faute de source) : l'arrière s'allège presque jusqu'à se soulever à chaque cycle. Les tests bornent l'écart (skidpad au plus 15 % sous la mesure, freinage au plus 20 % au-dessus, slalom au plus 20 % sous), et tiennent l'ordre des pneus. Le relèvera un pneu mesuré récent, une anti-plongée sourcée, et un pilote d'essai meilleur que le suiveur ; pas un pneu tordu.
+
+**Le reste.** Le Slowly Increasing Steer de la citadine (−10 %) suit son sous-virage, 2,2 °/g pour environ 3 sur les voitures citées. L'échelon : le lacet répond à temps, mais la dérive de la caisse s'établit lentement (le pneu arrière TNO, peu raide en dérive face aux pneus récents, et un roulis amorti à ζ ≈ 0,2), d'où une accélération latérale en retard ; ce n'est pas le braquage au roulis (retiré, le retard reste). Le gain en lacet de l'Astra dépasse de 7 % : sa démultiplication n'est pas connue (14,5 supposé). L'ordre des méthodes de Dixit tient aux non-linéarités de la direction et des pneus à basse vitesse, que le modèle, presque linéaire de 0,1 à 0,4 g, n'a pas. Le freinage sans ABS bloque les roues, quand les essayeurs de 1985 freinaient au seuil. L'évitement ISO 3888-2 n'est pas reproduit : le parcours, reconstruit d'un extrait de la norme et, pour les plots, de mémoire, demanderait plus de 2 g à 76 km/h, signe qu'il est faux ; le test est gardé, sauté.
+
+**Les tests du contrat**, et leurs contre-épreuves :
+
+| Test | Obtenu | Contre-épreuve |
+|---|---|---|
+| Côte de 20 %, frein à main, de 5 à 65 s | 0,009 mm (châssis de référence), 0,003 mm (hôte à 60 Hz) ; < 1 mm | sans la variante d'arrêt : 12,9 mm ; sans carcasse : 215 mm |
+| Même trajectoire à 50 et 60 Hz, 10 s de slalom ouvert (volant par paliers de 100 ms) | 0,27 cm ; < 1 cm | sans la copie de la caisse : 2,9 cm. Un hôte en Euler semi-implicite y ajoute sa propre erreur, (h/2)·Δv : 1,15 cm, qui ne vient pas de Revforge |
+| Départ et arrêt à 50 Hz : changements de sens de la vitesse latérale à moins de 100 ms d'intervalle, sous 3 m/s | 0 | forces de pneu une fois par pas (sans copie ni carcasse) : 463 ; sans copie seule : 13 ; sans carcasse seule : 218 |
+| Natif et WASM au bit près | le code se compile en WASM ; `check_wasm.mjs` tient les chemins existants | la brique n'est pas encore exposée : les empreintes `golden_vehicle_*` serviront à la comparaison |
+| Rien ne bouge sans voiture | toutes les empreintes existantes identiques | |
+
+Plus : un pas de l'hôte n'alloue rien et rend le même résultat à chaque fois ; la roue bat vers 12 Hz ; une bosse de 6 cm à 40 km/h fait travailler la butée ; le couple au volant ; l'antipatinage par les freins tire mieux une traction dont une roue est sur l'herbe (33 km/h en 5 s, contre 26 sans) ; les aides de la manette ; l'état des roues dans le son, sur un vibreur et roue bloquée.
+
+### Le son des roues
+
+Les sons du châssis sont faits ailleurs ; la brique leur rend, par roue, à chaque sous-pas de 1 ms (`substepCount`, `substepWheel`) et dans `SoundDrive` (son dernier sous-pas, `hasChassis`, `wheels[4]`, mélangé en ligne droite par `blendSoundDrive`) : les vitesses de glissement dans l'aire de contact en long (r·Ω − v_x) et en travers (−v_y), la charge, la vitesse du contact, le revêtement, la position de la roue sur son relief et la hauteur du relief, le débattement et la force des butées, le contact. `Vehicle::soundDrive` rend aussi celui du modèle, la route lue sur les quatre roues (vitesse de la caisse, plus fort glissement combiné). Rien n'y est synthétisé ici.
+
+### La ligne de commande
+
+`revforge-render --preset city_14 --scenario skidpad|step-steer|brake|slalom` fait rouler la brique sur le châssis de référence (ou sous l'hôte de test, `--host on`, à `--host-hz`), le son suivant son modèle comme d'habitude, et écrit ses mesures et ce qu'elle coûte. `--tyre touring|summer|sport|semislick`, `--abs`, `--esp`, `--tcs on|off`, `--kmh`, `--steer-deg`, et `--body` pour la carrosserie. Quatre empreintes (`golden_vehicle_*`) et la distance de freinage de la citadine (`vehicle_brake_distance`) les tiennent.
+
+### Le coût
+
+Mesuré sur la machine de développement : **91 µs par pas de 1/60 s** pour une voiture, sous l'hôte de test, soit 5,4 µs par sous-pas de 1 ms (quatre pneus, suspension, caisse, et la transmission avec le moteur, sa thermique et sa logique) ; 54 µs par pas de 1/120 s. Un jeu qui fait rouler dix voitures à 60 Hz y passe moins d'une milliseconde par image.
+
+### Ce qui est supposé, et ce qui manque
+
+- Supposés : s_xS = 0,5, l'extrapolation au-delà de 2·F_N, les indices de charge des tailles de l'étude, les glissements de la chasse à l'échelle de λ, le relief du vibreur, le f_R de l'herbe et du bac, les trains par classe, le braquage au roulis de l'essieu de torsion, l'essieu rigide sans élasticité, la loi des butées, la butée de détente, le coude de l'amortisseur à 0,1 m/s, l'anti-plongée nulle, le rayon libre du pneu (r_D + écrasement/3, Rill de mémoire), les seuils et les vitesses de l'ABS hors la montée, l'antipatinage par les freins, les seuils et le gain de l'ESP, le centre de poussée, les aides de la manette, la démultiplication de l'Astra.
+- Le E = −0,45 du pneu de Pacejka (`tyre.hpp`) n'a aucun appui publié (l'étude, § 2) : il n'est pas corrigé ici, c'est une décision réservée à l'utilisateur.
+- Ni pression de gonflage, ni température, ni usure du pneu ; ni mouillé, ni neige ; ni enveloppement d'un obstacle court ; la carte de hauteurs est tenue plane pendant le pas de l'hôte.
+- La chasse et l'inclinaison du pivot ne changent pas le carrossage au braquage ; les centres de roulis ne migrent pas ; l'inertie latérale des coins agit au centre de la roue, et non le long des bras.
+- L'assistance de direction ne dépend que de la vitesse ; le moteur ne réduit pas son couple quand l'ESP freine.
+- La brique n'est exposée ni par l'API C, ni par le WASM, ni par le site : un autre agent le fera. L'écoute de ses rendus reste à faire.
