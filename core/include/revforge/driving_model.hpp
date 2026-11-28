@@ -346,19 +346,13 @@ public:
     void setSelector(Selector selector) { selector_ = selector; }
     Selector selector() const { return selector_; }
     /**
-     * La caisse fantôme : pendant les sous-pas, la vitesse des contacts suit une caisse de cette masse, poussée par les quatre pneus
-     * et par ce que l'hôte a ajouté au pas précédent (pente, air, chocs). Par défaut la masse de la voiture ; 0 tient la vitesse
-     * des contacts constante sur le pas. Sans elle, au-delà de 9 ms environ, la caisse de l'hôte bat à l'arrêt, freins serrés :
-     * voir le contrat. Sans effet avec `WheelLink::Torque`, où les contacts sont toujours tenus.
+     * Un pas de l'hôte (de 1/60 à 1/240 s en pratique), découpé en sous-pas fixes de 1 ms, appelé avant son propre pas physique : il
+     * applique les forces rendues dans ce même pas. `body` : sa caisse, dont Revforge suit une copie pendant les sous-pas ;
+     * `wheels` : le sol et le revêtement sous chaque roue. Voir le contrat dans docs/modele.md.
      */
-    void setBodyMass(double kg) {
-        bodyMassKg_ = kg > 0.0 ? kg : 0.0;
-        bodyMassSet_ = true;
-    }
-    double bodyMassKg() const { return bodyMassKg_; }
-    /** Un pas de l'hôte (de 1/60 à 1/240 s en pratique), découpé en sous-pas de 1 ms. */
-    void stepWheels(double dt, const WheelControls& controls, const std::array<WheelInput, kWheels>& wheels);
+    void stepWheels(double dt, const WheelControls& controls, const HostBody& body, const std::array<WheelInput, kWheels>& wheels);
     const std::array<WheelOutput, kWheels>& wheelOutputs() const { return wheelOut_; }
+    const BodyOutput& bodyOutput() const { return bodyOut_; }
     /** La vitesse de la caisse que lit Revforge : la moyenne des vitesses de contact au dernier sous-pas (m/s, signée). */
     double carSpeedMs() const { return carMs_; }
     /** La voiture roule en marche arrière : rapport de marche arrière, ou électrique en marche arrière. */
@@ -675,16 +669,15 @@ private:
     bool electricReverse_ = false;
     double carMs_ = 0.0;
     std::array<double, kWheels> contact_{};
-    std::array<double, kWheels> lastContact_{};
     std::array<double, kWheels> hostOmega_{};
-    bool contactKnown_ = false;
+    bool bodyKnown_ = false;
+    double lastBodyMs_ = 0.0;
     double lastHostDt_ = 0.0;
-    // La caisse fantôme : sa masse, ce que l'hôte ajoute aux pneus (m/s²), et ce qu'elle a gagné depuis le début du pas.
+    // La copie de la caisse : sa masse, la gravité le long de la voiture, et la vitesse qu'elle a gagnée depuis le début du pas.
     double bodyMassKg_ = 0.0;
-    bool bodyMassSet_ = false;
-    double bodyOther_ = 0.0;
+    double bodyGravity_ = 0.0;
     double bodyShift_ = 0.0;
-    double lastForceSum_ = 0.0;
+    BodyOutput bodyOut_;
     std::array<double, kWheels> impulse_{};
     std::array<double, kWheels> driveImpulse_{};
     std::array<double, kWheels> brakeImpulse_{};

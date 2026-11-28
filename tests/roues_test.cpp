@@ -41,14 +41,19 @@ struct Trial {
     WheelControls controls;
     double dt;
     double t = 0.0;
+    /** La copie de la caisse dans Revforge : sans elle, la vitesse des contacts reste celle du début du pas. */
+    bool copy = true;
 
     Trial(const Powertrain& p, double step, const DrivelineSpec* spec = nullptr, WheelLink link = WheelLink::Tyre) : model(p), host(p), dt(step) {
         if (spec != nullptr) model.setDriveline(*spec);
         model.attachWheels(link);
     }
     void step() {
-        model.stepWheels(dt, controls, host.contacts(model.wheelOutputs()));
-        host.advance(dt, model.wheelOutputs());
+        // L'ordre d'un jeu : Revforge d'abord, puis le pas physique de l'hôte, qui applique les forces rendues dans ce même pas.
+        HostBody body = host.body();
+        if (!copy) body.massKg = 0.0;
+        model.stepWheels(dt, controls, body, host.contacts(model.wheelOutputs()));
+        host.advance(dt, model.bodyOutput());
         t += dt;
     }
     void run(double seconds) {
@@ -467,27 +472,108 @@ TEST_CASE("roues : la force rendue ne bat pas d'un pas de l'hôte à l'autre") {
     CHECK(worst < 0.005);
 }
 
-TEST_CASE("roues : la caisse fantôme tient la voiture arrêtée, freins serrés, au pas de 1/60 s") {
-    // Arrêtée, roues tenues, le pneu répond à la vitesse de la caisse par K/m ≈ 220 s⁻¹ : une caisse intégrée à 16,7 ms bat. Sans
-    // caisse fantôme, la vitesse des contacts reste figée tout le pas, et la caisse de l'hôte ne s'arrête pas.
-    auto residual = [](double mass) {
-        Trial trial(preset("city_14"), 1.0 / 60.0);
-        trial.model.setBodyMass(mass);
-        trial.host.setSpeed(3.0);
-        trial.controls.brake = 1.0;
-        trial.run(3.0);
-        double worst = 0.0;
-        for (int i = 0; i < 60; ++i) {
-            trial.step();
-            worst = std::max(worst, std::fabs(trial.host.speedMs()));
-        }
-        return worst;
+TEST_CASE("roues : au pas de 1/60 s, la copie de la caisse tient le départ arrêté et le freinage jusqu'à l'arrêt") {
+    // Roues tenues par les freins, ou par le moteur au départ, le pneu répond à la vitesse de la caisse par K/m ≈ 220 s⁻¹ sous 1 m/s
+    // (21,5 fois la charge par unité de κ) : une caisse figée 16,7 ms face à lui bat, puis diverge. La copie de la caisse, intégrée
+    // à 1 ms dans Revforge, la tient ; sans elle, la vitesse des contacts reste celle du début du pas.
+    struct Run {
+        int launchFlips = 0;
+        double launchKmh = 0.0;
+        int stopFlips = 0;
+        double residual = 0.0;
     };
-    const double shadow = residual(1100.0);
-    const double held = residual(0.0);
-    MESSAGE("vitesse résiduelle, freins serrés : " << shadow << " m/s avec la caisse fantôme, " << held << " m/s sans");
-    CHECK(shadow < 0.01);
-    CHECK(held > 0.1);
+    auto run = [](bool copy) {
+        Run r;
+        Trial trial(preset("city_14"), 1.0 / 60.0);
+        trial.copy = copy;
+        // Départ arrêté, pied au plancher : la vitesse ne fait que monter tant que la première tire.
+        trial.controls.pedal = 1.0;
+        double previous = 0.0, previousDelta = 0.0;
+        for (int i = 0; i < 120; ++i) {
+            trial.step();
+            const double delta = trial.host.speedMs() - previous;
+            if (std::fabs(delta) > 1e-9 && std::fabs(previousDelta) > 1e-9 && (delta > 0.0) != (previousDelta > 0.0)) ++r.launchFlips;
+            if (std::fabs(delta) > 1e-9) previousDelta = delta;
+            previous = trial.host.speedMs();
+        }
+        r.launchKmh = trial.host.speedMs() * 3.6;
+        // Freinage jusqu'à l'arrêt, puis freins tenus : la vitesse descend, s'arrête, et ne repart dans aucun sens.
+        trial.controls.pedal = 0.0;
+        trial.controls.brake = 0.6;
+        previousDelta = 0.0;
+        for (int i = 0; i < 300; ++i) {
+            trial.step();
+            const double delta = trial.host.speedMs() - previous;
+            if (std::fabs(delta) > 1e-9 && std::fabs(previousDelta) > 1e-9 && (delta > 0.0) != (previousDelta > 0.0)) ++r.stopFlips;
+            if (std::fabs(delta) > 1e-9) previousDelta = delta;
+            previous = trial.host.speedMs();
+            if (i >= 240) r.residual = std::max(r.residual, std::fabs(trial.host.speedMs()));
+        }
+        return r;
+    };
+    const Run copy = run(true);
+    const Run held = run(false);
+    // Le modèle interne, lu au même pas : les à-coups de la transmission au départ y font aussi hésiter l'accélération.
+    DrivingModel internal(preset("city_14"));
+    int internalFlips = 0;
+    double previous = 0.0, previousDelta = 0.0;
+    for (int i = 0; i < 120; ++i) {
+        internal.stepPedal(1.0 / 60.0, 1.0, 0.0);
+        const double delta = internal.speedKmh() / 3.6 - previous;
+        if (std::fabs(delta) > 1e-9 && std::fabs(previousDelta) > 1e-9 && (delta > 0.0) != (previousDelta > 0.0)) ++internalFlips;
+        if (std::fabs(delta) > 1e-9) previousDelta = delta;
+        previous = internal.speedKmh() / 3.6;
+    }
+    MESSAGE("avec la copie : " << copy.launchKmh << " km/h en 2 s, " << copy.launchFlips << " et " << copy.stopFlips << " changements de sens, " << copy.residual
+                               << " m/s à l'arrêt ; sans : " << held.launchKmh << " km/h, " << held.launchFlips << " et " << held.stopFlips << ", " << held.residual
+                               << " m/s ; modèle interne : " << internal.speedKmh() << " km/h, " << internalFlips << " changements de sens au départ");
+    // Les roues libres ont ici leur inertie, que le modèle interne ne compte pas : 1,75 % de masse en plus.
+    CHECK(copy.launchKmh == doctest::Approx(internal.speedKmh()).epsilon(0.025));
+    CHECK(copy.launchFlips <= internalFlips);
+    CHECK(copy.stopFlips <= 2);
+    CHECK(copy.residual < 0.001);
+    // La contre-épreuve : la caisse de l'hôte ne s'arrête pas.
+    CHECK(held.residual > 0.05);
+    CHECK(held.stopFlips > 20);
+}
+
+TEST_CASE("roues : freins serrés en côte de 20 %, la copie a besoin de la pente") {
+    // Le pneu de Pacejka ne tient que par le glissement : roues tenues, il pousse d'autant plus que la caisse glisse, sans raideur
+    // propre à l'arrêt. En côte, la voiture descend donc à la vitesse où il équilibre la pente, κ·1 m/s : quelques centimètres par
+    // seconde (la déformation du pneu, à l'étape 3, la tiendra). La copie de la caisse a besoin de la gravité pour trouver cet
+    // équilibre ; sans elle, chaque pas la croit immobile, et la caisse de l'hôte glisse plus vite.
+    auto creep = [](bool told) {
+        const Powertrain p = preset("city_14");
+        DrivingModel model(p);
+        model.attachWheels();
+        LineHost host(p);
+        host.setGrade(20.0);
+        WheelControls controls;
+        controls.brake = 0.6;
+        const double dt = 1.0 / 60.0;
+        for (int i = 0; i < 120; ++i) {
+            HostBody body = host.body();
+            if (!told) body.gravityMs2 = 0.0;
+            model.stepWheels(dt, controls, body, host.contacts(model.wheelOutputs()));
+            host.advance(dt, model.bodyOutput());
+        }
+        // La dernière seconde : la vitesse établie.
+        const double from = host.distanceM();
+        for (int i = 0; i < 60; ++i) {
+            HostBody body = host.body();
+            if (!told) body.gravityMs2 = 0.0;
+            model.stepWheels(dt, controls, body, host.contacts(model.wheelOutputs()));
+            host.advance(dt, model.bodyOutput());
+        }
+        return host.distanceM() - from;
+    };
+    const double told = creep(true);
+    const double untold = creep(false);
+    const double share = 0.2 / std::sqrt(1.04) / kTyreGrip;
+    const double expected = -tyreSlipForShare(share) * kTyreLowSpeedMs;
+    MESSAGE("vitesse établie, freins serrés : " << told << " m/s avec la pente dans la copie (pneu : " << expected << "), " << untold << " m/s sans");
+    CHECK(told == doctest::Approx(expected).epsilon(0.05));
+    CHECK(untold < 1.5 * told);
 }
 
 TEST_CASE("roues : un pas de l'hôte n'alloue rien") {

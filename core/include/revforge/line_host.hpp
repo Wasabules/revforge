@@ -8,7 +8,7 @@
 namespace revforge {
 
 /**
- * Un hôte de démonstration, qui fait le travail d'un jeu : une caisse à une dimension, sur le plat et en ligne droite. Elle a sa
+ * Un hôte de démonstration, qui fait le travail d'un jeu : une caisse à une dimension, en ligne droite, sur le plat ou en pente. Elle a sa
  * masse, la résistance à l'avancement du modèle interne (`roadLoadN`), et le report de charge que le modèle interne déduit de
  * l'accélération (hauteur du centre de gravité, empattement). Elle donne à chacun de ses pas le contact des quatre roues, et
  * reçoit leurs forces. C'est elle que les tests comparent au modèle interne, et que fait rouler `--scenario host`.
@@ -24,6 +24,8 @@ public:
     /** Le revêtement sous une roue, en part du sec (`WheelInput::surfaceGrip`). */
     void setGrip(int wheel, double grip) { grip_[static_cast<std::size_t>(wheel)] = grip; }
     void setSpeed(double speedMs) { speedMs_ = speedMs; }
+    /** Une pente, en % (positive en montée) : sa gravité tire la caisse, et la copie de Revforge la connaît. Sans report de charge. */
+    void setGrade(double percent);
     /** Ses propres pneus (`WheelLink::Torque`) ; `derivative` : elle donne aussi la pente de leur réaction. */
     void useOwnTyres(bool derivative) {
         ownTyres_ = true;
@@ -32,8 +34,10 @@ public:
 
     /** Le contact des quatre roues au début de son pas. `wheels` : ce que Revforge a rendu au pas précédent. */
     std::array<WheelInput, kWheels> contacts(const std::array<WheelOutput, kWheels>& wheels);
-    /** La caisse avance d'un pas sous les forces des roues, moyennées sur ce pas. */
-    void advance(double dt, const std::array<WheelOutput, kWheels>& wheels);
+    /** Sa caisse au début de son pas, dont Revforge suit la copie : sa masse et sa vitesse, sur le plat. */
+    HostBody body() const;
+    /** La caisse avance d'un pas sous la force moyenne des pneus que rend Revforge, dans ce même pas, et sa résistance à l'avancement. */
+    void advance(double dt, const BodyOutput& body);
 
     double speedMs() const { return speedMs_; }
     double accelerationMs2() const { return accelerationMs2_; }
@@ -52,6 +56,7 @@ private:
     double speedMs_ = 0.0;
     double accelerationMs2_ = 0.0;
     double distanceM_ = 0.0;
+    double gravityMs2_ = 0.0;
 };
 
 }  // namespace revforge

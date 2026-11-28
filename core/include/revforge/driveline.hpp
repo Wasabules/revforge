@@ -103,6 +103,29 @@ struct WheelOutput {
     double brakeNm = 0.0;
 };
 
+/**
+ * La caisse de l'hôte au début de son pas. Revforge en tient une copie pendant ses sous-pas de 1 ms, recalée à chaque pas sur
+ * cet état, pour que ses pneus voient la caisse bouger : sans elle, une force de pneu raide face à une caisse figée tout le pas
+ * fait battre la vitesse à basse allure. Étape 2 : en long seulement ; à l'étape 3, la copie deviendra un solide à six degrés de
+ * liberté (position, orientation, vitesses linéaire et angulaire).
+ */
+struct HostBody {
+    /** La masse de la caisse de l'hôte (kg), que la copie oppose aux pneus. 0 : pas de copie, la vitesse des contacts est tenue. */
+    double massKg = 0.0;
+    /** Sa vitesse le long de l'axe de la voiture (m/s, positive en avant). */
+    double speedMs = 0.0;
+    /** La gravité le long de cet axe (m/s², −g·sin θ en montée) : la copie en a besoin ; l'hôte l'applique seul à sa caisse. */
+    double gravityMs2 = 0.0;
+};
+
+/** Ce que Revforge rend pour la caisse, à appliquer dans ce même pas de l'hôte. */
+struct BodyOutput {
+    /** La force longitudinale moyenne des pneus sur la caisse (N), gravité exclue : l'impulsion appliquée à la copie, divisée par le pas. */
+    double forceN = 0.0;
+    /** La vitesse de la copie en fin de pas (m/s) : l'hôte y voit s'il s'en est écarté. */
+    double speedMs = 0.0;
+};
+
 /** Les commandes du conducteur, à chaque pas de l'hôte. */
 struct WheelControls {
     double pedal = 0.0;      // accélérateur, 0 à 1

@@ -44,14 +44,26 @@ std::array<WheelInput, kWheels> LineHost::contacts(const std::array<WheelOutput,
     return in;
 }
 
-void LineHost::advance(double dt, const std::array<WheelOutput, kWheels>& wheels) {
-    double force = 0.0;
-    for (const WheelOutput& w : wheels) force += w.forceN;
+void LineHost::setGrade(double percent) {
+    const double grade = percent / 100.0;
+    gravityMs2_ = -kGravity * grade / std::sqrt(1.0 + grade * grade);
+}
+
+HostBody LineHost::body() const {
+    HostBody b;
+    b.massKg = massKg_;
+    b.speedMs = speedMs_;
+    b.gravityMs2 = gravityMs2_;
+    return b;
+}
+
+void LineHost::advance(double dt, const BodyOutput& body) {
+    double force = body.forceN + massKg_ * gravityMs2_;
     // La résistance à l'avancement s'oppose au mouvement, dans un sens comme dans l'autre.
     const double resistance = roadLoadN(powertrain_, std::fabs(speedMs_));
     if (speedMs_ > 0.0) force -= resistance;
     else if (speedMs_ < 0.0) force += resistance;
-    // Une caisse intégrée simplement : la caisse fantôme de Revforge suit sa vitesse pendant les sous-pas, ce qui la tient.
+    // Une caisse intégrée simplement : la copie que Revforge en tient pendant ses sous-pas la garde stable.
     accelerationMs2_ = force / massKg_;
     speedMs_ += accelerationMs2_ * dt;
     distanceM_ += speedMs_ * dt;

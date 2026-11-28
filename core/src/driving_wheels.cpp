@@ -41,12 +41,12 @@ void DrivingModel::attachWheels(WheelLink link) {
     }
     carMs_ = dir * speedMs_;
     contact_.fill(carMs_);
-    contactKnown_ = false;
+    bodyKnown_ = false;
     lastHostDt_ = 0.0;
-    if (!bodyMassSet_) bodyMassKg_ = static_cast<double>(powertrain_.car.massKg);
-    bodyOther_ = 0.0;
+    bodyMassKg_ = 0.0;
+    bodyGravity_ = 0.0;
     bodyShift_ = 0.0;
-    lastForceSum_ = 0.0;
+    bodyOut_ = {};
     impulse_.fill(0.0);
     driveImpulse_.fill(0.0);
     brakeImpulse_.fill(0.0);
@@ -79,7 +79,6 @@ void DrivingModel::reconfigureWheels() {
     // Une autre voiture : ses roues et ses différentiels, aux vitesses qu'elles avaient. Une retouche (`setDriveline`) reste.
     driveline_.configure(drivelineSet_ ? driveline_.spec() : drivelineSpecOf(powertrain_));
     radius_ = driveline_.spec().radiusM;
-    if (!bodyMassSet_) bodyMassKg_ = static_cast<double>(powertrain_.car.massKg);
     syncWheelFrame();
 }
 
@@ -102,27 +101,20 @@ double DrivingModel::wheelsInputDrag() const {
     return -box.dragNm + box.dragPerRad * inputOmega_;
 }
 
-void DrivingModel::stepWheels(double dt, const WheelControls& controls, const std::array<WheelInput, kWheels>& wheels) {
+void DrivingModel::stepWheels(double dt, const WheelControls& controls, const HostBody& body, const std::array<WheelInput, kWheels>& wheels) {
     if (!wheels_ || dt <= 0.0) return;
     clock_ += dt;
     // Ce que l'hôte a fait de sa caisse depuis son pas précédent : l'accélération que lit la logique de passage, dans le sens du
-    // rapport ; et, pour la caisse fantôme, ce qu'il a ajouté aux forces des pneus qu'on lui a rendues (pente, air, chocs).
-    double now = 0.0, before = 0.0;
-    for (int i = 0; i < kWheels; ++i) {
-        const std::size_t k = static_cast<std::size_t>(i);
-        now += wheels[k].contactMs;
-        before += lastContact_[k];
-        lastContact_[k] = wheels[k].contactMs;
-    }
-    bodyOther_ = 0.0;
-    if (contactKnown_ && lastHostDt_ > 0.0) {
-        const double hostAccel = 0.25 * (now - before) / lastHostDt_;
-        acceleration_ = static_cast<double>(travelSign()) * hostAccel;
-        if (bodyMassKg_ > 0.0) bodyOther_ = hostAccel - lastForceSum_ / bodyMassKg_;
-    }
-    bodyShift_ = 0.0;
-    contactKnown_ = true;
+    // rapport.
+    if (bodyKnown_ && lastHostDt_ > 0.0) acceleration_ = static_cast<double>(travelSign()) * (body.speedMs - lastBodyMs_) / lastHostDt_;
+    bodyKnown_ = true;
+    lastBodyMs_ = body.speedMs;
     lastHostDt_ = dt;
+    // La copie de la caisse, recalée sur celle de l'hôte : elle part de sa vitesse, et ne gagnera que ce que lui donnent les pneus
+    // et la gravité. Ce que l'hôte y ajoute pendant son pas (l'air, un choc), elle l'ignore jusqu'au pas suivant.
+    bodyMassKg_ = body.massKg > 0.0 ? body.massKg : 0.0;
+    bodyGravity_ = body.gravityMs2;
+    bodyShift_ = 0.0;
     // La vitesse des roues que l'hôte a lue pour calculer ses réactions (`WheelLink::Torque`) : celle du début de son pas.
     for (int i = 0; i < kWheels; ++i) hostOmega_[static_cast<std::size_t>(i)] = driveline_.omega(i);
 
@@ -151,7 +143,7 @@ void DrivingModel::stepWheels(double dt, const WheelControls& controls, const st
             brakeImpulse_[k] += lastBrake_[k] * kStep;
         }
     }
-    lastForceSum_ = 0.0;
+    bodyOut_.forceN = 0.0;
     for (int i = 0; i < kWheels; ++i) {
         const std::size_t k = static_cast<std::size_t>(i);
         impulse_[k] += lastForce_[k] * pending_;
@@ -163,14 +155,15 @@ void DrivingModel::stepWheels(double dt, const WheelControls& controls, const st
         out.brakeNm = brakeImpulse_[k] / dt;
         out.omega = driveline_.omega(i);
         out.slipRatio = tyreSlipRatio(out.omega * r, contact_[k]);
-        lastForceSum_ += out.forceN;
+        bodyOut_.forceN += out.forceN;
     }
+    bodyOut_.speedMs = body.speedMs + bodyShift_;
 }
 
 void DrivingModel::wheelSubstep(const WheelControls& controls, const std::array<WheelInput, kWheels>& wheels) {
     sinceShift_ += kStep;
     piloted_ = false;
-    // La vitesse de chaque contact à ce sous-pas : celle que l'hôte a donnée, plus ce que la caisse fantôme a gagné depuis.
+    // La vitesse de chaque contact à ce sous-pas : celle que l'hôte a donnée, plus ce que la copie de la caisse a gagné depuis.
     double sum = 0.0;
     for (int i = 0; i < kWheels; ++i) {
         const std::size_t k = static_cast<std::size_t>(i);
@@ -225,12 +218,12 @@ void DrivingModel::wheelSubstep(const WheelControls& controls, const std::array<
     // Une électrique au point mort ne pousse ni ne récupère : son onduleur est coupé.
     updateEngine(throttle_, off || (powertrain_.electric && neutral));
     integrateWheels(clamp(controls.handbrake, 0.0, 1.0), wheels);
-    // La caisse fantôme avance sous les quatre pneus et sous ce que l'hôte ajoute : le pas suivant lira son contact.
+    // La copie de la caisse avance sous les quatre pneus et la gravité : le sous-pas suivant lira son contact.
     if (bodyMassKg_ > 0.0) {
         const double r = driveline_.spec().radiusM;
         double force = 0.0;
         for (int i = 0; i < kWheels; ++i) force += driveline_.reactionUsedNm(i) / r;
-        bodyShift_ += (force / bodyMassKg_ + bodyOther_) * kStep;
+        bodyShift_ += (force / bodyMassKg_ + bodyGravity_) * kStep;
     }
     meterConsumption();
     if (thermalEngine_) stepThermal();
@@ -257,7 +250,7 @@ void DrivingModel::integrateWheels(double handbrake, const std::array<WheelInput
             limits[k] = 0.0;
         } else {
             // Les pneus de l'hôte : son couple de réaction, pris au début de son pas, linéarisé par sa pente s'il la donne, borné s'il
-            // le dit. Il suit le glissement ωr − v : ce que la caisse fantôme a gagné depuis le début du pas le réduit d'autant que
+            // le dit. Il suit le glissement ωr − v : ce que la copie de la caisse a gagné depuis le début du pas le réduit d'autant que
             // la roue l'augmente (supposé).
             stiffness[k] = std::max(in.reactionNmPerRad, 0.0);
             reaction[k] = in.reactionNm + stiffness[k] * (driveline_.omega(i) - hostOmega_[k] - bodyShift_ / r);
