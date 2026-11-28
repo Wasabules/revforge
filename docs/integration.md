@@ -420,8 +420,8 @@ The vehicle brick, measured the same way (`tools/bench_library.mjs`): its refere
 WebAssembly per 60 Hz frame (`hot_hatch_turbo`, `v8_cross_plane`), and 91 µs natively per 1/60 s step under the test host
 ("The vehicle dynamics" in docs/model.md); its decoupled sound, the four wheel sources and the chassis sounds included, takes 9.5
 to 11.3 % of one core at 48 kHz in stereo (the car's sound alone, 5 to 8 %). The test track measures itself in the browser
-(Playwright, headless, software rendering): physics 0.3 to 0.5 ms per 60 Hz frame, rendering 3 to 4 ms per frame, and the
-worklet's sound 12 % (Firefox) to 24 % (Chromium) of real time, inflated by the software renderer sharing the cores. A vehicle
+(Playwright, headless, software rendering): physics 0.3 to 0.5 ms per 60 Hz frame, rendering 2 to 5 ms per frame, and the
+worklet's sound 10 % (Firefox) to 26 % (Chromium) of real time, inflated by the software renderer sharing the cores. A vehicle
 takes about 54 KB of the module, its sound the 1.3 MB of any sound.
 
 Memory per car: about 1.3 MB with its sound (the delay lines of the ten sources take 640 KB at 48 kHz; the cabin and exhaust

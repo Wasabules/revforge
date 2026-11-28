@@ -431,8 +431,8 @@ La brique véhicule, mesurée de même (`tools/bench_library.mjs`) : son châssi
 WebAssembly par image de 60 Hz (`hot_hatch_turbo`, `v8_cross_plane`), et 91 µs en natif par pas de 1/60 s sous l'hôte de test
 (« La dynamique du véhicule » dans docs/modele.md) ; son son découplé, les quatre sources des roues et les sons du châssis compris,
 prend de 9,5 à 11,3 % d'un cœur à 48 kHz en stéréo (le son de la voiture seul, de 5 à 8 %). La piste d'essai se mesure elle-même
-dans le navigateur (Playwright, sans écran, rendu logiciel) : la physique de 0,3 à 0,5 ms par image de 60 Hz, le rendu de 3 à 4 ms
-par image, et le son du worklet de 12 % (Firefox) à 24 % (Chromium) du temps réel, gonflé par le rendu logiciel qui partage les
+dans le navigateur (Playwright, sans écran, rendu logiciel) : la physique de 0,3 à 0,5 ms par image de 60 Hz, le rendu de 2 à 5 ms
+par image, et le son du worklet de 10 % (Firefox) à 26 % (Chromium) du temps réel, gonflé par le rendu logiciel qui partage les
 cœurs. Un véhicule prend environ 54 ko du module, son son les 1,3 Mo de tout son.
 
 Mémoire par voiture : environ 1,3 Mo avec son son (les lignes à retard des dix sources prennent 640 ko à 48 kHz, les convolutions
