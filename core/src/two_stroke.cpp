@@ -4,8 +4,10 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <memory>
 
 #include "exhaust_line.hpp"
+#include "memo_access.hpp"
 #include "portable_math.hpp"
 
 
@@ -604,22 +606,27 @@ struct Table {
 
 TableKey keyOf(const EngineConfig& e) { return {e.pistons(), e.displacementCc, e.boreMm, e.redlineRpm, e.exhaust}; }
 
-const Table& tableFor(const EngineConfig& e) {
-    static std::array<Table, 4> tables{};
-    static int next = 0;
+/** Quelques moteurs gardés, dans le mémo de la voiture (memo.hpp). */
+struct TwoStrokeMemo {
+    static constexpr int kSlot = kMemoTwoStroke;
+    std::array<Table, 4> tables{};
+    int next = 0;
+};
+
+const Table& tableFor(const EngineConfig& e, TwoStrokeMemo& memo) {
     const TableKey key = keyOf(e);
-    for (const Table& t : tables) {
+    for (const Table& t : memo.tables) {
         if (t.filled && t.key == key) return t;
     }
-    Table& t = tables[static_cast<std::size_t>(next)];
-    next = (next + 1) % static_cast<int>(tables.size());
+    Table& t = memo.tables[static_cast<std::size_t>(memo.next)];
+    memo.next = (memo.next + 1) % static_cast<int>(memo.tables.size());
     t.key = key;
     t.filled = true;
     const TwoStrokePorts ports = twoStrokePortsOf(e);
     const CycleGeometry g = geometryOf(e, ports);
-    // Sur la pile, l'état d'un calcul pèse une quarantaine de ko : on le garde avec la table.
-    static CycleState state;
-    state = CycleState{};
+    // Sur la pile, l'état d'un calcul pèse une quarantaine de ko : il prend le tas, le temps du calcul.
+    const std::unique_ptr<CycleState> held = std::make_unique<CycleState>();
+    CycleState& state = *held;
     buildPipe(state, e);
     start(state, g);
     for (int i = 0; i < kTwoStrokePoints; ++i) {
@@ -720,7 +727,8 @@ double twoStrokeTableRpm(const EngineConfig& e, int point) {
 }
 
 TwoStrokeCharge twoStrokeFullLoad(const EngineConfig& e, double rpm) {
-    const Table& t = tableFor(e);
+    const MemoOr<TwoStrokeMemo> memo(e.memo.memo);
+    const Table& t = tableFor(e, *memo);
     const double redline = static_cast<double>(e.redlineRpm);
     const double at = clamp((rpm / redline - kTableFrom) / (kTableTo - kTableFrom), 0.0, 1.0) * (kTwoStrokePoints - 1);
     const int low = std::min(static_cast<int>(at), kTwoStrokePoints - 2);
@@ -739,8 +747,9 @@ TwoStrokeCharge twoStrokeFullLoad(const EngineConfig& e, double rpm) {
 TwoStrokeCharge twoStrokeCycle(const EngineConfig& e, double rpm) {
     const TwoStrokePorts ports = twoStrokePortsOf(e);
     const CycleGeometry g = geometryOf(e, ports);
-    static CycleState state;
-    state = CycleState{};
+    // Une quarantaine de ko : le tas, le temps du calcul.
+    const std::unique_ptr<CycleState> held = std::make_unique<CycleState>();
+    CycleState& state = *held;
     buildPipe(state, e);
     start(state, g);
     Revolution last;

@@ -29,7 +29,7 @@ Powertrain twoLitre() {
     p.engine.redlineRpm = 6800;
     p.car.body = Body::Compact;
     p.car.massKg = 1200;
-    return p;
+    return test::withMemo(p);
 }
 
 Powertrain withProfile(Powertrain p, int duration, float lift, int separation) {
@@ -357,7 +357,7 @@ TEST_CASE("came : ni rotatif ni deux-temps n'en ont, et leur son ne bouge pas") 
 }
 
 TEST_CASE("came : la came pointue fait galoper le ralenti, à son propre tirage") {
-    const Powertrain base = findPreset("hot_hatch_na")->powertrain();
+    const Powertrain base = test::withMemo(findPreset("hot_hatch_na")->powertrain());
     Powertrain race = base;
     race.engine.camDurationDeg = 300;
     race.engine.camLiftMm = 13.0f;
@@ -377,7 +377,7 @@ TEST_CASE("came : la came pointue fait galoper le ralenti, à son propre tirage"
 }
 
 TEST_CASE("came : la bascule s'entend, cylindre par cylindre, sans rien changer sans elle") {
-    const Powertrain twin = withTiming(findPreset("hot_hatch_na")->powertrain(), ValveTiming::TwoStep);
+    const Powertrain twin = withTiming(test::withMemo(findPreset("hot_hatch_na")->powertrain()), ValveTiming::TwoStep);
     const EngineProfile p = twin.profile();
     REQUIRE(p.camTwoStep);
     // Deux profils identiques : la bascule ne change alors rien au gaz, et seul le verrou des culbuteurs reste. Le même moteur
@@ -429,7 +429,7 @@ TEST_CASE("came : la bascule s'entend, cylindre par cylindre, sans rien changer 
 }
 
 TEST_CASE("came : temps réel et blocs, came pointue, deux profils et déphaseur") {
-    Powertrain both = withTiming(findPreset("hot_hatch_na")->powertrain(), ValveTiming::PhasedTwoStep);
+    Powertrain both = withTiming(test::withMemo(findPreset("hot_hatch_na")->powertrain()), ValveTiming::PhasedTwoStep);
     both.engine.camDurationDeg = 280;
     both.engine.camLiftMm = 12.0f;
     const EngineProfile p = both.profile();

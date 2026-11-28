@@ -6,8 +6,28 @@
 #include <vector>
 
 #include "revforge/engine_sound.hpp"
+#include "revforge/memo.hpp"
+#include "revforge/powertrain.hpp"
 
 namespace test {
+
+/**
+ * Le mémo des essais (memo.hpp) : la bibliothèque n'en garde pour personne, et une configuration sans mémo recalcule tout à
+ * chaque appel. Les essais qui redemandent beaucoup la même configuration (courbes, tables) s'y relient. Un mémo ne change
+ * aucun résultat.
+ */
+inline revforge::Memo& memo() {
+    static revforge::Memo kept;
+    return kept;
+}
+inline revforge::Powertrain withMemo(revforge::Powertrain p) {
+    p.engine.memo.memo = &memo();
+    return p;
+}
+inline revforge::EngineConfig withMemo(revforge::EngineConfig e) {
+    e.memo.memo = &memo();
+    return e;
+}
 
 using Samples = std::vector<float>;
 inline constexpr int kRate = 44100;

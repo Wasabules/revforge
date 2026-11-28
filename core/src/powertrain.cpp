@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "memo_access.hpp"
 #include "revforge/air_filter.hpp"
 #include "revforge/atmosphere.hpp"
 #include "revforge/cam.hpp"
@@ -312,6 +313,8 @@ CarAcoustics carAcousticsOf(const CarConfig& car, const EngineProfile& profile) 
 }  // namespace
 
 EngineProfile Powertrain::profile() const {
+    // Sans mémo, un mémo local le temps du calcul : la came et le compresseur y sont redemandés plusieurs fois.
+    if (engine.memo.memo == nullptr && !electric) return (*LinkedPowertrain(*this)).profile();
     EngineProfile p = electric ? electricProfile() : engine.toProfile();
     // Un twincharger a aussi un compresseur, avec ses poches : son son en dépend (twin_turbo.cpp).
     if (!electric && usesTwinTurbo(engine) && engine.turboLayout == TurboLayout::Twincharger) twinchargerProfile(*this, p);
@@ -456,26 +459,28 @@ namespace {
  * pour chaque pas de `fullLoadTorqueNm`, on garde la dernière.
  */
 struct ChargerHotMemo {
+    static constexpr int kSlot = kMemoChargerHot;
     bool valid = false;
     EngineConfig engine;
     EnginePlacement placement = EnginePlacement::Front;
     double hotK = 293.0;
 };
-ChargerHotMemo g_chargerHot;
 
 void withChargeCooler(const Powertrain& p, SuperchargerSpec& spec) {
     const double ratedRpm = kSuperchargerRatedShare * static_cast<double>(p.engine.redlineRpm);
     const EnginePlacement placement = placementOf(p.car);
-    if (!g_chargerHot.valid || !(g_chargerHot.engine == p.engine) || g_chargerHot.placement != placement) {
-        g_chargerHot.hotK = superchargerSteady(spec, ratedRpm, breathing(p.engine, ratedRpm)).outK;
-        g_chargerHot.engine = p.engine;
-        g_chargerHot.placement = placement;
-        g_chargerHot.valid = true;
+    const MemoOr<ChargerHotMemo> memo(p.engine.memo.memo);
+    ChargerHotMemo& hot = *memo;
+    if (!hot.valid || !(hot.engine == p.engine) || hot.placement != placement) {
+        hot.hotK = superchargerSteady(spec, ratedRpm, breathing(p.engine, ratedRpm)).outK;
+        hot.engine = p.engine;
+        hot.placement = placement;
+        hot.valid = true;
     }
     // Le conduit d'un 2 L fait 55 mm, comme celui du turbo.
     const double area = 0.7854 * 0.055 * 0.055 * spec.displacementM3 / 0.002;
     applyChargePath(p.engine.intercooler, false, area, spec.chargeVolumeM3, spec.coolerDrop);
-    spec.cooler = chargeCoolerFor(p.engine.intercooler, spec.ratedFlow, g_chargerHot.hotK);
+    spec.cooler = chargeCoolerFor(p.engine.intercooler, spec.ratedFlow, hot.hotK, {}, p.engine.memo.memo);
 }
 
 }  // namespace
@@ -497,7 +502,7 @@ SuperchargerSpec superchargerSpecOf(const Powertrain& p) {
     spec.ambientK = air.temperatureK;
     if (p.engine.intercooler != Intercooler::AirToAir) withChargeCooler(p, spec);
     // Finitions : l'air-air est un faisceau ε-NTU, dimensionné sur le débit nominal. Sa température d'entrée n'y entre pas.
-    else spec.cooler = chargeCoolerFor(Intercooler::AirToAir, spec.ratedFlow, 0.0);
+    else spec.cooler = chargeCoolerFor(Intercooler::AirToAir, spec.ratedFlow, 0.0, {}, p.engine.memo.memo);
     return spec;
 }
 
@@ -617,10 +622,10 @@ namespace {
 double plainTorqueCurveNm(const Powertrain& p, double rpm) {
     // Le cliquetis : à pleine charge stabilisée, l'avance que laisse le capteur retire sa part du travail des gaz. Sans réglage de la
     // combustion, la carte d'origine reste sous sa limite : rien ne change.
-    const KnockMap* knock = p.electric ? nullptr : knockMapOf(p);
+    const KnockMapRef knock = p.electric ? KnockMapRef{} : knockMapOf(p);
     const auto full = [&](double boost) {
         const double torque = fullLoadTorqueNm(p, rpm, boost);
-        if (knock == nullptr) return torque;
+        if (!knock) return torque;
         const double friction = frictionTorqueNm(p, rpm);
         return (torque + friction) * knock->steadyTorqueShare(rpm) - friction;
     };
@@ -740,7 +745,9 @@ double smokeLambdaOf(const Powertrain& p, double rpm) {
 
 double redlineRpmOf(const Powertrain& p) { return p.electric ? kElectricMaxRpm : static_cast<double>(p.engine.redlineRpm); }
 
-PowerSummary powerSummary(const Powertrain& p) {
+PowerSummary powerSummary(const Powertrain& given) {
+    const LinkedPowertrain linked(given);
+    const Powertrain& p = *linked;
     PowerSummary s;
     const double redline = redlineRpmOf(p);
     for (double rpm = 500.0; rpm <= redline; rpm += 50.0) {
@@ -771,7 +778,9 @@ double roadLoadN(const Powertrain& p, double speedMs) {
     return 0.5 * density * body.dragArea * speedMs * speedMs + rolling;
 }
 
-Gearing gearingOf(const Powertrain& p) {
+Gearing gearingOf(const Powertrain& given) {
+    const LinkedPowertrain linked(given);
+    const Powertrain& p = *linked;
     const BodySpec& body = bodySpec(p.car.body);
     // Changer de filtre, de taux de compression, de carburant ou de came ne change pas la boîte : elle reste celle du moteur
     // d'origine. Ni monter en altitude : elle est choisie dans l'air de référence, pour la puissance et pour la traînée.
@@ -847,7 +856,7 @@ constexpr double kTesterDamping = 0.7;
 double testerZeroTo100(const Powertrain& warm, double launch, bool dosing, double bestS) {
     constexpr int kDelay = static_cast<int>(kTesterReactionS / kPerformanceStep + 0.5);
     const int steps = bestS > 0.0 ? std::min(40 * 100, static_cast<int>(bestS / kPerformanceStep + 0.5)) : 40 * 100;
-    DrivingModel model(warm);
+    DrivingModel model(warm, warm.engine.memo.memo);
     const ShiftMap map = buildShiftMap(withReferenceAir(warm), model.gearing());
     model.setManual(true);
     model.requestShift(1);
@@ -889,7 +898,7 @@ double testerZeroTo100(const Powertrain& warm, double launch, bool dosing, doubl
 
 /** Pied au plancher, la boîte laissée à elle-même. 0 si jamais 100 km/h. `spun` : les roues ont dépassé le sommet du pneu. */
 double flatOutZeroTo100(const Powertrain& warm, bool& spun) {
-    DrivingModel model(warm);
+    DrivingModel model(warm, warm.engine.memo.memo);
     spun = false;
     // Avec le launch control, on part comme sur une piste : pied sur le frein et au plancher, le temps que le régime et la
     // pression montent ; le chronomètre part au lâcher du frein.
@@ -908,7 +917,9 @@ double flatOutZeroTo100(const Powertrain& warm, bool& spun) {
 
 }  // namespace
 
-Performance measurePerformance(const Powertrain& p) {
+Performance measurePerformance(const Powertrain& given) {
+    const LinkedPowertrain linked(given);
+    const Powertrain& p = *linked;
     Performance out;
     // La fiche se mesure moteur chaud, comme une homologation : un départ à froid ne change pas la voiture.
     Powertrain warm = p;
@@ -931,7 +942,9 @@ Performance measurePerformance(const Powertrain& p) {
     return out;
 }
 
-double topSpeedKmh(const Powertrain& p) {
+double topSpeedKmh(const Powertrain& given) {
+    const LinkedPowertrain linked(given);
+    const Powertrain& p = *linked;
     double top = 0.0;
     const Gearing gearing = gearingOf(p);
     const double radius = wheelRadiusM(p.car);

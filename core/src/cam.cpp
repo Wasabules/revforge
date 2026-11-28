@@ -3,6 +3,7 @@
 #include <array>
 #include <cmath>
 
+#include "memo_access.hpp"
 #include "portable_math.hpp"
 #include "revforge/atmosphere.hpp"
 #include "revforge/powertrain.hpp"
@@ -432,20 +433,24 @@ bool sameCam(const CamProfile& a, const CamProfile& b) {
     return a.durationDeg == b.durationDeg && a.liftMm == b.liftMm && a.lobeSeparationDeg == b.lobeSeparationDeg && a.intakeCenterDeg == b.intakeCenterDeg;
 }
 
-// Quelques moteurs gardés : le site et les tests passent de l'un à l'autre, et chacun coûte quelques dizaines de millisecondes.
+// Quelques moteurs gardés : le modèle et sa fiche passent de l'un à l'autre, et chacun coûte quelques dizaines de millisecondes.
+// Dans le mémo de la voiture (memo.hpp), jamais partagés avec une autre.
 constexpr int kKept = 4;
-std::array<Tables, kKept> gKept{};
-unsigned gAge = 0;
+struct CamMemo {
+    static constexpr int kSlot = kMemoCam;
+    std::array<Tables, kKept> kept{};
+    unsigned age = 0;
+};
 
-const Tables& tablesOf(const EngineConfig& e) {
-    for (Tables& t : gKept) {
+const Tables& tablesOf(const EngineConfig& e, CamMemo& memo) {
+    for (Tables& t : memo.kept) {
         if (t.matches(e)) {
-            t.age = ++gAge;
+            t.age = ++memo.age;
             return t;
         }
     }
-    Tables* slot = &gKept[0];
-    for (Tables& t : gKept) {
+    Tables* slot = &memo.kept[0];
+    for (Tables& t : memo.kept) {
         if (!t.valid) {
             slot = &t;
             break;
@@ -468,7 +473,7 @@ const Tables& tablesOf(const EngineConfig& e) {
     t.valveTiming = e.valveTiming;
     t.ambientC = e.ambientC;
     t.altitudeM = e.altitudeM;
-    t.age = ++gAge;
+    t.age = ++memo.age;
     t.idleKnown = false;
     t.firstRpm = kFirstRpm;
     t.stepRpm = (kLastShare * static_cast<double>(e.redlineRpm) - kFirstRpm) / static_cast<double>(kCamPoints - 1);
@@ -544,8 +549,8 @@ CamIdle idleOf(const EngineConfig& e, const CamProfile& cam, double idleRpm) {
 }
 
 /** Les tables de ce moteur, ralenti compris : trois ralentis à résoudre, une seule fois. */
-const Tables& idleTables(const EngineConfig& e, double idleRpm) {
-    const Tables& found = tablesOf(e);
+const Tables& idleTables(const EngineConfig& e, double idleRpm, CamMemo& memo) {
+    const Tables& found = tablesOf(e, memo);
     Tables& t = const_cast<Tables&>(found);
     if (!t.idleKnown) {
         t.idleStock = idleOf(e, stockCamProfile(e), idleRpm);
@@ -688,7 +693,8 @@ double combustionCov(double residualFraction) {
 CamEffect camEffect(const EngineConfig& e, double rpm, bool high) {
     CamEffect effect;
     if (camIsStock(e)) return effect;
-    const Tables& t = tablesOf(e);
+    const MemoOr<CamMemo> memo(e.memo.memo);
+    const Tables& t = tablesOf(e, *memo);
     const Curve& c = high && camTwoStep(e) ? t.high : t.low;
     effect.torque = sample(t, c.imep, rpm) / sample(t, t.stock.imep, rpm);
     effect.filling = sample(t, c.fill, rpm) / sample(t, t.stock.fill, rpm);
@@ -704,29 +710,36 @@ double camTorqueRatio(const EngineConfig& e, double rpm) {
 
 double camPhaserTargetDeg(const EngineConfig& e, double rpm, bool high) {
     if (!camPhased(e)) return 0.0;
-    const Tables& t = tablesOf(e);
+    const MemoOr<CamMemo> memo(e.memo.memo);
+    const Tables& t = tablesOf(e, *memo);
     return sample(t, high && camTwoStep(e) ? t.high.phase : t.low.phase, rpm);
 }
 
 double camSwitchRpm(const EngineConfig& e, double floatRpm) {
     if (!camTwoStep(e)) return 0.0;
-    const double rpm = tablesOf(e).switchRpm;
+    const MemoOr<CamMemo> memo(e.memo.memo);
+    const double rpm = tablesOf(e, *memo).switchRpm;
     return floatRpm > 0.0 && rpm > floatRpm ? 0.0 : rpm;
 }
 
 namespace {
 
 /** Le ralenti d'une came d'origine n'a pas de tables : le dernier est gardé, la fiche le demande trois fois. */
+struct StockIdleMemo {
+    static constexpr int kSlot = kMemoCamStockIdle;
+    bool known = false;
+    EngineConfig last;
+    CamIdle idle;
+};
+
 CamIdle stockIdleOf(const EngineConfig& e, double rpm) {
-    static bool known = false;
-    static EngineConfig last;
-    static CamIdle idle;
-    if (!known || !(last == e)) {
-        idle = idleOf(e, stockCamProfile(e), rpm);
-        last = e;
-        known = true;
+    const MemoOr<StockIdleMemo> memo(e.memo.memo);
+    if (!memo->known || !(memo->last == e)) {
+        memo->idle = idleOf(e, stockCamProfile(e), rpm);
+        memo->last = e;
+        memo->known = true;
     }
-    return idle;
+    return memo->idle;
 }
 
 }  // namespace
@@ -736,7 +749,8 @@ CamIdle camIdle(const EngineConfig& e) {
     powertrain.engine = e;
     const double rpm = idleRpmOf(powertrain);
     if (camIsStock(e)) return stockIdleOf(e, rpm);
-    return idleTables(e, rpm).idleLow;
+    const MemoOr<CamMemo> memo(e.memo.memo);
+    return idleTables(e, rpm, *memo).idleLow;
 }
 
 CamIdle stockIdle(const EngineConfig& e) {
@@ -744,12 +758,14 @@ CamIdle stockIdle(const EngineConfig& e) {
     powertrain.engine = e;
     const double rpm = idleRpmOf(powertrain);
     if (camIsStock(e)) return stockIdleOf(e, rpm);
-    return idleTables(e, rpm).idleStock;
+    const MemoOr<CamMemo> memo(e.memo.memo);
+    return idleTables(e, rpm, *memo).idleStock;
 }
 
 void applyCam(const EngineConfig& e, EngineProfile& p) {
     if (camIsStock(e)) return;
-    const Tables& t = idleTables(e, static_cast<double>(p.idleRpm));
+    const MemoOr<CamMemo> memo(e.memo.memo);
+    const Tables& t = idleTables(e, static_cast<double>(p.idleRpm), *memo);
     const Geometry g = geometryOf(e);
     const CamProfile stock = stockCamProfile(e);
     const CamProfile low = camProfileOf(e);

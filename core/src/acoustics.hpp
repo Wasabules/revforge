@@ -139,6 +139,15 @@ public:
      * elle regarde la voiture. La tête se déplace en glissant, à `maxSpeed` m/s au plus : ni clic, ni saut.
      */
     void setTarget(const Point3& at, float facing, float maxSpeed);
+    /**
+     * Pour un jeu : la tête va de là où elle est jusqu'à `at` en ligne droite, en `seconds` exactement, à la vitesse que cela
+     * fait : la vraie vitesse relative, donc le vrai Doppler, sans plafond. `leftEar` : l'axe des oreilles, vers la gauche
+     * (unitaire, repère de la voiture) ; nul, la tête regarde la voiture comme avec `setTarget`. `seconds` nul : un saut de
+     * caméra, fondu enchaîné de `kCutFadeS` entre l'ancien point d'écoute et le nouveau, sans clic.
+     */
+    void setPose(const Point3& at, const Point3& leftEar, float seconds);
+    /** La durée du fondu d'un saut de caméra. */
+    static constexpr float kCutFadeS = 0.03f;
     const Point3& position() const { return head_; }
     const Point3& target() const { return target_; }
 
@@ -175,6 +184,10 @@ private:
         float mirrorDamp = 0.0f;
         float mirrorCoef = 1.0f;
         Shelf head;
+        // L'ancien point d'écoute, le temps du fondu d'un saut : ses chemins figés, ses filtres.
+        Path oldDirect, oldMirror;
+        float oldMirrorDamp = 0.0f;
+        Shelf oldHead;
     };
     struct Emitter {
         std::vector<float> ring;
@@ -190,8 +203,12 @@ private:
         float mirrorCoherence = 1.0f;
     };
 
-    void updateGeometry(int controlSamples, bool snap);
+    void updateGeometry(int controlSamples, bool snap, bool cut = false);
     void updateEmitter(Emitter& emitter, int index, int controlSamples, bool snap);
+    /** `process` pendant le fondu d'un saut : l'ancien chemin et le nouveau, mêlés. */
+    void processFading(const std::array<float, kSources>& in, float& left, float& right);
+    /** Le saut lui-même : les chemins d'avant figés, puis la tête à sa nouvelle place. */
+    void cut(int controlSamples);
 
     float rate_;
     int mask_ = 0;
@@ -218,6 +235,19 @@ private:
     bool jetExposed_ = false;
     std::array<float, 2> jetSignal_{};
     std::array<std::array<float, 2>, 2> jetGain_{};  // par sortie, par oreille
+
+    // Le mode jeu (`setPose`) : la trajectoire en cours, en échantillons, et l'axe des oreilles donné.
+    bool tracking_ = false;
+    Point3 trackFrom_{}, trackTo_{};
+    float trackDone_ = 0.0f;
+    float trackTotal_ = 0.0f;
+    bool earGiven_ = false;
+    Point3 ear_{}, earFrom_{}, earTo_{};
+    // Le saut : demandé, puis le fondu en cours (échantillons restants, part du nouveau chemin).
+    bool cutPending_ = false;
+    int fadeLeft_ = 0;
+    float fadeShare_ = 1.0f;
+    float fadeStep_ = 0.0f;
 };
 
 /**

@@ -131,6 +131,27 @@ Limites connues :
 - Le cycle calculé de la came n'a pas d'échappement accordé à elle : une came de course y gagne moins en haut et perd moins de dépression au ralenti qu'en réel ; la consommation ne voit pas ses gaz résiduels, et le gaz à l'écran ne suit pas le déphaseur ni la bascule en direct. Personne n'a encore écouté le ralenti qui galope.
 - L'air de charge : l'échangeur air-air est un faisceau ε-NTU refroidi par l'air de route, avec la masse de son aluminium ; la fiche suppose une soufflerie de banc qui vaut 100 km/h, et les conduits et le collecteur chauds, qui font l'essentiel d'un vrai échauffement à l'arrêt, ne sont pas modélisés. La boucle air-eau, l'injection d'eau et la bouteille de protoxyde sont calculées, mais plusieurs tailles sont supposées, l'air extérieur est sec, et la bouteille refroidit d'un bloc : sa pression baisse moins vite que ne le rapportent les préparateurs.
 
+## L'utiliser comme bibliothèque
+
+Le cœur est aussi une bibliothèque pour les jeux, en C (`revforge.h`), en natif ou en WebAssembly, avec un paquet npm. La
+physique du jeu garde la caisse ; Revforge prend ce qui tourne et touche la route. La physique dans le fil du jeu, le son seul
+dans le fil audio, l'état passé de l'un à l'autre par des boîtes aux lettres sans verrou. Plusieurs voitures, aucun état global :
+deux voitures aux mêmes entrées sonnent pareil au bit près.
+
+```c
+revforge_car* car = revforge_car_create("hot_hatch_turbo", 48000, NULL);
+revforge_car_set_driver(car, REVFORGE_DRIVER_PEDALS);
+revforge_car_crank(car);
+revforge_car_set_controls(car, 1.0f, 0.0f, 0.0f);    /* accélérateur, frein, embrayage */
+revforge_car_process(car, left, right, 128);         /* physique et son d'un bloc */
+```
+
+Une voiture peut être un fichier JSON au format de `presets/presets.json` ; un jeu qui a sa propre physique peut piloter le son
+seul par le régime et la charge ; une caméra de jeu a son vrai Doppler et des sauts sans clic ; un spatialiseur reçoit six pistes
+sèches en pascals. Construire avec `cmake --install` et `find_package(revforge)`, ou `packages/revforge/build.sh` pour le paquet
+npm. Des exemples dans `examples/` (C++ vers un WAV, une page web conduite au clavier). [Revforge dans un jeu](docs/integration.fr.md)
+explique les briques, les fils, l'écoute, le format des voitures, les coûts et les limites.
+
 ## Organisation
 
 | Dossier | Contenu |
@@ -138,11 +159,13 @@ Limites connues :
 | `core/` | La simulation : son, acoustique, ligne d'échappement, démarreur, boîte, puissance et modèle de conduite |
 | `presets/presets.json` | Les moteurs proposés, source unique pour le C++ et le site |
 | `cli/` | Rendu WAV en ligne de commande |
-| `wasm/` | Interface C pour WebAssembly |
+| `wasm/` | Interfaces C pour WebAssembly : celle du site (`exports.cpp`) et celle de la bibliothèque (`library.cpp`) |
+| `packages/revforge/` | Le paquet npm : WebAssembly, types, processeur d'AudioWorklet |
+| `examples/` | La bibliothèque depuis le C++ (`cpp/minimal.cpp`) et depuis une page web (`web/`) |
 | `web/` | Le site : AudioWorklet, TypeScript, Svelte 5, vues canvas et three.js, solveur du gaz |
 | `tests/`, `web/tests/` | Tests C++ (doctest) et tests du navigateur (Playwright) |
 | `tools/` | Analyse, comparaison perceptive, parité natif et WebAssembly |
-| `docs/` | [Le modèle et sa calibration](docs/modele.md) |
+| `docs/` | [Le modèle et sa calibration](docs/modele.md), [Revforge dans un jeu](docs/integration.fr.md) |
 
 `CLAUDE.md` est la carte la plus complète du code : architecture, invariants, et ce qui doit rester synchronisé.
 
@@ -161,6 +184,8 @@ Limites connues :
 ctest --test-dir build                                                     # moteur et empreintes du son
 source ~/emsdk/emsdk_env.sh                                                # fournit node
 node tools/check_wasm.mjs build-wasm/revforge.wasm build/revforge-render   # WebAssembly = natif, au bit près
+node tools/check_library.mjs build-wasm/revforge-lib.wasm build/revforge-minimal build-wasm/revforge.wasm   # bibliothèque = natif = site
+cd packages/revforge && ./build.sh && npm test && cd ../..                 # le paquet npm, sous node
 cd web && npx playwright install chromium firefox                          # une première fois
 npm run check && npm run build && npx playwright test                      # site, dans Chromium et Firefox
 ```

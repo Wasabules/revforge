@@ -2,6 +2,8 @@
 
 #include <array>
 
+#include "revforge/memo.hpp"
+
 namespace revforge {
 
 /** Seize cylindres : le V16 et le W16. Les tableaux par cylindre du son et du profil en ont cette taille. */
@@ -466,6 +468,8 @@ struct EngineConfig {
     EngineCycle cycle = EngineCycle::FourStroke;
     /** L'huile du carter (démarreur) : la référence, 5W-30, ne change rien au moteur chaud. */
     OilGrade oilGrade = OilGrade::Sae5W30;
+    /** Où ranger les calculs coûteux de ce moteur (memo.hpp) : au propriétaire de la configuration. Hors de l'égalité. */
+    MemoLink memo;
 
     bool operator==(const EngineConfig&) const = default;
 
