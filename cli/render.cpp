@@ -33,7 +33,8 @@ void usage() {
         "  --scenario launch_control  brake and throttle held for 3 s, then the brake released: prints the 0-100 km/h from the release\n"
         "  --scenario soak   a minute at a standstill, then three flat-out starts: prints the charge-air temperatures\n"
         "  --scenario host   the wheels of a host: a one-dimensional body steps at --host-hz (60), Revforge takes the four wheels;\n"
-        "                    a second at idle, then flat out: prints the 0-100 km/h, and the internal model's\n"
+        "                    a second at idle, then flat out (--host-brake S: brake to the floor from S s): prints the 0-100 km/h,\n"
+        "                    and the internal model's\n"
         "  --out none        drive the model without rendering any sound: for the figures of --fuel\n"
         "  --list            list the presets\n"
         "  --seconds N       duration (lap: 60, or one loop of --drive-scenario; blips: 14, steady: 4)\n"
@@ -804,7 +805,7 @@ void passby(EngineSound& sound, DrivingModel& model, Output& out, int rate, floa
  * seconde au ralenti, puis pied au plancher jusqu'au bout. Écrit le 0 à 100 km/h compté du pied posé, et celui du modèle interne
  * au même départ : de quoi comparer, plus tard, le natif et le WASM.
  */
-void hostDrive(EngineSound& sound, DrivingModel& model, Output& out, int rate, const Powertrain& powertrain, int hostHz) {
+void hostDrive(EngineSound& sound, DrivingModel& model, Output& out, int rate, const Powertrain& powertrain, int hostHz, double brakeAtS) {
     LineHost host(powertrain);
     model.attachWheels();
     const double hostDt = 1.0 / static_cast<double>(hostHz);
@@ -816,7 +817,10 @@ void hostDrive(EngineSound& sound, DrivingModel& model, Output& out, int rate, c
         [&](int step, double) {
             // Les pas de l'hôte qui finissent dans ce bloc de son, comptés en entiers : rien ne dérive.
             while ((hostSteps + 1) * static_cast<long>(rate) <= static_cast<long>(step + 1) * kTick * hostHz) {
-                controls.pedal = hostSteps >= hostHz ? 1.0 : 0.0;
+                // Pied au plancher après une seconde ; à `brakeAtS` (0 : jamais), pied levé et frein au fond, jusqu'à l'arrêt.
+                const bool braking = brakeAtS > 0.0 && static_cast<double>(hostSteps) * hostDt >= brakeAtS;
+                controls.pedal = hostSteps >= hostHz && !braking ? 1.0 : 0.0;
+                controls.brake = braking ? 1.0 : 0.0;
                 const double before = host.speedMs();
                 // L'ordre d'un jeu : Revforge d'abord, puis le pas physique de l'hôte, avec les forces rendues.
                 model.stepWheels(hostDt, controls, host.body(), host.contacts(model.wheelOutputs()));
@@ -866,6 +870,7 @@ int main(int argc, char** argv) {
     std::optional<Differential> frontDiffChoice, rearDiffChoice, centerDiffChoice;
     std::optional<float> centerSplitChoice;
     int hostHz = 60;
+    double hostBrakeS = 0.0;
     auto differential = [](const std::string& value) {
         return pick<Differential>(value, {{"open", Differential::Open}, {"locked", Differential::Locked}, {"clutch", Differential::ClutchPack}, {"torsen", Differential::Torsen}, {"viscous", Differential::Viscous}});
     };
@@ -974,6 +979,7 @@ int main(int argc, char** argv) {
         else if (arg == "--center-diff") centerDiffChoice = differential(value);
         else if (arg == "--center-split") centerSplitChoice = std::clamp(number(value), 0.0f, 1.0f);
         else if (arg == "--host-hz") hostHz = std::max(whole(value), 1);
+        else if (arg == "--host-brake") hostBrakeS = std::atof(value.c_str());
         else if (arg == "--gearbox") { box.kind = pick<GearboxKind>(value, {{"synchro", GearboxKind::Synchro}, {"dog", GearboxKind::Dog}, {"sequential", GearboxKind::Sequential}, {"dual_clutch", GearboxKind::DualClutch}, {"converter", GearboxKind::Converter}}); customBox = true; }
         else if (arg == "--gears") { box.gears = std::atoi(value.c_str()); customBox = true; }
         else if (arg == "--family") { box.family = pick<GearFamily>(value, {{"matched", GearFamily::Matched}, {"short", GearFamily::Short}, {"close", GearFamily::Close}, {"long", GearFamily::Long}}); customBox = true; }
@@ -1193,7 +1199,7 @@ int main(int argc, char** argv) {
     } else if (scenario == "tipin") {
         tipIn(sound, model, output, rate, rpm, wheelRadiusM(powertrain.car));
     } else if (scenario == "host") {
-        hostDrive(sound, model, output, rate, powertrain, hostHz);
+        hostDrive(sound, model, output, rate, powertrain, hostHz, hostBrakeS);
     } else if (scenario == "soak") {
         soak(sound, model, output, rate);
     } else if (scenario == "steady") {
