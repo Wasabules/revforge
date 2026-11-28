@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <memory>
 
 #include "revforge/cam.hpp"
 #include "revforge/boost_control.hpp"
@@ -12,9 +13,11 @@
 #include "revforge/driver_scenarios.hpp"
 #include "revforge/ecu.hpp"
 #include "revforge/injection.hpp"
+#include "revforge/memo.hpp"
 #include "revforge/particulate_filter.hpp"
 #include "revforge/powertrain.hpp"
 #include "revforge/shift_logic.hpp"
+#include "revforge/sound_drive.hpp"
 #include "revforge/thermal.hpp"
 #include "revforge/twin_turbo.hpp"
 #include "revforge/tyre.hpp"
@@ -39,7 +42,14 @@ public:
     static constexpr double kLoopSec = 120.0;
 
     DrivingModel();
-    explicit DrivingModel(const Powertrain& powertrain);
+    /**
+     * `memo` : où garder les calculs coûteux de ce moteur (memo.hpp), prêté par qui possède la voiture et lui survit ; nul, le
+     * modèle a le sien. Jamais partagé avec une autre voiture.
+     */
+    explicit DrivingModel(const Powertrain& powertrain, Memo* memo = nullptr);
+    /** Une copie partage le mémo de l'original (memo.hpp) : à garder dans le même fil que lui. */
+    DrivingModel(const DrivingModel&) = default;
+    DrivingModel& operator=(const DrivingModel&) = default;
 
     /** Change de moteur ou de voiture sans repartir de zéro. */
     void setPowertrain(const Powertrain& powertrain);
@@ -109,6 +119,11 @@ public:
     double outputRpm() const;
     /** L'état de la boîte pour son bruit : à donner à `EngineSound::setGearbox`. */
     GearboxDrive gearboxDrive() const;
+    /**
+     * Tout ce que le son doit savoir à cet instant, à donner à `EngineSound::apply` avec `box()` : le régime réel, la charge,
+     * les turbos, le compresseur, le calculateur, le démarreur, la route, la boîte, le cliquetis et la came.
+     */
+    SoundDrive soundDrive() const;
     /** Couple à l'entrée de la boîte, rapporté à ce qu'elle admet : au-delà de 1, elle s'use vite. */
     double overload() const { return overload_; }
     /** Part de la vie de la boîte déjà consommée en surcharge, 0 à 1. */
@@ -323,6 +338,9 @@ public:
 
 private:
     enum class Driver { Pilot, Pedal, Neutral, Off };
+
+    // Le mémo : le sien, ou celui qu'on lui prête (sans le posséder). `powertrain_` y est relié.
+    std::shared_ptr<Memo> memo_;
     enum class ShiftStep { None, Declutch, PullOut, Flight, Sync, Engage, Reclutch, Handover };
 
     void advance(double dt, Driver driver, double pedal, double brakePedal);

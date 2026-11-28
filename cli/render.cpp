@@ -274,19 +274,8 @@ void play(EngineSound& sound, DrivingModel& model, Output& out, int rate, Drive 
             thermalLine(model, static_cast<double>(step) * dt);
             g_thermalNext += 0.1;
         }
-        sound.setTargetRpm(static_cast<float>(model.rpm()));
-        sound.setDrive(static_cast<float>(model.load()), static_cast<float>(model.boost()), model.cut(), model.cranking(), static_cast<float>(model.throttle()));
-        sound.setTurbo(model.turboDrive());
-        if (model.twinTurbo() && model.twin().spec().units == 2) sound.setTurboB(model.turboDriveB());
-        sound.setSupercharger(model.superchargerDrive());
-        sound.setEcu(model.ecuDrive());
-        sound.setCharge(static_cast<float>(model.chargeFill()));
-        sound.setStarter(model.starterPowered(), model.starterMeshed(), static_cast<float>(model.starterLoad()), static_cast<float>(model.starterSupply()));
-        sound.setStart(model.startDrive());
-        sound.setRoad(static_cast<float>(model.speedKmh() / 3.6), static_cast<float>(model.wheelSlip()));
-        sound.setGearbox(model.box(), model.gearboxDrive());
-        sound.setKnock(model.knockDrive());
-        sound.setCam(model.camDrive());
+        // Tout l'état du modèle d'un coup : ce qu'un jeu passerait du fil de la physique à celui du son.
+        sound.apply(model.soundDrive(), &model.box());
         const int n = static_cast<int>(std::min<std::size_t>(tick, out.frames() - done));
         out.render(sound, done, n);
         done += static_cast<std::size_t>(n);
@@ -1048,8 +1037,11 @@ int main(int argc, char** argv) {
     if (customBox) powertrain.gearbox = box;
     // Un deux-temps balayé par son carter n'a ni diesel ni suralimentation : ce qui n'existe pas revient à ce qui existe.
     if (coherentTwoStroke(powertrain.engine)) std::fprintf(stderr, "two-stroke: crankcase-scavenged, petrol and naturally aspirated only (at most %d cylinders)\n", powertrain.engine.pistons());
+    // Les calculs coûteux de ce moteur, gardés pour toute la durée du rendu : ceux de la fiche et ceux du modèle.
+    Memo memo;
+    powertrain.engine.memo.memo = &memo;
     const EngineProfile profile = powertrain.profile();
-    DrivingModel model(powertrain);
+    DrivingModel model(powertrain, &memo);
     if (batteryPct != 100.0) model.setBatteryCharge(std::clamp(batteryPct, 0.0, 100.0) / 100.0);
     g_warmUp.active = !powertrain.electric;
     g_warmUp.cold = powertrain.engine.startTemp != StartTemp::Warm;

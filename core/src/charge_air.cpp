@@ -2,6 +2,7 @@
 
 #include <cmath>
 
+#include "memo_access.hpp"
 #include "portable_math.hpp"
 #include "revforge/atmosphere.hpp"
 #include "revforge/combustion.hpp"
@@ -225,17 +226,17 @@ namespace {
  * conductance ne dépend que du débit nominal et de l'air : le même calcul, une fois, au bit près.
  */
 struct AirCoolerMemo {
+    static constexpr int kSlot = kMemoAirCooler;
     bool valid = false;
     double ratedFlow = 0.0;
     double ambientK = 0.0;
     double ambientPa = 0.0;
     double ha = 0.0;
 };
-AirCoolerMemo g_airCooler;
 
 }  // namespace
 
-ChargeCoolerSpec airToAirCoolerFor(double ratedFlow, double ratedHotK, const ChargeConditions& c) {
+ChargeCoolerSpec airToAirCoolerFor(double ratedFlow, double ratedHotK, const ChargeConditions& c, Memo* from) {
     ChargeCoolerSpec s;
     s.kind = Intercooler::AirToAir;
     s.ratedFlow = ratedFlow;
@@ -243,7 +244,8 @@ ChargeCoolerSpec airToAirCoolerFor(double ratedFlow, double ratedHotK, const Cha
     s.faceM2 = kFacePerFlow * ratedFlow;
     s.coreJK = kCoreKgPerFlow * ratedFlow * kAluminiumCp;
     // Deux faces d'air, de même conductance au point de calcul : celle qui rend l'efficacité d'origine au nominal, à la vitesse de référence.
-    AirCoolerMemo& memo = g_airCooler;
+    const MemoOr<AirCoolerMemo> kept(from);
+    AirCoolerMemo& memo = *kept;
     if (!memo.valid || memo.ratedFlow != ratedFlow || memo.ambientK != c.ambientK || memo.ambientPa != c.ambientPa) {
         const double hot = ratedFlow * kAirCp;
         const double cold = roadAirFlowKgS(s.faceM2, kChargeReferenceSpeedMs, c.ambientK, c.ambientPa) * kAirCp;
@@ -322,25 +324,26 @@ namespace {
  * conductance de l'air-air (`g_airCooler`, plus haut).
  */
 struct CoolerMemo {
+    static constexpr int kSlot = kMemoWaterCooler;
     bool valid = false;
     double ratedFlow = 0.0;
     double ratedHotK = 0.0;
     ChargeConditions conditions;
     ChargeCoolerSpec spec;
 };
-CoolerMemo g_waterCooler;
 
 }  // namespace
 
-ChargeCoolerSpec chargeCoolerFor(Intercooler kind, double ratedFlow, double ratedHotK, const ChargeConditions& c) {
+ChargeCoolerSpec chargeCoolerFor(Intercooler kind, double ratedFlow, double ratedHotK, const ChargeConditions& c, Memo* from) {
     // Finitions : l'air-air est le faisceau ε-NTU, dimensionné ici comme les autres.
-    if (kind == Intercooler::AirToAir) return airToAirCoolerFor(ratedFlow, ratedHotK, c);
+    if (kind == Intercooler::AirToAir) return airToAirCoolerFor(ratedFlow, ratedHotK, c, from);
     ChargeCoolerSpec s;
     s.kind = kind;
     s.ratedFlow = ratedFlow;
     s.ratedHotK = ratedHotK;
     if (kind != Intercooler::AirToWater) return s;
-    CoolerMemo& memo = g_waterCooler;
+    const MemoOr<CoolerMemo> kept(from);
+    CoolerMemo& memo = *kept;
     if (memo.valid && memo.ratedFlow == ratedFlow && memo.ratedHotK == ratedHotK && memo.conditions.ambientK == c.ambientK && memo.conditions.ambientPa == c.ambientPa &&
         memo.conditions.engineCoolantK == c.engineCoolantK) {
         return memo.spec;

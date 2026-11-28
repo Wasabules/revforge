@@ -87,10 +87,10 @@ def main(source, target):
             f"ExhaustRouting::{ROUTING[p.get('routing', 'single')]}, TurboSize::{TURBO_SIZE[p.get('turboSize', 'medium')]}, "
             f"SuperchargerKind::{SUPERCHARGER[p.get('superchargerKind', 'roots')]}, AntiLag::{ANTILAG[p.get('antiLag', 'off')]}, "
             f"{p.get('turboPipeMm', 400)}, Camshaft::{CAMSHAFT[p.get('camshaft', 'dohc')]}, AirFilter::{AIR_FILTER[p.get('airFilter', 'stock')]}, "
-            f"FuelSystem::{FUEL_SYSTEM[p.get('fuelSystem', 'injection')]}, {tuning(p)}}}"
+            f"FuelSystem::{FUEL_SYSTEM[p.get('fuelSystem', 'injection')]}, {tuning(p)}, {{}}}}"
         )
         electric = "true" if p.get("electric") else "false"
-        # Pas de valeur par défaut pour la voiture : chaque préréglage la donne en entier.
+        # Le dernier `{}` : le lien vers le mémo (`MemoLink`), vide dans la table. Pas de valeur par défaut pour la voiture : chaque préréglage la donne en entier.
         car = (
             f"{{Body::{BODY[p['body']]}, {p['massKg']}, {p['rimInch']}, Drive::{DRIVE[p['drive']]}, "
             f"EnginePlacement::{PLACEMENT[p['placement']]}, Insulation::{INSULATION[p['insulation']]}}}"

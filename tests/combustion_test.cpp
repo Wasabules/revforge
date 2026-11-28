@@ -543,7 +543,7 @@ TEST_CASE("le rotatif : son taux est borné par son rotor, son rendement suit sa
     rotary.engine.compressionRatio = 10.5f;
     CHECK(compressionEfficiencyShare(rotary.engine) > 1.0);
     CHECK(rotary.profile().starter.compressionRatio == 10.5f);
-    const KnockMap* map = knockMapOf(rotary);
+    const KnockMapRef map = knockMapOf(rotary);
     REQUIRE(map != nullptr);
     CHECK(map->sensor());
     // Plus de compression, plus de cliquetis : la limite descend sous celle d'origine.

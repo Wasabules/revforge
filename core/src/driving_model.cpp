@@ -113,7 +113,8 @@ double toRpm(double omega) { return omega * 60.0 / (2.0 * kPi); }
 
 DrivingModel::DrivingModel() : DrivingModel(referencePowertrain()) {}
 
-DrivingModel::DrivingModel(const Powertrain& powertrain) {
+DrivingModel::DrivingModel(const Powertrain& powertrain, Memo* memo)
+    : memo_(memo != nullptr ? std::shared_ptr<Memo>(memo, [](Memo*) {}) : std::make_shared<Memo>()) {
     setPowertrain(powertrain);
     omega_ = powertrain.electric ? 0.0 : toOmega(idle_);
     inputOmega_ = omega_;
@@ -134,7 +135,10 @@ DrivingModel::DrivingModel(const Powertrain& powertrain) {
     }
 }
 
-void DrivingModel::setPowertrain(const Powertrain& powertrain) {
+void DrivingModel::setPowertrain(const Powertrain& given) {
+    // Les calculs coûteux de ce moteur se gardent dans le mémo du modèle, et nulle part ailleurs.
+    Powertrain powertrain = given;
+    powertrain.engine.memo.memo = memo_.get();
     const bool sameBox = powertrain.gearbox == powertrain_.gearbox;
     // Un autre moteur ou une autre voiture : le trajet repart de zéro. Les vitres ou l'isolation ne changent pas ce qu'on brûle.
     const bool sameEngine = powertrain.electric == powertrain_.electric && powertrain.engine == powertrain_.engine;
@@ -204,8 +208,8 @@ void DrivingModel::setPowertrain(const Powertrain& powertrain) {
     twoStrokeEngine_ = !powertrain.electric && isTwoStroke(powertrain.engine);
     if (carbEngine_) carb_.configure(carburetorSpecOf(powertrain.engine), powertrain.engine.sweptCcPerTwoTurns() * 1e-6);
     // Le cliquetis : seulement quand la combustion n'est plus celle d'origine. Sinon la carte d'origine reste sous sa limite, et rien ne tourne.
-    const KnockMap* knock = knockMapOf(powertrain);
-    knockEngine_ = knock != nullptr;
+    const KnockMapRef knock = knockMapOf(powertrain);
+    knockEngine_ = static_cast<bool>(knock);
     if (knockEngine_) {
         knockMap_ = *knock;
         // Chaque cylindre a son capteur, en pratique son propre retard : ses combustions par seconde, à chaque tour par minute.
@@ -2075,6 +2079,37 @@ void DrivingModel::converterStep(const TyreContact& tyre, double wheelInertia) {
         wheelOmega_ = std::max(wheelOmega_ - tyre.forceN * radius_ * kStep / (wheelInertia + kStep * soft), 0.0);
         gearTorque_ = 0.0;
     }
+}
+
+SoundDrive DrivingModel::soundDrive() const {
+    SoundDrive d;
+    d.rpm = static_cast<float>(rpm());
+    d.hasDrive = true;
+    d.hasTurbo = true;
+    d.hasSupercharger = true;
+    d.hasGearbox = true;
+    d.load = static_cast<float>(load());
+    d.boost = static_cast<float>(boost());
+    d.cut = cut();
+    d.cranking = cranking();
+    d.throttle = static_cast<float>(throttle());
+    d.turbo = turboDrive();
+    d.twinTurbo = twinTurbo() && twin().spec().units == 2;
+    if (d.twinTurbo) d.turboB = turboDriveB();
+    d.supercharger = superchargerDrive();
+    d.ecu = ecuDrive();
+    d.chargeFill = static_cast<float>(chargeFill());
+    d.starterPowered = starterPowered();
+    d.starterMeshed = starterMeshed();
+    d.starterLoad = static_cast<float>(starterLoad());
+    d.starterSupply = static_cast<float>(starterSupply());
+    d.start = startDrive();
+    d.roadSpeedMs = static_cast<float>(speedKmh() / 3.6);
+    d.roadSlipMs = static_cast<float>(wheelSlip());
+    d.gearbox = gearboxDrive();
+    d.knock = knockDrive();
+    d.cam = camDrive();
+    return d;
 }
 
 GearboxDrive DrivingModel::gearboxDrive() const {

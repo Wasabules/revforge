@@ -22,6 +22,8 @@ struct CarConfig {
     EnginePlacement placement = EnginePlacement::Natural;
     Insulation insulation = Insulation::Standard;
     bool windowsOpen = false;
+
+    bool operator==(const CarConfig&) const = default;
 };
 
 /** Ce qui découle de la carrosserie. */
