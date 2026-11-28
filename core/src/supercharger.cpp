@@ -2,6 +2,7 @@
 
 #include <cmath>
 
+#include "memo_access.hpp"
 #include "portable_math.hpp"
 #include "revforge/air_filter.hpp"
 #include "revforge/atmosphere.hpp"
@@ -254,18 +255,22 @@ struct SizingMemo {
     SuperchargerSpec spec;
 };
 constexpr int kSizingMemos = 4;
-SizingMemo g_sizing[kSizingMemos];
-int g_sizingNext = 0;
+struct SizingMemos {
+    static constexpr int kSlot = kMemoSizing;
+    SizingMemo kept[kSizingMemos];
+    int next = 0;
+};
 
 }  // namespace
 
 SuperchargerSpec superchargerSpecFor(const EngineConfig& e, double breathingAtSizing, double breathingAtRated) {
-    for (const SizingMemo& memo : g_sizing) {
+    const MemoOr<SizingMemos> memos(e.memo.memo);
+    for (const SizingMemo& memo : memos->kept) {
         if (memo.valid && memo.atSizing == breathingAtSizing && memo.atRated == breathingAtRated && memo.engine == e) return memo.spec;
     }
     const SuperchargerSpec spec = sizeSupercharger(e, breathingAtSizing, breathingAtRated);
-    SizingMemo& slot = g_sizing[g_sizingNext];
-    g_sizingNext = (g_sizingNext + 1) % kSizingMemos;
+    SizingMemo& slot = memos->kept[memos->next];
+    memos->next = (memos->next + 1) % kSizingMemos;
     slot.engine = e;
     slot.atSizing = breathingAtSizing;
     slot.atRated = breathingAtRated;
@@ -346,7 +351,7 @@ SuperchargerSpec sizeSupercharger(const EngineConfig& e, double breathingAtSizin
         shaftPower(s, sizingOmega, ends.inletPa, ends.inletK, ends.outletPa, flow, &outK);
         // Finitions : dimensionné avec l'échangeur de série, le faisceau ε-NTU devant la soufflerie du banc, qui rend plus que
         // l'ancienne loi à ce débit partiel : la pression demandée est bien tenue à 40 % du régime maximal.
-        coolK = benchCoolerOutletK(airToAirCoolerFor(s.ratedFlow, outK), outK, flow);
+        coolK = benchCoolerOutletK(airToAirCoolerFor(s.ratedFlow, outK, {}, e.memo.memo), outK, flow);
     }
     s.leakArea = leak * portable::pow(s.rotorVolumeM3, 2.0 / 3.0);
     s.frictionW = kRotorFrictionW * s.rotorVolumeM3 / kReferenceRotorM3;

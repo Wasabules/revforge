@@ -1,5 +1,6 @@
 // Rend un moteur en WAV, sans navigateur : pour écouter, mesurer et comparer.
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -12,9 +13,13 @@
 #include <vector>
 
 #include "revforge/architecture.hpp"
+#include "revforge/chassis_bench.hpp"
 #include "revforge/driving_model.hpp"
 #include "revforge/engine_sound.hpp"
+#include "revforge/line_host.hpp"
 #include "revforge/presets.hpp"
+#include "revforge/proving_ground.hpp"
+#include "revforge/vehicle.hpp"
 #include "revforge/valve_float.hpp"
 #include "revforge/two_stroke.hpp"
 
@@ -27,10 +32,23 @@ constexpr int kTick = 128;
 
 void usage() {
     std::puts(
-        "revforge-render --out file.wav|-|none [--preset ID | settings] [--scenario lap|blips|launch|launch_control|start|steady|passby|rattle|shifts|turbo|grind|reverse|clutchblips|idle|cruise|wltc|tipin|soak]\n"
+        "revforge-render --out file.wav|-|none [--preset ID | settings] [--scenario lap|blips|launch|launch_control|start|steady|passby|rattle|shifts|turbo|grind|reverse|clutchblips|idle|cruise|wltc|tipin|soak|host|chassis|skidpad|step-steer|brake|slalom]\n"
         "  --scenario tipin  held at --rpm in third, then flat out: prints the torque of the first second\n"
+        "  --scenario chassis --bench turn|lockup|kerb|rumble|gravel_trap|gravel_road|grass|bottoming [--kmh N]\n"
+        "                    the sounds of the chassis on a test bench: wheel states every millisecond, the engine following\n"
+        "                    the bench's speed (it gets there first, silently)\n"
         "  --scenario launch_control  brake and throttle held for 3 s, then the brake released: prints the 0-100 km/h from the release\n"
         "  --scenario soak   a minute at a standstill, then three flat-out starts: prints the charge-air temperatures\n"
+        "  --scenario host   the wheels of a host: a one-dimensional body steps at --host-hz (60), Revforge takes the four wheels;\n"
+        "                    a second at idle, then flat out (--host-brake S: brake to the floor from S s): prints the 0-100 km/h,\n"
+        "                    and the internal model's\n"
+        "  --scenario skidpad|step-steer|brake|slalom   the vehicle brick (six-degree-of-freedom body, suspension, TMeasy tyres):\n"
+        "                    skidpad: 45.72 m circle, speed raised slowly, stability control off: prints the lateral acceleration held;\n"
+        "                    step-steer: ISO 7401 step of --steer-deg (30) at --kmh (100): response times, overshoot, gains;\n"
+        "                    brake: brake to the floor from --kmh (100): distance, deceleration, ABS cycles;\n"
+        "                    slalom: ten cones 18 m apart at --kmh (55): cones hit, average speed. All print the brick's cost.\n"
+        "                    --tyre touring|summer|sport|semislick  the tyre's grip (default: the body's), --abs on|off, --esp on|off,\n"
+        "                    --tcs on|off  the aids (brake-based traction control), --host on  under a test host at --host-hz (60)\n"
         "  --out none        drive the model without rendering any sound: for the figures of --fuel\n"
         "  --list            list the presets\n"
         "  --seconds N       duration (lap: 60, or one loop of --drive-scenario; blips: 14, steady: 4)\n"
@@ -70,6 +88,8 @@ void usage() {
         "                        --attempts N (with --scenario start: retries after 30 s, 1) --crank FILE (CSV every 10 ms)\n"
         "Car:      --body city|compact|coupe|supercar|van|retro --mass KG --rim INCHES --drive front|rear|all\n"
         "          --placement front|mid|rear --insulation stripped|light|standard|comfort|luxury --windows open|closed\n"
+        "          --front-diff|--rear-diff|--center-diff open|locked|clutch|torsen|viscous --center-split FRONT_SHARE (0.5)\n"
+        "          (the differentials: read only by the wheels of a host, --scenario host)\n"
         "Gearbox:  --gearbox synchro|dog|sequential|dual_clutch|converter --gears N --family matched|short|close|long\n"
         "          --ratios 3.2,2.0,1.4,1.1,0.9 --final X --teeth helical|spur --helix DEG --module MM --limit NM\n"
         "          --flywheel single|dual_mass\n"
@@ -274,19 +294,8 @@ void play(EngineSound& sound, DrivingModel& model, Output& out, int rate, Drive 
             thermalLine(model, static_cast<double>(step) * dt);
             g_thermalNext += 0.1;
         }
-        sound.setTargetRpm(static_cast<float>(model.rpm()));
-        sound.setDrive(static_cast<float>(model.load()), static_cast<float>(model.boost()), model.cut(), model.cranking(), static_cast<float>(model.throttle()));
-        sound.setTurbo(model.turboDrive());
-        if (model.twinTurbo() && model.twin().spec().units == 2) sound.setTurboB(model.turboDriveB());
-        sound.setSupercharger(model.superchargerDrive());
-        sound.setEcu(model.ecuDrive());
-        sound.setCharge(static_cast<float>(model.chargeFill()));
-        sound.setStarter(model.starterPowered(), model.starterMeshed(), static_cast<float>(model.starterLoad()), static_cast<float>(model.starterSupply()));
-        sound.setStart(model.startDrive());
-        sound.setRoad(static_cast<float>(model.speedKmh() / 3.6), static_cast<float>(model.wheelSlip()));
-        sound.setGearbox(model.box(), model.gearboxDrive());
-        sound.setKnock(model.knockDrive());
-        sound.setCam(model.camDrive());
+        // Tout l'état du modèle d'un coup : ce qu'un jeu passerait du fil de la physique à celui du son.
+        sound.apply(model.soundDrive(), &model.box());
         const int n = static_cast<int>(std::min<std::size_t>(tick, out.frames() - done));
         out.render(sound, done, n);
         done += static_cast<std::size_t>(n);
@@ -791,7 +800,286 @@ void passby(EngineSound& sound, DrivingModel& model, Output& out, int rate, floa
     });
 }
 
+/**
+ * Les roues d'un hôte (driveline.hpp, « Les roues d'un hôte » dans docs/modele.md) : la caisse à une dimension de `LineHost`
+ * avance à son pas, `hostHz` fois par seconde ; Revforge prend les quatre roues, et le son suit le modèle comme d'habitude. Une
+ * seconde au ralenti, puis pied au plancher jusqu'au bout. Écrit le 0 à 100 km/h compté du pied posé, et celui du modèle interne
+ * au même départ : de quoi comparer, plus tard, le natif et le WASM.
+ */
+void hostDrive(EngineSound& sound, DrivingModel& model, Output& out, int rate, const Powertrain& powertrain, int hostHz, double brakeAtS) {
+    LineHost host(powertrain);
+    model.attachWheels();
+    const double hostDt = 1.0 / static_cast<double>(hostHz);
+    long hostSteps = 0;
+    double reached = 0.0;
+    WheelControls controls;
+    play(
+        sound, model, out, rate,
+        [&](int step, double) {
+            // Les pas de l'hôte qui finissent dans ce bloc de son, comptés en entiers : rien ne dérive.
+            while ((hostSteps + 1) * static_cast<long>(rate) <= static_cast<long>(step + 1) * kTick * hostHz) {
+                // Pied au plancher après une seconde ; à `brakeAtS` (0 : jamais), pied levé et frein au fond, jusqu'à l'arrêt.
+                const bool braking = brakeAtS > 0.0 && static_cast<double>(hostSteps) * hostDt >= brakeAtS;
+                controls.pedal = hostSteps >= hostHz && !braking ? 1.0 : 0.0;
+                controls.brake = braking ? 1.0 : 0.0;
+                const double before = host.speedMs();
+                // L'ordre d'un jeu : Revforge d'abord, puis le pas physique de l'hôte, avec les forces rendues.
+                model.stepWheels(hostDt, controls, host.body(), host.contacts(model.wheelOutputs()));
+                host.advance(hostDt, model.bodyOutput());
+                ++hostSteps;
+                const double now = host.speedMs();
+                if (reached == 0.0 && hostSteps > hostHz && now >= 100.0 / 3.6) {
+                    reached = static_cast<double>(hostSteps - hostHz) * hostDt - hostDt * (now - 100.0 / 3.6) / std::max(now - before, 1e-9);
+                }
+            }
+        },
+        0);
+    // Le modèle interne, au même départ : une seconde au ralenti, puis pied au plancher, compté au pas de 1 ms.
+    DrivingModel internal(powertrain);
+    for (int i = 0; i < 1000; ++i) internal.stepPedal(0.001, 0.0, 0.0);
+    double internalS = 0.0;
+    for (int i = 1; i <= 60000 && internalS == 0.0; ++i) {
+        internal.stepPedal(0.001, 1.0, 0.0);
+        if (internal.speedKmh() >= 100.0) internalS = i * 0.001;
+    }
+    if (reached > 0.0) std::printf("Host 0-100 km/h: %.3f s (host step 1/%d s); internal model: %.3f s\n", reached, hostHz, internalS);
+    else std::printf("Host 0-100 km/h: not reached in %.0f s (host step 1/%d s, %.1f km/h); internal model: %.3f s\n", static_cast<double>(hostSteps) * hostDt, hostHz, host.speedMs() * 3.6, internalS);
+}
+
+
+/** Les essais de la brique véhicule : ce que règle la ligne de commande. */
+struct VehicleTrial {
+    std::string test;
+    TyreGrade grade = TyreGrade::Touring;
+    bool gradeSet = false;
+    VehicleAids aids;
+    bool host = false;
+    int hostHz = 60;
+    double kmh = 0.0;
+    double steerDeg = 0.0;
+};
+
+/**
+ * La brique véhicule (vehicle.hpp, « La dynamique du véhicule » dans docs/modele.md) : les essais de l'étude docs/vehicule.md, sur le
+ * châssis de référence au pas de 1 ms, ou sous l'hôte de test à --host-hz (--host). Le son suit le modèle de la brique comme
+ * d'habitude, la route reçoit la vitesse de la caisse et le plus fort glissement de ses roues, et `SoundDrive` l'état des quatre roues.
+ * Écrit les mesures de l'essai, et ce que coûte la brique.
+ *   skidpad     cercle de 45,72 m, vitesse montée de 0,08 m/s par seconde depuis 0,5 g : la plus forte accélération latérale tenue ;
+ *   step-steer  échelon de volant (ISO 7401) à --kmh (100) et --steer-deg (30) : temps de réponse, pics, gains ;
+ *   brake       freinage pédale au fond depuis --kmh (100) : distance, décélération, cycles de l'ABS ;
+ *   slalom      dix plots tous les 18 m à --kmh (55), le pilote à 15 cm des plots : plots touchés, vitesse moyenne.
+ */
+void vehicleDrive(EngineSound& sound, Output& out, int rate, const Powertrain& powertrain, Memo* memo, const VehicleTrial& trial) {
+    const ChassisSpec chassis = trial.gradeSet ? chassisSpecOf(powertrain, trial.grade) : chassisSpecOf(powertrain);
+    Vehicle vehicle(powertrain, chassis, memo);
+    VehicleAids aids = trial.aids;
+    // Le skidpad se fait ESP coupé, comme chez Car and Driver.
+    if (trial.test == "skidpad") aids.stability = false;
+    vehicle.setAids(aids);
+    FlatGround ground;
+    RigidHost host(vehicle, ground, static_cast<double>(trial.hostHz));
+    const BodySpec& body = bodySpec(powertrain.car.body);
+
+    const bool skidpad = trial.test == "skidpad", step = trial.test == "step-steer", braking = trial.test == "brake", slalom = trial.test == "slalom";
+    const double radius = 45.72;
+    double kmh = trial.kmh > 0.0 ? trial.kmh : (slalom ? 55.0 : 100.0);
+    const double v0 = skidpad ? std::sqrt(0.5 * 9.81 * radius) : kmh / 3.6;
+    Path path;
+    if (skidpad) path = Path::circle(radius, true);
+    else if (slalom) path = Path::slalom(0.0, 18.0, 10, 0.5 * static_cast<double>(body.widthM) + 0.15);
+    else path = Path::straight(4000.0);
+    PathDriver driver(path);
+    driver.setIntegral(skidpad ? 0.005 : 0.0);
+    if (slalom) driver.setFrontTracking(true);
+    RigidState start;
+    start.position = {slalom ? -50.0 : 0.0, 0.0, vehicle.rideHeightM()};
+    start.velocity = {v0, 0.0, 0.0};
+    if (skidpad) start.angularVelocity = {0.0, 0.0, v0 / radius};
+    if (trial.host) host.place(start);
+    else vehicle.place(start);
+
+    const double wheel = (trial.steerDeg != 0.0 ? trial.steerDeg : 30.0) * 3.141592653589793 / 180.0;
+    double t = 0.0, best = 0.0, sum = 0.0, throttle = 0.0;
+    int samples = 0, cones = 0, hitCone = -1;
+    double brakeFrom = -1.0, x0 = 0.0, enter = -1.0, leave = -1.0, stopped = -1.0;
+    double rss = 0.0, ass = 0.0, rMax = 0.0, aMax = 0.0, tr = -1.0, ta = -1.0, tpr = 0.0, tpa = 0.0;
+    int steady = 0, absCycles = 0;
+    bool wasDumping = false;
+    double lastPressure = 0.0;
+    double workSeconds = 0.0;
+    long hostSteps = 0, substeps = 0;
+    std::vector<double> yawTrace, ayTrace;
+
+    // Un pas de la voiture : le pilote, puis la brique, seule ou sous l'hôte ; et les mesures de l'essai.
+    auto advance = [&](double dt) {
+        const RigidState& state = trial.host ? host.state() : vehicle.state();
+        VehicleControls ctl;
+        if (skidpad) {
+            driver.setSpeed(v0 + 0.08 * t);
+            ctl = driver.drive(vehicle, state, dt);
+        } else if (slalom) {
+            driver.setSpeed(kmh / 3.6);
+            ctl = driver.drive(vehicle, state, dt);
+        } else if (braking) {
+            driver.setSpeed(kmh / 3.6);
+            ctl = driver.drive(vehicle, state, dt);
+            if (t >= 1.0) {
+                ctl.throttle = 0.0;
+                ctl.brake = 1.0;
+                if (brakeFrom < 0.0) brakeFrom = t, x0 = state.position.x;
+            }
+        } else if (step) {
+            driver.setSpeed(kmh / 3.6);
+            if (t < 2.0) {
+                ctl = driver.drive(vehicle, state, dt);
+                throttle = ctl.throttle;
+            } else {
+                ctl.throttle = throttle;
+                ctl.steeringWheelRad = wheel * std::min((t - 2.0) / 0.1, 1.0);
+            }
+        }
+        const auto clockStart = std::chrono::steady_clock::now();
+        if (trial.host) {
+            host.step(ctl);
+            ++hostSteps;
+        } else {
+            vehicle.stepAlone(dt, ctl, ground);
+        }
+        workSeconds += std::chrono::duration<double>(std::chrono::steady_clock::now() - clockStart).count();
+        substeps += vehicle.substepCount();
+        t += dt;
+        const RigidState& s = trial.host ? host.state() : vehicle.state();
+        const Vec3 forward = rotate(s.orientation, {1.0, 0.0, 0.0});
+        const Vec3 left = normalized(Vec3{-forward.y, forward.x, 0.0});
+        const double ay = dot(vehicle.acceleration(), left);
+        const double speed = unrotate(s.orientation, s.velocity).x;
+        if (skidpad) {
+            sum += ay;
+            ++samples;
+            if (t - static_cast<double>(static_cast<long>(t)) < dt) {
+                if (std::fabs(driver.lateralError()) < 1.0) best = std::max(best, sum / samples / 9.81);
+                sum = 0.0;
+                samples = 0;
+            }
+        } else if (braking && brakeFrom >= 0.0) {
+            const WheelState& w = vehicle.output().wheels[kFrontLeft];
+            const bool dumping = w.brakePressure < lastPressure - 1e-9;
+            if (dumping && !wasDumping) ++absCycles;
+            wasDumping = dumping;
+            lastPressure = w.brakePressure;
+            if (stopped < 0.0 && speed < 0.05) stopped = t;
+        } else if (step && t >= 2.0) {
+            const double since = t - 2.0;
+            yawTrace.push_back(s.angularVelocity.z);
+            ayTrace.push_back(ay);
+            if (since >= 3.0 && since <= 4.0) {
+                rss += s.angularVelocity.z;
+                ass += ay;
+                ++steady;
+            }
+        } else if (slalom) {
+            const double x = s.position.x;
+            if (enter < 0.0 && x >= 0.0) enter = t;
+            if (leave < 0.0 && x >= 162.0) leave = t;
+            for (int k = 0; k < 10; ++k) {
+                if (std::fabs(x - 18.0 * k) > 4.0) continue;
+                const Vec3 local = unrotate(s.orientation, Vec3{18.0 * k, 0.0, s.position.z} - s.position);
+                if (std::fabs(local.x) < 0.5 * static_cast<double>(body.lengthM) && std::fabs(local.y) < 0.5 * static_cast<double>(body.widthM) + 0.05 && hitCone != k) {
+                    hitCone = k;
+                    ++cones;
+                }
+            }
+        }
+    };
+
+    const double tick = static_cast<double>(kTick) / static_cast<double>(rate);
+    std::size_t done = 0;
+    long tickIndex = 0;
+    while (done < out.frames()) {
+        if (trial.host) {
+            // Les pas de l'hôte qui finissent dans ce bloc de son, comptés en entiers : rien ne dérive.
+            while ((hostSteps + 1) * static_cast<long>(rate) <= (tickIndex + 1) * kTick * trial.hostHz) advance(1.0 / trial.hostHz);
+        } else {
+            advance(tick);
+        }
+        ++tickIndex;
+        sound.apply(vehicle.soundDrive(), &vehicle.model().box());
+        const int n = static_cast<int>(std::min<std::size_t>(kTick, out.frames() - done));
+        out.render(sound, done, n);
+        done += static_cast<std::size_t>(n);
+    }
+
+    if (skidpad) std::printf("Skidpad %.2f m: %.3f g held within 1 m of the circle (stability control off)\n", radius, best);
+    if (braking) {
+        const RigidState& s = trial.host ? host.state() : vehicle.state();
+        if (stopped > 0.0) std::printf("Braking from %.0f km/h: %.2f m in %.2f s, %.2f m/s2 on average, ABS %.1f cycles/s\n", kmh, s.position.x - x0, stopped - brakeFrom, kmh / 3.6 / (stopped - brakeFrom), absCycles / (stopped - brakeFrom));
+        else std::printf("Braking from %.0f km/h: not stopped in %.1f s\n", kmh, t - brakeFrom);
+    }
+    if (step && steady > 0) {
+        rss /= steady;
+        ass /= steady;
+        for (std::size_t i = 0; i < yawTrace.size() && i * tick < 2.5; ++i) {
+            const double since = static_cast<double>(i + 1) * (trial.host ? 1.0 / trial.hostHz : tick);
+            if (tr < 0.0 && yawTrace[i] >= 0.9 * rss) tr = since;
+            if (ta < 0.0 && ayTrace[i] >= 0.9 * ass) ta = since;
+            if (yawTrace[i] > rMax) rMax = yawTrace[i], tpr = since;
+            if (ayTrace[i] > aMax) aMax = ayTrace[i], tpa = since;
+        }
+        std::printf("Step steer %.0f deg at %.0f km/h: yaw response %.3f s, peak %.3f s, overshoot %.0f %%; lateral %.3f s, peak %.3f s; gains %.3f g/rad, %.3f 1/s\n", wheel * 180.0 / 3.141592653589793, kmh,
+                    tr - 0.05, tpr - 0.05, (rMax - rss) / rss * 100.0, ta - 0.05, tpa - 0.05, ass / 9.81 / wheel, rss / wheel);
+    }
+    if (slalom) {
+        if (enter > 0.0 && leave > enter) std::printf("Slalom 18 m at %.0f km/h: %d cones hit, %.1f km/h on average\n", kmh, cones, 162.0 / (leave - enter) * 3.6);
+        else std::printf("Slalom 18 m at %.0f km/h: not completed, %d cones hit\n", kmh, cones);
+    }
+    if (trial.host && hostSteps > 0) {
+        std::printf("Cost: %.1f us per host step of 1/%d s (%.1f substeps of 1 ms), %.2f us per substep\n", workSeconds / hostSteps * 1e6, trial.hostHz, static_cast<double>(substeps) / hostSteps, workSeconds / std::max(substeps, 1L) * 1e6);
+    } else if (substeps > 0) {
+        std::printf("Cost: %.2f us per substep of 1 ms (reference chassis)\n", workSeconds / substeps * 1e6);
+    }
+}
+
 }  // namespace
+
+/**
+ * Le banc des sons du châssis (chassis_bench.hpp) : les états de chaque roue à chaque milliseconde, donnés au son au fil des
+ * échantillons, et le moteur qui suit la vitesse du banc. Il y arrive d'abord sans rien rendre ; le roulement suit la vitesse
+ * du banc. Écrit ce que le son a compris : crissement, cadence du relief, cailloux.
+ */
+void chassisBench(EngineSound& sound, DrivingModel& model, Output& out, int rate, const Powertrain& powertrain, ChassisBenchKind kind, double kmh,
+                  SpeedFollower& driver) {
+    ChassisBench bench(kind, powertrain.profile().car, kmh, static_cast<double>(powertrain.car.massKg));
+    // Le moteur rejoint la vitesse du banc, sans son : une minute au plus, puis une seconde tenue.
+    const double startKmh = bench.startMs() * 3.6;
+    double settled = 0.0;
+    for (int i = 0; i < 60000 && settled < 1.0; ++i) {
+        driver.drive(model, 0.001, startKmh);
+        settled = std::fabs(model.speedKmh() - startKmh) < 1.0 ? settled + 0.001 : 0.0;
+    }
+    float squeal = 0.0f, relief = 0.0f;
+    std::size_t done = 0;
+    for (long ms = 0; done < out.frames(); ++ms) {
+        bench.step();
+        // Roues bloquées : pied au fond sur le frein. Sinon, le conducteur suit la vitesse du banc.
+        if (bench.brake() > 0.5) model.stepPedal(0.001, 0.0, 1.0);
+        else driver.drive(model, 0.001, bench.speedMs() * 3.6);
+        sound.apply(model.soundDrive(), &model.box());
+        // Le roulement et le vent suivent la voiture du banc ; les glissements sont ceux de ses roues.
+        sound.setRoad(static_cast<float>(bench.speedMs()), 0.0f);
+        sound.setChassis(bench.drive());
+        const std::size_t until = std::min(out.frames(), static_cast<std::size_t>((ms + 1) * rate / 1000));
+        if (until > done) {
+            out.render(sound, done, static_cast<int>(until - done));
+            done = until;
+        }
+        for (int k = 0; k < kWheels; ++k) {
+            squeal = std::max(squeal, sound.chassisSquealShare(k));
+            relief = std::max(relief, sound.chassisReliefHz(k));
+        }
+    }
+    std::printf("Chassis bench %s from %.0f km/h: squeal %.2f (front left %.0f Hz), relief up to %.1f Hz, %u stones thrown\n", chassisBenchName(kind), startKmh, squeal,
+                sound.chassisSquealHz(0), relief, static_cast<unsigned>(sound.chassisStones()));
+}
 
 int main(int argc, char** argv) {
     std::string out, scenario = "lap", presetId, at;
@@ -799,6 +1087,8 @@ int main(int argc, char** argv) {
     ShiftMode shiftMode = ShiftMode::Normal;
     DriveScenario driveScenario = DriveScenario::City;
     double kmh = 90.0;
+    bool kmhGiven = false;
+    ChassisBenchKind benchKind = ChassisBenchKind::Turn;
     double batteryPct = 100.0;
     double crankMaxS = 10.0;
     int attempts = 1;
@@ -812,6 +1102,15 @@ int main(int argc, char** argv) {
     std::optional<double> strokeChoice;
     std::optional<FuelSystem> fuelSystemChoice;
     std::optional<Layout> layoutChoice;
+    // Les différentiels, que lisent seulement les roues d'un hôte : sur un préréglage, ils l'emportent aussi.
+    std::optional<Differential> frontDiffChoice, rearDiffChoice, centerDiffChoice;
+    std::optional<float> centerSplitChoice;
+    int hostHz = 60;
+    double hostBrakeS = 0.0;
+    VehicleTrial vehicleTrial;
+    auto differential = [](const std::string& value) {
+        return pick<Differential>(value, {{"open", Differential::Open}, {"locked", Differential::Locked}, {"clutch", Differential::ClutchPack}, {"torsen", Differential::Torsen}, {"viscous", Differential::Viscous}});
+    };
     // Les réglages du socle moteur : retenus ici, posés après le préréglage, qu'ils remplacent.
     std::vector<std::function<void(EngineConfig&)>> tuning;
     auto later = [&tuning](auto field, auto value) { tuning.push_back([field, value](EngineConfig& e) { e.*field = value; }); };
@@ -903,7 +1202,15 @@ int main(int argc, char** argv) {
         else if (arg == "--battery") batteryPct = std::atof(value.c_str());
         else if (arg == "--crank-max") crankMaxS = std::atof(value.c_str());
         else if (arg == "--attempts") attempts = std::max(std::atoi(value.c_str()), 1);
-        else if (arg == "--kmh") kmh = std::atof(value.c_str());
+        else if (arg == "--kmh") {
+            kmh = std::atof(value.c_str());
+            kmhGiven = true;
+        } else if (arg == "--bench") {
+            if (!chassisBenchOf(value.c_str(), benchKind)) {
+                std::fprintf(stderr, "Unknown bench: %s\n", value.c_str());
+                return 2;
+            }
+        }
         else if (arg == "--walk") walk = value != "0";
         else if (arg == "--placement") { car.placement = pick<EnginePlacement>(value, {{"front", EnginePlacement::Front}, {"mid", EnginePlacement::Mid}, {"rear", EnginePlacement::Rear}}); customCar = true; }
         else if (arg == "--insulation") { car.insulation = pick<Insulation>(value, {{"stripped", Insulation::Stripped}, {"light", Insulation::Light}, {"standard", Insulation::Standard}, {"comfort", Insulation::Comfort}, {"luxury", Insulation::Luxury}}); customCar = true; }
@@ -912,6 +1219,21 @@ int main(int argc, char** argv) {
         else if (arg == "--mass") { car.massKg = std::atoi(value.c_str()); customCar = true; }
         else if (arg == "--rim") { car.rimInch = std::atoi(value.c_str()); customCar = true; }
         else if (arg == "--drive") { car.drive = pick<Drive>(value, {{"front", Drive::Front}, {"rear", Drive::Rear}, {"all", Drive::All}}); customCar = true; }
+        else if (arg == "--front-diff") frontDiffChoice = differential(value);
+        else if (arg == "--rear-diff") rearDiffChoice = differential(value);
+        else if (arg == "--center-diff") centerDiffChoice = differential(value);
+        else if (arg == "--center-split") centerSplitChoice = std::clamp(number(value), 0.0f, 1.0f);
+        else if (arg == "--host-hz") hostHz = std::max(whole(value), 1);
+        else if (arg == "--host-brake") hostBrakeS = std::atof(value.c_str());
+        else if (arg == "--tyre") {
+            vehicleTrial.grade = pick<TyreGrade>(value, {{"touring", TyreGrade::Touring}, {"summer", TyreGrade::Summer}, {"sport", TyreGrade::Sport}, {"semislick", TyreGrade::SemiSlick}});
+            vehicleTrial.gradeSet = true;
+        }
+        else if (arg == "--abs") vehicleTrial.aids.abs = value != "off";
+        else if (arg == "--esp") vehicleTrial.aids.stability = value != "off";
+        else if (arg == "--tcs") vehicleTrial.aids.tractionBrakes = value != "off";
+        else if (arg == "--steer-deg") vehicleTrial.steerDeg = std::atof(value.c_str());
+        else if (arg == "--host") vehicleTrial.host = value != "off";
         else if (arg == "--gearbox") { box.kind = pick<GearboxKind>(value, {{"synchro", GearboxKind::Synchro}, {"dog", GearboxKind::Dog}, {"sequential", GearboxKind::Sequential}, {"dual_clutch", GearboxKind::DualClutch}, {"converter", GearboxKind::Converter}}); customBox = true; }
         else if (arg == "--gears") { box.gears = std::atoi(value.c_str()); customBox = true; }
         else if (arg == "--family") { box.family = pick<GearFamily>(value, {{"matched", GearFamily::Matched}, {"short", GearFamily::Short}, {"close", GearFamily::Close}, {"long", GearFamily::Long}}); customBox = true; }
@@ -1046,10 +1368,17 @@ int main(int argc, char** argv) {
         }
     }
     if (customBox) powertrain.gearbox = box;
+    if (frontDiffChoice) powertrain.car.frontDiff = *frontDiffChoice;
+    if (rearDiffChoice) powertrain.car.rearDiff = *rearDiffChoice;
+    if (centerDiffChoice) powertrain.car.centerDiff = *centerDiffChoice;
+    if (centerSplitChoice) powertrain.car.centerFrontShare = *centerSplitChoice;
     // Un deux-temps balayé par son carter n'a ni diesel ni suralimentation : ce qui n'existe pas revient à ce qui existe.
     if (coherentTwoStroke(powertrain.engine)) std::fprintf(stderr, "two-stroke: crankcase-scavenged, petrol and naturally aspirated only (at most %d cylinders)\n", powertrain.engine.pistons());
+    // Les calculs coûteux de ce moteur, gardés pour toute la durée du rendu : ceux de la fiche et ceux du modèle.
+    Memo memo;
+    powertrain.engine.memo.memo = &memo;
     const EngineProfile profile = powertrain.profile();
-    DrivingModel model(powertrain);
+    DrivingModel model(powertrain, &memo);
     if (batteryPct != 100.0) model.setBatteryCharge(std::clamp(batteryPct, 0.0, 100.0) / 100.0);
     g_warmUp.active = !powertrain.electric;
     g_warmUp.cold = powertrain.engine.startTemp != StartTemp::Warm;
@@ -1072,6 +1401,11 @@ int main(int argc, char** argv) {
         else if (scenario == "tipin") seconds = 16;
         else if (scenario == "launch_control") seconds = 16;
         else if (scenario == "soak") seconds = 170;
+        else if (scenario == "chassis") seconds = static_cast<int>(ChassisBench(benchKind, CarAcoustics{}).duration());
+        else if (scenario == "host") seconds = 20;
+        else if (scenario == "skidpad") seconds = 60;
+        else if (scenario == "step-steer" || scenario == "brake") seconds = 8;
+        else if (scenario == "slalom") seconds = 20;
     }
     EngineSound sound(rate);
     sound.setProfile(profile);
@@ -1125,6 +1459,15 @@ int main(int argc, char** argv) {
         wltc(sound, model, output, rate, driver);
     } else if (scenario == "tipin") {
         tipIn(sound, model, output, rate, rpm, wheelRadiusM(powertrain.car));
+    } else if (scenario == "chassis") {
+        chassisBench(sound, model, output, rate, powertrain, benchKind, kmhGiven ? kmh : 0.0, driver);
+    } else if (scenario == "host") {
+        hostDrive(sound, model, output, rate, powertrain, hostHz, hostBrakeS);
+    } else if (scenario == "skidpad" || scenario == "step-steer" || scenario == "brake" || scenario == "slalom") {
+        vehicleTrial.test = scenario;
+        vehicleTrial.hostHz = hostHz;
+        vehicleTrial.kmh = kmhGiven ? kmh : 0.0;
+        vehicleDrive(sound, output, rate, powertrain, &memo, vehicleTrial);
     } else if (scenario == "soak") {
         soak(sound, model, output, rate);
     } else if (scenario == "steady") {

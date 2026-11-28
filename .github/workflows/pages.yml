@@ -1,6 +1,7 @@
 name: Site
 
-# Publie le site sur GitHub Pages. À activer une fois : Settings > Pages > Source : GitHub Actions.
+# Publie le site sur GitHub Pages, et l'exemple de la bibliothèque dans example/. À activer une fois : Settings > Pages > Source :
+# GitHub Actions.
 on:
   workflow_dispatch:
   push:
@@ -30,6 +31,17 @@ jobs:
         working-directory: web
       - run: npm run build
         working-directory: web
+      # Les exemples de la bibliothèque (examples/web), avec le paquet (packages/revforge) et son WebAssembly à côté d'eux, et la piste
+      # d'essai avec three.js, copié depuis web/node_modules (licence MIT, jointe) : aucun CDN à l'exécution.
+      - name: Exemples de la bibliothèque
+        run: |
+          mkdir -p web/dist/example/revforge web/dist/example/three web/dist/example/track
+          cp build-wasm/revforge-lib.wasm web/dist/example/revforge/revforge.wasm
+          cp packages/revforge/index.js packages/revforge/worklet.js web/dist/example/revforge/
+          cp web/node_modules/three/build/three.module.js web/node_modules/three/build/three.core.js web/node_modules/three/LICENSE web/dist/example/three/
+          cp examples/web/*.html web/dist/example/
+          cp examples/web/track/*.js web/dist/example/track/
+          sed -i -e 's#\.\./\.\./packages/revforge/#./revforge/#' -e 's#\.\./\.\./web/node_modules/three/build/#./three/#' web/dist/example/*.html
       - uses: actions/upload-pages-artifact@v3
         with:
           path: web/dist

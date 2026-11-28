@@ -9,6 +9,7 @@
 #include "revforge/powertrain.hpp"
 #include "revforge/presets.hpp"
 #include "revforge/two_stroke.hpp"
+#include "test_support.hpp"
 
 using namespace revforge;
 
@@ -26,7 +27,7 @@ EngineConfig triple(Exhaust exhaust = Exhaust::Stock, int redline = 5000) {
     e.exhaust = exhaust;
     e.fuelSystem = FuelSystem::Carburetor;
     e.cycle = EngineCycle::TwoStroke;
-    return e;
+    return test::withMemo(e);
 }
 
 Powertrain saab(const EngineConfig& e) {

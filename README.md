@@ -149,6 +149,30 @@ Known limits:
 - Electronic boost control has no part-load target (the throttle keeps its role), its solenoid valve's timings are assumed and its 25 Hz ripple is averaged.
 - Charge air: the air-to-air intercooler is an ε-NTU core cooled by road air, with the mass of its aluminium; the spec sheet assumes a dyno fan worth 100 km/h, and the hot pipes and manifold that make most of a real heat soak are not modelled. The air-to-water loop, water injection and the nitrous bottle are computed, but several sizes are assumed, outside air is dry, and the bottle cools as a single lump, so its pressure falls more slowly than tuners report.
 
+## Use it as a library
+
+The core is also a library for games, in C (`revforge.h`), native or WebAssembly, with an npm package. The game's physics
+keeps the body; Revforge takes what turns and touches the road. Physics in the game thread, sound alone in the audio thread,
+the state passed between them through lock-free mailboxes. Several cars, no global state: two cars with the same inputs sound
+the same to the bit.
+
+```c
+revforge_car* car = revforge_car_create("hot_hatch_turbo", 48000, NULL);
+revforge_car_set_driver(car, REVFORGE_DRIVER_PEDALS);
+revforge_car_crank(car);
+revforge_car_set_controls(car, 1.0f, 0.0f, 0.0f);    /* throttle, brake, clutch */
+revforge_car_process(car, left, right, 128);         /* physics and sound for one block */
+```
+
+A car can be a JSON file in the format of `presets/presets.json`; a game with its own physics can drive the sound alone from
+rpm and load; a game camera gets its true Doppler and clean cuts; a spatializer gets six dry tracks in pascals. Build with
+`cmake --install` and `find_package(revforge)`, or `packages/revforge/build.sh` for the npm package. A game can also hand
+Revforge its four wheels under its own body (`revforge_car_set_wheels`), or everything under the sprung body (`revforge_vehicle`:
+tyres, suspension, steering, brakes, aids). Examples in `examples/` (C++ to a WAV, a web page driven with the keyboard, and the
+test track `examples/web/track.html`: the vehicle brick in three.js, keyboard or gamepad, its sound following the camera, its
+physics on show). [Using Revforge in a game](docs/integration.md) explains the bricks, the threads, listening, the car format,
+the test track, the costs and the limits.
+
 ## Repository layout
 
 | Path | Contents |
@@ -156,11 +180,13 @@ Known limits:
 | `core/` | The simulation: sound, acoustics, exhaust line, starter, gearbox, power and driving model |
 | `presets/presets.json` | The engines on offer, the single source for C++ and the site |
 | `cli/` | WAV rendering from the command line |
-| `wasm/` | C interface for WebAssembly |
+| `wasm/` | C interface for WebAssembly: the site's (`exports.cpp`) and the library's (`library.cpp`) |
+| `packages/revforge/` | The npm package: WebAssembly, types, AudioWorklet processor |
+| `examples/` | The library from C++ (`cpp/minimal.cpp`) and from a web page (`web/`) |
 | `web/` | The site: AudioWorklet, TypeScript, Svelte 5, canvas and three.js views, gas solver |
 | `tests/`, `web/tests/` | C++ tests (doctest) and browser tests (Playwright) |
 | `tools/` | Analysis, perceptual comparison, native/WASM parity check |
-| `docs/` | [The model and its calibration](docs/model.md) |
+| `docs/` | [The model and its calibration](docs/model.md), [using Revforge in a game](docs/integration.md) |
 
 `CLAUDE.md` is the most complete map of the code: architecture, invariants, and what has to stay in sync.
 
@@ -179,6 +205,8 @@ Known limits:
 ctest --test-dir build                                                     # engine and sound fingerprints
 source ~/emsdk/emsdk_env.sh                                                # provides node
 node tools/check_wasm.mjs build-wasm/revforge.wasm build/revforge-render   # WebAssembly = native, bit for bit
+node tools/check_library.mjs build-wasm/revforge-lib.wasm build/revforge-minimal build-wasm/revforge.wasm   # library = native = site
+cd packages/revforge && ./build.sh && npm test && cd ../..                 # the npm package, under node
 cd web && npx playwright install chromium firefox                          # the first time
 npm run check && npm run build && npx playwright test                      # site, in Chromium and Firefox
 ```

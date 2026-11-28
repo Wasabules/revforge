@@ -1,5 +1,13 @@
 cmake_minimum_required(VERSION 3.20)
 project(revforge LANGUAGES CXX)
+include(GNUInstallDirs)
+# La version de la bibliothèque est celle de son en-tête public : une seule source.
+file(STRINGS ${CMAKE_CURRENT_SOURCE_DIR}/core/include/revforge.h REVFORGE_VERSION_LINES REGEX "^#define REVFORGE_VERSION_(MAJOR|MINOR|PATCH) ")
+foreach(line IN LISTS REVFORGE_VERSION_LINES)
+  string(REGEX MATCH "REVFORGE_VERSION_([A-Z]+) ([0-9]+)" _ "${line}")
+  set(REVFORGE_VERSION_${CMAKE_MATCH_1} ${CMAKE_MATCH_2})
+endforeach()
+set(REVFORGE_VERSION ${REVFORGE_VERSION_MAJOR}.${REVFORGE_VERSION_MINOR}.${REVFORGE_VERSION_PATCH})
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -30,7 +38,12 @@ add_library(revforge_core STATIC
   core/src/starter_sound.cpp
   core/src/gearbox.cpp
   core/src/gearbox_sound.cpp
+  core/src/chassis_sound.cpp
+  core/src/chassis_bench.cpp
   core/src/driving_model.cpp
+  core/src/driving_wheels.cpp
+  core/src/driveline.cpp
+  core/src/line_host.cpp
   core/src/shift_logic.cpp
   core/src/driver_scenarios.cpp
   core/src/powertrain.cpp
@@ -60,10 +73,24 @@ add_library(revforge_core STATIC
   core/src/charge_air.cpp
   core/src/two_stroke.cpp
   core/src/tyre.cpp
+  core/src/tmeasy.cpp
+  core/src/chassis.cpp
+  core/src/vehicle.cpp
+  core/src/proving_ground.cpp
+  core/src/steering_assist.cpp
   core/src/cold_start.cpp
+  core/src/memo.cpp
+  core/src/sound_drive.cpp
+  core/src/car.cpp
+  core/src/preset_reader.cpp
+  core/src/revforge_c.cpp
   ${GENERATED_DIR}/presets_data.inc
 )
-target_include_directories(revforge_core PUBLIC core/include PRIVATE core/src ${GENERATED_DIR})
+target_include_directories(revforge_core PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/core/include> $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
+                                         PRIVATE core/src ${GENERATED_DIR})
+# Installée, la bibliothèque s'appelle librevforge, et se trouve par find_package(revforge) : la cible revforge::revforge.
+set_target_properties(revforge_core PROPERTIES OUTPUT_NAME revforge EXPORT_NAME revforge)
+add_library(revforge::revforge ALIAS revforge_core)
 # Résultat identique d'une plateforme à l'autre : pas de contraction ni de calcul approché.
 target_compile_options(revforge_core PUBLIC -ffp-contract=off -fno-fast-math)
 if(NOT EMSCRIPTEN)
@@ -81,17 +108,63 @@ if(EMSCRIPTEN)
     -sALLOW_MEMORY_GROWTH=0 -sINITIAL_MEMORY=4MB -sSTACK_SIZE=128KB
     -sERROR_ON_UNDEFINED_SYMBOLS=1
     "-sEXPORTED_FUNCTIONS=_rf_init,_rf_buffer,_rf_render,_rf_set_config,_rf_set_tuning,_rf_set_electric,_rf_set_car,_rf_set_mode,_rf_set_shift_mode,_rf_set_scenario,_rf_leg_kind,_rf_leg_target,_rf_grade_pct,_rf_underpowered,_rf_scenario_seconds,_rf_set_controls,_rf_set_transmission,_rf_shift,_rf_crank,_rf_set_listener,_rf_set_manual_rpm,_rf_set_volume,_rf_rpm,_rf_speed,_rf_gear,_rf_throttle,_rf_load,_rf_boost,_rf_turbine,_rf_turbo_release,_rf_turbo_rpm,_rf_turbo_charge,_rf_turbo_plenum,_rf_turbo_outlet,_rf_turbo_inlet,_rf_turbo_exhaust,_rf_turbo_wastegate,_rf_turbo_blowoff,_rf_turbo_flow,_rf_turbo_out_c,_rf_turbo_cool_c,_rf_turbo_gas_c,_rf_intake_air_c,_rf_intake_drop_kpa,_rf_turbo_wheel_mm,_rf_turbo_inertia,_rf_torque,_rf_power,_rf_clutch,_rf_wheel_rpm,_rf_slip,_rf_pops,_rf_cut,_rf_shifting,_rf_cranking,_rf_stalled,_rf_lugging,_rf_starter_direct,_rf_starter_kw,_rf_starter_ring,_rf_starter_pinion,_rf_starter_helix,_rf_torque_at,_rf_power_at,_rf_peak_torque,_rf_peak_torque_rpm,_rf_peak_power,_rf_peak_power_rpm,_rf_idle_rpm,_rf_redline,_rf_gears,_rf_overall_ratio,_rf_zero_to_100,_rf_top_speed,_rf_clutch_input_rpm,_rf_clutch_slip_kw,_rf_clutch_torque,_rf_line_impulse,_rf_line_impulse_length,_rf_set_gearbox,_rf_set_gear_ratio,_rf_set_clutch_assist,_rf_repair_gearbox,_rf_input_rpm,_rf_output_rpm,_rf_meshed,_rf_shift_step,_rf_grinding,_rf_overload,_rf_box_wear,_rf_box_broken,_rf_reverse_ratio,_rf_box_ratio,_rf_box_driver,_rf_box_driven,_rf_box_contact,_rf_box_mesh_hz,_rf_box_final,_rf_box_final_pinion,_rf_box_final_ring,_rf_box_input_driver,_rf_box_input_driven,_rf_box_direct,_rf_box_kind,_rf_box_limit,_rf_box_module,_rf_box_helix,_rf_box_center,_rf_box_inertia,_rf_box_efficiency,_rf_box_pending,_rf_box_cone_slip,_rf_box_rattle,_rf_box_loose,_rf_box_three_shafts,_rf_box_hypoid,_rf_box_face,_rf_box_dog_teeth,_rf_box_cone_radius,_rf_box_reverse_teeth,_rf_wheel_radius,_rf_buffer_right,_rf_render_stereo,_rf_set_listener_position,_rf_set_windows,_rf_level_dba,_rf_listener_x,_rf_listener_y,_rf_listener_z,_rf_car_length,_rf_car_width,_rf_car_height,_rf_seat_x,_rf_seat_y,_rf_seat_z,_rf_engine_x,_rf_engine_z,_rf_source_x,_rf_source_y,_rf_source_z,_rf_placement,_rf_sheet_level,_rf_sheet_line_loss,_rf_fuel_lph,_rf_fuel_l_per_100km,_rf_fuel_trip_l,_rf_fuel_avg_l_per_100km,_rf_trip_km,_rf_co2_g_per_km,_rf_oil_gph,_rf_oil_trip_ml,_rf_oil_ml_per_1000km,_rf_energy_kwh_per_100km,_rf_energy_avg_kwh_per_100km,_rf_energy_trip_kwh,_rf_reset_trip,_rf_antilag_active,_rf_antilag_heat_kw,_rf_antilag_air_flow,_rf_antilag_lost_nm,_rf_supercharger_rpm,_rf_supercharger_kw,_rf_supercharger_spill,_rf_supercharger_ratio,_rf_supercharger_volume,_rf_supercharger_wheel_mm,_rf_carb_throats,_rf_carb_throat_mm,_rf_carb_drop_kpa,_rf_coolant_c,_rf_oil_c,_rf_metal_c,_rf_thermostat,_rf_fan,_rf_oil_viscosity,_rf_cold_friction_nm,_rf_cold_idle_rpm,_rf_cold_enrichment,_rf_warm_friction_nm,_rf_compression_ratio,_rf_compression_efficiency,_rf_knock_sensor,_rf_knock_margin_deg,_rf_knock_margin_rpm,_rf_spark_advance,_rf_knock_limit,_rf_knock_retard,_rf_knock_share,_rf_ecu_advance,_rf_ecu_lambda,_rf_ecu_fired,_rf_ecu_limiter,_rf_ecu_launch,_rf_ecu_flat,_rf_ecu_traction,_rf_ecu_full_share,_rf_ecu_spark_deg,_rf_ecu_exhaust_c,_rf_injection_figure,_rf_dpf_kpa_at,_rf_dpf_load,_rf_dpf_kpa,_rf_dpf_regen,_rf_dpf_c,_rf_egr_share,_rf_cam_spec,_rf_cam_high,_rf_cam_phaser,_rf_valve_sheet,_rf_boost_target,_rf_boost_charge,_rf_boost_duty,_rf_turbo_units,_rf_turbo2_rpm,_rf_turbo2_exhaust,_rf_turbo2_wastegate,_rf_turbo2_flow,_rf_turbo2_gas_c,_rf_turbo_vane,_rf_turbo2_vane,_rf_twin_stage,_rf_twin_valve,_rf_twin_online,_rf_charger_clutch,_rf_charger_flap,_rf_charger_interstage,_rf_charger_off_rpm,_rf_charge_c,_rf_charge_water_c,_rf_water_gps,_rf_nitrous_bar,_rf_nitrous_kg,_rf_nitrous_flow,_rf_nitrous_refill,_rf_nitrous_activation_rpm,_rf_start_thermal,_rf_soak,_rf_rest_thermal,_rf_release_key,_rf_battery_v,_rf_starter_a,_rf_start_failed,_rf_preheat,_rf_battery_state,_rf_rest_battery_v")
+
+  # La bibliothèque en WebAssembly (packages/revforge) : l'interface de revforge.h, tirée de l'en-tête lui-même, plus l'allocation des
+  # tampons. Mémoire fixe, sans croissance, sans import, sans exceptions : de quoi faire tourner plusieurs voitures (docs/integration.md).
+  set(REVFORGE_LIBRARY_MEMORY_MB 16 CACHE STRING "Mémoire fixe du module de la bibliothèque (Mo)")
+  file(STRINGS ${CMAKE_CURRENT_SOURCE_DIR}/core/include/revforge.h REVFORGE_API_LINES REGEX "^REVFORGE_API .*revforge_[a-z0-9_]+\\(")
+  set(REVFORGE_LIBRARY_EXPORTS _revforge_wasm_alloc,_revforge_wasm_free,_revforge_wasm_heap_used)
+  foreach(line IN LISTS REVFORGE_API_LINES)
+    string(REGEX MATCH "revforge_[a-z0-9_]+\\(" name "${line}")
+    string(REPLACE "(" "" name "${name}")
+    string(APPEND REVFORGE_LIBRARY_EXPORTS ",_${name}")
+  endforeach()
+  add_executable(revforge_lib_wasm wasm/library.cpp)
+  target_link_libraries(revforge_lib_wasm PRIVATE revforge_core)
+  set_target_properties(revforge_lib_wasm PROPERTIES OUTPUT_NAME revforge-lib SUFFIX .wasm)
+  target_compile_options(revforge_lib_wasm PRIVATE -fno-exceptions -fno-rtti)
+  target_link_options(revforge_lib_wasm PRIVATE
+    --no-entry -O3 -sSTANDALONE_WASM -sFILESYSTEM=0 -sMALLOC=emmalloc
+    -sALLOW_MEMORY_GROWTH=0 -sINITIAL_MEMORY=${REVFORGE_LIBRARY_MEMORY_MB}MB -sSTACK_SIZE=256KB
+    -sERROR_ON_UNDEFINED_SYMBOLS=1
+    "-sEXPORTED_FUNCTIONS=${REVFORGE_LIBRARY_EXPORTS}")
+  # La ligne de commande en WebAssembly, pour les essais seulement (tools/check_library.mjs, sous le WASI de node) : les empreintes
+  # golden_vehicle_* et golden_host_* rejouées dans le WebAssembly. Elle importe le WASI : elle n'est ni livrée ni chargée par une page.
+  add_executable(revforge_render_wasm cli/render.cpp)
+  target_link_libraries(revforge_render_wasm PRIVATE revforge_core)
+  set_target_properties(revforge_render_wasm PROPERTIES OUTPUT_NAME revforge-render SUFFIX .wasm)
+  target_compile_options(revforge_render_wasm PRIVATE -fno-exceptions -fno-rtti)
+  target_link_options(revforge_render_wasm PRIVATE -O3 -sSTANDALONE_WASM -sALLOW_MEMORY_GROWTH=1 -sINITIAL_MEMORY=64MB -sSTACK_SIZE=1MB -sERROR_ON_UNDEFINED_SYMBOLS=1)
 else()
   add_executable(revforge-render cli/render.cpp)
   target_link_libraries(revforge-render PRIVATE revforge_core)
 
   enable_testing()
-  add_executable(revforge_tests tests/main.cpp tests/engine_sound_test.cpp tests/engine_config_test.cpp tests/driving_model_test.cpp tests/powertrain_test.cpp tests/gearbox_test.cpp tests/acoustics_test.cpp tests/starter_test.cpp tests/shift_modes_test.cpp tests/turbo_test.cpp tests/consumption_test.cpp tests/retro_body_test.cpp tests/air_filter_test.cpp tests/turbo_pipe_test.cpp tests/anti_lag_test.cpp tests/valvetrain_test.cpp tests/supercharger_test.cpp tests/carburetor_test.cpp tests/rotary_test.cpp tests/jonctions_test.cpp tests/architecture_test.cpp tests/atmosphere_test.cpp tests/thermal_test.cpp tests/combustion_test.cpp tests/ecu_test.cpp tests/injection_test.cpp tests/cam_test.cpp tests/valve_float_test.cpp tests/boost_control_test.cpp tests/twin_turbo_test.cpp tests/charge_air_test.cpp tests/two_stroke_test.cpp tests/tyre_test.cpp tests/cold_start_test.cpp tests/depart_test.cpp tests/demarreur_test.cpp)
+  add_executable(revforge_tests tests/main.cpp tests/engine_sound_test.cpp tests/engine_config_test.cpp tests/driving_model_test.cpp tests/powertrain_test.cpp tests/gearbox_test.cpp tests/acoustics_test.cpp tests/starter_test.cpp tests/shift_modes_test.cpp tests/turbo_test.cpp tests/consumption_test.cpp tests/retro_body_test.cpp tests/air_filter_test.cpp tests/turbo_pipe_test.cpp tests/anti_lag_test.cpp tests/valvetrain_test.cpp tests/supercharger_test.cpp tests/carburetor_test.cpp tests/rotary_test.cpp tests/jonctions_test.cpp tests/architecture_test.cpp tests/atmosphere_test.cpp tests/thermal_test.cpp tests/combustion_test.cpp tests/ecu_test.cpp tests/injection_test.cpp tests/cam_test.cpp tests/valve_float_test.cpp tests/boost_control_test.cpp tests/twin_turbo_test.cpp tests/charge_air_test.cpp tests/two_stroke_test.cpp tests/tyre_test.cpp tests/cold_start_test.cpp tests/depart_test.cpp tests/demarreur_test.cpp tests/roues_test.cpp tests/chassis_sound_test.cpp tests/preset_reader_test.cpp tests/library_test.cpp tests/tmeasy_test.cpp tests/vehicule_test.cpp)
   target_include_directories(revforge_tests PRIVATE tests/vendor core/src)
   target_link_libraries(revforge_tests PRIVATE revforge_core)
+  target_compile_definitions(revforge_tests PRIVATE REVFORGE_PRESETS_JSON="${CMAKE_CURRENT_SOURCE_DIR}/presets/presets.json")
   # Avertissement d'un en-tête de la bibliothèque standard inclus par doctest.
   target_compile_options(revforge_tests PRIVATE $<$<CXX_COMPILER_ID:Clang>:-Wno-\#warnings> $<$<CXX_COMPILER_ID:GNU>:-Wno-cpp>)
   add_test(NAME revforge_tests COMMAND revforge_tests)
+  # L'exemple minimal de la bibliothèque (examples/cpp) : une voiture qui démarre et roule, dans un WAV.
+  add_executable(revforge-minimal examples/cpp/minimal.cpp)
+  target_link_libraries(revforge-minimal PRIVATE revforge_core)
+  add_test(NAME example_minimal COMMAND revforge-minimal ${CMAKE_CURRENT_BINARY_DIR}/example_minimal.wav)
+  set_tests_properties(example_minimal PROPERTIES PASS_REGULAR_EXPRESSION "km/h in gear [1-9]")
+  # Les essais de parité de la bibliothèque (tools/library_trials.cpp) : le véhicule et les roues d'un hôte par l'interface C seule ;
+  # tools/check_library.mjs rejoue les mêmes dans le WebAssembly. Leurs empreintes, son puis états, sont tenues ici comme les golden_*.
+  add_executable(revforge-trials tools/library_trials.cpp)
+  target_link_libraries(revforge-trials PRIVATE revforge_core)
+  function(library_trial name sound states)
+    add_test(NAME library_${name} COMMAND revforge-trials ${name})
+    set_tests_properties(library_${name} PROPERTIES PASS_REGULAR_EXPRESSION "^${name} ${sound} ${states} ")
+  endfunction()
+  library_trial(alone_city_cabin a1340ddf 38e6b819)
+  library_trial(alone_supercar_noaids f311297b 29736898)
+  library_trial(host60_hot_hatch fb35cad3 0f3043d7)
+  library_trial(wheels_tyre_city 7f5415df b28e2bb9)
+  library_trial(wheels_torque_hot_hatch 7f5ca3b2 415ea4bd)
   # La reprise de la CLI : elle passait la troisième pendant que l'embrayage patinait encore au départ, et le moteur calait
   # (« Tip-in from 0 rpm ») avec --advance 6. Elle lit maintenant la vitesse de la voiture : le moteur tient ses 1500 tr/min.
   add_test(NAME tipin_advance COMMAND revforge-render --out none --preset hot_hatch_na --scenario tipin --rpm 1500 --advance 6)
@@ -309,7 +382,48 @@ else()
   golden(lap_two_stroke_expansion 0ad085b7 --preset two_stroke_triple --exhaust expansion --scenario lap --seconds 20)
   # Un bicylindre comme la Trabant, sans modèle de conduite : la charge déduite du régime, et ses ratés.
   golden(steady_two_stroke_twin 38e43381 --cylinders 2 --cc 595 --bore 72 --redline 4500 --cycle two_stroke --carb single --scenario steady --rpm 900 --seconds 3)
+  # Les roues d'un hôte (driving_wheels.cpp, driveline.cpp) : la caisse à une dimension à 60 Hz, quatre roues, leurs différentiels.
+  # La traction et son différentiel libre ; l'intégrale de 16 cylindres, son central Torsen. Nouvelles, sans rien changer aux autres.
+  golden(host_city 4d029895 --preset city_14 --scenario host --seconds 8)
+  golden(host_w16_torsen 773e8cb6 --preset w16_hypercar --scenario host --center-diff torsen --seconds 6)
+  # Les sons du châssis (chassis_sound.cpp), sur leur banc (chassis_bench.cpp) : nouvelles, sans rien changer aux autres.
+  # Crissement en virage et roues bloquées, vibreur à 60 et 120 km/h, bandes rugueuses, gravier et bac, herbe, talonnement ;
+  # trois d'entre elles dans l'habitacle, où passe la caisse.
+  golden(chassis_turn 2004bcf4 --preset city_14 --scenario chassis --bench turn)
+  golden(chassis_lockup 0be15b61 --preset city_14 --scenario chassis --bench lockup)
+  golden(chassis_kerb_60 83c41c3f --preset city_14 --scenario chassis --bench kerb)
+  golden(chassis_kerb_120 562b767b --preset city_14 --scenario chassis --bench kerb --kmh 120)
+  golden(chassis_rumble_cabin 90b2e8c1 --preset city_14 --scenario chassis --bench rumble --listener cabin)
+  golden(chassis_gravel_trap 2b17e6a0 --preset city_14 --scenario chassis --bench gravel_trap)
+  golden(chassis_gravel_road_cabin b9fee5c2 --preset city_14 --scenario chassis --bench gravel_road --listener cabin)
+  golden(chassis_grass 234c97f6 --preset city_14 --scenario chassis --bench grass)
+  golden(chassis_bottoming_cabin c6e5f81e --preset city_14 --scenario chassis --bench bottoming --listener cabin)
+  # Le 0 à 100 de l'hôte, face au modèle interne au même départ : à comparer plus tard avec le WASM.
+  add_test(NAME host_zero_to_100 COMMAND revforge-render --out none --preset hot_hatch_turbo --scenario host --center-diff locked --seconds 9)
+  set_tests_properties(host_zero_to_100 PROPERTIES PASS_REGULAR_EXPRESSION "Host 0-100 km/h: 6\\.8[0-9][0-9] s \\(host step 1/60 s\\); internal model: 6\\.8[0-9][0-9] s")
+  # La brique véhicule (étape 3, vehicle.hpp) : ses essais sur le châssis de référence et sous l'hôte de test, le son suivant le
+  # modèle de la brique, et les sons du châssis ses roues réelles. Nouvelles empreintes, rien d'autre ne bouge ; de quoi comparer,
+  # plus tard, le natif et le WASM.
+  golden(vehicle_skidpad_city dcfcfe47 --preset city_14 --scenario skidpad --seconds 10)
+  golden(vehicle_slalom_host f4ed35d4 --preset hot_hatch_turbo --scenario slalom --host on)
+  golden(vehicle_step_semislick b688427a --preset flat_six --scenario step-steer --tyre semislick)
+  golden(vehicle_brake_city ea35d428 --preset city_14 --scenario brake)
+  add_test(NAME vehicle_brake_distance COMMAND revforge-render --out none --preset city_14 --scenario brake)
+  set_tests_properties(vehicle_brake_distance PROPERTIES PASS_REGULAR_EXPRESSION "Braking from 100 km/h: 40\\.[0-9][0-9] m in 2\\.9[0-9] s")
   # `--fuel` se lit à sa valeur : petrol ou diesel, le carburant ; 0 ou 1, l'affichage de la consommation. Un diesel n'a pas d'étincelle.
   add_test(NAME cli_fuel_diesel COMMAND revforge-render --out none --cylinders 4 --cc 1900 --bore 82 --redline 4500 --fuel diesel --scenario steady --seconds 1 --knock 1)
   set_tests_properties(cli_fuel_diesel PROPERTIES PASS_REGULAR_EXPRESSION "Knock: none \\(no spark\\)")
+endif()
+
+# ── L'installation : l'en-tête public, les en-têtes C++, la bibliothèque, et de quoi la trouver par find_package(revforge) ──
+if(NOT EMSCRIPTEN)
+  include(CMakePackageConfigHelpers)
+  install(TARGETS revforge_core EXPORT revforgeTargets ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR} LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR})
+  install(DIRECTORY core/include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+  install(EXPORT revforgeTargets NAMESPACE revforge:: DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/revforge)
+  configure_package_config_file(cmake/revforgeConfig.cmake.in ${CMAKE_CURRENT_BINARY_DIR}/revforgeConfig.cmake
+                                INSTALL_DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/revforge)
+  write_basic_package_version_file(${CMAKE_CURRENT_BINARY_DIR}/revforgeConfigVersion.cmake VERSION ${REVFORGE_VERSION} COMPATIBILITY SameMinorVersion)
+  install(FILES ${CMAKE_CURRENT_BINARY_DIR}/revforgeConfig.cmake ${CMAKE_CURRENT_BINARY_DIR}/revforgeConfigVersion.cmake
+          DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/revforge)
 endif()

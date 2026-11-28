@@ -6,6 +6,7 @@
 #include <limits>
 
 #include "acoustics.hpp"
+#include "chassis_sound.hpp"
 #include "dsp.hpp"
 #include "exhaust_line.hpp"
 #include "gearbox_sound.hpp"
@@ -338,6 +339,11 @@ struct EngineSound::State {
     bool superchargerDriven = false;
     SuperchargerDrive superchargerIn;
     GearboxSound gearbox;
+    // Les sons du châssis (chassis_sound.hpp), chacun à sa roue : rien ne tourne tant que `setChassis` n'a pas été appelé.
+    ChassisSound chassis;
+    bool chassisOn = false;
+    // Ce que les suspensions font entendre dans l'habitacle, déjà à la tête (Pa), pour cet échantillon.
+    float chassisCabin = 0.0f;
     // L'injection directe : le tic des injecteurs et de la pompe, à son propre générateur. Rien ne tourne sans elle.
     InjectorSound injectors;
     bool direct = false;
@@ -620,6 +626,7 @@ struct EngineSound::State {
           starter(static_cast<float>(sampleRate)),
           supercharger(static_cast<float>(sampleRate)),
           gearbox(static_cast<float>(sampleRate)),
+          chassis(static_cast<float>(sampleRate)),
           injectors(static_cast<float>(sampleRate)),
           controlDt(static_cast<float>(kControlSamples) / static_cast<float>(sampleRate)),
           line(static_cast<float>(sampleRate)),
@@ -1367,9 +1374,13 @@ struct EngineSound::State {
         crankHush = 1.0f - 0.85f * starterLevel;
         const float carSpeed = km::coerceIn(roadSpeed / kRoadSpeedRef, 0.0f, 3.0f);
         roadLevel += (carSpeed - roadLevel) * smoothing(0.1f);
-        squealLevel += (km::coerceIn((km::abs(roadSlip) - 2.5f) / 5.0f, 0.0f, 1.0f) - squealLevel) * smoothing(0.04f);
+        // Avec les sons du châssis, chaque roue crie pour elle-même : le crissement de la route, à une dimension, se tait.
+        const float squealSlip = chassisOn ? 0.0f : roadSlip;
+        squealLevel += (km::coerceIn((km::abs(squealSlip) - 2.5f) / 5.0f, 0.0f, 1.0f) - squealLevel) * smoothing(0.04f);
         const float at70 = roadLevel * kRoadSpeedRef / 19.44f;
         tyreLevel = kTyrePa * km::pow(at70, 1.7f);
+        // Et le roulement suit le sol sous les roues : l'herbe l'étouffe (supposé). Exactement 1 sur l'enrobé.
+        if (chassisOn) tyreLevel *= chassis.rollingShare();
         windLevel = kWindPa * at70 * at70 * at70;
         hashLevel = (0.8f + 0.2f * km::sqrt(rpmFrac)) * (0.6f + 0.4f * load) * (a.diesel ? 3.0f : 2.0f);
         if (sohc) hashLevel *= kSohcHash;
@@ -2195,11 +2206,20 @@ struct EngineSound::State {
             }
             stem(Source::Road) += road * eventGain;
         }
+        // Les sons du châssis : chacun à sa roue, et ce que la caisse fait entendre dans l'habitacle. Sur le bus d'événements,
+        // comme la route : ils se fondent avec elle quand le son change de moteur ou s'éteint.
+        if (chassisOn) {
+            std::array<float, kWheels> wheels{};
+            chassis.sample(wheels, chassisCabin);
+            for (int k = 0; k < kWheels; ++k) stem(wheelSource(k)) += wheels[static_cast<std::size_t>(k)] * eventGain;
+            chassisCabin *= eventGain;
+        }
     }
 
     float& stem(Source source) { return stems[static_cast<std::size_t>(source)]; }
 
-    void nextFrame(float wantedRpm, float volume, float& left, float& right) {
+    /** Les sources de cet échantillon, en pascals à 1 m, dans l'air du jour : `stems` et `structure`. */
+    void generateFrame(float wantedRpm, float volume) {
         if (controlLeft == 0) {
             control(wantedRpm, volume);
             controlLeft = kControlSamples;
@@ -2207,6 +2227,7 @@ struct EngineSound::State {
         --controlLeft;
         stems.fill(0.0f);
         structure = 0.0f;
+        chassisCabin = 0.0f;
         if (active.electric) electricSample();
         else combustionSample();
         surroundings();
@@ -2217,11 +2238,15 @@ struct EngineSound::State {
         if (airDensity != 1.0f) {
             for (float& s : stems) s *= airDensity;
         }
+    }
+
+    void nextFrame(float wantedRpm, float volume, float& left, float& right) {
+        generateFrame(wantedRpm, volume);
         float l = 0.0f, r = 0.0f;
         field.process(stems, l, r);
         if (cabinActive) {
             float insideL = 0.0f, insideR = 0.0f;
-            cabin.process(stems, structure, insideL, insideR, stereo);
+            cabin.process(stems, structure, insideL, insideR, stereo, chassisCabin);
             l += insideL * cabinLevel;
             r += insideR * cabinLevel;
             cabinLevel += cabinStep;
@@ -2237,6 +2262,8 @@ struct EngineSound::State {
         limit(left, right);
     }
 };
+
+float toneGainOf(float heardDb) { return toneGain(heardDb); }
 
 EngineSound::EngineSound(int sampleRate, std::int32_t seed) : s_(std::make_unique<State>(sampleRate, seed)) {}
 
@@ -2286,6 +2313,15 @@ void EngineSound::renderStereo(float* left, float* right, int count) {
     }
 }
 
+void EngineSound::renderSources(float* const* out, int count) {
+    for (int i = 0; i < count; ++i) {
+        s_->generateFrame(targetRpm_.load(std::memory_order_relaxed), volume_.load(std::memory_order_relaxed));
+        for (int k = 0; k < kSources; ++k) {
+            if (out[k] != nullptr) out[k][i] = s_->stems[static_cast<std::size_t>(k)];
+        }
+    }
+}
+
 void EngineSound::setDrive(float load, float boost, bool cut, bool cranking, float throttle) {
     s_->driven = true;
     s_->driveThrottle = throttle;
@@ -2330,6 +2366,25 @@ void EngineSound::setRoad(float speedMs, float slipMs) {
     s_->roadSlip = slipMs;
 }
 
+void EngineSound::setChassis(const ChassisDrive& drive) {
+    s_->chassisOn = true;
+    s_->chassis.setDrive(drive);
+    // Chaque roue rayonne là où l'hôte la met. Le contact bouge de quelques millimètres à chaque pas, avec la suspension : la
+    // source ne suit qu'au-delà de 2 cm, sans refaire sa géométrie à chaque pas.
+    for (int k = 0; k < kWheels; ++k) {
+        const Point3& at = drive.wheels[static_cast<std::size_t>(k)].at;
+        const Point3 wanted{at.x, at.y, at.z + kWheelSourceHeightM};
+        const Point3& now = s_->field.placeOf(wheelSource(k));
+        const float dx = wanted.x - now.x, dy = wanted.y - now.y, dz = wanted.z - now.z;
+        if (dx * dx + dy * dy + dz * dz > 0.02f * 0.02f) s_->field.movePlace(wheelSource(k), wanted);
+    }
+}
+
+float EngineSound::chassisSquealHz(int wheel) const { return s_->chassis.squealHz(wheel); }
+float EngineSound::chassisSquealShare(int wheel) const { return s_->chassis.squealShare(wheel); }
+float EngineSound::chassisReliefHz(int wheel) const { return s_->chassis.reliefHz(wheel); }
+std::uint32_t EngineSound::chassisStones() const { return s_->chassis.stones(); }
+
 void EngineSound::setGearbox(const GearboxSpec& spec, const GearboxDrive& drive) {
     if (!s_->gearboxKnown || !(spec == s_->gearboxSpec)) {
         s_->gearboxSpec = spec;
@@ -2337,6 +2392,30 @@ void EngineSound::setGearbox(const GearboxSpec& spec, const GearboxDrive& drive)
         s_->gearbox.setup(spec);
     }
     s_->gearbox.setDrive(drive);
+}
+
+void EngineSound::apply(const SoundDrive& d, const GearboxSpec* box) {
+    // L'ordre des appels qu'elle remplace, dans `advance` (wasm/exports.cpp) et `play` (cli/render.cpp).
+    if (d.hasDrive) setDrive(d.load, d.boost, d.cut, d.cranking, d.throttle);
+    if (d.hasTurbo) {
+        setTurbo(d.turbo);
+        if (d.twinTurbo) setTurboB(d.turboB);
+    }
+    if (d.hasSupercharger) setSupercharger(d.supercharger);
+    if (d.hasDrive) {
+        setEcu(d.ecu);
+        setCharge(d.chargeFill);
+        setStarter(d.starterPowered, d.starterMeshed, d.starterLoad, d.starterSupply);
+        setStart(d.start);
+        setRoad(d.roadSpeedMs, d.roadSlipMs);
+    }
+    if (d.hasGearbox && box != nullptr) setGearbox(*box, d.gearbox);
+    if (d.hasDrive) {
+        setKnock(d.knock);
+        setCam(d.cam);
+    }
+    if (d.hasChassis) setChassis(d.chassis);
+    setTargetRpm(d.rpm);
 }
 
 void EngineSound::setListener(Listener listener) {
@@ -2348,6 +2427,15 @@ void EngineSound::setListener(Listener listener) {
 void EngineSound::setListenerPosition(float x, float y, float z, float maxSpeed) {
     s_->presetPosition = false;
     s_->field.setTarget({x, y, z}, std::numeric_limits<float>::quiet_NaN(), maxSpeed);
+}
+
+void EngineSound::setListenerPose(const ListenerPose& pose) {
+    s_->presetPosition = false;
+    // L'axe des oreilles, vers la gauche : le haut vectoriel le regard (x avant, y gauche, z haut).
+    const Point3 up = pose.up.x == 0.0f && pose.up.y == 0.0f && pose.up.z == 0.0f ? Point3{0.0f, 0.0f, 1.0f} : pose.up;
+    const Point3& f = pose.forward;
+    const Point3 left{up.y * f.z - up.z * f.y, up.z * f.x - up.x * f.z, up.x * f.y - up.y * f.x};
+    s_->field.setPose(pose.at, left, pose.seconds);
 }
 
 float EngineSound::listenerX() const { return s_->field.position().x; }

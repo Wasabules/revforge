@@ -5,6 +5,7 @@
 #include "revforge/tyre.hpp"
 #include "revforge/valve_float.hpp"
 
+#include "driving_steps.hpp"
 #include "portable_math.hpp"
 #include "turbo_laws.hpp"
 #include "revforge/atmosphere.hpp"
@@ -16,16 +17,21 @@ namespace revforge {
 
 namespace {
 
-constexpr double kPi = 3.141592653589793;
-constexpr double kStep = 0.001;
+// Le pas, les pédales, la pente qui change progressivement : driving_steps.hpp, que partagent les roues d'un hôte.
+using driving::approach;
+using driving::clamp;
+using driving::kBrakeRatePerS;
+using driving::kGradePerSecond;
+using driving::kPedalDownPerS;
+using driving::kPedalUpPerS;
+using driving::kPi;
+using driving::kStep;
+using driving::toOmega;
+using driving::toRpm;
 constexpr double kGravity = 9.81;
 // Le pneu, `kTyreGrip` compris : tyre.hpp.
 constexpr double kWheelInertia = 1.6;  // deux roues et le pont
-constexpr double kPedalUpPerS = 6.0;
-constexpr double kPedalDownPerS = 12.0;
-constexpr double kBrakeRatePerS = 3.6;
-// La route : la pente change progressivement, et un virage coûte une part de la force latérale (dérive des pneus).
-constexpr double kGradePerSecond = 0.02;
+// La route : un virage coûte une part de la force latérale (dérive des pneus).
 constexpr double kCorneringDragShare = 0.05;
 constexpr double kAirDensity = 1.2;
 constexpr double kTrailerRolling = 0.012;
@@ -99,21 +105,12 @@ constexpr double kPortCoolS = 0.9;
 // L'air dans le conduit d'admission au régime de la puissance maximale (m/s, ordre de grandeur), pour le film de carburant.
 constexpr double kPortSpeedAtRatedMs = 70.0;
 
-double approach(double from, double to, double maxStep) {
-    const double delta = to - from;
-    return std::fabs(delta) <= maxStep ? to : from + maxStep * (delta > 0 ? 1 : -1);
-}
-
-double clamp(double v, double low, double high) { return v < low ? low : (v > high ? high : v); }
-
-double toOmega(double rpm) { return rpm * 2.0 * kPi / 60.0; }
-double toRpm(double omega) { return omega * 60.0 / (2.0 * kPi); }
-
 }  // namespace
 
 DrivingModel::DrivingModel() : DrivingModel(referencePowertrain()) {}
 
-DrivingModel::DrivingModel(const Powertrain& powertrain) {
+DrivingModel::DrivingModel(const Powertrain& powertrain, Memo* memo)
+    : memo_(memo != nullptr ? std::shared_ptr<Memo>(memo, [](Memo*) {}) : std::make_shared<Memo>()) {
     setPowertrain(powertrain);
     omega_ = powertrain.electric ? 0.0 : toOmega(idle_);
     inputOmega_ = omega_;
@@ -134,7 +131,10 @@ DrivingModel::DrivingModel(const Powertrain& powertrain) {
     }
 }
 
-void DrivingModel::setPowertrain(const Powertrain& powertrain) {
+void DrivingModel::setPowertrain(const Powertrain& given) {
+    // Les calculs coûteux de ce moteur se gardent dans le mémo du modèle, et nulle part ailleurs.
+    Powertrain powertrain = given;
+    powertrain.engine.memo.memo = memo_.get();
     const bool sameBox = powertrain.gearbox == powertrain_.gearbox;
     // Un autre moteur ou une autre voiture : le trajet repart de zéro. Les vitres ou l'isolation ne changent pas ce qu'on brûle.
     const bool sameEngine = powertrain.electric == powertrain_.electric && powertrain.engine == powertrain_.engine;
@@ -204,8 +204,8 @@ void DrivingModel::setPowertrain(const Powertrain& powertrain) {
     twoStrokeEngine_ = !powertrain.electric && isTwoStroke(powertrain.engine);
     if (carbEngine_) carb_.configure(carburetorSpecOf(powertrain.engine), powertrain.engine.sweptCcPerTwoTurns() * 1e-6);
     // Le cliquetis : seulement quand la combustion n'est plus celle d'origine. Sinon la carte d'origine reste sous sa limite, et rien ne tourne.
-    const KnockMap* knock = knockMapOf(powertrain);
-    knockEngine_ = knock != nullptr;
+    const KnockMapRef knock = knockMapOf(powertrain);
+    knockEngine_ = static_cast<bool>(knock);
     if (knockEngine_) {
         knockMap_ = *knock;
         // Chaque cylindre a son capteur, en pratique son propre retard : ses combustions par seconde, à chaque tour par minute.
@@ -294,6 +294,8 @@ void DrivingModel::setPowertrain(const Powertrain& powertrain) {
     camSwitchRpm_ = camTwoStep_ ? revforge::camSwitchRpm(powertrain.engine, valveFloatRpm(powertrain.engine)) : 0.0;
     camDrive_ = CamDrive{};
     if (camPhased_) camDrive_.phaserDeg = static_cast<float>(-kCamPhaserAuthorityDeg);
+    // Les roues d'un hôte suivent la nouvelle voiture, à leur vitesse (driving_wheels.cpp).
+    if (wheels_) reconfigureWheels();
 }
 
 double DrivingModel::rpm() const {
@@ -340,6 +342,8 @@ void DrivingModel::requestShift(int direction) {
     if (next > 0 && rpmInGear(next) > redline_ * 0.98) return;
     // La marche arrière ne s'engage qu'à l'arrêt : assisté, le levier refuse ; au pied, elle craque (pignon droit, sans synchro).
     if (next < 0 && speedMs_ > 0.7 && assisted()) return;
+    // Les roues d'un hôte peuvent reculer : un rapport de marche avant attend, de même, qu'elles ne reculent plus.
+    if (wheels_ && next > 0 && carMs_ < -kReverseEngageMs && assisted()) return;
     beginShift(next);
 }
 
@@ -517,6 +521,8 @@ void DrivingModel::stepOff(double dt) {
 }
 
 void DrivingModel::advance(double dt, Driver driver, double pedal, double brakePedal) {
+    // Les roues d'un hôte branchées, seul `stepWheels` fait avancer le modèle : la caisse n'est plus ici.
+    if (wheels_) return;
     pending_ += dt;
     while (pending_ >= kStep) {
         pending_ -= kStep;
@@ -604,7 +610,7 @@ void DrivingModel::substep(Driver driver, double pedal, double brakePedal) {
 void DrivingModel::meterConsumption() {
     burnt_.rpm = toRpm(omega_);
     burnt_.omega = omega_;
-    burnt_.speedMs = speedMs_;
+    burnt_.speedMs = airMs();
     consumption_.step(burnt_, kStep);
 }
 
@@ -712,7 +718,7 @@ void DrivingModel::stepThermal() {
     in.fuelW = heatFuelW_ / kThermalSteps;
     in.frictionW = heatFrictionW_ / kThermalSteps;
     in.rpm = toRpm(omega_);
-    in.speedMs = speedMs_;
+    in.speedMs = airMs();
     in.ambientC = static_cast<double>(ambientC_);
     thermal_.step(in, kThermalSteps * kStep);
     heatFuelW_ = 0.0;
@@ -737,6 +743,36 @@ void DrivingModel::selectGear(bool wantsToMove) {
 }
 
 void DrivingModel::autoGear(bool wantsToMove) {
+    // Les roues d'un hôte : son levier (`setSelector`) choisit le sens. Un rapport qui va contre lui sort aussitôt ; au point mort,
+    // le robot n'engage que dans le sens où la voiture roule déjà, ou presque arrêtée. En marche arrière, il fait comme en marche
+    // avant : pied levé et presque arrêté, il sort le rapport.
+    if (wheels_) {
+        const bool reverse = selector_ == Selector::Reverse;
+        if (gear_ != 0 && (gear_ < 0) != reverse) {
+            gear_ = 0;
+            pendingGear_ = 0;
+            meshed_ = false;
+            locked_ = false;
+            return;
+        }
+        if (gear_ < 0) {
+            if (!wantsToMove && speedKmh() < kNeutralBelowKmh) {
+                gear_ = 0;
+                pendingGear_ = 0;
+                meshed_ = false;
+                locked_ = false;
+            }
+            return;
+        }
+        if (gear_ == 0) {
+            const double toward = reverse ? -carMs_ : carMs_;
+            if (!wantsToMove || toward < -kReverseEngageMs) return;
+            if (reverse) {
+                beginShift(-1);
+                return;
+            }
+        }
+    }
     // Le robot ne recule pas de lui-même : il sort la marche arrière dès que la voiture le permet.
     if (gear_ < 0) {
         if (speedKmh() < kNeutralBelowKmh) {
@@ -750,7 +786,13 @@ void DrivingModel::autoGear(bool wantsToMove) {
     const double rpmNow = toRpm(omega_);
     const double downshiftRpm = downshiftFloor(shiftMap_, ShiftMode::Normal);
     if (gear_ == 0 && wantsToMove) {
-        beginShift(1);
+        // Les roues d'un hôte : une voiture qui roule déjà (la brique véhicule peut la poser en roulant) prend le rapport que sa
+        // vitesse tient. Partie de l'arrêt, c'est toujours la première, comme dans le modèle interne.
+        int first = 1;
+        if (wheels_) {
+            while (first < gearing_.gears && rpmInGear(first) > upshiftRpm() * 0.8) ++first;
+        }
+        beginShift(first);
     } else if (gear_ > 0 && !wantsToMove && speedKmh() < kNeutralBelowKmh) {
         // Le robot débraye pour laisser le moteur tourner, et sort le rapport : plus rien ne pousse les dents.
         gear_ = 0;
@@ -1266,7 +1308,7 @@ void DrivingModel::stepTwin(double rpmNow, bool burning) {
     input.breathing = breathingOf(powertrain_, rpmNow);
     input.burning = burning;
     // Finitions : l'air de route traverse l'échangeur air-air.
-    input.coolingAirMs = speedMs_;
+    input.coolingAirMs = airMs();
     if (boostControlled_) {
         // Le calculateur donne la cible (plafonnée par la vitesse des roues, ou selon le rapport). Deux turbos ou des aubes : une
         // électrovanne pilote les deux soupapes (ou les aubes) par un PID étalonné sur le banc de ce montage (`BoostControlSpec::twin`).
@@ -1315,9 +1357,9 @@ void DrivingModel::stepTurbo(double rpmNow, bool burning) {
         control.ambientPa = turbo_.spec().ambientPa;
         input.gateDemand = boostController_.step(boostSpec_, kStep, control);
     }
-    if (chargeAirEngine_) input.cooledK = chargeAir_.stepCooler(kStep, turbo_.state().compressorOutK, turbo_.state().compressorFlow, speedMs_);
+    if (chargeAirEngine_) input.cooledK = chargeAir_.stepCooler(kStep, turbo_.state().compressorOutK, turbo_.state().compressorFlow, airMs());
     // Finitions : l'air de route traverse l'échangeur air-air.
-    input.coolingAirMs = speedMs_;
+    input.coolingAirMs = airMs();
     turbo_.step(kStep, input);
     boost_ = std::max(turbo_.boost(), 0.0);
 }
@@ -1381,8 +1423,8 @@ void DrivingModel::stepSupercharger(double rpmNow) {
     input.rpm = rpmNow;
     input.fill = manifold_;
     input.breathing = breathingOf(powertrain_, rpmNow);
-    if (chargeAirEngine_) input.cooledK = chargeAir_.stepCooler(kStep, supercharger_.state().compressorOutK, supercharger_.state().engineFlow, speedMs_);
-    input.coolingAirMs = speedMs_;
+    if (chargeAirEngine_) input.cooledK = chargeAir_.stepCooler(kStep, supercharger_.state().compressorOutK, supercharger_.state().engineFlow, airMs());
+    input.coolingAirMs = airMs();
     supercharger_.step(kStep, input);
     boost_ = std::max(supercharger_.boost(), 0.0);
 }
@@ -1393,7 +1435,7 @@ double DrivingModel::stepChargeAir(double rpmNow, double throttle, double indica
     in.rpm = rpmNow;
     in.throttle = throttle;
     in.fill = manifold_;
-    in.speedMs = speedMs_;
+    in.speedMs = airMs();
     in.burning = !cut_;
     const ChargeCoolerSpec& cooler = chargeAir_.setup().cooler;
     if (turboEngine_) {
@@ -1906,20 +1948,21 @@ void DrivingModel::trackOverload(double torque) {
  * arbres de roue se tordent entre la sortie et les roues. Ce ressort, chargé de l'inertie du moteur vue par le
  * rapport, donne les à-coups : de 2 à 3 Hz en première, jusqu'à 10 Hz sur les hauts rapports.
  */
-void DrivingModel::drivenStep(const TyreContact& tyre, double wheelInertia) {
-    const double g = ratio(gear_);
+double DrivingModel::shaftTorque(double g) const {
     const double J = gearing_.box.inputInertia;
-    const double drag = inputDrag();
     const double reflected = (locked_ ? inertia_ + J : J) * g * g * efficiency_;
     // Assez amorti pour s'éteindre en deux ou trois battements, sans jamais dépasser ce que le pas de 1 ms sait intégrer.
     // Embrayage ouvert, l'huile, les roulements et les pignons freinent seuls le primaire : il ne reste presque plus d'inertie.
     const double damping = std::min(locked_ ? kShaftDamping : 2.5 * kShaftDamping, 0.6 * reflected / kStep);
-    const double shaft = kShaftStiffness * twist_ + damping * (inputOmega_ / g - wheelOmega_);
-    const double onInput = shaft / (g * efficiency_);
+    return kShaftStiffness * twist_ + damping * (inputOmega_ / g - wheelOmega_);
+}
+
+double DrivingModel::clutchStep(double load, double drag, double inputFloor) {
+    const double J = gearing_.box.inputInertia;
     const double capacity = clutchCapacity_ * clutch_;
     double transmitted = 0.0;
     if (locked_) {
-        const double alpha = (torque_ - drag - onInput) / (inertia_ + J);
+        const double alpha = (torque_ - drag - load) / (inertia_ + J);
         transmitted = torque_ - inertia_ * alpha;
         if (std::fabs(transmitted) > capacity * 1.05) {
             locked_ = false;
@@ -1933,7 +1976,7 @@ void DrivingModel::drivenStep(const TyreContact& tyre, double wheelInertia) {
         const double difference = omega_ - inputOmega_;
         transmitted = difference > 0.0 ? capacity : -capacity;
         const double engineNext = omega_ + (torque_ - transmitted) / inertia_ * kStep;
-        const double inputNext = inputOmega_ + (transmitted - drag - onInput) / J * kStep;
+        const double inputNext = inputOmega_ + (transmitted - drag - load) / J * kStep;
         const double after = engineNext - inputNext;
         if (capacity > 1.0 && (after > 0.0) != (difference > 0.0)) {
             // Les deux disques ont rejoint la même vitesse : l'embrayage colle.
@@ -1943,10 +1986,18 @@ void DrivingModel::drivenStep(const TyreContact& tyre, double wheelInertia) {
             locked_ = clutch_ > 0.5;
         } else {
             omega_ = std::max(engineNext, 0.0);
-            inputOmega_ = std::max(inputNext, 0.0);
+            inputOmega_ = std::max(inputNext, inputFloor);
         }
         clutchSlipKw_ = std::fabs(difference * transmitted) / 1000.0;
     }
+    return transmitted;
+}
+
+void DrivingModel::drivenStep(const TyreContact& tyre, double wheelInertia) {
+    const double g = ratio(gear_);
+    const double drag = inputDrag();
+    const double shaft = shaftTorque(g);
+    const double transmitted = clutchStep(shaft / (g * efficiency_), drag, 0.0);
     const double soft = tyre.perWheelMs * radius_ * radius_;
     wheelOmega_ = std::max(wheelOmega_ + (shaft - tyre.forceN * radius_) * kStep / (wheelInertia + kStep * soft), 0.0);
     twist_ += (inputOmega_ / g - wheelOmega_) * kStep;
@@ -1954,7 +2005,7 @@ void DrivingModel::drivenStep(const TyreContact& tyre, double wheelInertia) {
 }
 
 /** Aucun rapport en prise : le primaire ne dépend que de l'embrayage, et des cônes s'il y en a. */
-void DrivingModel::freeStep(const TyreContact& tyre, double wheelInertia) {
+double DrivingModel::freeShafts() {
     const GearboxSpec& box = gearing_.box;
     const double J = box.inputInertia;
     const double drag = inputDrag();
@@ -2011,6 +2062,11 @@ void DrivingModel::freeStep(const TyreContact& tyre, double wheelInertia) {
         gearTorque_ = 0.0;
         overload_ = 0.0;
     }
+    return coneOnWheels;
+}
+
+void DrivingModel::freeStep(const TyreContact& tyre, double wheelInertia) {
+    const double coneOnWheels = freeShafts();
     const double soft = tyre.perWheelMs * radius_ * radius_;
     wheelOmega_ = std::max(wheelOmega_ - (coneOnWheels + tyre.forceN * radius_) * kStep / (wheelInertia + kStep * soft), 0.0);
 }
@@ -2077,6 +2133,38 @@ void DrivingModel::converterStep(const TyreContact& tyre, double wheelInertia) {
     }
 }
 
+SoundDrive DrivingModel::soundDrive() const {
+    SoundDrive d;
+    d.rpm = static_cast<float>(rpm());
+    d.hasDrive = true;
+    d.hasTurbo = true;
+    d.hasSupercharger = true;
+    d.hasGearbox = true;
+    d.load = static_cast<float>(load());
+    d.boost = static_cast<float>(boost());
+    d.cut = cut();
+    d.cranking = cranking();
+    d.throttle = static_cast<float>(throttle());
+    d.turbo = turboDrive();
+    d.twinTurbo = twinTurbo() && twin().spec().units == 2;
+    if (d.twinTurbo) d.turboB = turboDriveB();
+    d.supercharger = superchargerDrive();
+    d.ecu = ecuDrive();
+    d.chargeFill = static_cast<float>(chargeFill());
+    d.starterPowered = starterPowered();
+    d.starterMeshed = starterMeshed();
+    d.starterLoad = static_cast<float>(starterLoad());
+    d.starterSupply = static_cast<float>(starterSupply());
+    d.start = startDrive();
+    // Les roues d'un hôte : la caisse roule dans un sens ou dans l'autre, et chaque roue glisse à sa façon.
+    d.roadSpeedMs = static_cast<float>(wheels_ ? roadSpeedMs() : speedKmh() / 3.6);
+    d.roadSlipMs = static_cast<float>(wheels_ ? roadSlipMs() : wheelSlip());
+    d.gearbox = gearboxDrive();
+    d.knock = knockDrive();
+    d.cam = camDrive();
+    return d;
+}
+
 GearboxDrive DrivingModel::gearboxDrive() const {
     GearboxDrive d;
     const GearboxSpec& box = gearing_.box;
@@ -2115,6 +2203,24 @@ GearboxDrive DrivingModel::gearboxDrive() const {
         d.acyclism = static_cast<float>(swing * through);
     }
     return d;
+}
+
+void DrivingModel::guardStall() {
+    if (!powertrain_.electric && !cut_ && !crankingNow() && meshed_ && gear_ != 0 && gearing_.box.kind != GearboxKind::Converter &&
+        toRpm(omega_) < idle_ * (manual_ ? kStallShare : 0.8)) {
+        if (manual_) {
+            // En manuelle, rien ne protège le moteur : si l'embrayage le relie aux roues, il cale.
+            // La première reste assistée au démarrage, pour pouvoir partir au clavier.
+            if (locked_ || (std::abs(gear_) >= 2 && clutch_ > 0.25)) stalled_ = true;
+        } else {
+            // L'embrayage piloté d'une boîte automatique s'ouvre avant que le moteur ne cale.
+            locked_ = false;
+            clutch_ = std::min(clutch_, 0.15);
+        }
+    }
+    // Un moteur qui s'éteint le dit, quelle que soit la boîte : sans cela, plus rien ne propose de le relancer.
+    if (!powertrain_.electric && !stalled_ && !cut_ && !crankingNow() && toRpm(omega_) < 2.0 * kStopRpm) stalled_ = true;
+    if (toRpm(omega_) < kStopRpm && cut_ && !crankingNow() && !powertrain_.electric) omega_ = 0.0;
 }
 
 void DrivingModel::integrate(double brakePedal) {
@@ -2157,21 +2263,7 @@ void DrivingModel::integrate(double brakePedal) {
         freeStep(tyre, wheelInertia);
     }
 
-    if (!powertrain_.electric && !cut_ && !crankingNow() && meshed_ && gear_ != 0 && gearing_.box.kind != GearboxKind::Converter &&
-        toRpm(omega_) < idle_ * (manual_ ? kStallShare : 0.8)) {
-        if (manual_) {
-            // En manuelle, rien ne protège le moteur : si l'embrayage le relie aux roues, il cale.
-            // La première reste assistée au démarrage, pour pouvoir partir au clavier.
-            if (locked_ || (std::abs(gear_) >= 2 && clutch_ > 0.25)) stalled_ = true;
-        } else {
-            // L'embrayage piloté d'une boîte automatique s'ouvre avant que le moteur ne cale.
-            locked_ = false;
-            clutch_ = std::min(clutch_, 0.15);
-        }
-    }
-    // Un moteur qui s'éteint le dit, quelle que soit la boîte : sans cela, plus rien ne propose de le relancer.
-    if (!powertrain_.electric && !stalled_ && !cut_ && !crankingNow() && toRpm(omega_) < 2.0 * kStopRpm) stalled_ = true;
-    if (toRpm(omega_) < kStopRpm && cut_ && !crankingNow() && !powertrain_.electric) omega_ = 0.0;
+    guardStall();
 
     // La force que la roue a reçue, à sa vitesse de fin de pas : la caisse reçoit la même, et rien ne se perd entre les deux.
     tyreUsed_ = tyre.forceN + tyre.perWheelMs * radius_ * (wheelOmega_ - wheelBefore);
@@ -2215,7 +2307,8 @@ double DrivingModel::stepEcu(double throttle, double rpmNow, bool off) {
         const bool driving = (coupled || robotLaunching()) && meshed_ && gear_ > 0 && throttle > 0.05 && !off && !cut_;
         // La cible est un glissement κ (tyre.hpp) ; l'écart se compte en m/s, celui que l'inertie de la roue intègre : le même
         // retrait de couple corrige le même écart de vitesse quelle que soit l'allure.
-        const double error = wheelSlip() - tractionTarget_ * std::max(speedMs_, kTyreLowSpeedMs);
+        // Les roues d'un hôte : l'écart de la roue motrice qui patine le plus, chacune face à la vitesse de son contact.
+        const double error = wheels_ ? tractionError_ : wheelSlip() - tractionTarget_ * std::max(speedMs_, kTyreLowSpeedMs);
         double kp = 0.0, ki = 0.0;
         tractionGains(kp, ki);
         const double proportional = kp * error;
@@ -2272,7 +2365,7 @@ double DrivingModel::slipPlantGain() const {
     // primaire et le moteur, ramenés par le rapport).
     const double g = ratio(std::max(gear_, 1));
     const double reflected = g * g * efficiency_;
-    const double wheels = kWheelInertia * (powertrain_.car.drive == Drive::All ? 2.0 : 1.0);
+    const double wheels = wheels_ ? driveline_.drivenInertia() : kWheelInertia * (powertrain_.car.drive == Drive::All ? 2.0 : 1.0);
     const double inertia = wheels + (gearing_.box.inputInertia + inertia_) * reflected;
     return std::max(radius_ * tractionTorqueNm_ * g * efficiency_ / inertia, 1.0);
 }

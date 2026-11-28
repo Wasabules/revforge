@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Revforge test track</title>
+  <!--
+    Le paquet et three.js (licence MIT, © les auteurs de three.js : web/node_modules/three/LICENSE) : à côté du dépôt en local, après
+    `npm ci` dans web/ ; copiés dans ./revforge/ et ./three/ sur GitHub Pages (.github/workflows/pages.yml). Aucun CDN.
+  -->
+  <script type="importmap">{ "imports": { "revforge": "../../packages/revforge/index.js", "three": "../../web/node_modules/three/build/three.module.js" } }</script>
+  <style>
+    :root { color-scheme: dark; --panel: rgba(22, 24, 28, 0.86); --fg: #efefef; --dim: #9c9c9c; --line: rgba(239, 239, 239, 0.14); --accent: #338ced; --warn: #d28e05; }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #bcd4ec; color: var(--fg); font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
+    #view, #overlay { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+    #overlay { pointer-events: none; }
+    .panel { position: fixed; top: 12px; left: 12px; width: 272px; max-height: calc(100% - 24px); overflow: auto; background: var(--panel); border-radius: 10px; padding: 12px 14px; }
+    .panel h1 { font-size: 15px; margin: 0 0 8px; font-weight: 650; }
+    .panel label, .panel .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 5px 0; color: var(--fg); }
+    .panel .group { border-top: 1px solid var(--line); margin-top: 9px; padding-top: 7px; }
+    .panel .title { color: var(--dim); font-size: 12px; }
+    .panel select, .panel button, .panel input[type=range] { font: inherit; color: var(--fg); background: rgba(255, 255, 255, 0.08); border: 1px solid var(--line); border-radius: 6px; padding: 3px 6px; }
+    .panel select { max-width: 158px; }
+    .panel button { cursor: pointer; }
+    .panel button:hover, .panel select:hover { background: rgba(255, 255, 255, 0.14); }
+    .panel button[aria-pressed=true] { background: var(--accent); border-color: var(--accent); color: #fff; }
+    .panel input[type=checkbox] { accent-color: var(--accent); width: 16px; height: 16px; }
+    .cameras { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
+    .cameras button { padding: 4px 0; }
+    .hud { position: fixed; left: 50%; bottom: 52px; transform: translateX(-50%); display: flex; align-items: flex-end; gap: 22px; background: var(--panel); border-radius: 10px; padding: 8px 18px; font-variant-numeric: tabular-nums; }
+    .hud .big { font-size: 34px; font-weight: 650; line-height: 1; }
+    .hud small { display: block; color: var(--dim); font-size: 12px; margin-top: 3px; }
+    .hud .gear { min-width: 34px; text-align: center; }
+    .aids { display: flex; gap: 5px; align-self: center; }
+    .aids span { font-size: 11px; font-weight: 700; padding: 3px 6px; border-radius: 4px; background: rgba(255, 255, 255, 0.08); color: var(--dim); }
+    .aids span.on { background: var(--warn); color: #16181c; }
+    .surface { color: var(--dim); font-size: 12px; min-width: 120px; }
+    .surface b { color: var(--fg); font-weight: 600; display: block; font-size: 13px; }
+    .help { position: fixed; left: 50%; bottom: 6px; transform: translateX(-50%); width: max-content; max-width: calc(100% - 24px); text-align: center; color: var(--dim); font-size: 11.5px; background: var(--panel); border-radius: 6px; padding: 3px 10px; }
+    .perf { color: var(--dim); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+    .prompt { position: fixed; top: 18px; left: 50%; transform: translateX(-50%); background: var(--accent); color: #fff; padding: 8px 16px; border-radius: 8px; font-weight: 600; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25); cursor: pointer; }
+    .prompt[hidden], .loading[hidden] { display: none; }
+    .loading { position: fixed; inset: 0; display: grid; place-items: center; background: #bcd4ec; color: #1c2430; font-size: 16px; }
+    @media (max-width: 720px) {
+      .panel { width: auto; right: 12px; max-height: 42%; }
+      .hud { bottom: 56px; gap: 12px; padding: 6px 12px; }
+      .hud .big { font-size: 26px; }
+      .help { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <canvas id="view" aria-hidden="true"></canvas>
+  <canvas id="overlay" aria-hidden="true"></canvas>
+
+  <aside class="panel" id="panel">
+    <h1 data-i18n="title">Revforge test track</h1>
+    <div class="row"><span data-i18n="car">Car</span><select id="preset" data-i18n-aria="car"></select></div>
+    <div class="row"><span data-i18n="body">Body</span><select id="body" data-i18n-aria="body"></select></div>
+    <div class="row"><span data-i18n="tyres">Tyres</span><select id="tyre" data-i18n-aria="tyres"></select></div>
+    <div class="row"><span data-i18n="gearbox">Gearbox</span><select id="gearbox" data-i18n-aria="gearbox"><option value="auto" data-i18n="gearbox.auto">Automatic</option><option value="manual" data-i18n="gearbox.manual">Manual</option></select></div>
+
+    <div class="group">
+      <div class="title" data-i18n="aids">Aids</div>
+      <label><span data-i18n="aid.abs">ABS</span><input type="checkbox" id="aid-abs" checked></label>
+      <label><span data-i18n="aid.tcs">Traction control</span><input type="checkbox" id="aid-tcs" checked></label>
+      <label><span data-i18n="aid.esp">Stability control</span><input type="checkbox" id="aid-esp" checked></label>
+      <label><span data-i18n="aid.steer">Steering assist</span><input type="checkbox" id="aid-steer" checked></label>
+    </div>
+
+    <div class="group">
+      <div class="title" data-i18n="camera">Camera</div>
+      <div class="cameras" id="cameras">
+        <button type="button" data-camera="chase" data-i18n="camera.chase">Chase</button>
+        <button type="button" data-camera="cabin" data-i18n="camera.cabin">Cabin</button>
+        <button type="button" data-camera="trackside" data-i18n="camera.trackside">Trackside</button>
+        <button type="button" data-camera="orbit" data-i18n="camera.orbit">Orbit</button>
+      </div>
+      <label><span data-i18n="physics">Show the physics</span><input type="checkbox" id="physics"></label>
+    </div>
+
+    <div class="group">
+      <div class="row"><span data-i18n="goto">Go to</span><select id="zone" data-i18n-aria="goto"></select></div>
+      <div class="row"><button type="button" id="reset" data-i18n="reset">Reset</button><button type="button" id="lang" data-i18n="language">Français</button></div>
+      <label><span data-i18n="volume">Volume</span><input type="range" id="volume" min="0" max="1" step="0.05" value="0.7" data-i18n-aria="volume"></label>
+    </div>
+
+    <div class="group perf" id="perf"></div>
+    <div class="perf" id="pad" hidden data-i18n="gamepad.on">Gamepad connected</div>
+  </aside>
+
+  <div class="hud" id="hud">
+    <div><span class="big" id="speed">0</span><small data-i18n="hud.kmh">km/h</small></div>
+    <div class="gear"><span class="big" id="gear">N</span><small data-i18n="hud.gear">gear</small></div>
+    <div><span class="big" id="rpm">0</span><small data-i18n="hud.rpm">rpm</small></div>
+    <div class="aids"><span id="hud-abs">ABS</span><span id="hud-tcs">TCS</span><span id="hud-esp">ESP</span></div>
+    <div class="surface"><span data-i18n="hud.surface">Under the wheels</span><b id="surface">asphalt</b></div>
+  </div>
+
+  <div class="prompt" id="start-sound" role="button" tabindex="0" data-i18n="sound.start">Click or press a key to start the sound</div>
+  <div class="help" id="help"><span data-i18n="help.keys"></span><br><span data-i18n="help.pad"></span></div>
+  <div class="loading" id="loading" data-i18n="loading">Loading…</div>
+
+  <script type="module" src="./track/main.js"></script>
+</body>
+</html>

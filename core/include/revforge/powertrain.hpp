@@ -12,6 +12,12 @@ namespace revforge {
 
 enum class Body { City, Compact, Coupe, Supercar, Van, Retro };
 enum class Drive { Front, Rear, All };
+/**
+ * Ce qui relie les deux sorties d'un différentiel, en plus de ses satellites : rien (libre), tout (bloqué), des disques serrés
+ * par une précharge et des rampes, des vis qui tiennent un rapport de couples (Torsen), ou une huile qui cisaille (visqueux).
+ * Seul le chemin des roues d'un hôte les lit (driveline.hpp) : le modèle interne n'a qu'une roue motrice.
+ */
+enum class Differential { Open, Locked, ClutchPack, Torsen, Viscous };
 
 /** La voiture autour du moteur : ce que règle l'utilisateur. */
 struct CarConfig {
@@ -22,6 +28,13 @@ struct CarConfig {
     EnginePlacement placement = EnginePlacement::Natural;
     Insulation insulation = Insulation::Standard;
     bool windowsOpen = false;
+    // Les différentiels d'un essieu moteur, et le central d'une intégrale avec la part du couple qu'il envoie à l'avant.
+    Differential frontDiff = Differential::Open;
+    Differential rearDiff = Differential::Open;
+    Differential centerDiff = Differential::Open;
+    float centerFrontShare = 0.5f;
+
+    bool operator==(const CarConfig&) const = default;
 };
 
 /** Ce qui découle de la carrosserie. */

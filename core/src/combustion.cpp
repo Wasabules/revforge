@@ -2,6 +2,7 @@
 
 #include <cmath>
 
+#include "memo_access.hpp"
 #include "portable_math.hpp"
 #include "revforge/atmosphere.hpp"
 #include "revforge/cam.hpp"
@@ -646,10 +647,14 @@ struct CachedMap {
     KnockMap map;
 };
 
-// Quelques moteurs à la fois : la page et ses courbes en demandent un, le modèle de conduite le même. Rien ne tourne en parallèle.
+// Quelques moteurs à la fois : la fiche et ses courbes en demandent un, le modèle de conduite le même. Dans le mémo de la voiture
+// (memo.hpp) : rien n'est partagé avec une autre.
 constexpr int kCached = 4;
-constinit CachedMap g_cache[kCached]{};
-constinit int g_nextCached = 0;
+struct KnockMemo {
+    static constexpr int kSlot = kMemoKnock;
+    CachedMap cache[kCached]{};
+    int next = 0;
+};
 
 }  // namespace
 
@@ -682,22 +687,36 @@ KnockMap::Inputs knockInputsOf(const Powertrain& p) {
     return in;
 }
 
-const KnockMap* knockMapOf(const Powertrain& p) {
+KnockMapRef knockMapOf(const Powertrain& p) {
     // Intégration : la carte se construit aussi quand l'air, la came, l'avance, l'injection directe ou l'air de charge ne sont plus
     // ceux d'origine. Finitions : elle est tabulée à deux eaux, et le modèle de conduite y lit l'eau du réseau thermique, sans la
     // reconstruire pendant la mise en température. La fiche, elle, reste celle du moteur chaud.
-    if (p.electric || p.engine.burnsDiesel() || (combustionStock(p.engine) && knockConditionsStock(p))) return nullptr;
-    const EnginePlacement placement = placementOf(p.car);
-    for (CachedMap& entry : g_cache) {
-        if (entry.used && entry.placement == placement && entry.engine == p.engine) return &entry.map;
+    KnockMapRef out;
+    if (p.electric || p.engine.burnsDiesel() || (combustionStock(p.engine) && knockConditionsStock(p))) return out;
+    Memo* memo = p.engine.memo.memo;
+    if (memo == nullptr) {
+        // Sans mémo : la même carte, construite pour cet appel.
+        out.owned_ = std::make_unique<KnockMap>();
+        out.owned_->build(p, knockInputsOf(p));
+        out.map_ = out.owned_.get();
+        return out;
     }
-    CachedMap& entry = g_cache[g_nextCached];
-    g_nextCached = (g_nextCached + 1) % kCached;
+    KnockMemo& kept = memo->get<KnockMemo>();
+    const EnginePlacement placement = placementOf(p.car);
+    for (CachedMap& entry : kept.cache) {
+        if (entry.used && entry.placement == placement && entry.engine == p.engine) {
+            out.map_ = &entry.map;
+            return out;
+        }
+    }
+    CachedMap& entry = kept.cache[kept.next];
+    kept.next = (kept.next + 1) % kCached;
     entry.used = true;
     entry.engine = p.engine;
     entry.placement = placement;
     entry.map.build(p, knockInputsOf(p));
-    return &entry.map;
+    out.map_ = &entry.map;
+    return out;
 }
 
 }  // namespace revforge

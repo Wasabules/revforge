@@ -5,12 +5,14 @@
 #include <memory>
 #include <vector>
 
+#include "revforge/chassis_drive.hpp"
 #include "revforge/cold_start.hpp"
 #include "revforge/combustion.hpp"
 #include "revforge/ecu.hpp"
 #include "revforge/cam.hpp"
 #include "revforge/engine_config.hpp"
 #include "revforge/gearbox.hpp"
+#include "revforge/sound_drive.hpp"
 #include "revforge/supercharger.hpp"
 #include "revforge/turbo.hpp"
 
@@ -21,6 +23,30 @@ namespace revforge {
  * Outside : derrière elle, à 5 m. L'ordre compte : le site envoie la position dans cette liste.
  */
 enum class Listener { Outside, Cabin, EngineBay, Front, Side, Far, Pipe };
+
+/**
+ * Le gain qui mène des pascals à la sortie numérique pour un niveau entendu de `heardDb` dB(A), à volume 1 : celui que le son
+ * applique à sa propre sortie, après le sonomètre. Le seul endroit où le niveau réel est ramené vers la sortie.
+ */
+float toneGainOf(float heardDb);
+
+/**
+ * Pour un jeu : où est la tête et où elle regarde, dans le repère de la voiture (en mètres, au sol et au centre de la voiture ;
+ * x vers l'avant, y vers la gauche, z vers le haut). Une caméra du monde s'y ramène par l'inverse de la pose de la voiture.
+ */
+struct ListenerPose {
+    Point3 at;
+    /** Le regard. Nul : la tête regarde la voiture, comme aux positions toutes prêtes. */
+    Point3 forward;
+    /** Le haut de la tête. Nul : z. */
+    Point3 up{0.0f, 0.0f, 1.0f};
+    /**
+     * Le temps pour y aller, en ligne droite et à vitesse constante : la vraie vitesse relative, donc le vrai Doppler (un passage
+     * à 200 km/h devant une caméra de bord de piste). À donner à chaque image du jeu, avec sa durée. 0 : un saut de caméra, fondu
+     * enchaîné de 30 ms entre l'ancien point d'écoute et le nouveau, sans clic.
+     */
+    float seconds = 0.0f;
+};
 
 /**
  * Simulation acoustique d'un moteur.
@@ -104,6 +130,22 @@ public:
     void setKnock(const KnockDrive& drive);
     /** Les combustions qui ont cliqueté depuis le début. */
     std::uint32_t knocks() const;
+    /**
+     * Les roues, à chaque pas de la physique (chassis_drive.hpp) : crissement, vibreurs, gravier, herbe, talonnement, chacun à
+     * sa roue (`Source::WheelFrontLeft`…), et ce que la caisse fait entendre dans l'habitacle. Le crissement de `setRoad` se tait
+     * alors : chaque roue crie pour elle-même. Sans cet appel, rien ne tourne et rien ne s'entend.
+     */
+    void setChassis(const ChassisDrive& drive);
+    /** Ce que le son a compris des roues, pour l'affichage et les essais : crissement (0 à 1) et sa note, cadence du relief, cailloux. */
+    float chassisSquealShare(int wheel) const;
+    float chassisSquealHz(int wheel) const;
+    float chassisReliefHz(int wheel) const;
+    std::uint32_t chassisStones() const;
+    /**
+     * Tout l'état du modèle de conduite d'un coup (sound_drive.hpp) : les appels ci-dessus, dans leur ordre, chacun seulement si
+     * son drapeau `has…` le dit, puis le régime. `box` : la boîte de cette voiture (`DrivingModel::box`), pour `setGearbox`.
+     */
+    void apply(const SoundDrive& drive, const GearboxSpec* box);
     /** Une position toute prête, à la mesure de cette voiture. */
     void setListener(Listener listener);
     /**
@@ -111,6 +153,8 @@ public:
      * haut. La tête regarde la voiture et s'y rend en glissant, à `maxSpeed` m/s au plus : ni clic, ni saut.
      */
     void setListenerPosition(float x, float y, float z, float maxSpeed = 15.0f);
+    /** Une position et une orientation données par un jeu, sans plafond de vitesse (`ListenerPose`). Sans elle, rien ne change. */
+    void setListenerPose(const ListenerPose& pose);
     /** Où est la tête en ce moment, dans le repère de la voiture. */
     float listenerX() const;
     float listenerY() const;
@@ -136,6 +180,14 @@ public:
     void render(float* out, int count);
     /** Les deux oreilles : retards et ombre de la tête. */
     void renderStereo(float* left, float* right, int count);
+    /**
+     * Les pistes sèches, pour un jeu qui spatialise lui-même (FMOD, Wwise, Unity…) : chaque `Source` en pascals à 1 m d'elle,
+     * dans l'air du jour, comme les reçoit `stem` dans le mélange, avant tout trajet jusqu'à l'oreille (directivité, caisse,
+     * air, retard, sol, tête, habitacle). `out[k]` reçoit la source k (`kSources` pointeurs) ; un pointeur nul saute sa
+     * source. Ni volume ni limiteur : 1,0 vaut 1 Pa, soit 94 dB SPL. Le sonomètre (`levelDbA`) n'avance pas, et les supports
+     * moteur, qui n'ont pas de trajet dans l'air, n'y sont pas.
+     */
+    void renderSources(float* const* out, int count);
 
     /** Pour l'affichage : charge estimée (0-1), pression du turbo (0-1). */
     float load() const;

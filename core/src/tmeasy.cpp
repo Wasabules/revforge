@@ -1,0 +1,216 @@
+#include "revforge/tmeasy.hpp"
+
+#include <cmath>
+
+// TMeasy (Rill) : voir tmeasy.hpp, et docs/vehicule.md, § 2. Rien ici ne passe par la bibliothèque mathématique hors `sqrt` et
+// `fabs` : des sommes, des produits et des divisions, au résultat identique partout.
+
+namespace revforge {
+
+namespace {
+
+double clamp(double v, double low, double high) { return v < low ? low : (v > high ? high : v); }
+double sign(double v) { return v < 0.0 ? -1.0 : 1.0; }
+
+/** Une force rapportée à la charge, à u = F_z/F_N : la parabole de Rill (éq. 3.109) par F_N et 2·F_N, droite par newton. */
+double perLoad(double atNominal, double atDouble, double u) { return 2.0 * atNominal - atDouble - u * (atNominal - atDouble); }
+/** Un glissement : la droite de Rill (éq. 3.110). */
+double slipAt(double atNominal, double atDouble, double u) { return atNominal + (atDouble - atNominal) * (u - 1.0); }
+
+}  // namespace
+
+double tyreGradeGrip(TyreGrade grade) {
+    switch (grade) {
+        // Été : rapport des décélérations d'une même voiture selon ses pneus (BMW 330i, sport auto 11/2020 ; Hyundai Kona, ADAC).
+        case TyreGrade::Summer: return 1.12;
+        // Sport et semi-slick : tirés du skidpad de coupés et de supercars (Car and Driver), le freinage les vérifie (§ 7).
+        case TyreGrade::Sport: return 1.18;
+        case TyreGrade::SemiSlick: return 1.30;
+        case TyreGrade::Touring: break;
+    }
+    return 1.0;
+}
+
+TmeasyPoints tmeasyPoints(const TmeasySpec& spec, bool lateral, double loadN, double lambda) {
+    const TmeasyCurve* c = lateral ? spec.y : spec.x;
+    const double fz = loadN > 0.0 ? loadN : 0.0;
+    // Au-delà de 2·F_N, chaque valeur garde celle de 2·F_N par newton (supposé) : la parabole y redescendrait.
+    const double u = clamp(fz / spec.nominalLoadN, 0.0, 2.0);
+    TmeasyPoints p;
+    p.slope = fz * perLoad(c[0].slope, c[1].slope, u);
+    p.peak = fz * perLoad(c[0].peak, c[1].peak, u) * lambda;
+    p.slide = fz * perLoad(c[0].slide, c[1].slide, u) * lambda;
+    p.peakSlip = slipAt(c[0].peakSlip, c[1].peakSlip, u) * lambda;
+    p.slideSlip = slipAt(c[0].slideSlip, c[1].slideSlip, u) * lambda;
+    // Un plancher numérique, sans effet sur un pneu chargé : le sommet et le glissement franc restent dans l'ordre.
+    if (p.peakSlip < 1e-4) p.peakSlip = 1e-4;
+    if (p.slideSlip < 1.01 * p.peakSlip) p.slideSlip = 1.01 * p.peakSlip;
+    return p;
+}
+
+double tmeasyGeneralized(double s, double slope, double peakSlip, double peak, double slideSlip, double slide) {
+    if (peak <= 0.0 || slope <= 0.0) return 0.0;
+    if (s <= peakSlip) {
+        // F = dF0·s / (1 + u·(u + dF0·s_M/F_M − 2)), u = s/s_M : pente dF0 à l'origine, F_M au sommet, pente nulle au sommet.
+        const double u = s / peakSlip;
+        return slope * s / (1.0 + u * (u + slope * peakSlip / peak - 2.0));
+    }
+    if (s < slideSlip) {
+        const double sigma = (s - peakSlip) / (slideSlip - peakSlip);
+        return peak - (peak - slide) * sigma * sigma * (3.0 - 2.0 * sigma);
+    }
+    return slide;
+}
+
+TmeasySteady tmeasySteady(const TmeasySpec& spec, double loadN, double sx, double sy, double lambda) {
+    TmeasySteady out;
+    if (loadN <= 0.0) return out;
+    const TmeasyPoints px = tmeasyPoints(spec, false, loadN, lambda);
+    const TmeasyPoints py = tmeasyPoints(spec, true, loadN, lambda);
+    out.peakX = px.peak;
+    out.peakY = py.peak;
+    // Les glissements normés (Rill, éq. 3.128 à 3.133) : un glissement généralisé, et sa direction.
+    const double rx = px.peak / px.slope;
+    const double ry = py.peak / py.slope;
+    const double hatX = px.peakSlip / (px.peakSlip + py.peakSlip) + rx / (rx + ry);
+    const double hatY = py.peakSlip / (px.peakSlip + py.peakSlip) + ry / (rx + ry);
+    const double nx = sx / hatX;
+    const double ny = sy / hatY;
+    const double s = std::sqrt(nx * nx + ny * ny);
+    out.slip = s;
+    if (s < 1e-12) {
+        out.perSlipX = px.slope;
+        out.perSlipY = py.slope;
+        out.fx = px.slope * sx;
+        out.fy = py.slope * sy;
+        out.peakN = px.peak;
+        return out;
+    }
+    const double c = nx / s;
+    const double si = ny / s;
+    const double slope = std::sqrt((px.slope * hatX * c) * (px.slope * hatX * c) + (py.slope * hatY * si) * (py.slope * hatY * si));
+    const double peakSlip = std::sqrt((px.peakSlip / hatX * c) * (px.peakSlip / hatX * c) + (py.peakSlip / hatY * si) * (py.peakSlip / hatY * si));
+    const double peak = std::sqrt((px.peak * c) * (px.peak * c) + (py.peak * si) * (py.peak * si));
+    const double slideSlip = std::sqrt((px.slideSlip / hatX * c) * (px.slideSlip / hatX * c) + (py.slideSlip / hatY * si) * (py.slideSlip / hatY * si));
+    const double slide = std::sqrt((px.slide * c) * (px.slide * c) + (py.slide * si) * (py.slide * si));
+    const double f = tmeasyGeneralized(s, slope, peakSlip, peak, slideSlip > peakSlip ? slideSlip : 1.01 * peakSlip, slide);
+    out.fx = f * c;
+    out.fy = f * si;
+    out.perSlipX = f / s / hatX;
+    out.perSlipY = f / s / hatY;
+    out.peakN = peak;
+    out.sliding = s > peakSlip;
+    return out;
+}
+
+double tmeasyTrailM(const TmeasySpec& spec, double loadN, double sy, double lambda) {
+    if (loadN <= 0.0) return 0.0;
+    const double u = clamp(loadN / spec.nominalLoadN, 0.0, 2.0);
+    const double ratio = slipAt(spec.trailRatio[0], spec.trailRatio[1], u);
+    // Les glissements suivent λ, comme ceux du sommet (éq. 3.111 ; supposé pour la chasse).
+    const double zero = slipAt(spec.trailZeroSlip[0], spec.trailZeroSlip[1], u) * lambda;
+    const double end = slipAt(spec.trailEndSlip[0], spec.trailEndSlip[1], u) * lambda;
+    // La longueur de contact L = 2·√(r₀·Δz) : 0,154 m à 4 kN sur 210 kN/m, d'où 27 mm de chasse avec (n/L)₀ = 0,178, les 28 mm de
+    // TNO (calculé).
+    const double deflection = loadN / spec.verticalNPerM;
+    const double length = 2.0 * std::sqrt(spec.radiusM * deflection);
+    const double a = std::fabs(sy);
+    const double w = zero / end;
+    double n = 0.0;
+    if (a <= zero) {
+        const double sigma = a / zero;
+        n = ratio * ((1.0 - w) * (1.0 - sigma) + w * (1.0 - (3.0 - 2.0 * sigma) * sigma * sigma));
+    } else if (a <= end) {
+        const double tail = (end - a) / (end - zero);
+        n = -ratio * (1.0 - w) * (a - zero) / zero * tail * tail;
+    }
+    return n * length;
+}
+
+double tmeasyRolling(const TmeasySpec& spec, double speedMs) {
+    const double v = std::fabs(speedMs) * 3.6 / 100.0;
+    const double v2 = v * v;
+    return spec.rolling0 + spec.rolling1 * v + spec.rolling4 * v2 * v2;
+}
+
+TyreSubstep tyreSubstep(const TmeasySpec& spec, const TyreCarcass& carcass, const TyreContactInput& in, double dt) {
+    TyreSubstep out;
+    if (in.loadN <= 0.0) {
+        // En l'air : plus de force, et la carcasse se détend (commitTyre la remet à zéro).
+        out.limitX = 1e-9;
+        return out;
+    }
+    const double w = in.rollingMs;
+    const double vStar = std::fabs(w) + spec.referenceSpeedMs;
+    const double transport = spec.standstill ? std::fabs(w) : vStar;
+    // Le carrossage : un glissement latéral de plus, proportionnel au roulement, qui donne C_γ·γ en régime établi (C_γ = 0,9·F_z
+    // par radian, TNO). Il s'éteint à l'arrêt, comme le glissement de carrossage de Rill, porté par la rotation de la roue.
+    const TmeasyPoints py = tmeasyPoints(spec, true, in.loadN, in.lambda);
+    const double camberShare = py.slope > 0.0 ? spec.camberPerLoad * in.loadN / py.slope : 0.0;
+    const double vy = in.vy - camberShare * in.camber * transport;
+    out.sx = (w - in.vx) / vStar;
+    out.sy = -vy / vStar;
+    out.steady = tmeasySteady(spec, in.loadN, out.sx, out.sy, in.lambda);
+    const double fx = out.steady.perSlipX;
+    const double fy = out.steady.perSlipY;
+    if (!spec.carcass) {
+        // Sans carcasse : la force du régime établi, sa pente sécante pour la roue, sans borne ni déformation.
+        out.forceX = out.steady.fx;
+        out.slopeX = fx / vStar;
+        out.limitX = 1e300;
+        out.forceY = out.steady.fy;
+        out.trailM = tmeasyTrailM(spec, in.loadN, out.sy, in.lambda);
+        out.alignNm = -out.trailM * out.forceY;
+        return out;
+    }
+
+    // En long : ẋ(w) = A + B·w, F(w) = c·x + (c·h + d)·ẋ(w).
+    const double cx = spec.carcassX, dx = spec.dampingX;
+    const double denX = vStar * dx + fx;
+    out.rateXPerW = fx / denX;
+    out.rateX = (-fx * in.vx - transport * cx * carcass.x) / denX;
+    out.forceX = cx * carcass.x + (cx * dt + dx) * (out.rateX + out.rateXPerW * w);
+    out.slopeX = (cx * dt + dx) * out.rateXPerW;
+
+    // En travers, face à la caisse du début du sous-pas.
+    const double cy = spec.carcassY, dy = spec.dampingY;
+    const double rateY = (-fy * vy - transport * cy * carcass.y) / (vStar * dy + fy);
+    out.nextY = carcass.y + dt * rateY;
+    out.forceY = cy * out.nextY + dy * rateY;
+
+    // La borne de la variante d'arrêt.
+    double limitY = 0.0;
+    if (out.steady.sliding) {
+        limitY = std::fabs(out.steady.fy);
+        out.limitX = std::fabs(out.steady.fx);
+    } else {
+        limitY = out.steady.peakY;
+    }
+    if (std::fabs(out.forceY) > limitY) {
+        out.forceY = sign(out.forceY) * limitY;
+        out.nextY = out.forceY / cy;
+    }
+    if (!out.steady.sliding) {
+        const double share = out.steady.peakY > 0.0 ? out.forceY / out.steady.peakY : 0.0;
+        out.limitX = out.steady.peakX * std::sqrt(share * share < 1.0 ? 1.0 - share * share : 0.0);
+    }
+    if (out.limitX < 1e-9) out.limitX = 1e-9;
+
+    // Le moment d'autoalignement, au glissement que dit la force de la carcasse.
+    const double effective = fy > 0.0 ? out.forceY / fy : 0.0;
+    out.trailM = tmeasyTrailM(spec, in.loadN, effective, in.lambda);
+    out.alignNm = -out.trailM * out.forceY;
+    return out;
+}
+
+void commitTyre(const TmeasySpec& spec, TyreCarcass& carcass, const TyreSubstep& step, double wNext, double appliedX, bool saturatedX, double dt) {
+    if (step.steady.peakX <= 0.0 || !spec.carcass) {
+        carcass = {};
+        return;
+    }
+    if (saturatedX) carcass.x = appliedX / spec.carcassX;
+    else carcass.x += dt * (step.rateX + step.rateXPerW * wNext);
+    carcass.y = step.nextY;
+}
+
+}  // namespace revforge
