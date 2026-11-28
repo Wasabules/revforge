@@ -1,0 +1,139 @@
+// Les essais du paquet, sous node : le module se charge sans import, deux voitures sonnent pareil, le rendu est
+// déterministe, le mode découplé rend le son de la voiture, et les erreurs remontent. `npm run build` d'abord.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+
+import { DRIVER, Revforge, RevforgeError, START, compileRevforge, loadRevforge } from '../index.js';
+
+const RATE = 48000;
+const BLOCK = 128;
+const module = await compileRevforge();
+
+function fnv(hash, samples) {
+  const bits = new Uint32Array(samples.buffer, samples.byteOffset, samples.length);
+  for (let i = 0; i < bits.length; i++) hash = BigInt.asUintN(64, (hash ^ BigInt(bits[i])) * 0x100000001b3n);
+  return hash;
+}
+
+/** Le même geste pour toutes : clé, ralenti, plein gaz, lever de pied. */
+function throttleAt(t) {
+  return t < 0.8 ? 0 : t < 2 ? 1 : 0.15;
+}
+
+function drive(car, blocks, each) {
+  car.setDriver('pedals');
+  car.crank();
+  car.releaseKey();
+  let hash = 0xcbf29ce484222325n;
+  for (let i = 0; i < blocks; i++) {
+    car.setControls(throttleAt((i * BLOCK) / RATE));
+    const [left, right] = car.process(BLOCK);
+    hash = fnv(fnv(hash, left), right);
+    each?.(i);
+  }
+  return hash;
+}
+
+test('le module se charge sans aucun import, et dit sa version', () => {
+  assert.equal(WebAssembly.Module.imports(module).length, 0);
+  const rf = new Revforge(module);
+  assert.match(rf.version, /^\d+\.\d+\.\d+$/);
+  const presets = rf.presets();
+  assert.ok(presets.length > 10);
+  assert.equal(presets[0].id, 'city_14');
+});
+
+test('deux voitures aux mêmes entrées sonnent pareil, au bit près', () => {
+  const rf = new Revforge(module);
+  const a = rf.createCar({ preset: 'hot_hatch_turbo', sampleRate: RATE });
+  const b = rf.createCar({ preset: 'hot_hatch_turbo', sampleRate: RATE });
+  for (const car of [a, b]) {
+    car.setDriver(DRIVER.pedals);
+    car.crank();
+  }
+  for (let i = 0; i < 600; i++) {
+    for (const car of [a, b]) car.setControls(throttleAt((i * BLOCK) / RATE));
+    const left = a.process(BLOCK)[0].slice();
+    const other = b.process(BLOCK)[0];
+    assert.deepEqual(left, other);
+  }
+  a.destroy();
+  b.destroy();
+});
+
+test("le rendu est déterministe : le même d'une instance à l'autre, avec ou sans autres voitures", () => {
+  const blocks = Math.round((2.5 * RATE) / BLOCK);
+  const alone = drive(new Revforge(module).createCar({ preset: 'v8_supercharged', sampleRate: RATE }), blocks);
+  const rf = new Revforge(module);
+  const others = [rf.createCar({ preset: 'two_stroke_triple', sampleRate: RATE }), rf.createCar({ preset: 'w12_continental', sampleRate: RATE })];
+  for (const other of others) {
+    other.setDriver('pedals');
+    other.crank();
+  }
+  const crowded = drive(rf.createCar({ preset: 'v8_supercharged', sampleRate: RATE }), blocks, () => {
+    for (const other of others) other.process(BLOCK);
+  });
+  assert.equal(crowded, alone);
+});
+
+test('le mode découplé, une physique sans son et un son à part, rend le son de la voiture au bit près', () => {
+  // Deux instances, comme la page et l'AudioWorklet : seuls des octets passent de l'une à l'autre.
+  const page = new Revforge(module);
+  const worklet = new Revforge(module);
+  const physics = page.createCar({ preset: 'hot_hatch_na' });
+  const sound = worklet.createSound({ sampleRate: RATE });
+  const coupled = new Revforge(module).createCar({ preset: 'hot_hatch_na', sampleRate: RATE });
+  for (const car of [physics, coupled]) {
+    car.setDriver('pedals');
+    car.crank();
+  }
+  let generation = -1;
+  for (let i = 0; i < 500; i++) {
+    const pedal = throttleAt((i * BLOCK) / RATE);
+    physics.setControls(pedal);
+    coupled.setControls(pedal);
+    physics.step(BLOCK / RATE);
+    if (physics.generation !== generation) {
+      sound.pushSetup(physics.soundSetup());
+      generation = physics.generation;
+    }
+    sound.pushFrame(physics.soundFrame());
+    const heard = sound.render(BLOCK)[0].slice();
+    assert.deepEqual(heard, coupled.process(BLOCK)[0]);
+  }
+});
+
+test('le son seul, piloté par un régime venu d’ailleurs', () => {
+  const sound = new Revforge(module).createSound({ preset: 'city_14', sampleRate: RATE });
+  let energy = 0;
+  for (let i = 0; i < 400; i++) {
+    const t = (i * BLOCK) / RATE;
+    sound.setInput({ time: t, rpm: 900 + 1500 * t, throttle: 0.5, load: 0.5, gear: 2, clutch: 1, speedMs: 4 * t });
+    for (const x of sound.render(BLOCK)[0]) energy += x * x;
+  }
+  assert.ok(Math.sqrt(energy / (400 * BLOCK)) > 0.005);
+  assert.ok(sound.levelDbA > 40);
+});
+
+test("les erreurs remontent avec leur code et leur place dans le JSON ; l'état se lit d'un coup", async () => {
+  const rf = await loadRevforge(module);
+  assert.throws(() => rf.createCar({ preset: 'no_such_car' }), (e) => e instanceof RevforgeError && e.code === 2);
+  assert.throws(
+    () => rf.createCar({ json: '{\n "id": "x",\n "aspiration": "steam"\n}' }),
+    (e) => e instanceof RevforgeError && e.code === 15 && e.line === 3 && /steam/.test(e.message),
+  );
+  const car = rf.createCar({ preset: 'city_14', sampleRate: RATE });
+  car.setConditions({ ambientC: -10, start: START.cold });
+  car.setDriver('pedals');
+  car.crank();
+  car.releaseKey();
+  for (let i = 0; i < 1000; i++) car.process(BLOCK);
+  const state = car.state();
+  assert.equal(state.version, 1);
+  assert.ok(state.rpm > 500, `régime ${state.rpm}`);
+  assert.ok(state.running);
+  assert.ok(state.coolantC < 30, `eau ${state.coolantC} °C`);
+  const sources = car.renderSources(BLOCK);
+  assert.equal(sources.length, 6);
+  assert.ok(sources[0].some((x) => x !== 0));
+});

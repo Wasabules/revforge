@@ -1,6 +1,8 @@
 #pragma once
 
 #include <array>
+#include <cstddef>
+#include <memory>
 
 #include "revforge/engine_config.hpp"
 
@@ -237,6 +239,24 @@ private:
 bool knockConditionsStock(const Powertrain& powertrain);
 /** Ce que lit la carte : l'air du jour, la fermeture de l'admission, la vaporisation d'une injection directe, l'avance. */
 KnockMap::Inputs knockInputsOf(const Powertrain& powertrain);
-const KnockMap* knockMapOf(const Powertrain& powertrain);
+/**
+ * La carte du cliquetis d'un moteur, ou rien quand sa combustion et ses conditions sont celles d'origine (`knockMapOf`). Gardée
+ * dans le mémo de la configuration (memo.hpp) ; sans mémo, construite pour cet objet seul, qui la garde tant qu'il vit.
+ */
+class KnockMapRef {
+public:
+    KnockMapRef() = default;
+    const KnockMap* get() const { return map_; }
+    const KnockMap& operator*() const { return *map_; }
+    const KnockMap* operator->() const { return map_; }
+    explicit operator bool() const { return map_ != nullptr; }
+    bool operator==(std::nullptr_t) const { return map_ == nullptr; }
+
+private:
+    friend KnockMapRef knockMapOf(const Powertrain& powertrain);
+    std::unique_ptr<KnockMap> owned_;
+    const KnockMap* map_ = nullptr;
+};
+KnockMapRef knockMapOf(const Powertrain& powertrain);
 
 }  // namespace revforge

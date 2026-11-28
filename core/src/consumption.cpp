@@ -2,6 +2,7 @@
 
 #include <algorithm>
 
+#include "memo_access.hpp"
 #include "revforge/atmosphere.hpp"
 #include "revforge/combustion.hpp"
 #include "revforge/ecu.hpp"
@@ -358,8 +359,8 @@ namespace {
  */
 double advanceShareOf(const Powertrain& p, double rpm) {
     if (p.electric || !ecuAdvanceInKnockMap(p.engine)) return 1.0;
-    const KnockMap* map = knockMapOf(p);
-    return map != nullptr ? std::max(map->steadyTorqueShare(rpm), 0.05) : 1.0;
+    const KnockMapRef map = knockMapOf(p);
+    return map ? std::max(map->steadyTorqueShare(rpm), 0.05) : 1.0;
 }
 
 }  // namespace
@@ -384,7 +385,9 @@ double brakeSpecificFuel(const Powertrain& p, double rpm, double brakeNm) {
     return model.fuelGps(rpm, airBrakeNm, friction + charger, fullGross) * 3600.0 / kw;
 }
 
-FuelMapSummary fuelMapSummary(const Powertrain& p) {
+FuelMapSummary fuelMapSummary(const Powertrain& given) {
+    const LinkedPowertrain linked(given);
+    const Powertrain& p = *linked;
     FuelMapSummary out;
     if (p.electric) return out;
     ConsumptionModel model;

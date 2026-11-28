@@ -1,6 +1,7 @@
 #include "revforge/boost_control.hpp"
 
 #include <cmath>
+#include <vector>
 
 #include "revforge/powertrain.hpp"
 #include "revforge/twin_turbo.hpp"
@@ -174,11 +175,11 @@ BoostPlant identifyPlant(StepAt&& stepAt, double rpm, double gate, double settle
     const int third = window / 4;
     double p1 = 0.0, p2 = 0.0, p3 = 0.0;
     // Les instants où la réponse passe 28 % et 63 % : il faut la valeur finale, donc on garde la trace.
-    static double trace[4096];
     const int kept = window < 4096 ? window : 4096;
+    std::vector<double> trace(static_cast<std::size_t>(kept > 0 ? kept : 1));
     for (int i = 0; i < window; ++i) {
         const double pa = stepAt(gate + step);
-        if (i < kept) trace[i] = pa;
+        if (i < kept) trace[static_cast<std::size_t>(i)] = pa;
         if (i == window - 1 - 2 * third) p1 = pa;
         if (i == window - 1 - third) p2 = pa;
         if (i == window - 1) p3 = pa;
@@ -193,7 +194,7 @@ BoostPlant identifyPlant(StepAt&& stepAt, double rpm, double gate, double settle
     plant.gainPa = std::fabs(change / step);
     double t28 = -1.0, t63 = -1.0;
     for (int i = 0; i < kept; ++i) {
-        const double reached = change != 0.0 ? (trace[i] - before) / change : 1.0;
+        const double reached = change != 0.0 ? (trace[static_cast<std::size_t>(i)] - before) / change : 1.0;
         if (t28 < 0.0 && reached >= 0.283) t28 = static_cast<double>(i + 1) * kStep;
         if (t63 < 0.0 && reached >= 0.632) {
             t63 = static_cast<double>(i + 1) * kStep;

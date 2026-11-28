@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Revforge, minimal</title>
+  <!-- Le paquet : à côté du dépôt en local, copié dans ./revforge/ sur GitHub Pages (.github/workflows/pages.yml). -->
+  <script type="importmap">{ "imports": { "revforge": "../../packages/revforge/index.js" } }</script>
+  <style>
+    :root { color-scheme: light dark; --bg: #f4f2ef; --fg: #1d1b19; --dim: #6b655f; }
+    @media (prefers-color-scheme: dark) { :root { --bg: #161513; --fg: #ece8e3; --dim: #9a938b; } }
+    body { margin: 0; padding: 24px 16px; background: var(--bg); color: var(--fg); font: 16px/1.5 system-ui, sans-serif; }
+    main { max-width: 560px; margin: auto; }
+    .dials { display: flex; gap: 24px; font-variant-numeric: tabular-nums; font-size: 28px; margin: 16px 0; }
+    .dials small { display: block; font-size: 13px; color: var(--dim); }
+    kbd { border: 1px solid var(--dim); border-radius: 4px; padding: 0 5px; font-size: 14px; }
+    p { color: var(--dim); }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Revforge</h1>
+  <p>
+    <select id="preset" aria-label="Car"></select>
+    <button id="start">Start</button>
+  </p>
+  <div class="dials">
+    <div><span id="rpm">0</span><small>rpm</small></div>
+    <div><span id="speed">0</span><small>km/h</small></div>
+    <div><span id="gear">N</span><small>gear</small></div>
+  </div>
+  <p><kbd>↑</kbd> throttle · <kbd>↓</kbd> brake · <kbd>Space</kbd> key · <kbd>M</kbd> manual or automatic · <kbd>A</kbd> / <kbd>Z</kbd> shift up / down</p>
+  <p id="status">Physics and sound run in an AudioWorklet, as on the Revforge site.</p>
+</main>
+<script type="module">
+  import { compileRevforge, createRevforgeNode, Revforge, wasmBytes } from 'revforge';
+
+  const $ = (id) => document.getElementById(id);
+  // Le module, une fois : une instance dans la page pour la liste des voitures, ses octets pour le worklet.
+  const bytes = await wasmBytes();
+  const page = new Revforge(await compileRevforge(bytes));
+  for (const { id, name } of page.presets()) $('preset').add(new Option(name, id, id === 'hot_hatch_turbo', id === 'hot_hatch_turbo'));
+
+  let context = null;
+  let car = null;
+  let manual = false;
+  const held = new Set();
+  let throttle = 0;
+  let brake = 0;
+
+  async function start() {
+    // Comme le site : 48 kHz, la voiture d'un préréglage, partie d'une nuit dehors, volume 0,7, pédales, la clé tournée puis lâchée.
+    context ??= new AudioContext({ sampleRate: 48000, latencyHint: 'interactive' });
+    await context.resume();
+    car?.disconnect();
+    car = await createRevforgeNode(context, { mode: 'car', preset: $('preset').value, wasm: bytes, conditions: { start: 'cold' } });
+    car.connect(context.destination);
+    car.setVolume(0.7);
+    car.setManual(manual);
+    car.setDriver('pedals');
+    car.crank();
+    car.releaseKey();
+    car.onstate = (s) => {
+      $('rpm').textContent = Math.round(s.rpm);
+      $('speed').textContent = Math.round(s.speedMs * 3.6);
+      $('gear').textContent = s.gear === 0 ? 'N' : s.gear < 0 ? 'R' : s.gear;
+    };
+    $('start').textContent = 'Restart';
+  }
+
+  $('start').addEventListener('click', start);
+  $('preset').addEventListener('change', () => car?.configure({ preset: $('preset').value }));
+
+  addEventListener('keydown', (event) => {
+    if (event.repeat || !car) return;
+    if (['ArrowUp', 'ArrowDown', ' '].includes(event.key)) event.preventDefault();
+    held.add(event.key);
+    if (event.key === ' ') car.crank();
+    if (event.key === 'm' || event.key === 'M') {
+      manual = !manual;
+      car.setManual(manual);
+      $('status').textContent = manual ? 'Manual gearbox: A / Z to shift.' : 'Automatic gearbox.';
+    }
+    if (event.key === 'a' || event.key === 'A') car.shift(1);
+    if (event.key === 'z' || event.key === 'Z') car.shift(-1);
+  });
+  addEventListener('keyup', (event) => {
+    held.delete(event.key);
+    if (event.key === ' ' && car) car.releaseKey();
+  });
+
+  // Les pédales se dosent : elles montent et descendent en un quart de seconde plutôt que d'un coup.
+  let last = performance.now();
+  function frame(now) {
+    const dt = Math.min((now - last) / 1000, 0.1);
+    last = now;
+    const toward = (value, target) => value + Math.max(-4 * dt, Math.min(4 * dt, target - value));
+    throttle = toward(throttle, held.has('ArrowUp') ? 1 : 0);
+    brake = toward(brake, held.has('ArrowDown') ? 1 : 0);
+    car?.setControls(throttle, brake, 0);
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+</script>
+</body>
+</html>
