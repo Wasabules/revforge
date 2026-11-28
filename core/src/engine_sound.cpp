@@ -2199,7 +2199,8 @@ struct EngineSound::State {
 
     float& stem(Source source) { return stems[static_cast<std::size_t>(source)]; }
 
-    void nextFrame(float wantedRpm, float volume, float& left, float& right) {
+    /** Les sources de cet échantillon, en pascals à 1 m, dans l'air du jour : `stems` et `structure`. */
+    void generateFrame(float wantedRpm, float volume) {
         if (controlLeft == 0) {
             control(wantedRpm, volume);
             controlLeft = kControlSamples;
@@ -2217,6 +2218,10 @@ struct EngineSound::State {
         if (airDensity != 1.0f) {
             for (float& s : stems) s *= airDensity;
         }
+    }
+
+    void nextFrame(float wantedRpm, float volume, float& left, float& right) {
+        generateFrame(wantedRpm, volume);
         float l = 0.0f, r = 0.0f;
         field.process(stems, l, r);
         if (cabinActive) {
@@ -2237,6 +2242,8 @@ struct EngineSound::State {
         limit(left, right);
     }
 };
+
+float toneGainOf(float heardDb) { return toneGain(heardDb); }
 
 EngineSound::EngineSound(int sampleRate, std::int32_t seed) : s_(std::make_unique<State>(sampleRate, seed)) {}
 
@@ -2283,6 +2290,15 @@ void EngineSound::renderStereo(float* left, float* right, int count) {
     }
     for (int i = 0; i < count; ++i) {
         s_->nextFrame(targetRpm_.load(std::memory_order_relaxed), volume_.load(std::memory_order_relaxed), left[i], right[i]);
+    }
+}
+
+void EngineSound::renderSources(float* const* out, int count) {
+    for (int i = 0; i < count; ++i) {
+        s_->generateFrame(targetRpm_.load(std::memory_order_relaxed), volume_.load(std::memory_order_relaxed));
+        for (int k = 0; k < kSources; ++k) {
+            if (out[k] != nullptr) out[k][i] = s_->stems[static_cast<std::size_t>(k)];
+        }
     }
 }
 
@@ -2339,6 +2355,29 @@ void EngineSound::setGearbox(const GearboxSpec& spec, const GearboxDrive& drive)
     s_->gearbox.setDrive(drive);
 }
 
+void EngineSound::apply(const SoundDrive& d, const GearboxSpec* box) {
+    // L'ordre des appels qu'elle remplace, dans `advance` (wasm/exports.cpp) et `play` (cli/render.cpp).
+    if (d.hasDrive) setDrive(d.load, d.boost, d.cut, d.cranking, d.throttle);
+    if (d.hasTurbo) {
+        setTurbo(d.turbo);
+        if (d.twinTurbo) setTurboB(d.turboB);
+    }
+    if (d.hasSupercharger) setSupercharger(d.supercharger);
+    if (d.hasDrive) {
+        setEcu(d.ecu);
+        setCharge(d.chargeFill);
+        setStarter(d.starterPowered, d.starterMeshed, d.starterLoad, d.starterSupply);
+        setStart(d.start);
+        setRoad(d.roadSpeedMs, d.roadSlipMs);
+    }
+    if (d.hasGearbox && box != nullptr) setGearbox(*box, d.gearbox);
+    if (d.hasDrive) {
+        setKnock(d.knock);
+        setCam(d.cam);
+    }
+    setTargetRpm(d.rpm);
+}
+
 void EngineSound::setListener(Listener listener) {
     s_->listener = listener;
     s_->presetPosition = true;
@@ -2348,6 +2387,15 @@ void EngineSound::setListener(Listener listener) {
 void EngineSound::setListenerPosition(float x, float y, float z, float maxSpeed) {
     s_->presetPosition = false;
     s_->field.setTarget({x, y, z}, std::numeric_limits<float>::quiet_NaN(), maxSpeed);
+}
+
+void EngineSound::setListenerPose(const ListenerPose& pose) {
+    s_->presetPosition = false;
+    // L'axe des oreilles, vers la gauche : le haut vectoriel le regard (x avant, y gauche, z haut).
+    const Point3 up = pose.up.x == 0.0f && pose.up.y == 0.0f && pose.up.z == 0.0f ? Point3{0.0f, 0.0f, 1.0f} : pose.up;
+    const Point3& f = pose.forward;
+    const Point3 left{up.y * f.z - up.z * f.y, up.z * f.x - up.x * f.z, up.x * f.y - up.y * f.x};
+    s_->field.setPose(pose.at, left, pose.seconds);
 }
 
 float EngineSound::listenerX() const { return s_->field.position().x; }

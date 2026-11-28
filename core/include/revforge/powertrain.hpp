@@ -33,6 +33,8 @@ struct CarConfig {
     Differential rearDiff = Differential::Open;
     Differential centerDiff = Differential::Open;
     float centerFrontShare = 0.5f;
+
+    bool operator==(const CarConfig&) const = default;
 };
 
 /** Ce qui découle de la carrosserie. */

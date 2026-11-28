@@ -67,7 +67,7 @@ const std::array<int, kMaxCylinders>& inlineOrder(int cylinders) {
     for (std::size_t k = 0; k < sizeof(kCounts) / sizeof(kCounts[0]); ++k) {
         if (kCounts[k] == cylinders) return kOrders[k];
     }
-    static std::array<int, kMaxCylinders> sequential = [] {
+    static const std::array<int, kMaxCylinders> sequential = [] {
         std::array<int, kMaxCylinders> out{};
         for (int i = 0; i < kMaxCylinders; ++i) out[static_cast<std::size_t>(i)] = i + 1;
         return out;

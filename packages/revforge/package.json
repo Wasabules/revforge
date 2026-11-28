@@ -1,0 +1,45 @@
+{
+  "name": "revforge",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A car and the sound of its engine, simulated in real time: physics in the game thread, sound in an AudioWorklet (WebAssembly, no dependencies).",
+  "type": "module",
+  "main": "./index.js",
+  "types": "./index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "default": "./index.js"
+    },
+    "./worklet.js": "./worklet.js",
+    "./revforge.wasm": "./revforge.wasm"
+  },
+  "files": [
+    "index.js",
+    "index.d.ts",
+    "worklet.js",
+    "revforge.wasm"
+  ],
+  "scripts": {
+    "build": "./build.sh",
+    "test": "node --test test/*.test.mjs"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "keywords": [
+    "engine sound",
+    "car",
+    "simulation",
+    "webassembly",
+    "audioworklet",
+    "game audio"
+  ],
+  "license": "MIT",
+  "homepage": "https://github.com/Wasabules/revforge/blob/main/docs/integration.md",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Wasabules/revforge.git",
+    "directory": "packages/revforge"
+  }
+}

@@ -157,7 +157,7 @@ TEST_CASE("calculateur : la carte réglée change la courbe de couple, la consom
     CHECK((torqueCurveNm(lean, rpm) + friction) / gross == doctest::Approx(lambdaTorqueShare(1.0) / lambdaTorqueShare(0.88)).epsilon(1e-6));
     // 10° de retard passent par la carte du cliquetis (combustion). À 4500 tr/min, sa carte d'origine est au meilleur couple de
     // son cycle : ils coûtent ce que dit la corrélation du calculateur, à un demi-point près. Un seul modèle, pas deux sommets.
-    const KnockMap* knock = knockMapOf(retarded);
+    const KnockMapRef knock = knockMapOf(retarded);
     REQUIRE(knock != nullptr);
     CHECK(knock->at(rpm, 1.0).stockDeg == doctest::Approx(knock->at(rpm, 1.0).mbtDeg));
     CHECK((torqueCurveNm(retarded, rpm) + friction) / gross == doctest::Approx(knock->steadyTorqueShare(rpm)).epsilon(1e-6));

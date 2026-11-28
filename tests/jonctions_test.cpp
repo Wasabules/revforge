@@ -548,7 +548,7 @@ TEST_CASE("jonction calculateur et cliquetis : l'avance passe par la carte du cl
     advanced.engine.ignitionOffsetDeg = 6;
     // La carte se construit pour l'avance seule, et la lit.
     REQUIRE(knockMapOf(stock) == nullptr);
-    const KnockMap* map = knockMapOf(advanced);
+    const KnockMapRef map = knockMapOf(advanced);
     REQUIRE(map != nullptr);
     CHECK(map->advanceOffsetDeg() == 6.0);
     // La carte du calculateur ne compte plus la part de couple de l'avance : seule la carte du cliquetis la donne.
@@ -589,12 +589,12 @@ TEST_CASE("jonction atmosphère et cliquetis : un jour chaud rapproche la limite
     hot.engine.ambientC = 45.0f;
     Powertrain cold = hot;
     cold.engine.ambientC = -20.0f;
-    const KnockMap* hotMap = knockMapOf(hot);
+    const KnockMapRef hotMap = knockMapOf(hot);
     REQUIRE(hotMap != nullptr);
     const KnockPoint hotPoint = hotMap->at(4000.0, 1.0);
     const double hotLimit = hotPoint.limitDeg;
     const double hotStock = hotPoint.stockDeg;
-    const KnockMap* coldMap = knockMapOf(cold);
+    const KnockMapRef coldMap = knockMapOf(cold);
     REQUIRE(coldMap != nullptr);
     const KnockPoint coldPoint = coldMap->at(4000.0, 1.0);
     // L'air chaud cliquette plus tôt ; la carte d'origine, réglée dans l'air de référence, ne bouge pas.

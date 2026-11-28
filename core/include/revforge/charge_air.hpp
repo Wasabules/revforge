@@ -77,7 +77,7 @@ struct ChargeCoolerSpec {
  * paroi, chacun par ε = 1 − e^−NTU (une paroi à une seule température), et l'air de route ne traverse qu'une tranche : un échangeur
  * à courants croisés en différences finies. Dimensionné pour rendre l'échangeur d'origine au débit nominal, à la vitesse de référence.
  */
-ChargeCoolerSpec airToAirCoolerFor(double ratedFlow, double ratedHotK, const ChargeConditions& conditions = {});
+ChargeCoolerSpec airToAirCoolerFor(double ratedFlow, double ratedHotK, const ChargeConditions& conditions = {}, Memo* memo = nullptr);
 /** Sortie de l'air-air à l'équilibre pour ce débit de charge et cette vitesse de la voiture : la forme fermée des tranches. */
 double airToAirOutletK(const ChargeCoolerSpec& spec, double hotK, double flow, double speedMs, const ChargeConditions& conditions = {});
 /** L'air-air à l'équilibre sur le banc de la fiche : la soufflerie à la vitesse de référence. */
@@ -98,7 +98,7 @@ struct AirCoolerCore {
 };
 
 /** L'échangeur choisi : l'air-air ε-NTU, l'air-eau dimensionné comme ci-dessus, ou aucun. */
-ChargeCoolerSpec chargeCoolerFor(Intercooler kind, double ratedFlow, double ratedHotK, const ChargeConditions& conditions = {});
+ChargeCoolerSpec chargeCoolerFor(Intercooler kind, double ratedFlow, double ratedHotK, const ChargeConditions& conditions = {}, Memo* memo = nullptr);
 
 /** Ce que la brique air-eau retire à l'air de charge, rapporté à ṁ·cp·(T2 − Teau). */
 double brickEffectiveness(const ChargeCoolerSpec& spec, double flow);

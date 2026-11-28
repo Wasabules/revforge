@@ -277,7 +277,7 @@ TurboSpec turboSpecFor(const EngineConfig& e, double breathingAtRated) {
     // Un autre échangeur, ou aucun : le turbo reste celui de l'air-air d'origine, seuls changent le chemin de l'air et ce qui le refroidit.
     if (e.intercooler != Intercooler::AirToAir) applyChargePath(e.intercooler, true, area, s.chargeVolumeM3, s.coolerDrop);
     // Finitions : l'air-air aussi est un faisceau dimensionné, refroidi par l'air de route (charge_air.cpp).
-    s.cooler = chargeCoolerFor(e.intercooler, flow, outK);
+    s.cooler = chargeCoolerFor(e.intercooler, flow, outK, {}, e.memo.memo);
 
     // La turbine : ce qu'il faut de détente pour tenir ce point, trois quarts du gaz passant par elle.
     const double fuel = fuelPerAir(s, 1.0, true);
