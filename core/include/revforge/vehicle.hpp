@@ -142,19 +142,8 @@ struct WheelState {
     bool absActive = false;
 };
 
-/** Ce que le son reçoit d'une roue à chaque sous-pas : de quoi synthétiser crissement, vibreur, gravier et talonnement (§ 8). */
-struct WheelSoundState {
-    float slipSpeedX = 0.0f;
-    float slipSpeedY = 0.0f;
-    float loadN = 0.0f;
-    float speedMs = 0.0f;
-    float reliefPositionM = 0.0f;
-    float reliefM = 0.0f;
-    float travelM = 0.0f;
-    float bumpStopN = 0.0f;
-    unsigned char surface = 0;
-    bool contact = false;
-};
+/** Ce que le son reçoit d'une roue à chaque sous-pas (sound_drive.hpp) : de quoi synthétiser crissement, vibreur, gravier et talonnement. */
+using WheelSoundState = WheelSound;
 
 /** Ce que Revforge rend à chaque pas de l'hôte. */
 struct VehicleOutput {

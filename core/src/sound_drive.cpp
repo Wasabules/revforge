@@ -104,6 +104,22 @@ SoundDrive blendSoundDrive(const SoundDrive& from, const SoundDrive& to, float s
     out.gearbox = mixGearbox(from.gearbox, to.gearbox, t);
     out.knock = mixKnock(from.knock, to.knock, t);
     out.cam.phaserDeg = mix(from.cam.phaserDeg, to.cam.phaserDeg, t);
+    // Les roues : ce qui varie continûment suit une droite ; le revêtement et le contact prennent la valeur de `to`.
+    if (from.hasChassis && to.hasChassis) {
+        for (int i = 0; i < 4; ++i) {
+            const WheelSound& a = from.wheels[i];
+            const WheelSound& b = to.wheels[i];
+            WheelSound& w = out.wheels[i];
+            w.slipSpeedX = mix(a.slipSpeedX, b.slipSpeedX, t);
+            w.slipSpeedY = mix(a.slipSpeedY, b.slipSpeedY, t);
+            w.loadN = mix(a.loadN, b.loadN, t);
+            w.speedMs = mix(a.speedMs, b.speedMs, t);
+            w.reliefPositionM = mix(a.reliefPositionM, b.reliefPositionM, t);
+            w.reliefM = mix(a.reliefM, b.reliefM, t);
+            w.travelM = mix(a.travelM, b.travelM, t);
+            w.bumpStopN = mix(a.bumpStopN, b.bumpStopN, t);
+        }
+    }
     return out;
 }
 

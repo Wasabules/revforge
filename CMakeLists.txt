@@ -75,6 +75,7 @@ add_library(revforge_core STATIC
   core/src/chassis.cpp
   core/src/vehicle.cpp
   core/src/proving_ground.cpp
+  core/src/steering_assist.cpp
   core/src/cold_start.cpp
   core/src/memo.cpp
   core/src/sound_drive.cpp

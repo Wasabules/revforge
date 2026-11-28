@@ -775,6 +775,10 @@ SoundDrive Vehicle::soundDrive() const {
     }
     d.roadSpeedMs = static_cast<float>(length(body_.velocity));
     d.roadSlipMs = static_cast<float>(slip);
+    // Les roues, pour les sons du châssis : leur état au dernier sous-pas.
+    d.hasChassis = true;
+    const int last = substeps_ > 0 ? substeps_ - 1 : 0;
+    for (int i = 0; i < kWheels; ++i) d.wheels[i] = trace_[static_cast<std::size_t>(last)][static_cast<std::size_t>(i)];
     return d;
 }
 

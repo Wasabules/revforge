@@ -2,12 +2,14 @@
 #include <atomic>
 #include <cmath>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "doctest.h"
 #include "portable_math.hpp"
 #include "revforge/presets.hpp"
 #include "revforge/proving_ground.hpp"
+#include "revforge/steering_assist.hpp"
 #include "revforge/vehicle.hpp"
 
 extern std::atomic<long> g_allocations;
@@ -1075,4 +1077,148 @@ TEST_CASE("véhicule : évitement ISO 3888-2, vitesse d'entrée maximale (essais
     const double v33 = avoidanceSpeed(van, chassisSpecOf(van));
     MESSAGE("essai 33 : évitement " << v33 << " km/h (fourgon ; visé 70 ± 4, km77, Opel Vivaro-e)");
     CHECK(std::fabs(v33 - 70.0) <= 4.0);
+}
+
+// ═══ La direction, les aides, le son ═══
+
+TEST_CASE("véhicule : le couple au volant autour du centre, à 100 km/h") {
+    // Balachandran et Gerdes 2015, d'après Salaani (SAE 2004-01-1074) : 7 à 33 N·m/g à 60 mph sur des voitures de série ; 20,7 N·m/g
+    // à 0,1 g sur la Hyundai X2 sans assistance (Chen 1997). La brique : Σ(M_z − chasse·F_y) des roues avant, ramené au volant, moins
+    // l'assistance (85 % en roulant, supposé d'après le Ford Explorer).
+    const Powertrain p = bodyCar(Body::Compact);
+    ChassisSpec c = chassisSpecOf(p);
+    auto gradient = [&](const ChassisSpec& spec) {
+        Bench b(p, spec);
+        b.car.setAids(noAids());
+        b.roll(100.0 / 3.6);
+        double integral = 0.0;
+        std::vector<double> ay, torque;
+        while (b.t < 12.0) {
+            VehicleControls ctl = holdSpeed(b, 100.0 / 3.6, integral);
+            ctl.steeringWheelRad = b.t > 2.0 ? (b.t - 2.0) * 3.0 * kDeg : 0.0;
+            b.step(ctl);
+            const double g = b.lateralG();
+            if (g > 0.02 && g < 0.15) {
+                ay.push_back(g);
+                torque.push_back(-b.car.output().steeringTorqueNm);
+            }
+            if (g > 0.2) break;
+        }
+        return slope(ay, torque);
+    };
+    const double assisted = gradient(c);
+    c.steering.assistStill = 0.0;
+    c.steering.assistMoving = 0.0;
+    const double manual = gradient(c);
+    MESSAGE("couple au volant : " << assisted << " N·m/g assisté, " << manual << " N·m/g sans assistance (7 à 33 publiés ; 20,7 sans assistance sur la X2)");
+    // Sans assistance, le couple rejoint la direction manuelle mesurée ; assisté à 85 %, il tombe sous les voitures de série : leur
+    // assistance est faible autour du centre, ce que la loi de l'étude (selon la vitesse seule) ne fait pas.
+    CHECK(manual > 7.0);
+    CHECK(manual < 33.0);
+    CHECK(assisted > 0.0);
+    CHECK(assisted < manual);
+}
+
+TEST_CASE("véhicule : l'antipatinage par les freins tire mieux une traction, une roue sur l'herbe") {
+    const Powertrain p = bodyCar(Body::City);
+    auto launch = [&](bool tcs) {
+        Vehicle car(p);
+        VehicleAids aids = noAids();
+        aids.tractionBrakes = tcs;
+        car.setAids(aids);
+        // La roue avant gauche sur l'herbe (λ 0,45), les autres sur le bitume.
+        FlatGround ground;
+        ground.addPatch(-10.0, 200.0, 0.2, 5.0, Surface::Grass);
+        RigidState s;
+        s.position = {0.0, 0.0, car.rideHeightM()};
+        car.place(s);
+        VehicleControls ctl;
+        ctl.throttle = 1.0;
+        double active = 0.0;
+        for (int i = 0; i < 5000; ++i) {
+            car.stepAlone(0.001, ctl, ground);
+            if (car.output().tractionActive) active += 0.001;
+        }
+        return std::make_pair(unrotate(car.state().orientation, car.state().velocity).x, active);
+    };
+    const auto [without, idle] = launch(false);
+    const auto [with, active] = launch(true);
+    MESSAGE("5 s pied au plancher, une roue sur l'herbe : " << with * 3.6 << " km/h avec l'antipatinage par les freins (actif " << active << " s), " << without * 3.6 << " km/h sans");
+    CHECK(idle == 0.0);
+    CHECK(active > 0.0);
+    CHECK(with > without);
+}
+
+TEST_CASE("véhicule : les aides de la manette mettent en forme la commande, et se coupent") {
+    const Powertrain p = bodyCar(Body::Compact);
+    Bench b(p);
+    SteeringAssist assist;
+    // La zone morte : une petite poussée ne braque pas.
+    CHECK(assist.apply(0.1, 0.01, b.car) == 0.0);
+    // À l'arrêt, la commande à fond va jusqu'à la butée, à la vitesse de braquage permise.
+    double angle = 0.0;
+    for (int i = 0; i < 300; ++i) angle = assist.apply(1.0, 0.01, b.car);
+    const double lock = b.car.spec().steering.maxRoadAngle * b.car.spec().steering.ratio;
+    CHECK(angle == doctest::Approx(lock));
+    // À 100 km/h, le braquage est borné vers la dérive au sommet des pneus avant : bien moins que la butée.
+    b.roll(100.0 / 3.6);
+    assist.reset();
+    for (int i = 0; i < 300; ++i) angle = assist.apply(1.0, 0.01, b.car);
+    MESSAGE("à 100 km/h, la manette à fond braque le volant de " << angle / kDeg << "° (butée " << lock / kDeg << "°)");
+    // La borne : le virage que permet μ·g, plus la dérive au sommet des pneus avant (9° à F_N), ramenés au volant.
+    const ChassisSpec& spec = b.car.spec();
+    const double v = 100.0 / 3.6;
+    const double cap = (spec.wheelbaseM * spec.front.tyre.y[0].peak * 9.81 / (v * v) + portable::atan(spec.front.tyre.y[0].peakSlip)) * spec.steering.ratio;
+    CHECK(nearRel(angle, cap, 0.01));
+    CHECK(angle < 0.35 * lock);
+    // Coupée : la commande devient l'angle du volant, telle quelle.
+    SteeringAssistSpec off;
+    off.enabled = false;
+    SteeringAssist plain(off);
+    CHECK(plain.apply(0.5, 0.01, b.car) == doctest::Approx(0.5 * lock));
+}
+
+TEST_CASE("véhicule : le son reçoit l'état de chaque roue, sur le vibreur comme dans un dérapage") {
+    const Powertrain p = bodyCar(Body::City);
+    Vehicle car(p);
+    FlatGround ground;
+    ground.addPatch(10.0, 40.0, -5.0, 5.0, Surface::Kerb);
+    RigidState s;
+    s.position = {0.0, 0.0, car.rideHeightM()};
+    s.velocity = {20.0, 0.0, 0.0};
+    car.place(s);
+    VehicleControls ctl;
+    double reliefMin = 0.0, travelSpan = 0.0, travelMin = 1.0, travelMax = -1.0;
+    int kerbSubsteps = 0;
+    for (int i = 0; i < 120; ++i) {
+        car.stepAlone(1.0 / 60.0, ctl, ground);
+        CHECK(car.substepCount() >= 16);
+        CHECK(car.substepCount() <= 17);
+        for (int k = 0; k < car.substepCount(); ++k) {
+            const WheelSoundState& w = car.substepWheel(k, kFrontLeft);
+            if (w.surface == static_cast<unsigned char>(Surface::Kerb)) {
+                ++kerbSubsteps;
+                reliefMin = std::min(reliefMin, static_cast<double>(w.reliefM));
+                travelMin = std::min(travelMin, static_cast<double>(w.travelM));
+                travelMax = std::max(travelMax, static_cast<double>(w.travelM));
+            }
+        }
+    }
+    travelSpan = travelMax - travelMin;
+    const SoundDrive d = car.soundDrive();
+    MESSAGE("vibreur : " << kerbSubsteps << " sous-pas, creux de " << -reliefMin * 1000.0 << " mm, la roue bat sur " << travelSpan * 1000.0 << " mm");
+    CHECK(kerbSubsteps > 1000);
+    CHECK(reliefMin < -0.010);
+    CHECK(travelSpan > 0.003);
+    CHECK(d.hasChassis);
+    CHECK(d.wheels[kFrontLeft].loadN > 0.0f);
+    // Bloquée au freinage, la roue glisse de toute la vitesse du contact.
+    ctl.brake = 1.0;
+    VehicleAids aids = noAids(false);
+    car.setAids(aids);
+    for (int i = 0; i < 60; ++i) car.stepAlone(1.0 / 60.0, ctl, ground);
+    const WheelState& locked = car.output().wheels[kFrontLeft];
+    MESSAGE("roue bloquée : glissement de " << -locked.slipSpeedX << " m/s pour un contact à " << car.soundDrive().wheels[kFrontLeft].speedMs << " m/s");
+    CHECK(locked.omega == 0.0);
+    CHECK(car.soundDrive().wheels[kFrontLeft].slipSpeedX < -1.0f);
 }
