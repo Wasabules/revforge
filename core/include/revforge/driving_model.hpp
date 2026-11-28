@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 
 #include "revforge/cam.hpp"
 #include "revforge/boost_control.hpp"
@@ -9,6 +10,7 @@
 #include "revforge/cold_start.hpp"
 #include "revforge/combustion.hpp"
 #include "revforge/consumption.hpp"
+#include "revforge/driveline.hpp"
 #include "revforge/driver_scenarios.hpp"
 #include "revforge/ecu.hpp"
 #include "revforge/injection.hpp"
@@ -179,10 +181,10 @@ public:
     }
     /** Tours par minute des roues motrices. */
     double wheelRpm() const;
-    /** Glissement des pneus moteurs (m/s). */
-    double wheelSlip() const { return wheelSpeedMs() - speedMs_; }
+    /** Glissement des pneus moteurs (m/s). Roues d'un hôte : celui de la roue motrice qui patine le plus, dans le sens de la marche. */
+    double wheelSlip() const { return wheels_ ? drivenSlipMs_ : wheelSpeedMs() - speedMs_; }
     /** Le même, en glissement longitudinal κ (tyre.hpp) : ce que le pneu en fait, et ce que vise l'antipatinage. */
-    double wheelSlipRatio() const { return tyreSlipRatio(wheelSpeedMs(), speedMs_); }
+    double wheelSlipRatio() const { return wheels_ ? drivenSlipRatio_ : tyreSlipRatio(wheelSpeedMs(), speedMs_); }
     /** La force des roues motrices au sol au dernier pas (N). */
     double tyreForceN() const { return tyreUsed_; }
     /**
@@ -321,6 +323,44 @@ public:
     /** Le temps que le calculateur tient le démarreur après qu'on a lâché la clé (s) : un démarrage par bouton. */
     static constexpr double kAutoCrankS = 10.0;
 
+    // ── Les roues d'un hôte (driveline.hpp ; « Les roues d'un hôte » dans docs/modele.md) ──
+
+    /** La marche arrière, ou la marche avant d'une voiture qui recule, ne s'engagent que sous cette vitesse (m/s). */
+    static constexpr double kReverseEngageMs = 0.7;
+    /**
+     * Branche les roues d'un hôte : il tient la caisse, Revforge ses quatre roues, leurs freins et leurs différentiels. Ensuite,
+     * seul `stepWheels` fait avancer le modèle ; `step`, `stepPedal`, `stepNeutral` et `stepOff` ne font plus rien. Les roues
+     * partent à la vitesse que le modèle avait. `speedKmh`, `rpmInGear` et la logique de passage lisent alors la vitesse dans le
+     * sens du rapport engagé, jamais négative : la vitesse signée est `carSpeedMs`.
+     */
+    void attachWheels(WheelLink link = WheelLink::Tyre);
+    /** Rend la voiture au modèle interne, à la vitesse de l'hôte dans le sens du rapport, jamais négative. */
+    void detachWheels();
+    bool wheelsAttached() const { return wheels_; }
+    WheelLink wheelLink() const { return link_; }
+    /** Retouche les différentiels, les inerties ou les freins, et le garde ; sinon, `drivelineSpecOf` de la voiture. */
+    void setDriveline(const DrivelineSpec& spec);
+    const DrivelineSpec& driveline() const { return driveline_.spec(); }
+    const Driveline& drivelineState() const { return driveline_; }
+    /** Le levier d'une automatique ou d'une électrique : il ne passe de la marche avant à la marche arrière que presque arrêté. */
+    void setSelector(Selector selector) { selector_ = selector; }
+    Selector selector() const { return selector_; }
+    /**
+     * Un pas de l'hôte (de 1/60 à 1/240 s en pratique), découpé en sous-pas fixes de 1 ms, appelé avant son propre pas physique : il
+     * applique les forces rendues dans ce même pas. `body` : sa caisse, dont Revforge suit une copie pendant les sous-pas ;
+     * `wheels` : le sol et le revêtement sous chaque roue. Voir le contrat dans docs/modele.md.
+     */
+    void stepWheels(double dt, const WheelControls& controls, const HostBody& body, const std::array<WheelInput, kWheels>& wheels);
+    const std::array<WheelOutput, kWheels>& wheelOutputs() const { return wheelOut_; }
+    const BodyOutput& bodyOutput() const { return bodyOut_; }
+    /** La vitesse de la caisse que lit Revforge : la moyenne des vitesses de contact au dernier sous-pas (m/s, signée). */
+    double carSpeedMs() const { return carMs_; }
+    /** La voiture roule en marche arrière : rapport de marche arrière, ou électrique en marche arrière. */
+    bool reversing() const { return travelSign() < 0; }
+    /** Pour le son (`EngineSound::setRoad`) : la vitesse de la caisse, et le plus fort glissement des quatre roues (m/s). */
+    double roadSpeedMs() const { return wheels_ ? std::fabs(carMs_) : speedMs_; }
+    double roadSlipMs() const { return wheels_ ? roadSlipMs_ : wheelSlip(); }
+
 private:
     enum class Driver { Pilot, Pedal, Neutral, Off };
     enum class ShiftStep { None, Declutch, PullOut, Flight, Sync, Engage, Reclutch, Handover };
@@ -352,6 +392,13 @@ private:
     /** Les gains de l'antipatinage sur le rapport engagé. */
     void tractionGains(double& kp, double& ki) const;
     void integrate(double brakePedal);
+    /** Le couple des arbres de roue, rapport `g` engagé : leur torsion et leur amortissement (vus à la roue). */
+    double shaftTorque(double g) const;
+    /** L'embrayage entre le moteur et le primaire, qui reçoit `load` des roues : renvoie le couple transmis. */
+    double clutchStep(double load, double drag, double inputFloor);
+    /** Sans rapport en prise : le moteur, l'embrayage, le primaire et les cônes. Renvoie le couple que les cônes rendent aux roues. */
+    double freeShafts();
+    void guardStall();
     void drivenStep(const TyreContact& tyre, double wheelInertia);
     void freeStep(const TyreContact& tyre, double wheelInertia);
     void converterStep(const TyreContact& tyre, double wheelInertia);
@@ -599,6 +646,49 @@ private:
     double acceleration_ = 0.0;
     // Le pneu : la force au sol de ce pas, celle que reçoivent la roue et la caisse (tyre.hpp).
     double tyreUsed_ = 0.0;
+
+    // Les roues d'un hôte (driving_wheels.cpp). Le sens du rapport engagé, `travelSign`, ramène tout ce que lit le modèle interne
+    // (`speedMs_`, `wheelOmega_`) à la marche avant ; les roues et la caisse, elles, gardent leur signe.
+    void reconfigureWheels();
+    int travelSign() const;
+    void syncWheelFrame();
+    void wheelSubstep(const WheelControls& controls, const std::array<WheelInput, kWheels>& wheels);
+    void integrateWheels(double handbrake, const std::array<WheelInput, kWheels>& wheels);
+    void drivenWheels();
+    void freeWheels();
+    void converterWheels();
+    void electricWheels();
+    double wheelsInputDrag() const;
+    /** La vitesse de l'air autour de la voiture, pour les échangeurs et le compteur : la caisse de l'hôte, quel que soit son sens. */
+    double airMs() const { return wheels_ ? std::fabs(carMs_) : speedMs_; }
+    bool wheels_ = false;
+    WheelLink link_ = WheelLink::Tyre;
+    Driveline driveline_;
+    bool drivelineSet_ = false;
+    Selector selector_ = Selector::Drive;
+    bool electricReverse_ = false;
+    double carMs_ = 0.0;
+    std::array<double, kWheels> contact_{};
+    std::array<double, kWheels> hostOmega_{};
+    bool bodyKnown_ = false;
+    double lastBodyMs_ = 0.0;
+    double lastHostDt_ = 0.0;
+    // La copie de la caisse : sa masse, la gravité le long de la voiture, et la vitesse qu'elle a gagnée depuis le début du pas.
+    double bodyMassKg_ = 0.0;
+    double bodyGravity_ = 0.0;
+    double bodyShift_ = 0.0;
+    BodyOutput bodyOut_;
+    std::array<double, kWheels> impulse_{};
+    std::array<double, kWheels> driveImpulse_{};
+    std::array<double, kWheels> brakeImpulse_{};
+    std::array<double, kWheels> lastForce_{};
+    std::array<double, kWheels> lastDrive_{};
+    std::array<double, kWheels> lastBrake_{};
+    std::array<WheelOutput, kWheels> wheelOut_{};
+    double drivenSlipMs_ = 0.0;
+    double drivenSlipRatio_ = 0.0;
+    double tractionError_ = 0.0;
+    double roadSlipMs_ = 0.0;
 
     // La came : deux profils, un déphaseur. Voir cam.hpp.
     void stepCam(double rpmNow);

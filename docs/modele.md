@@ -2523,7 +2523,7 @@ Le dimensionnement d'un compresseur mécanique, que le modèle de conduite redem
 
 ### Ce qui manque
 
-- Une seule adhérence, sèche ; pas de pluie, de neige, ni de pneu de sport. Les deux roues d'un essieu, et les quatre d'une transmission intégrale, sont une seule roue : ni différentiel, ni répartition du couple.
+- Une seule adhérence, sèche ; pas de pluie, de neige, ni de pneu de sport. Les deux roues d'un essieu, et les quatre d'une transmission intégrale, sont une seule roue : ni différentiel, ni répartition du couple. Le chemin des roues d'un hôte, lui, a quatre roues, leurs différentiels et un revêtement par roue : « Les roues d'un hôte ».
 - Les coefficients sont cités de mémoire ; le glissement franc publié va de 0,65 à 0,88 du sommet selon la source, et le 0 à 100 sans antipatinage des propulsions en dépend directement.
 - Le pilote automatique ne lève pas le pied quand les roues patinent : sans antipatinage, il garde le pied au plancher. L'essayeur de la fiche ne dose que la pédale : l'embrayage reste au robot, les rapports passent au régime de pleine charge. Sa bande passante, son retard et ses quatre pédales de départ sont supposés ; la fiche étant le meilleur de neuf départs, elle garde un peu du hasard d'un départ, quelques centièmes à quelques dixièmes selon la pédale. Elle coûte aussi plus cher à calculer : dans le WASM (mesuré sous Chromium sans fenêtre), de 0,05 s (`hot_hatch_turbo`, qui ne patine pas) à 0,64 s (`two_stroke_triple`), 0,19 s pour `v8_cross_plane` et 0,30 s pour `city_14`. Recalculée à chaque mouvement d'un curseur sur le thread de la page, elle le figeait autant : le site la calcule maintenant dans un worker, une fois le réglage posé (« … » en attendant ; voir « La fiche, hors du thread de la page »).
 - **Des tests ont changé de conditions, pas de seuils.** Trois vérifiaient en conduite une affirmation qui supposait l'adhérence illimitée : le sport n'est jamais plus lent que l'éco et l'éco monte avant le normal (`shift_modes_test`), le film d'un carburateur soufflé (`jonctions_test`). Sans antipatinage, le pneu à sommet les contredit pour une raison physique (la voiture patine) ; ils se mesurent maintenant antipatinage sport, à seuils inchangés. Trois autres, sur la fiche (la masse décide du 0 à 100, `powertrain_test` ; le protoxyde fait gagner 0,5 s, `charge_air_test` ; la caisse rétro légère bat la compacte, `retro_body_test`), étaient passés à l'antipatinage sport avec le pneu à sommet : l'essayeur les fait passer de nouveau tels qu'ils étaient écrits. Deux tests de la boîte ont aussi changé de mesure : l'oscillation de la chaîne se lit au sommet de son spectre, et non plus au compte des passages à zéro, que la dérive lente faussait une fois l'oscillation amortie (3,45 Hz en deuxième pour 3,56 attendus, 1,66 avec l'ancien compte) ; le rapport « sous charge » attend que l'embrayage soit serré. À vérifier par la relecture.
@@ -2804,3 +2804,121 @@ Rien dans le démarreur ne lit l'étiquette du départ : la synchronisation en t
 - Changer la place du moteur sur le site garde la batterie du réseau à sa température, jusqu'au prochain changement d'air ou d'état au départ.
 
 L'écoute reste à faire, sur fichiers, sans les jouer (rendus dans `sons2/froid/ecoute`) : la citadine par −30 °C après une nuit, 2 h, puis chaude (`--preset city_14 --ambient -30 --start cold|two_hours|warm --scenario start --seconds 12`), le diesel par −20 °C (`--preset diesel_four --ambient -20 --start cold --seconds 14`), le deux-temps par −30 °C (`--preset two_stroke_triple --ambient -30 --start cold --seconds 10`), la Cadillac par −20 °C qui ne démarre pas (`--preset v16_cadillac --ambient -20 --start cold --seconds 14`), l'Alfa en 20W-50 par −30 °C (`--preset carb_twin_cam --ambient -30 --start cold --seconds 12`), tous avec `--scenario start`.
+
+## Les roues d'un hôte
+
+Pour qu'un jeu vidéo puisse s'en servir, Revforge a un second chemin : le moteur physique du jeu garde la caisse (un solide, avec ses collisions), et Revforge prend tout ce qui tourne et touche la route. Quatre roues séparées, leurs freins, leurs différentiels, et le pneu de « Le pneu, l'antipatinage et le départ », roue par roue ; le moteur, l'embrayage, la boîte et sa logique sont ceux du modèle interne. C'est l'étape 2 ; l'étape 3 (pneu combiné, suspension, direction) suit l'étude `docs/vehicule.md` de la branche `etude/dynamique`, dont le § 1 a fixé le contrat ci-dessous. Code : `core/src/driving_wheels.cpp` (le chemin dans `DrivingModel`), `core/src/driveline.cpp` (roues et différentiels), `core/src/line_host.cpp` (un hôte de démonstration) ; tests : `tests/roues_test.cpp`.
+
+**Le chemin interne ne bouge pas.** Ce qu'il partage avec le nouveau (l'embrayage, la torsion des arbres de roue, les cônes, le calage : `clutchStep`, `shaftTorque`, `freeShafts`, `guardStall` ; le pas et les pédales : `driving_steps.hpp`) en a été extrait sans changer une opération : toutes les empreintes restent les mêmes, et `check_wasm.mjs` aussi. Ce qui ne sert qu'aux roues d'un hôte est derrière `wheels_`, faux dans le modèle interne.
+
+### Le contrat
+
+Une fois : `attachWheels(WheelLink::Tyre)` (le pneu de Revforge) ou `attachWheels(WheelLink::Torque)` (les pneus de l'hôte). Ensuite seul `stepWheels` fait avancer le modèle. Le réglage des différentiels vient de la voiture (`drivelineSpecOf`), ou de `setDriveline`.
+
+À chaque pas de l'hôte, **avant son propre pas physique** (`FixedUpdate` d'Unity, `_integrate_forces` de Godot) : il applique les forces rendues dans ce même pas ; appliquées au pas suivant, elles arriveraient avec un pas de retard.
+
+| Entrée | Unité | Note |
+|---|---|---|
+| `dt` | s | le pas de l'hôte, de 1/60 à 1/240 s en pratique |
+| `HostBody::massKg` | kg | la masse de sa caisse, que la copie oppose aux pneus ; 0 : pas de copie |
+| `HostBody::speedMs` | m/s | sa vitesse le long de la voiture, positive en avant |
+| `HostBody::gravityMs2` | m/s² | la gravité le long de la voiture (−g·sin θ en montée) : la copie en a besoin, l'hôte l'applique seul |
+| par roue `loadN` | N | la charge normale (report de charge compris : c'est l'hôte qui le connaît) |
+| par roue `contactMs` | m/s | la vitesse du point de contact le long de l'axe longitudinal de la roue |
+| par roue `surfaceGrip` | — | l'adhérence du revêtement, en part du sec (1 : `kTyreGrip` au sommet) |
+| par roue `lateralMs` | m/s | réservé à l'étape 3, lu nulle part |
+| `WheelControls` | — | accélérateur, frein, frein à main, contact ; le levier par `setSelector`, les rapports d'une manuelle par `requestShift`, l'embrayage par `setClutchPedal` |
+| `Torque` : `reactionNm`, `reactionNmPerRad`, `reactionMaxNm` | Nm, N·m·s/rad, Nm | le couple que le sol oppose à la roue, sa pente selon la vitesse de la roue, sa borne μ·N·r ; les deux derniers facultatifs |
+
+| Sortie | Unité | Note |
+|---|---|---|
+| `BodyOutput::forceN` | N | la force moyenne des quatre pneus sur la caisse, gravité exclue : l'impulsion appliquée à la copie, divisée par le pas |
+| `BodyOutput::speedMs` | m/s | la vitesse de la copie en fin de pas : l'hôte y voit s'il s'en est écarté |
+| par roue `forceN`, `driveNm`, `brakeNm` | N, Nm | moyennés de même : force du pneu sur la caisse, couple de transmission, couple de frein |
+| par roue `omega`, `slipRatio` | rad/s, — | au dernier sous-pas |
+| le reste | | ce que rend déjà `DrivingModel` : régime, rapport, charge, turbo, boîte, consommation, et tout ce que lit le son |
+
+Les signes : une vitesse est positive en marche avant ; un couple de réaction ou de frein est positif quand il retient la marche avant. Les roues : avant gauche, avant droite, arrière gauche, arrière droite.
+
+**Le pas fixe reste exact.** Revforge avance par sous-pas de 1 ms, jamais d'une autre longueur : à 60 Hz, il en fait tantôt 16, tantôt 17, et garde le reste (`pending_`), comme le modèle interne. Diviser l'impulsion des sous-pas faits par le pas ferait battre la force rendue de ±6 % d'un pas à l'autre (6,3 % mesuré sur l'électrique pied à mi-course, à 60 Hz) ; Revforge prolonge donc la dernière force sur le reste qu'il n'a pas encore calculé, et retire au pas suivant ce qu'il avait prolongé. Les pas se raboutent : la somme des impulsions rendues est celle des sous-pas, à la dernière milliseconde près, et la force ne bat plus (0,17 %). Contre-épreuve : sans cette part, le test « la force rendue ne bat pas » échoue à 6,3 %.
+
+**La copie de la caisse.** Une force de pneu raide face à une caisse figée tout le pas de l'hôte fait battre la vitesse à basse allure, puis diverger (l'étude le calcule : en long, roue bloquée ou tenue par le moteur, sous 1 m/s, le pneu répond à la vitesse de la caisse par 21,5·μ·g ≈ 220 s⁻¹ ; explicite, il faut un pas sous 9 ms). Revforge intègre donc une copie de la caisse, en long, à chaque sous-pas : elle part de la vitesse que donne l'hôte, et ne gagne que ce que lui donnent les quatre pneus et la gravité. Les contacts se déplacent avec elle. Au pas suivant, elle est recalée sur l'hôte. Mesuré au pas de 1/60 s, citadine freinée à 0,6 jusqu'à l'arrêt puis tenue : avec la copie, la vitesse descend sans rebond (un seul changement de sens, au moment de s'arrêter), et la caisse s'arrête (10⁻²³⁶ m/s) ; sans, la vitesse change de sens 225 fois en 5 s, et la caisse bat encore à 0,09 m/s. Le départ arrêté, lui, est le même avec ou sans : quatre changements de sens de l'accélération en 2 s, ceux que le modèle interne a aussi (les à-coups de la transmission).
+
+**Ce qui est tenu pendant les sous-pas, et ce que cela coûte.**
+- La charge, l'adhérence, la vitesse latérale, et pour la copie la masse et la gravité, sont tenues sur le pas. Le report de charge a donc un pas de retard (l'hôte le calcule de son accélération au pas précédent) : sur un départ, de l'ordre de 0,01 s, sans effet mesurable sur le 0 à 100.
+- La copie ignore ce que l'hôte ajoute pendant son pas (l'air, un choc contre un mur) : elle se trompe pendant un pas, puis se recale. La résistance à l'avancement de la citadine à 100 km/h (environ 450 N) ne déplace la vitesse de la copie que de 7 mm/s sur un pas de 1/60 s.
+- La gravité doit être donnée : en côte de 20 %, freins serrés, une copie qui l'ignore croit chaque pas la caisse immobile, et la caisse descend à 3,3 cm/s ; avec elle, à 0,92 cm/s. Ce reste n'est pas le contrat : le pneu de Pacejka ne tient que par le glissement, sans raideur propre à l'arrêt, et la voiture descend à la vitesse où il équilibre la pente, κ·1 m/s, exactement (test). La déformation du pneu (l'étude, § 2) la tiendra à l'étape 3.
+- **Les pneus de l'hôte** (`Torque`) : sa réaction est calculée au début de son pas, à la vitesse de roue que Revforge lui a rendue. Revforge la linéarise autour de ce point par la pente qu'il donne, la borne à `reactionMaxNm`, et la fait suivre la copie de la caisse en supposant qu'elle dépend du glissement ωr − v (sa pente selon la vitesse du contact vaut alors −pente/r ; supposé). Avec pente et borne, le 0 à 100 de la citadine est à 0,03 % de celui du pneu de Revforge, à 60, 120 et 240 Hz ; sans pente, la réaction reste figée tout le pas, et la roue change de sens 241 fois sur 300 pas de 1/60 s (16 avec).
+
+**La marche arrière et les vitesses négatives.** Le modèle interne ne recule jamais : sa logique lit la vitesse dans le sens du rapport. Le nouveau chemin garde les roues et la caisse avec leur signe, et ramène ce qu'il donne à la logique interne au sens du rapport engagé (`travelSign`, −1 en marche arrière) : `speedKmh`, `rpmInGear`, le robot et la logique de passage y lisent une vitesse jamais négative ; la vitesse signée est `carSpeedMs`. Le levier (`setSelector`) d'une automatique ou d'une électrique choisit le sens : le robot n'engage un rapport que dans le sens où la voiture roule, ou sous 0,7 m/s ; un rapport qui va contre le levier sort aussitôt ; en marche arrière, il fait comme en marche avant, et sort le rapport presque arrêté, pied levé. Une manuelle passe la marche arrière par `requestShift(-1)`, et sa marche avant attend, de même, que la voiture ne recule plus. Le glissement se compte avec le signe de chaque contact, sous la vitesse de référence de 1 m/s (`kTyreLowSpeedMs`) comme au-dessus. Le primaire peut tourner à l'envers (la voiture recule sur un rapport de marche avant, embrayage ouvert) ; le moteur thermique, non : l'embrayage patine. Une électrique tourne dans le sens choisi ; si les roues l'entraînaient à l'envers, son moteur reste à l'arrêt et les tient (une limite du modèle, pas un maintien en côte).
+
+Deux choses n'existent pas dans le modèle interne, dont les freins agissent sur la caisse et dont les roues ne se bloquent jamais. **Le robot débraye quand les freins tiennent les roues motrices** sous 80 % du ralenti, comme une boîte pilotée qui sent le moteur tomber ; sans cela, la citadine freinée en marche arrière calait. **L'antipatinage lit la roue motrice qui patine le plus**, chacune face à son propre contact (`κ_cible·max(|v|, 1 m/s)`), et ses gains se placent sur la somme des inerties des roues motrices (`slipPlantGain`), la même que celle du modèle interne. Il ne fait que retenir le moteur : il ne freine pas une roue seule. La propulsion, une roue arrière sur la glace, différentiel libre : sans antipatinage, la roue patine à κ = 52 en moyenne ; avec le réglage sport, 0,49 (jusqu'à 2,4 dans les à-coups).
+
+Le son reçoit la vitesse de la caisse, quel que soit son sens, et le plus fort glissement des quatre roues (`roadSpeedMs`, `roadSlipMs`) ; la boîte, son état comme d'habitude (`gearboxDrive`, arbres dans le sens du rapport).
+
+### Les roues et les freins
+
+| | Valeur | Source |
+|---|---|---|
+| Inertie d'une roue motrice | 0,8 kg·m² | le modèle interne : 1,6 kg·m² pour « deux roues et le pont », partagés |
+| Inertie d'une roue libre | 0,774 kg·m² | jante en acier et pneu 195/60R15 (Ubysz, « Problems of rotational mass in passenger vehicles », *Transport Problems* 5(1), 2010, tableau 3), pour toutes les jantes (supposé) |
+| Freins, pédale au fond | 1,5 fois ce que tiennent les pneus sur le sec, μ·m·g·r | supposé : un conducteur qui écrase la pédale bloque ses roues ; pas d'ABS |
+| Répartition avant | part du poids à l'avant + μ·h/L | celle qui bloque les deux essieux ensemble au sommet sur le sec : en dessous, l'avant se bloque le premier, comme l'exige le règlement ONU n° 13-H (annexe 5 : la courbe d'adhérence utilisée de l'arrière ne passe pas au-dessus de celle de l'avant, de 0,15 à 0,8 g) |
+| Frein à main | 1,5 fois ce que tient un pneu arrière sous sa charge à l'arrêt | supposé ; bien au-delà des 20 % de pente que le même règlement lui demande de tenir |
+
+Les roues libres ont leur inertie, que le modèle interne ne compte pas : deux roues de 0,774 kg·m² pèsent 2·I/r² sur la caisse, 1,75 % de la citadine, dont le 0 à 100 perd 1,43 %. La comparaison au modèle interne (ci-dessous) leur retire donc leur inertie, et prend un central bloqué pour une intégrale : c'est la seule roue du modèle interne.
+
+**L'intégration.** Chaque roue est intégrée implicitement face à la pente de son pneu, comme la roue unique du modèle interne : (I + dt·dR/dω)·Δω = dt·(τ − R − frein). Un frein, des disques ou une réaction bornée sont des frottements : chacun a un régime (le frein tient la roue ou elle tourne ; les disques collent ou glissent ; la réaction est linéaire ou à sa borne). On suppose les régimes que dit l'état, on résout tout le pas (`Driveline::solve`), on vérifie, et on recommence au plus douze fois. Tant qu'un régime ne change pas, tout est linéaire : chaque différentiel a une réponse ω = a + b·T, que le suivant compose. Le moteur s'y relie par un couple T = E − K·ω : K nul pour les arbres de roue, qui poussent d'un couple connu ; K > 0 pour un moteur électrique ou un convertisseur ponté, reliés sans glissement. Rien n'y alloue.
+
+Contre-épreuve : sans le terme implicite, la roue arrière de la propulsion qui patine change de sens 1233 fois en 6000 sous-pas (35 avec), et la comparaison au modèle interne échoue sur les six préréglages (l'intégrale n'atteint même pas 100 km/h).
+
+### Les différentiels
+
+Deux sorties, la première étant la gauche d'un essieu ou l'avant pour le central. Les satellites partagent le couple d'entrée T selon `firstShare` (½ pour un essieu, la répartition pour le central) ; le couplage fait passer en plus Δ vers la sortie la plus lente, borné ou non :
+
+| Genre | Le couplage | Valeur par défaut | Source |
+|---|---|---|---|
+| Libre | Δ = 0 | | |
+| Bloqué | les deux sorties à la même vitesse, Δ sans borne | | |
+| À disques (`clutch`) | Δ ≤ précharge + S·\|T\|/2, S le blocage des rampes en traction ou en frein moteur | précharge 50 Nm, S = 25 % dans les deux sens | blocage de 25 % : BMW E30 (« Limited-slip differential 25% locking value », documentation d'atelier) et « jusqu'à 25 % » sur la M3 de 2000 (communiqué BMW) ; de 25 à 40 % pour la plupart (Wünsche, *auto motor und sport*, 2019). Décollement : 50 à 75 Nm sur l'E34, une planétaire tenue, l'autre tournée (BMW). Mêmes rampes dans les deux sens : supposé |
+| Torsen | (τ₁/s)/(τ₂/(1 − s)) ≤ R : Δ ≤ (R − 1)·s(1 − s)·\|T\|/(1 − s + R·s) vers la première | R = 3 | type 1 : de 2,8 à 4 ; type 2 : de 2 à 2,5 (Torsen, FAQ). En central à 50:50, R = 3 envoie jusqu'à 75 % à un essieu, comme le Torsen de l'Audi 80 quattro de 1986 (audi-technology-portal). Le central à couronne d'Audi, 40:60 et « jusqu'à 70 % à l'avant, 85 % à l'arrière », se retrouve avec R = 3,5 : 70 et 84 % (test) |
+| Visqueux | Δ = c·(ω₂ − ω₁), implicite | c = 31,8 N·m·s/rad | 250 Nm à 75 tr/min d'écart, un coupleur central (brevet Ford US 7 653 471 B2) ; le même pour un essieu (supposé). L'effet « bosse » (Peschke, SAE 860386), où l'huile chaude soude le coupleur, n'est pas modélisé |
+
+Le central est à la sortie de boîte : ramenés aux roues, sa précharge se multiplie par le pont, son coefficient visqueux par le carré du pont (`drivelineSpecOf`). Sa répartition par défaut, 50:50, est supposée ; publiées : Subaru en boîte manuelle 50:50 (visqueux), son DCCD 41:59, la Lancer Evolution 50:50 (ACD), Audi 50:50 puis 40:60, la Porsche 964 Carrera 4 31:69. Une transmission à embrayage piloté (Haldex) se décrit comme un central qui donne tout à l'avant (`--center-split 1`) et un couplage. **Par défaut, tous les différentiels sont libres** : aucun préréglage n'en déclare, et le modèle interne n'en lit aucun. Un central libre limite le départ d'une intégrale puissante à ce que tient l'essieu le plus léger : la W16, 5,77 s au lieu de 4,22 avec un central Torsen (`--scenario host`).
+
+Ce que mesurent les tests, la citadine en première, pied à 60 %, la roue avant gauche sur la glace (μ ≈ 0,1 au sommet face à 0,8 à 0,9 sur l'asphalte sec : Wong, *Theory of Ground Vehicles*, tableau 1.2) :
+
+| Différentiel | Couples gauche / droite | Forces gauche / droite |
+|---|---|---|
+| Libre | 80 / 80 Nm (la gauche patine, κ = 20) | 275 / 280 N (1602 N par roue sur le sec) |
+| À disques | 74 / 257 Nm (Δ = 60 Nm, à sa borne) | 271 / 896 N |
+| Torsen | 75 / 233 Nm, rapport 3,11 | |
+| Visqueux | Δ = 285 Nm pour 8,9 rad/s d'écart | |
+| Bloqué | écart de vitesse nul | 267 / 2221 N |
+
+`hot_hatch_turbo`, l'avant sur la glace : l'arrière pousse de 923 N avec un central libre, 3229 N visqueux, 3525 N bloqué.
+
+### La validation
+
+L'hôte de test (`LineHost`) fait le travail d'un jeu : une caisse à une dimension, sa masse, la résistance à l'avancement du modèle interne (`roadLoadN`), le report de charge que le modèle interne déduit de l'accélération (`cgHeightM`, `wheelbaseM`), sur le plat et en ligne droite. Pied au plancher depuis le ralenti, mêmes roues que le modèle interne (roues libres sans inertie, central bloqué) :
+
+| Préréglage | Interne : 0 à 100, pointe | Hôte à 1/60 s | 1/120 s | 1/240 s |
+|---|---|---|---|---|
+| `city_14` (traction, synchros) | 13,637 s, 175,9 km/h | +0,02 %, −0,01 % | +0,02 %, −0,00 % | +0,02 %, −0,00 % |
+| `inline_six` (propulsion sans antipatinage, qui patine) | 8,752 s, 283,2 km/h | −0,31 %, −0,01 % | −0,34 %, −0,00 % | −0,31 %, −0,00 % |
+| `hot_hatch_turbo` (intégrale) | 6,837 s, 265,5 km/h | +0,01 %, −0,01 % | +0,00 %, −0,00 % | +0,00 %, −0,00 % |
+| `electric` | 7,746 s, 257,2 km/h | +0,01 %, −0,01 % | +0,01 %, −0,00 % | +0,01 %, −0,00 % |
+| `w12_continental` (intégrale, convertisseur) | 5,434 s, 322,8 km/h | +0,01 %, +0,00 % | +0,01 %, +0,00 % | +0,01 %, +0,00 % |
+| `flat_six` (propulsion, double embrayage) | 6,187 s, 298,9 km/h | +0,02 %, −0,01 % | +0,01 %, −0,00 % | +0,01 %, −0,00 % |
+
+Le seuil des tests est 1 % ; le plus grand écart, 0,34 %, est celui de la propulsion qui patine au-delà du sommet du pneu. Les autres tests : chaque roue sans oscillation (ci-dessus) ; les pneus de l'hôte ; les cinq différentiels et le central ; la marche arrière, l'arrêt et la marche avant de la citadine, de la W12 à convertisseur, du six cylindres à double embrayage et de l'électrique (de −4,2 à −12,8 m/s en 4 s à 30 % de pédale, arrêtées, puis de 4,1 à 12,5 m/s), et d'une manuelle ; le freinage pédale au fond depuis 100 km/h (les quatre roues bloquées, κ = −1, 8,02 m/s² pour 7,83 que donne le pneu glissant ; puis arrêtée, sans caler), le même à 0,4 sans blocage ; le frein à main, qui bloque l'arrière à 50 km/h ; l'antipatinage ; la force qui ne bat pas ; la copie de la caisse au départ arrêté et au freinage jusqu'à l'arrêt, à 1/60 s ; la côte de 20 % ; rien n'alloue pendant un pas.
+
+`--scenario host` fait rouler ce chemin : `revforge-render --preset hot_hatch_turbo --scenario host --center-diff locked` écrit « Host 0-100 km/h: 6.826 s (host step 1/60 s); internal model: 6.827 s », et rend le son, qui suit comme d'habitude (`--host-hz` change le pas de l'hôte). Face au départ du modèle interne (`--scenario launch`), le rendu de la citadine sur 12 s a le même niveau à 0,01 dB et le même spectre par octave à 0,2 dB. Deux empreintes le tiennent (`host_city`, `host_w16_torsen`), et `host_zero_to_100` le 0 à 100 : de quoi comparer le natif au WASM quand le chemin y sera exposé. Tout y passe par `revforge::portable`, hors `sqrt` : le pneu par tyre.cpp, et le reste n'est que sommes, produits et divisions.
+
+### Ce qui est supposé, et ce qui manque
+
+- Supposés : l'inertie d'une roue libre pour toutes les jantes, l'autorité des freins (1,5), le frein à main, la répartition du central à 50:50, les rampes symétriques et la précharge de l'autobloquant à disques, le visqueux d'essieu égal au central, la pente de la réaction des pneus de l'hôte selon la vitesse du contact.
+- Pas d'ABS, pas d'antipatinage par les freins, pas de blocage piloté (DCCD, ACD) : leurs réglages fixes seulement. L'effet « bosse » du visqueux, l'usure et l'échauffement des disques manquent.
+- La copie de la caisse est en long seulement : la vitesse latérale est réservée, et rien ne dérive ni ne tourne. Elle devient un solide à six degrés de liberté à l'étape 3, avec le pneu combiné et sa déformation, qui tiendront aussi la voiture arrêtée en côte.
+- Une électrique en marche avant ne recule pas : son moteur reste à l'arrêt. Le site et le WASM n'exposent pas encore ce chemin, ni les différentiels.
+- L'écoute reste à faire : le crissement suit maintenant la roue qui glisse le plus, et une roue bloquée au freinage (`--preset city_14 --scenario host --seconds 16 --host-brake 12`).
