@@ -57,6 +57,7 @@ constexpr float kSlideShare = 0.6f;
 constexpr float kSlidePrePa = 0.2f;
 constexpr float kSlideHz = 1800.0f;
 constexpr float kSlideQ = 0.5f;
+constexpr float kSlideTopHz = 4000.0f;
 
 // ── Le relief ──
 // L'aire de contact : la charge sur la pression de gonflage et la largeur de bande (2,2 bar, 0,2 m), et la ceinture qui ponte
@@ -73,12 +74,13 @@ constexpr float kTreadBlockM = 0.03f;
 constexpr float kSlapHz = 900.0f;
 constexpr float kSlapQ = 0.6f;
 constexpr float kSlapLowHz = 500.0f;
+constexpr float kSlapTopHz = 2500.0f;
 // Le choc d'une arête de rainure, par mètre par seconde de passage, pour 13 mm de profondeur (s, en part de `kSlapPaPerMs`) :
 // calé pour que, dans l'habitacle, les harmoniques des bandes fraisées tombent comme sur l'enregistrement d'une sortie
 // d'autoroute (de −20 à −25 dB pour la troisième et la quatrième).
 constexpr float kEdgeArea = 4e-5f;
 constexpr float kEdgeDepthM = 0.013f;
-constexpr float kSlapPaPerMs = 2.4f;
+constexpr float kSlapPaPerMs = 3.2f;
 constexpr float kSlapNoise = 1.0f;
 // Ce qui descend dans un creux claque moins que ce qui en remonte (supposé).
 constexpr float kSlapDrop = 0.35f;
@@ -121,6 +123,7 @@ constexpr float kHollowQ = 4.0f;
 // Ce que rend une résonance de tôle pour un choc d'une unité, face au choc direct (supposé : de quoi faire tinter, sans
 // noyer le claquement).
 constexpr float kPingGain = 2.5f;
+constexpr float kClickTopHz = 6000.0f;
 constexpr float kHollowGain = 3.0f;
 // Ce que la tôle frappée fait entendre à la tête, pour ce qu'elle rayonne à 1 m dehors : surtout sa note creuse, le tintement
 // restant dans le garnissage (Wyerman : le « ping » devient un « thud »). Calé sur Kebig dans l'habitacle à 60 km/h : 63 à
@@ -135,6 +138,7 @@ constexpr float kNoiseRms = 1.732f;
 constexpr float kGrassPa = 0.12f;
 constexpr float kGrassHz = 700.0f;
 constexpr float kGrassQ = 0.6f;
+constexpr float kGrassTopHz = 2500.0f;
 constexpr float kGrassRefMs = 20.0f;
 constexpr float kGrassRolling = 0.5f;
 
@@ -235,6 +239,12 @@ ChassisSound::ChassisSound(float sampleRate) : sr_(sampleRate), dt_(1.0f / sampl
         w.fmBand.set(kModulationHz, kModulationQ, controlRate);
         w.amBand.set(kModulationHz, kModulationQ, controlRate);
         w.slideBand.set(kSlideHz, kSlideQ, sampleRate);
+        // Un bruit large ne doit pas finir en souffle blanc (CLAUDE.md, `kNoiseTopHz`) : chacun perd ses aigus au-dessus de sa
+        // bande, comme sur les prises (8 à 16 kHz de 17 à 44 dB sous 500 à 2000 Hz).
+        w.slideTop.set(kSlideTopHz, 0.707f, sampleRate);
+        w.slapTop.set(kSlapTopHz, 0.707f, sampleRate);
+        w.clickTop.set(kClickTopHz, 0.707f, sampleRate);
+        w.grassTop.set(kGrassTopHz, 0.707f, sampleRate);
         w.slapBand.set(kSlapHz, kSlapQ, sampleRate);
         w.slapNoiseBand.set(kSlapHz, kSlapQ, sampleRate);
         w.slapHigh.set(kSlapLowHz, 0.707f, sampleRate);
@@ -404,7 +414,8 @@ float ChassisSound::squealSample(Wheel& w) {
     // Ramené à une valeur efficace de 1 : le niveau est celui de la raie et de ses harmoniques ensemble.
     wave *= km::sqrt(2.0f / km::max(power, 1e-6f));
     w.slideBand.process(w.squealNoise.next());
-    const float out = w.squeal.now * am * wave + w.slide.now * w.slideBand.bp * w.slideBand.k * slideNorm_;
+    w.slideTop.process(w.slideBand.bp * w.slideBand.k * slideNorm_);
+    const float out = w.squeal.now * am * wave + w.slide.now * w.slideTop.lp;
     w.squeal.next();
     w.slide.next();
     w.pitch.next();
@@ -421,10 +432,10 @@ float ChassisSound::reliefSample(Wheel& w, float& bodyForce) {
     const Relief& relief = reliefOf(in.ground);
     const bool shaped = relief.shape != ReliefShape::Flat && relief.pitchM > 0.0f;
     if (!shaped) {
-        const float ringing = km::abs(w.slapBand.ic1) + km::abs(w.slapBand.ic2) + km::abs(w.slapNoiseBand.ic1) + km::abs(w.slapNoiseBand.ic2) + km::abs(w.slapHigh.ic1) + km::abs(w.slapHigh.ic2);
+        const float ringing = km::abs(w.slapBand.ic1) + km::abs(w.slapBand.ic2) + km::abs(w.slapNoiseBand.ic1) + km::abs(w.slapNoiseBand.ic2) + km::abs(w.slapHigh.ic1) + km::abs(w.slapHigh.ic2) + km::abs(w.slapTop.ic1) + km::abs(w.slapTop.ic2);
         if (km::abs(w.hubX) < kQuiet && km::abs(w.hubV) < 1e-5f && ringing < kQuiet) {
             w.hubX = w.hubV = w.treadPrev = 0.0f;
-            w.slapBand.ic1 = w.slapBand.ic2 = w.slapNoiseBand.ic1 = w.slapNoiseBand.ic2 = w.slapHigh.ic1 = w.slapHigh.ic2 = 0.0f;
+            w.slapBand.ic1 = w.slapBand.ic2 = w.slapNoiseBand.ic1 = w.slapNoiseBand.ic2 = w.slapHigh.ic1 = w.slapHigh.ic2 = w.slapTop.ic1 = w.slapTop.ic2 = 0.0f;
             return 0.0f;
         }
     }
@@ -460,17 +471,18 @@ float ChassisSound::reliefSample(Wheel& w, float& bodyForce) {
     // Sous 400 Hz, le pneu ne rayonne plus (NCHRP 1107) : ce qui reste là passe par la caisse.
     const float slap = w.slapBand.bp * w.slapBand.k + kSlapNoise * w.slapNoiseBand.bp * w.slapNoiseBand.k;
     w.slapHigh.process(slap);
-    return highOf(w.slapHigh, slap) * w.slapGain;
+    w.slapTop.process(highOf(w.slapHigh, slap));
+    return w.slapTop.lp * w.slapGain;
 }
 
 float ChassisSound::gravelSample(Wheel& w, float& inside) {
     const bool feeding = w.grainChance > 0.0f || !w.crunch.idle() || w.throwChance > 0.0f;
     if (!feeding) {
         const float ringing = km::abs(w.crunchLow.ic1) + km::abs(w.crunchLow.ic2) + km::abs(w.crunchHigh.ic1) + km::abs(w.crunchHigh.ic2) +
-                              km::abs(w.pingBand.ic1) + km::abs(w.pingBand.ic2) + km::abs(w.hollowBand.ic1) + km::abs(w.hollowBand.ic2) + km::abs(w.clickPrev);
+                              km::abs(w.pingBand.ic1) + km::abs(w.pingBand.ic2) + km::abs(w.hollowBand.ic1) + km::abs(w.hollowBand.ic2) + km::abs(w.clickPrev) + km::abs(w.clickTop.ic1) + km::abs(w.clickTop.ic2);
         if (ringing < kQuiet) {
             w.crunchLow.ic1 = w.crunchLow.ic2 = w.crunchHigh.ic1 = w.crunchHigh.ic2 = 0.0f;
-            w.pingBand.ic1 = w.pingBand.ic2 = w.hollowBand.ic1 = w.hollowBand.ic2 = 0.0f;
+            w.pingBand.ic1 = w.pingBand.ic2 = w.hollowBand.ic1 = w.hollowBand.ic2 = w.clickTop.ic1 = w.clickTop.ic2 = 0.0f;
             w.clickPrev = 0.0f;
             return 0.0f;
         }
@@ -498,7 +510,8 @@ float ChassisSound::gravelSample(Wheel& w, float& inside) {
     w.pingBand.process(click);
     w.hollowBand.process(hollow);
     // Le choc lui-même, très bref : un doublet, sans continu.
-    const float direct = 0.5f * (click - w.clickPrev);
+    w.clickTop.process(0.5f * (click - w.clickPrev));
+    const float direct = w.clickTop.lp;
     w.clickPrev = click;
     w.crunch.next();
     const float ping = kPingGain * w.pingBand.bp * w.pingBand.k;
@@ -510,13 +523,14 @@ float ChassisSound::gravelSample(Wheel& w, float& inside) {
 
 float ChassisSound::grassSample(Wheel& w) {
     if (w.grass.idle()) {
-        if (km::abs(w.grassBand.ic1) + km::abs(w.grassBand.ic2) < kQuiet) {
-            w.grassBand.ic1 = w.grassBand.ic2 = 0.0f;
+        if (km::abs(w.grassBand.ic1) + km::abs(w.grassBand.ic2) + km::abs(w.grassTop.ic1) + km::abs(w.grassTop.ic2) < kQuiet) {
+            w.grassBand.ic1 = w.grassBand.ic2 = w.grassTop.ic1 = w.grassTop.ic2 = 0.0f;
             return 0.0f;
         }
     }
     w.grassBand.process(w.grassNoise.next());
-    const float out = w.grassBand.bp * w.grassBand.k * grassNorm_ * w.grass.now;
+    w.grassTop.process(w.grassBand.bp * w.grassBand.k * grassNorm_);
+    const float out = w.grassTop.lp * w.grass.now;
     w.grass.next();
     return out;
 }

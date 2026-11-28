@@ -84,7 +84,7 @@ private:
         double rotation = 0.0;       // tours de roue, pour ce qui revient à chaque tour
         float rotationRate = 0.0f;   // tours par échantillon
         std::array<float, kHarmonics> harmonicPhase{};
-        dsp::Svf fmBand, amBand, slideBand;
+        dsp::Svf fmBand, amBand, slideBand, slideTop;
         dsp::Noise squealNoise;
         // Les repères reçus : position sur le relief et débattement, et le son rendu depuis le dernier.
         bool known = false;
@@ -102,7 +102,7 @@ private:
         float envelopeM = 0.12f;
         float treadPrev = 0.0f;      // le relief vu par un pain de gomme, à l'échantillon précédent
         float slapGain = 0.0f;
-        dsp::Svf slapBand, slapNoiseBand, slapHigh;
+        dsp::Svf slapBand, slapNoiseBand, slapHigh, slapTop;
         dsp::Noise reliefNoise;
         // La caisse.
         Ramp damper, bump;           // forces (N)
@@ -112,12 +112,12 @@ private:
         float throwChance = 0.0f;    // probabilité d'une projection par échantillon
         float throwGain = 0.0f;      // amplitude médiane d'une projection (Pa)
         float hollowShare = 1.0f;
-        dsp::Svf crunchLow, crunchHigh, pingBand, hollowBand;
+        dsp::Svf crunchLow, crunchHigh, pingBand, hollowBand, clickTop;
         float clickPrev = 0.0f;
         dsp::Noise gravelNoise;
         // Herbe.
         Ramp grass;
-        dsp::Svf grassBand;
+        dsp::Svf grassBand, grassTop;
         dsp::Noise grassNoise;
     };
 
