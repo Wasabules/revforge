@@ -392,7 +392,12 @@ if (trialsPath && existsSync(trialsPath)) {
 // freinage, accélération tenue, 0 à 100…) les mêmes que celles du natif, au caractère près, hors le coût mesuré.
 const cliWasm = join(dirname(libraryPath), 'revforge-render.wasm');
 const cliNative = minimalPath ? join(dirname(minimalPath), 'revforge-render') : null;
-if (existsSync(cliWasm) && cliNative && existsSync(cliNative)) {
+// node 22 plante (SIGSEGV, dans V8) en exécutant cette ligne de commande sous WASI ; node 24, celui de la CI, la fait tourner. Emscripten
+// en fournit un : ~/emsdk/node/24.*/bin/node.
+const nodeMajor = Number(process.versions.node.split('.')[0]);
+if (existsSync(cliWasm) && cliNative && existsSync(cliNative) && nodeMajor < 24) {
+  check(`empreintes du véhicule sous WASI : node ${process.versions.node} plante, node 24 ou plus est requis (~/emsdk/node/24.*/bin/node)`, 'node < 24', 'node >= 24');
+} else if (existsSync(cliWasm) && cliNative && existsSync(cliNative)) {
   const cmake = readFileSync(new URL('../CMakeLists.txt', import.meta.url), 'utf8');
   const goldens = [...cmake.matchAll(/^\s*golden\(((?:vehicle|host)_\w+) ([0-9a-f]{8}) (.+)\)\s*$/gm)];
   const measured = (text) => text.split('\n').filter((line) => line && !line.startsWith('Cost:')).join('\n');

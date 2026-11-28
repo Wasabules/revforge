@@ -22,7 +22,7 @@ node tools/check_wasm.mjs build-wasm/revforge.wasm build/revforge-render
 # La bibliothèque : le même son que le natif et que le site, puis le paquet npm sous node, puis ce qu'elle coûte. check_library rejoue
 # aussi les essais du véhicule et des roues d'un hôte (build/revforge-trials) et les golden_vehicle_*/golden_host_* par la ligne de
 # commande compilée en WebAssembly (build-wasm/revforge-render.wasm, sous le WASI de node)
-node tools/check_library.mjs build-wasm/revforge-lib.wasm build/revforge-minimal build-wasm/revforge.wasm
+node tools/check_library.mjs build-wasm/revforge-lib.wasm build/revforge-minimal build-wasm/revforge.wasm   # node 24 ou plus (celui d'Emscripten : ~/emsdk/node/24.*/bin/node) ; node 22 plante sous WASI
 packages/revforge/build.sh && (cd packages/revforge && npm test)
 node tools/bench_library.mjs build-wasm/revforge-lib.wasm
 
