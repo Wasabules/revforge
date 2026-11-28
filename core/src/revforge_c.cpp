@@ -104,6 +104,26 @@ int32_t fail(revforge_error* error, int32_t code, const char* message, int line 
     return code;
 }
 
+/**
+ * Ce qui alloue (créer, configurer) : avec les exceptions (en natif), un manque de mémoire devient une erreur rendue ; sans
+ * elles (WebAssembly), il arrête tout. Rien ne sort jamais de l'interface C par une exception.
+ */
+template <typename R, typename F>
+R guarded(revforge_error* error, R onFailure, F&& body) {
+#if defined(__cpp_exceptions)
+    try {
+        return body();
+    } catch (...) {
+        fail(error, REVFORGE_ERROR_MEMORY, "out of memory");
+        return onFailure;
+    }
+#else
+    (void)error;
+    (void)onFailure;
+    return body();
+#endif
+}
+
 int32_t statusOf(ReadError error) { return error == ReadError::None ? REVFORGE_OK : 10 + static_cast<int32_t>(error); }
 
 const Preset* presetAt(int32_t index) {
@@ -315,17 +335,21 @@ static revforge_car* createCar(const Powertrain* powertrain, int32_t rate, revfo
 
 revforge_car* revforge_car_create(const char* preset_id, int32_t sample_rate, revforge_error* error) {
     clearError(error);
-    if (preset_id == nullptr) return createCar(nullptr, sample_rate, error);
-    Powertrain powertrain;
-    if (powertrainOfPreset(preset_id, powertrain, error) != REVFORGE_OK) return nullptr;
-    return createCar(&powertrain, sample_rate, error);
+    return guarded(error, static_cast<revforge_car*>(nullptr), [&]() -> revforge_car* {
+        if (preset_id == nullptr) return createCar(nullptr, sample_rate, error);
+        Powertrain powertrain;
+        if (powertrainOfPreset(preset_id, powertrain, error) != REVFORGE_OK) return nullptr;
+        return createCar(&powertrain, sample_rate, error);
+    });
 }
 
 revforge_car* revforge_car_create_json(const char* json, size_t length, int32_t sample_rate, revforge_error* error) {
     clearError(error);
-    Powertrain powertrain;
-    if (powertrainOfJson(json, length, powertrain, error) != REVFORGE_OK) return nullptr;
-    return createCar(&powertrain, sample_rate, error);
+    return guarded(error, static_cast<revforge_car*>(nullptr), [&]() -> revforge_car* {
+        Powertrain powertrain;
+        if (powertrainOfJson(json, length, powertrain, error) != REVFORGE_OK) return nullptr;
+        return createCar(&powertrain, sample_rate, error);
+    });
 }
 
 void revforge_car_destroy(revforge_car* car) { delete car; }
@@ -333,22 +357,26 @@ void revforge_car_destroy(revforge_car* car) { delete car; }
 int32_t revforge_car_configure(revforge_car* car, const char* preset_id, revforge_error* error) {
     clearError(error);
     if (car == nullptr) return fail(error, REVFORGE_ERROR_ARGUMENT, "no car");
-    Powertrain powertrain;
-    const int32_t status = powertrainOfPreset(preset_id, powertrain, error);
-    if (status != REVFORGE_OK) return status;
-    powertrain.car.windowsOpen = car->car.powertrain().car.windowsOpen;
-    car->car.setPowertrain(powertrain);
-    return REVFORGE_OK;
+    return guarded(error, static_cast<int32_t>(REVFORGE_ERROR_MEMORY), [&]() -> int32_t {
+        Powertrain powertrain;
+        const int32_t status = powertrainOfPreset(preset_id, powertrain, error);
+        if (status != REVFORGE_OK) return status;
+        powertrain.car.windowsOpen = car->car.powertrain().car.windowsOpen;
+        car->car.setPowertrain(powertrain);
+        return REVFORGE_OK;
+    });
 }
 
 int32_t revforge_car_configure_json(revforge_car* car, const char* json, size_t length, revforge_error* error) {
     clearError(error);
     if (car == nullptr) return fail(error, REVFORGE_ERROR_ARGUMENT, "no car");
-    Powertrain powertrain;
-    const int32_t status = powertrainOfJson(json, length, powertrain, error);
-    if (status != REVFORGE_OK) return status;
-    car->car.setPowertrain(powertrain);
-    return REVFORGE_OK;
+    return guarded(error, static_cast<int32_t>(REVFORGE_ERROR_MEMORY), [&]() -> int32_t {
+        Powertrain powertrain;
+        const int32_t status = powertrainOfJson(json, length, powertrain, error);
+        if (status != REVFORGE_OK) return status;
+        car->car.setPowertrain(powertrain);
+        return REVFORGE_OK;
+    });
 }
 
 int32_t revforge_car_set_conditions(revforge_car* car, float ambient_c, int32_t altitude_m, int32_t start) {
@@ -532,17 +560,21 @@ static revforge_sound* createSound(const Powertrain* powertrain, int32_t rate, r
 
 revforge_sound* revforge_sound_create(const char* preset_id, int32_t sample_rate, revforge_error* error) {
     clearError(error);
-    if (preset_id == nullptr) return createSound(nullptr, sample_rate, error);
-    Powertrain powertrain;
-    if (powertrainOfPreset(preset_id, powertrain, error) != REVFORGE_OK) return nullptr;
-    return createSound(&powertrain, sample_rate, error);
+    return guarded(error, static_cast<revforge_sound*>(nullptr), [&]() -> revforge_sound* {
+        if (preset_id == nullptr) return createSound(nullptr, sample_rate, error);
+        Powertrain powertrain;
+        if (powertrainOfPreset(preset_id, powertrain, error) != REVFORGE_OK) return nullptr;
+        return createSound(&powertrain, sample_rate, error);
+    });
 }
 
 revforge_sound* revforge_sound_create_json(const char* json, size_t length, int32_t sample_rate, revforge_error* error) {
     clearError(error);
-    Powertrain powertrain;
-    if (powertrainOfJson(json, length, powertrain, error) != REVFORGE_OK) return nullptr;
-    return createSound(&powertrain, sample_rate, error);
+    return guarded(error, static_cast<revforge_sound*>(nullptr), [&]() -> revforge_sound* {
+        Powertrain powertrain;
+        if (powertrainOfJson(json, length, powertrain, error) != REVFORGE_OK) return nullptr;
+        return createSound(&powertrain, sample_rate, error);
+    });
 }
 
 void revforge_sound_destroy(revforge_sound* sound) {
