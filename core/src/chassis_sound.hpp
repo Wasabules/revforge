@@ -93,7 +93,10 @@ private:
         int since = 0;               // échantillons rendus depuis le dernier repère
         int window = 0;              // échantillons entre les deux derniers repères séparés par du son
         bool fresh = false;
-        // Le relief, suivi à la fréquence audio, et la roue qui le suit.
+        // Le relief, suivi à la fréquence audio, et la roue qui le suit. `relief` : le dernier sol à relief (`Ground`), qu'on
+        // entend encore s'effacer ; `reliefShare` : sa part, qui monte et descend sur un pas du motif.
+        int relief = 0;
+        Ramp reliefShare;
         double reliefAt = 0.0;
         float reliefSpeed = 0.0f;    // vitesse le long du relief (m/s), mesurée entre deux repères
         float reliefVel = 0.0f;      // m par échantillon

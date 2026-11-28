@@ -65,6 +65,8 @@ constexpr float kSlideTopHz = 4000.0f;
 constexpr float kInflationPa = 2.2e5f;
 constexpr float kTreadWidthM = 0.2f;
 constexpr float kBeltBridging = 1.5f;
+// Un relief commence et finit sur trois pas (un vibreur a ses extrémités en pente ; supposé).
+constexpr float kReliefFadePitches = 3.0f;
 // Un pain de gomme, lui, voit les arêtes de près : 30 mm (supposé).
 constexpr float kTreadBlockM = 0.03f;
 // Les pains qui frappent une arête rayonnent dans la bande du pneu, 630 à 1600 Hz dehors (NCHRP 1107) ; un choc direct et un
@@ -182,6 +184,13 @@ float reliefSeen(const Relief& r, double x, float width) {
     }
     const double half = 0.5 * static_cast<double>(width);
     return static_cast<float>((reliefIntegral(r, x + half) - reliefIntegral(r, x - half)) / static_cast<double>(width));
+}
+
+/** La hauteur moyenne d'un relief (m) : une roue qui y entre ne doit pas descendre d'autant d'un coup. */
+float reliefMean(const Relief& r) {
+    if (r.shape == ReliefShape::Waves) return -0.5f * r.depthM;
+    if (r.shape == ReliefShape::Grooves && r.pitchM > 0.0f) return -r.depthM * r.grooveM / r.pitchM;
+    return 0.0f;
 }
 
 bool hardGround(Ground g) { return g == Ground::Asphalt || g == Ground::RumbleStrip || g == Ground::Kerb; }
@@ -340,7 +349,19 @@ void ChassisSound::controlWheel(Wheel& w) {
     w.rotationRate = in.rollMs / (kTwoPi * km::max(in.radiusM, 0.1f)) * dt_;
 
     // ── Le relief et le débattement ──
-    const Relief& relief = reliefOf(in.ground);
+    // Un relief commence et finit sur un pas : on n'y entre pas d'une marche, quelle que soit la phase où l'on arrive. Le relief
+    // quitté reste celui qu'on entend s'effacer.
+    const Relief& underfoot = reliefOf(in.ground);
+    if (underfoot.shape != ReliefShape::Flat) w.relief = static_cast<int>(in.ground);
+    const Relief& relief = reliefOf(static_cast<Ground>(w.relief));
+    if (relief.pitchM > 0.0f) {
+        const float travelled = km::abs(w.reliefSpeed) * dt / (kReliefFadePitches * relief.pitchM);
+        const float was = w.reliefShare.goal;
+        const float share = underfoot.shape != ReliefShape::Flat ? km::min(was + travelled, 1.0f) : km::max(was - travelled, 0.0f);
+        w.reliefShare.aim(share, n);
+        // Effacé : on n'entend plus rien de ce relief.
+        if (share == 0.0f && was == 0.0f && underfoot.shape == ReliefShape::Flat) w.relief = static_cast<int>(Ground::Asphalt);
+    }
     if (w.fresh) {
         const float window = static_cast<float>(w.window) * dt_;
         w.reliefSpeed = static_cast<float>(w.reliefDatum - w.reliefPrev) / window;
@@ -429,8 +450,10 @@ float ChassisSound::reliefSample(Wheel& w, float& bodyForce) {
     const double before = w.reliefAt;
     w.reliefAt += static_cast<double>(w.reliefVel);
     ++w.since;
-    const Relief& relief = reliefOf(in.ground);
-    const bool shaped = relief.shape != ReliefShape::Flat && relief.pitchM > 0.0f;
+    const Relief& relief = reliefOf(static_cast<Ground>(w.relief));
+    const float share = w.reliefShare.now;
+    w.reliefShare.next();
+    const bool shaped = relief.shape != ReliefShape::Flat && relief.pitchM > 0.0f && (share > 0.0f || w.reliefShare.goal > 0.0f);
     if (!shaped) {
         const float ringing = km::abs(w.slapBand.ic1) + km::abs(w.slapBand.ic2) + km::abs(w.slapNoiseBand.ic1) + km::abs(w.slapNoiseBand.ic2) + km::abs(w.slapHigh.ic1) + km::abs(w.slapHigh.ic2) + km::abs(w.slapTop.ic1) + km::abs(w.slapTop.ic2);
         if (km::abs(w.hubX) < kQuiet && km::abs(w.hubV) < 1e-5f && ringing < kQuiet) {
@@ -441,21 +464,23 @@ float ChassisSound::reliefSample(Wheel& w, float& bodyForce) {
     }
     // La roue suit le relief que voit l'aire de contact : pneu, ressort et amortisseur, intégrés à chaque échantillon.
     const bool touching = in.loadN > 50.0f;
-    const float road = shaped ? reliefSeen(relief, w.reliefAt, w.envelopeM) : 0.0f;
+    // Autour de sa moyenne : ce qui s'entend, ce sont les bosses, pas la hauteur du sol.
+    const float mean = reliefMean(relief);
+    const float road = shaped ? share * (reliefSeen(relief, w.reliefAt, w.envelopeM) - mean) : 0.0f;
     const float tyre = touching ? in.tyreNPerM * (road - w.hubX) : 0.0f;
     const float suspension = in.damperNsPerM * w.hubV + in.springNPerM * w.hubX;
     w.hubV += (tyre - suspension) / km::max(in.unsprungKg, 5.0f) * dt_;
     w.hubX += w.hubV * dt_;
     bodyForce += in.damperNsPerM * w.hubV + in.springNPerM * w.hubX;
     // Les pains de gomme : la vitesse verticale qu'une arête leur impose. Celle qui remonte frappe ; celle qui descend, moins.
-    const float tread = shaped && touching ? reliefSeen(relief, w.reliefAt, kTreadBlockM) : 0.0f;
+    const float tread = shaped && touching ? share * (reliefSeen(relief, w.reliefAt, kTreadBlockM) - mean) : 0.0f;
     const float lift = (tread - w.treadPrev) * sr_;
     w.treadPrev = tread;
     const float strike = lift > 0.0f ? lift : -kSlapDrop * lift;
     // Une arête franche (une rainure fraisée) : les pains la heurtent d'un coup, un choc par arête franchie. L'impulsion a
     // une aire, pas une hauteur : le même choc à toute fréquence d'échantillonnage.
     float edge = 0.0f;
-    if (relief.shape == ReliefShape::Grooves && touching) {
+    if (shaped && relief.shape == ReliefShape::Grooves && touching) {
         const double p = static_cast<double>(relief.pitchM);
         const double g = static_cast<double>(relief.grooveM);
         const double climbs = std::floor((w.reliefAt - g) / p) - std::floor((before - g) / p);
@@ -464,7 +489,7 @@ float ChassisSound::reliefSample(Wheel& w, float& bodyForce) {
         const float up = static_cast<float>(climbs > 0.0 ? climbs : -drops);
         const float down = static_cast<float>(drops > 0.0 ? drops : -climbs);
         const float speed = km::abs(w.reliefVel) * sr_;
-        edge = (km::max(up, 0.0f) + kSlapDrop * km::max(down, 0.0f)) * kEdgeArea * speed * relief.depthM / kEdgeDepthM * sr_;
+        edge = (km::max(up, 0.0f) + kSlapDrop * km::max(down, 0.0f)) * kEdgeArea * speed * share * relief.depthM / kEdgeDepthM * sr_;
     }
     w.slapBand.process(edge);
     w.slapNoiseBand.process(strike * w.reliefNoise.next() * kNoiseRms);

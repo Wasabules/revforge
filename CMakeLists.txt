@@ -361,6 +361,18 @@ else()
   # La traction et son différentiel libre ; l'intégrale de 16 cylindres, son central Torsen. Nouvelles, sans rien changer aux autres.
   golden(host_city 4d029895 --preset city_14 --scenario host --seconds 8)
   golden(host_w16_torsen 773e8cb6 --preset w16_hypercar --scenario host --center-diff torsen --seconds 6)
+  # Les sons du châssis (chassis_sound.cpp), sur leur banc (chassis_bench.cpp) : nouvelles, sans rien changer aux autres.
+  # Crissement en virage et roues bloquées, vibreur à 60 et 120 km/h, bandes rugueuses, gravier et bac, herbe, talonnement ;
+  # trois d'entre elles dans l'habitacle, où passe la caisse.
+  golden(chassis_turn 2004bcf4 --preset city_14 --scenario chassis --bench turn)
+  golden(chassis_lockup 0be15b61 --preset city_14 --scenario chassis --bench lockup)
+  golden(chassis_kerb_60 83c41c3f --preset city_14 --scenario chassis --bench kerb)
+  golden(chassis_kerb_120 562b767b --preset city_14 --scenario chassis --bench kerb --kmh 120)
+  golden(chassis_rumble_cabin 90b2e8c1 --preset city_14 --scenario chassis --bench rumble --listener cabin)
+  golden(chassis_gravel_trap 2b17e6a0 --preset city_14 --scenario chassis --bench gravel_trap)
+  golden(chassis_gravel_road_cabin b9fee5c2 --preset city_14 --scenario chassis --bench gravel_road --listener cabin)
+  golden(chassis_grass 234c97f6 --preset city_14 --scenario chassis --bench grass)
+  golden(chassis_bottoming_cabin c6e5f81e --preset city_14 --scenario chassis --bench bottoming --listener cabin)
   # Le 0 à 100 de l'hôte, face au modèle interne au même départ : à comparer plus tard avec le WASM.
   add_test(NAME host_zero_to_100 COMMAND revforge-render --out none --preset hot_hatch_turbo --scenario host --center-diff locked --seconds 9)
   set_tests_properties(host_zero_to_100 PROPERTIES PASS_REGULAR_EXPRESSION "Host 0-100 km/h: 6\\.8[0-9][0-9] s \\(host step 1/60 s\\); internal model: 6\\.8[0-9][0-9] s")

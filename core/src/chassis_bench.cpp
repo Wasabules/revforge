@@ -111,7 +111,13 @@ double ChassisBench::groundUnder(int k, double distanceM) const {
         return 0.0;
     }
     const Ground g = drive_.wheels[static_cast<std::size_t>(k)].ground;
-    return static_cast<double>(reliefHeightM(reliefOf(g), distanceM));
+    const Relief& relief = reliefOf(g);
+    if (relief.shape == ReliefShape::Flat) return 0.0;
+    // Le relief commence et finit sur trois pas, comme le son l'entend : pas de marche à l'entrée ni à la sortie.
+    const double from = 2.0 * startMs_;
+    const double pitch = 3.0 * static_cast<double>(relief.pitchM);
+    const double fade = std::min(std::clamp((distanceM - from) / pitch, 0.0, 1.0), std::clamp((from + 2.0 * startMs_ - distanceM) / pitch, 0.0, 1.0));
+    return fade * static_cast<double>(reliefHeightM(relief, distanceM));
 }
 
 void ChassisBench::corner(int k, double groundM, double extraLoadN) {
