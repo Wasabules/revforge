@@ -267,21 +267,29 @@ void Vehicle::updateBrakes(const VehicleControls& controls, const std::array<dou
         if (!abs || std::fabs(vx[static_cast<std::size_t>(i)]) < kAbsMinSpeedMs || !contact || pedalPressure_ <= 0.0) {
             c.pressure = pedalPressure_;
             c.absPhase = 0;
+            c.lastOmega = model_.drivelineState().omega(i);
             c.state.absActive = false;
         } else {
-            // Trois phases sur le glissement (BMW, Fundamentals of ABS : maintien, baisse, montée), à vitesse de pression finie.
+            // Trois phases sur le glissement (BMW, Fundamentals of ABS : maintien, baisse, montée), à vitesse de pression finie : la
+            // pression baisse quand la roue glisse au-delà du sommet, est maintenue dès que la roue se remet à accélérer, puis remonte
+            // en escalier quand elle est revenue sous le second seuil.
             const double s = sx[static_cast<std::size_t>(i)];
-            if (s < -kAbsRelease) c.absPhase = -1;
-            else if (c.absPhase == -1 && s > -kAbsReapply) c.absPhase = 1;
+            const double omega = model_.drivelineState().omega(i);
+            const bool recovering = std::fabs(omega) > std::fabs(c.lastOmega) + 1e-6;
+            if (s < -kAbsRelease && c.absPhase != -1 && !recovering) c.absPhase = -1;
+            else if (c.absPhase == -1 && recovering) c.absPhase = 1;
+            else if (c.absPhase == 1 && s > -kAbsReapply) c.absPhase = 2;
             if (c.absPhase == -1) c.pressure = approach(c.pressure, 0.0, kAbsDumpPerS * kStep);
-            else if (c.absPhase >= 1) {
+            else if (c.absPhase >= 2) {
                 // Le maintien, compté en millisecondes dans la phase : puis la montée, vers la pédale.
                 ++c.absPhase;
-                if (static_cast<double>(c.absPhase - 1) * kStep >= kAbsHoldS) c.pressure = approach(c.pressure, pedalPressure_, kAbsRisePerS * kStep);
-            } else {
+                if (static_cast<double>(c.absPhase - 2) * kStep >= kAbsHoldS) c.pressure = approach(c.pressure, pedalPressure_, kAbsRisePerS * kStep);
+            } else if (c.absPhase == 0) {
                 c.pressure = approach(c.pressure, pedalPressure_, rise);
             }
+
             if (c.pressure > pedalPressure_) c.pressure = pedalPressure_;
+            c.lastOmega = omega;
             c.state.absActive = c.absPhase != 0;
             out_.absActive = out_.absActive || c.state.absActive;
         }

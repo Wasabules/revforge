@@ -186,7 +186,10 @@ ChassisSpec chassisSpecOf(const Powertrain& p, TyreGrade grade);
 /** Le même, depuis des choix retouchés. */
 ChassisSpec chassisSpecOf(const Powertrain& p, const ChassisChoice& choice);
 
-/** Le gradient de roulis que donnent les ressorts et les barres, caisse sur pneus infiniment raides (°/g). */
+/**
+ * Le gradient de roulis de la caisse par rapport au sol (°/g) : ressorts et barres en série avec les pneus, et le moment de la
+ * pesanteur sur le centre de gravité que le roulis déplace. C'est ce que mesure un essai, et ce que vise `chassisSpecOf`.
+ */
 double rollGradientDegPerG(const ChassisSpec& spec);
 /** Le diamètre de braquage entre trottoirs que donnent la démultiplication, le braquage maximal et l'Ackermann (m). */
 double turningCircleM(const ChassisSpec& spec);

@@ -110,6 +110,15 @@ public:
     void setIntegral(double gain) { integralGain_ = gain; }
     /** Pied levé : la vitesse n'est plus régulée. */
     void setCoast(bool coast) { coast_ = coast; }
+    /**
+     * Le suiveur de l'essieu avant (Hoffmann, Tomlin, Montemerlo et Thrun, « Autonomous Automobile Trajectory Tracking for Off-Road
+     * Driving », 2007, de mémoire) : δ = écart de cap + atan(k·e/v), plus la courbure du chemin, au lieu du point visé, qui coupe les
+     * virages serrés. Pour les essais où le chemin passe au ras des plots (slalom, évitement).
+     */
+    void setFrontTracking(bool front, double gain = 2.5) {
+        front_ = front;
+        frontGain_ = gain;
+    }
     /** Les commandes de ce pas. */
     VehicleControls drive(const Vehicle& vehicle, const RigidState& state, double dt);
     /** L'écart latéral au chemin (m, positif à gauche du chemin), et la distance parcourue le long de lui (m). */
@@ -122,6 +131,8 @@ private:
     double lookahead_ = 0.9;
     double integralGain_ = 0.0;
     bool coast_ = false;
+    bool front_ = false;
+    double frontGain_ = 2.5;
     std::size_t index_ = 0;
     double error_ = 0.0;
     double integral_ = 0.0;

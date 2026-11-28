@@ -250,7 +250,8 @@ private:
         double relief = 0.0;  // position sur le relief (m)
         double spin = 0.0;    // angle de rotation (rad)
         double pressure = 0.0;
-        int absPhase = 0;     // 0 libre, 1 maintien, −1 baisse
+        int absPhase = 0;     // 0 libre, −1 baisse, 1 maintien, 2 et plus remontée (compte des millisecondes)
+        double lastOmega = 0.0;
         double tcs = 0.0;     // pression de l'antipatinage par les freins
         double compliance = 0.0;  // braquage dû aux élasticités (rad)
         // Le dernier sous-pas, pour le suivant et pour l'état rendu.

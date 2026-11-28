@@ -310,14 +310,24 @@ ChassisSpec chassisSpecOf(const Powertrain& p, const ChassisChoice& c) {
         axle.liftArea = front ? c.liftFront : c.liftRear;
         axleKinematics(axle, front ? c.frontSuspension : c.rearSuspension, front);
     }
-    // Les barres : ce qui manque aux ressorts pour le gradient de roulis et la part avant visés (OptimumG, partie 2).
+    // Les barres : ce qui manque aux ressorts pour le gradient de roulis et la part avant visés (OptimumG, partie 2). Le gradient visé
+    // est celui d'une voiture mesurée, caisse par rapport au sol : il compte aussi les pneus, en série avec la suspension, et le
+    // moment de la pesanteur sur le centre de gravité déplacé par le roulis, m_s·g·h'·φ. L'étude les néglige (ses barres de 13,3 et
+    // 1,6 kN·m/rad sur la citadine donnent 7,5 °/g au lieu de 6) ; ici, la raideur totale K vérifie m_s·g·h'/(K − m_s·g·h') = gradient.
     const double frontFromCg = s.front.xM;
     const double axisHeight = s.front.rollCenterM + (s.rear.rollCenterM - s.front.rollCenterM) * frontFromCg / L;
-    const double total = ms * kGravity * (s.sprungCgHeightM - axisHeight) / (c.rollGradientDegPerG * kDeg);
-    const double springsFront = s.front.springNPerM * c.trackM * c.trackM / 2.0;
-    const double springsRear = s.rear.springNPerM * c.trackM * c.trackM / 2.0;
-    s.front.antiRollNmPerRad = std::fmax(c.rollShareFront * total - springsFront, 0.0);
-    s.rear.antiRollNmPerRad = std::fmax((1.0 - c.rollShareFront) * total - springsRear, 0.0);
+    const double overturn = ms * kGravity * (s.sprungCgHeightM - axisHeight);
+    const double total = overturn * (1.0 / (c.rollGradientDegPerG * kDeg) + 1.0);
+    for (int a = 0; a < 2; ++a) {
+        AxleSpec& axle = a == 0 ? s.front : s.rear;
+        const double share = a == 0 ? c.rollShareFront : 1.0 - c.rollShareFront;
+        const double springs = axle.springNPerM * c.trackM * c.trackM / 2.0;
+        const double tyres = axle.tyre.verticalNPerM * c.trackM * c.trackM / 2.0;
+        const double wanted = share * total;
+        // La suspension en série avec les pneus : 1/K_essieu = 1/K_suspension + 1/K_pneus.
+        const double suspension = wanted < 0.95 * tyres ? 1.0 / (1.0 / wanted - 1.0 / tyres) : 20.0 * tyres;
+        axle.antiRollNmPerRad = std::fmax(suspension - springs, 0.0);
+    }
 
     s.steering.ratio = c.steeringRatio;
     s.steering.maxRoadAngle = c.maxRoadAngleDeg * kDeg;
@@ -335,11 +345,17 @@ ChassisSpec chassisSpecOf(const Powertrain& p, const ChassisChoice& c) {
 }
 
 double rollGradientDegPerG(const ChassisSpec& s) {
-    const double track = 2.0 * s.front.halfTrackM;
-    const double trackRear = 2.0 * s.rear.halfTrackM;
-    const double stiffness = s.front.springNPerM * track * track / 2.0 + s.front.antiRollNmPerRad + s.rear.springNPerM * trackRear * trackRear / 2.0 + s.rear.antiRollNmPerRad;
+    double stiffness = 0.0;
+    for (int a = 0; a < 2; ++a) {
+        const AxleSpec& axle = a == 0 ? s.front : s.rear;
+        const double track = 2.0 * axle.halfTrackM;
+        const double suspension = axle.springNPerM * track * track / 2.0 + axle.antiRollNmPerRad;
+        const double tyres = axle.tyre.verticalNPerM * track * track / 2.0;
+        stiffness += 1.0 / (1.0 / suspension + 1.0 / tyres);
+    }
     const double axisHeight = s.front.rollCenterM + (s.rear.rollCenterM - s.front.rollCenterM) * s.front.xM / s.wheelbaseM;
-    return s.sprungKg * kGravity * (s.sprungCgHeightM - axisHeight) / stiffness / kDeg;
+    const double overturn = s.sprungKg * kGravity * (s.sprungCgHeightM - axisHeight);
+    return overturn / (stiffness - overturn) / kDeg;
 }
 
 double turningCircleM(const ChassisSpec& s) {

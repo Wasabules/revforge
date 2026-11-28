@@ -268,7 +268,45 @@ VehicleControls PathDriver::drive(const Vehicle& vehicle, const RigidState& stat
     const double alpha = portable::atan2(ty, tx) - heading;
     const double curvature = distance > 0.1 ? 2.0 * portable::sin(alpha) / distance : 0.0;
     integral_ = clamp(integral_ + error_ * dt, -20.0, 20.0);
-    const double road = portable::atan(spec.wheelbaseM * curvature) - integralGain_ * integral_;
+    double road = portable::atan(spec.wheelbaseM * curvature) - integralGain_ * integral_;
+    if (front_) {
+        // L'essieu avant : le segment le plus proche, cherché devant celui de l'essieu arrière.
+        const Vec3 axle = state.position + rotate(q, {spec.front.xM, 0.0, 0.0});
+        double bestFront = 1e300;
+        std::size_t k0 = index_;
+        double t0 = 0.0;
+        for (std::size_t k = 0; k < 200; ++k) {
+            const std::size_t i = index_ + k;
+            if (!path_->closed && i + 1 >= n) break;
+            const Vec3& a = at(i);
+            const Vec3& b = at(i + 1);
+            const double dx = b.x - a.x, dy = b.y - a.y;
+            const double len2 = dx * dx + dy * dy;
+            const double t = len2 > 0.0 ? clamp(((axle.x - a.x) * dx + (axle.y - a.y) * dy) / len2, 0.0, 1.0) : 0.0;
+            const double px = a.x + t * dx - axle.x, py = a.y + t * dy - axle.y;
+            if (px * px + py * py < bestFront) {
+                bestFront = px * px + py * py;
+                k0 = i;
+                t0 = t;
+            }
+        }
+        const Vec3& a = at(k0);
+        const Vec3& b = at(k0 + 1);
+        const double dx = b.x - a.x, dy = b.y - a.y;
+        const double len = std::sqrt(dx * dx + dy * dy);
+        const double e = len > 0.0 ? (dx * (axle.y - (a.y + t0 * dy)) - dy * (axle.x - (a.x + t0 * dx))) / len : 0.0;
+        double headingError = portable::atan2(dy, dx) - heading;
+        while (headingError > portable::kPi) headingError -= 2.0 * portable::kPi;
+        while (headingError < -portable::kPi) headingError += 2.0 * portable::kPi;
+        // La courbure du chemin sous l'essieu avant (le cercle par trois points, à ±2 points), en anticipation.
+        const Vec3& p0 = at(k0 >= 2 ? k0 - 2 : k0);
+        const Vec3& p2 = at(k0 + 2);
+        const double ax = b.x - p0.x, ay = b.y - p0.y, bx = p2.x - b.x, by = p2.y - b.y;
+        const double cross2 = ax * by - ay * bx;
+        const double la = std::sqrt(ax * ax + ay * ay), lb = std::sqrt(bx * bx + by * by), lc = std::sqrt((p2.x - p0.x) * (p2.x - p0.x) + (p2.y - p0.y) * (p2.y - p0.y));
+        const double pathCurvature = la * lb * lc > 0.0 ? 2.0 * cross2 / (la * lb * lc) : 0.0;
+        road = portable::atan(spec.wheelbaseM * pathCurvature) + headingError - portable::atan(frontGain_ * e / (std::fabs(v) + 1.0)) - integralGain_ * integral_;
+    }
     c.steeringWheelRad = road * spec.steering.ratio;
 
     // La vitesse : un correcteur proportionnel et intégral, l'accélérateur au-dessus, le frein en dessous.
