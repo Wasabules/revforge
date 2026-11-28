@@ -1,8 +1,9 @@
 // Le processeur d'AudioWorklet de Revforge : JavaScript pur, sans import, comme celui du site (web/public/worklet.js).
 // Mode 'car' : toute la voiture ici, physique comprise, avancée du temps de chaque bloc (le site, au bit près).
-// Mode 'sound' : le son seul, nourri par la physique de la page (`RevforgeNode.follow`), en octets, à la cadence de la
-// physique ; il rejoint chaque état en ligne droite. Sans SharedArrayBuffer : de simples messages.
-const STATE_BYTES = 112;
+// Mode 'sound' : le son seul, nourri par la physique de la page (`RevforgeNode.follow`, une voiture ou un véhicule, châssis
+// compris), en octets, à la cadence de la physique ; il rejoint chaque état en ligne droite. Sans SharedArrayBuffer : de simples
+// messages. `measure` : une fois par seconde, ce que coûte le rendu (message 'stats').
+const STATE_BYTES = 120;
 const POSE_BYTES = 44;
 const INPUT_BYTES = 48;
 
@@ -44,6 +45,12 @@ class RevforgeProcessor extends AudioWorkletProcessor {
     this.left = this.rf.revforge_wasm_alloc(128 * 4);
     this.right = this.rf.revforge_wasm_alloc(128 * 4);
     this.every = Math.round(sampleRate / (o.telemetryHz || 30));
+    // Le coût du rendu : `performance` n'existe pas dans un AudioWorklet, et `Date.now()` compte en millisecondes ; sommé sur une
+    // seconde de blocs dont la phase ne suit pas l'horloge, il donne pourtant la bonne moyenne.
+    this.measure = o.measure === true;
+    this.spentMs = 0;
+    this.spentFrames = 0;
+    this.worstMs = 0;
     this.untilState = 0;
     this.port.onmessage = ({ data }) => this.command(data);
     this.port.postMessage({ type: 'ready' });
@@ -153,8 +160,10 @@ class RevforgeProcessor extends AudioWorkletProcessor {
     if (!rf) return false;
     const output = outputs[0];
     const frames = output[0].length;
+    const started = this.measure ? Date.now() : 0;
     if (this.mode === 'car') rf.revforge_car_process(this.handle, this.left, this.right, frames);
     else rf.revforge_sound_render(this.voice, this.left, this.right, frames);
+    if (this.measure) this.account(Date.now() - started, frames);
     output[0].set(new Float32Array(rf.memory.buffer, this.left, frames));
     output[1]?.set(new Float32Array(rf.memory.buffer, this.right, frames));
     if (this.mode === 'car') {
@@ -165,6 +174,19 @@ class RevforgeProcessor extends AudioWorkletProcessor {
       }
     }
     return true;
+  }
+
+  account(ms, frames) {
+    this.spentMs += ms;
+    this.spentFrames += frames;
+    if (ms > this.worstMs) this.worstMs = ms;
+    if (this.spentFrames < sampleRate) return;
+    const seconds = this.spentFrames / sampleRate;
+    // Millisecondes de calcul par seconde de son, et la part du temps réel qu'elles prennent.
+    this.port.postMessage({ type: 'stats', stats: { msPerSecond: this.spentMs / seconds, load: this.spentMs / (1000 * seconds), worstBlockMs: this.worstMs, blockFrames: frames } });
+    this.spentMs = 0;
+    this.spentFrames = 0;
+    this.worstMs = 0;
   }
 
   state() {
@@ -179,7 +201,7 @@ class RevforgeProcessor extends AudioWorkletProcessor {
       time: view.getFloat64(8, true), rpm: f(16), idleRpm: f(20), redlineRpm: f(24), speedMs: f(28),
       gear: view.getInt32(32, true), gears: view.getInt32(36, true), throttle: f(40), load: f(44), boostBar: f(48),
       torqueNm: f(52), powerKw: f(56), clutch: f(60), wheelSlipMs: f(72), turboRpm: f(76), coolantC: f(80), levelDbA: f(100),
-      flags, running: (flags & 1) !== 0, cranking: (flags & 2) !== 0, stalled: (flags & 4) !== 0,
+      flags, running: (flags & 1) !== 0, cranking: (flags & 2) !== 0, stalled: (flags & 4) !== 0, carSpeedMs: f(108),
     };
   }
 }

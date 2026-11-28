@@ -129,7 +129,7 @@ test("les erreurs remontent avec leur code et leur place dans le JSON ; l'état 
   car.releaseKey();
   for (let i = 0; i < 1000; i++) car.process(BLOCK);
   const state = car.state();
-  assert.equal(state.version, 1);
+  assert.equal(state.version, 2);
   assert.ok(state.rpm > 500, `régime ${state.rpm}`);
   assert.ok(state.running);
   assert.ok(state.coolantC < 30, `eau ${state.coolantC} °C`);
