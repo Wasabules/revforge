@@ -42,3 +42,6 @@ jobs:
         working-directory: web
       - run: npx playwright test
         working-directory: web
+      # Les exemples de la bibliothèque, dont la piste d'essai : le dépôt servi tel quel, le paquet et three.js à leur place, muets.
+      - run: npx playwright test -c ../examples/web/playwright.config.mjs
+        working-directory: web
