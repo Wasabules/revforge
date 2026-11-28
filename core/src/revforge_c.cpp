@@ -2,6 +2,7 @@
 #include "revforge.h"
 
 #include <atomic>
+#include <cstddef>
 #include <cstring>
 #include <memory>
 #include <new>
@@ -46,6 +47,14 @@ struct SoundSetup {
     std::uint32_t generation = 0;
     bool hasBox = false;
 };
+
+// Les décalages que lisent packages/revforge (index.js, worklet.js, index.d.ts) : à changer ensemble.
+static_assert(sizeof(revforge_car_state) == 112 && offsetof(revforge_car_state, time_s) == 8 && offsetof(revforge_car_state, rpm) == 16 &&
+              offsetof(revforge_car_state, gear) == 32 && offsetof(revforge_car_state, level_dba) == 100 && offsetof(revforge_car_state, flags) == 104);
+static_assert(sizeof(revforge_sound_input) == 48 && offsetof(revforge_sound_input, time_s) == 8 && offsetof(revforge_sound_input, gear) == 32 &&
+              offsetof(revforge_sound_input, wheel_slip_ms) == 44);
+static_assert(sizeof(revforge_listener_pose) == 44 && offsetof(revforge_listener_pose, forward) == 16 && offsetof(revforge_listener_pose, seconds) == 40);
+static_assert(sizeof(revforge_error) == 268 && offsetof(revforge_error, message) == 12);
 
 static_assert(std::is_trivially_copyable_v<SoundFrame>, "un état passe en octets");
 static_assert(std::is_trivially_copyable_v<SoundSetup>, "une configuration passe en octets");

@@ -1,6 +1,7 @@
 name: Site
 
-# Publie le site sur GitHub Pages. À activer une fois : Settings > Pages > Source : GitHub Actions.
+# Publie le site sur GitHub Pages, et l'exemple de la bibliothèque dans example/. À activer une fois : Settings > Pages > Source :
+# GitHub Actions.
 on:
   workflow_dispatch:
   push:
@@ -30,6 +31,14 @@ jobs:
         working-directory: web
       - run: npm run build
         working-directory: web
+      # L'exemple de la bibliothèque (examples/web), avec le paquet (packages/revforge) et son WebAssembly à côté de lui.
+      - name: Exemple de la bibliothèque
+        run: |
+          mkdir -p web/dist/example/revforge
+          cp build-wasm/revforge-lib.wasm web/dist/example/revforge/revforge.wasm
+          cp packages/revforge/index.js packages/revforge/worklet.js web/dist/example/revforge/
+          cp examples/web/*.html web/dist/example/
+          sed -i 's#\.\./\.\./packages/revforge/#./revforge/#' web/dist/example/*.html
       - uses: actions/upload-pages-artifact@v3
         with:
           path: web/dist

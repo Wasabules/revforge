@@ -1,0 +1,5 @@
+# Revforge, installé : la cible revforge::revforge (bibliothèque statique, en-têtes revforge.h et revforge/*.hpp).
+@PACKAGE_INIT@
+
+include("${CMAKE_CURRENT_LIST_DIR}/revforgeTargets.cmake")
+check_required_components(revforge)

@@ -1,5 +1,13 @@
 cmake_minimum_required(VERSION 3.20)
 project(revforge LANGUAGES CXX)
+include(GNUInstallDirs)
+# La version de la bibliothèque est celle de son en-tête public : une seule source.
+file(STRINGS ${CMAKE_CURRENT_SOURCE_DIR}/core/include/revforge.h REVFORGE_VERSION_LINES REGEX "^#define REVFORGE_VERSION_(MAJOR|MINOR|PATCH) ")
+foreach(line IN LISTS REVFORGE_VERSION_LINES)
+  string(REGEX MATCH "REVFORGE_VERSION_([A-Z]+) ([0-9]+)" _ "${line}")
+  set(REVFORGE_VERSION_${CMAKE_MATCH_1} ${CMAKE_MATCH_2})
+endforeach()
+set(REVFORGE_VERSION ${REVFORGE_VERSION_MAJOR}.${REVFORGE_VERSION_MINOR}.${REVFORGE_VERSION_PATCH})
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -68,7 +76,11 @@ add_library(revforge_core STATIC
   core/src/revforge_c.cpp
   ${GENERATED_DIR}/presets_data.inc
 )
-target_include_directories(revforge_core PUBLIC core/include PRIVATE core/src ${GENERATED_DIR})
+target_include_directories(revforge_core PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/core/include> $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
+                                         PRIVATE core/src ${GENERATED_DIR})
+# Installée, la bibliothèque s'appelle librevforge, et se trouve par find_package(revforge) : la cible revforge::revforge.
+set_target_properties(revforge_core PROPERTIES OUTPUT_NAME revforge EXPORT_NAME revforge)
+add_library(revforge::revforge ALIAS revforge_core)
 # Résultat identique d'une plateforme à l'autre : pas de contraction ni de calcul approché.
 target_compile_options(revforge_core PUBLIC -ffp-contract=off -fno-fast-math)
 if(NOT EMSCRIPTEN)
@@ -89,7 +101,7 @@ if(EMSCRIPTEN)
 
   # La bibliothèque en WebAssembly (packages/revforge) : l'interface de revforge.h, tirée de l'en-tête lui-même, plus l'allocation des
   # tampons. Mémoire fixe, sans croissance, sans import, sans exceptions : de quoi faire tourner plusieurs voitures (docs/integration.md).
-  set(REVFORGE_LIBRARY_MEMORY_MB 64 CACHE STRING "Mémoire fixe du module de la bibliothèque (Mo)")
+  set(REVFORGE_LIBRARY_MEMORY_MB 16 CACHE STRING "Mémoire fixe du module de la bibliothèque (Mo)")
   file(STRINGS ${CMAKE_CURRENT_SOURCE_DIR}/core/include/revforge.h REVFORGE_API_LINES REGEX "^REVFORGE_API .*revforge_[a-z0-9_]+\\(")
   set(REVFORGE_LIBRARY_EXPORTS _revforge_wasm_alloc,_revforge_wasm_free,_revforge_wasm_heap_used)
   foreach(line IN LISTS REVFORGE_API_LINES)
@@ -118,6 +130,11 @@ else()
   # Avertissement d'un en-tête de la bibliothèque standard inclus par doctest.
   target_compile_options(revforge_tests PRIVATE $<$<CXX_COMPILER_ID:Clang>:-Wno-\#warnings> $<$<CXX_COMPILER_ID:GNU>:-Wno-cpp>)
   add_test(NAME revforge_tests COMMAND revforge_tests)
+  # L'exemple minimal de la bibliothèque (examples/cpp) : une voiture qui démarre et roule, dans un WAV.
+  add_executable(revforge-minimal examples/cpp/minimal.cpp)
+  target_link_libraries(revforge-minimal PRIVATE revforge_core)
+  add_test(NAME example_minimal COMMAND revforge-minimal ${CMAKE_CURRENT_BINARY_DIR}/example_minimal.wav)
+  set_tests_properties(example_minimal PROPERTIES PASS_REGULAR_EXPRESSION "km/h in gear [1-9]")
   # La reprise de la CLI : elle passait la troisième pendant que l'embrayage patinait encore au départ, et le moteur calait
   # (« Tip-in from 0 rpm ») avec --advance 6. Elle lit maintenant la vitesse de la voiture : le moteur tient ses 1500 tr/min.
   add_test(NAME tipin_advance COMMAND revforge-render --out none --preset hot_hatch_na --scenario tipin --rpm 1500 --advance 6)
@@ -338,4 +355,17 @@ else()
   # `--fuel` se lit à sa valeur : petrol ou diesel, le carburant ; 0 ou 1, l'affichage de la consommation. Un diesel n'a pas d'étincelle.
   add_test(NAME cli_fuel_diesel COMMAND revforge-render --out none --cylinders 4 --cc 1900 --bore 82 --redline 4500 --fuel diesel --scenario steady --seconds 1 --knock 1)
   set_tests_properties(cli_fuel_diesel PROPERTIES PASS_REGULAR_EXPRESSION "Knock: none \\(no spark\\)")
+endif()
+
+# ── L'installation : l'en-tête public, les en-têtes C++, la bibliothèque, et de quoi la trouver par find_package(revforge) ──
+if(NOT EMSCRIPTEN)
+  include(CMakePackageConfigHelpers)
+  install(TARGETS revforge_core EXPORT revforgeTargets ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR} LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR})
+  install(DIRECTORY core/include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+  install(EXPORT revforgeTargets NAMESPACE revforge:: DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/revforge)
+  configure_package_config_file(cmake/revforgeConfig.cmake.in ${CMAKE_CURRENT_BINARY_DIR}/revforgeConfig.cmake
+                                INSTALL_DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/revforge)
+  write_basic_package_version_file(${CMAKE_CURRENT_BINARY_DIR}/revforgeConfigVersion.cmake VERSION ${REVFORGE_VERSION} COMPATIBILITY SameMinorVersion)
+  install(FILES ${CMAKE_CURRENT_BINARY_DIR}/revforgeConfig.cmake ${CMAKE_CURRENT_BINARY_DIR}/revforgeConfigVersion.cmake
+          DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/revforge)
 endif()
