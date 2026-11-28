@@ -2490,7 +2490,7 @@ The sizing of a supercharger, which the driving model asks for at every step, we
 
 ### What is missing
 
-- One dry grip; no rain, snow, or sport tyre. The two wheels of an axle, and the four of an all-wheel drive, are a single wheel: no differential, no torque split.
+- One dry grip; no rain, snow, or sport tyre. The two wheels of an axle, and the four of an all-wheel drive, are a single wheel: no differential, no torque split. The path of a host's wheels does have four wheels, their differentials and a surface per wheel: "The wheels of a host".
 - The coefficients are quoted from memory; the published full-slide grip ranges from 0.65 to 0.88 of the peak depending on the source, and rear-wheel drives' 0-100 without slip control depends directly on it.
 - The autopilot does not lift off when the wheels spin: without slip control, it keeps the foot to the floor. The spec sheet's tester only modulates the pedal: the clutch stays with the robot, the gears go in at the full-load shift speed. His bandwidth, his delay and his four start pedals are assumed; since the spec sheet is the best of nine starts, it keeps a little of a start's luck, a few hundredths to a few tenths depending on the pedal. It also costs more to compute: in the WASM (measured under headless Chromium), from 0.05 s (`hot_hatch_turbo`, which does not spin) to 0.64 s (`two_stroke_triple`), 0.19 s for `v8_cross_plane` and 0.30 s for `city_14`. Recomputed at every slider movement on the page thread, it froze the page as long: the site now computes it in a worker, once the setting is placed ("…" meanwhile; see "The spec sheet, off the page thread").
 - **Some tests changed conditions, not thresholds.** Three checked, while driving, a claim that assumed unlimited grip: Sport is never slower than Eco and Eco shifts before Normal (`shift_modes_test`), a blown carburetor's film (`jonctions_test`). Without slip control the peaked tyre contradicts them for a physical reason (the car spins); they are now measured with sport slip control, thresholds unchanged. Three others, on the spec sheet (mass decides the 0-100, `powertrain_test`; nitrous gains 0.5 s, `charge_air_test`; the light retro body beats the compact, `retro_body_test`), had moved to sport slip control with the peaked tyre: the tester makes them pass again as they were written. Two gearbox tests also changed their measurement: the driveline oscillation is read at its spectral peak, no longer by counting zero crossings, which the slow drift skewed once the oscillation had died out (3.45 Hz in second for 3.56 expected, 1.66 with the former count); the "under load" gear waits for the clutch to be closed. To be checked in review.
@@ -2779,3 +2779,121 @@ Nothing in the starter reads the start label: the synchronisation in revolutions
 - Changing the engine's placement on the site keeps the network's battery at its temperature, until the next change of air or start state.
 
 Listening remains to be done, on files, without playing them (rendered into `sons2/froid/ecoute`): the city car at −30 °C overnight, after 2 h, then warm (`--preset city_14 --ambient -30 --start cold|two_hours|warm --scenario start --seconds 12`), the diesel at −20 °C (`--preset diesel_four --ambient -20 --start cold --seconds 14`), the two-stroke at −30 °C (`--preset two_stroke_triple --ambient -30 --start cold --seconds 10`), the Cadillac at −20 °C that does not start (`--preset v16_cadillac --ambient -20 --start cold --seconds 14`), the Alfa on 20W-50 at −30 °C (`--preset carb_twin_cam --ambient -30 --start cold --seconds 12`), all with `--scenario start`.
+
+## The wheels of a host
+
+So that a video game can use it, Revforge has a second path: the game's physics engine keeps the body (a rigid body, with its collisions), and Revforge takes everything that turns and touches the road. Four separate wheels, their brakes, their differentials, and the tyre of "The tyre, slip control and the start", wheel by wheel; the engine, clutch, gearbox and its logic are the internal model's. This is step 2; step 3 (combined-slip tyre, suspension, steering) follows the study `docs/vehicule.md` on the `etude/dynamique` branch, whose § 1 set the contract below. Code: `core/src/driving_wheels.cpp` (the path inside `DrivingModel`), `core/src/driveline.cpp` (wheels and differentials), `core/src/line_host.cpp` (a demonstration host); tests: `tests/roues_test.cpp`.
+
+**The internal path does not move.** What it shares with the new one (the clutch, the twist of the drive shafts, the cones, stalling: `clutchStep`, `shaftTorque`, `freeShafts`, `guardStall`; the step and the pedals: `driving_steps.hpp`) was extracted without changing a single operation: every fingerprint stays the same, and so does `check_wasm.mjs`. What only serves a host's wheels sits behind `wheels_`, false in the internal model.
+
+### The contract
+
+Once: `attachWheels(WheelLink::Tyre)` (Revforge's tyre) or `attachWheels(WheelLink::Torque)` (the host's own tyres). From then on only `stepWheels` advances the model. The differentials come from the car (`drivelineSpecOf`), or from `setDriveline`.
+
+At each host step, **before its own physics step** (Unity's `FixedUpdate`, Godot's `_integrate_forces`): it applies the returned forces within that same step; applied at the next step, they would arrive one step late.
+
+| Input | Unit | Note |
+|---|---|---|
+| `dt` | s | the host's step, 1/60 to 1/240 s in practice |
+| `HostBody::massKg` | kg | its body's mass, which the copy sets against the tyres; 0: no copy |
+| `HostBody::speedMs` | m/s | its speed along the car, positive forwards |
+| `HostBody::gravityMs2` | m/s² | gravity along the car (−g·sin θ uphill): the copy needs it, the host applies it alone |
+| per wheel `loadN` | N | the normal load (load transfer included: the host knows it) |
+| per wheel `contactMs` | m/s | the speed of the contact point along the wheel's longitudinal axis |
+| per wheel `surfaceGrip` | — | the surface's grip, as a share of dry (1: `kTyreGrip` at the peak) |
+| per wheel `lateralMs` | m/s | reserved for step 3, read nowhere |
+| `WheelControls` | — | accelerator, brake, handbrake, ignition; the lever through `setSelector`, a manual's gears through `requestShift`, the clutch through `setClutchPedal` |
+| `Torque`: `reactionNm`, `reactionNmPerRad`, `reactionMaxNm` | Nm, N·m·s/rad, Nm | the torque the ground opposes to the wheel, its slope against wheel speed, its bound μ·N·r; the last two optional |
+
+| Output | Unit | Note |
+|---|---|---|
+| `BodyOutput::forceN` | N | the mean force of the four tyres on the body, gravity excluded: the impulse applied to the copy, divided by the step |
+| `BodyOutput::speedMs` | m/s | the copy's speed at the end of the step: the host sees whether it has drifted from it |
+| per wheel `forceN`, `driveNm`, `brakeNm` | N, Nm | averaged the same way: tyre force on the body, driveline torque, brake torque |
+| per wheel `omega`, `slipRatio` | rad/s, — | at the last substep |
+| the rest | | what `DrivingModel` already returns: rpm, gear, load, turbo, gearbox, consumption, and everything the sound reads |
+
+Signs: a speed is positive moving forwards; a reaction or brake torque is positive when it holds back forward motion. The wheels: front left, front right, rear left, rear right.
+
+**The fixed step stays exact.** Revforge advances in substeps of 1 ms, never of another length: at 60 Hz it makes 16, then 17, and keeps the remainder (`pending_`), like the internal model. Dividing the impulse of the substeps done by the step would make the returned force beat by ±6 % from one step to the next (6.3 % measured on the electric car at half pedal, at 60 Hz); Revforge therefore extends the last force over the remainder it has not yet computed, and removes at the next step what it extended. The steps join up: the sum of the returned impulses is that of the substeps, to the last millisecond, and the force no longer beats (0.17 %). Counter-test: without this part, the test "the returned force does not beat" fails at 6.3 %.
+
+**The copy of the body.** A stiff tyre force against a body frozen for the whole host step makes the speed beat at low speed, then diverge (the study computes it: longitudinally, with the wheel locked or held by the engine, below 1 m/s the tyre answers the body's speed at 21.5·μ·g ≈ 220 s⁻¹; integrated explicitly it needs a step under 9 ms). Revforge therefore integrates a copy of the body, longitudinally, at every substep: it starts from the speed the host gives, and gains only what the four tyres and gravity give it. The contacts move with it. At the next step it is reset to the host. Measured at a 1/60 s host step, the city car braked at 0.6 to a stop then held: with the copy, the speed comes down without rebound (a single change of direction, as it stops), and the body stops (10⁻²³⁶ m/s); without it, the speed changes direction 225 times in 5 s, and the body still beats at 0.09 m/s. The standing start is the same with or without: four changes of direction of the acceleration in 2 s, which the internal model has too (driveline shunt).
+
+**What is held during the substeps, and what it costs.**
+- The load, the grip, the lateral speed, and for the copy its mass and gravity, are held over the step. Load transfer is therefore one step late (the host computes it from its acceleration at the previous step): on a start, of the order of 0.01 s, with no measurable effect on the 0-100.
+- The copy ignores what the host adds during its step (air, a crash into a wall): it is wrong for one step, then resets. The city car's road load at 100 km/h (about 450 N) moves the copy's speed by only 7 mm/s over a 1/60 s step.
+- Gravity must be given: on a 20 % slope, brakes held, a copy that ignores it believes the body still at every step, and the body slides down at 3.3 cm/s; with it, at 0.92 cm/s. That remainder is not the contract: the Pacejka tyre only holds through slip, with no stiffness of its own at rest, and the car slides at the speed where it balances the slope, κ·1 m/s, exactly (test). The tyre's deflection (the study, § 2) will hold it at step 3.
+- **The host's tyres** (`Torque`): its reaction is computed at the start of its step, at the wheel speed Revforge returned. Revforge linearises it around that point with the slope it gives, bounds it at `reactionMaxNm`, and makes it follow the copy of the body assuming it depends on the slip ωr − v (its slope against contact speed is then −slope/r; assumed). With slope and bound, the city car's 0-100 is within 0.03 % of Revforge's tyre, at 60, 120 and 240 Hz; without the slope, the reaction stays frozen for the whole step, and the wheel changes direction 241 times in 300 steps of 1/60 s (16 with it).
+
+**Reverse and negative speeds.** The internal model never reverses: its logic reads the speed in the direction of the gear. The new path keeps the wheels and the body with their sign, and brings what it gives the internal logic back to the direction of the engaged gear (`travelSign`, −1 in reverse): `speedKmh`, `rpmInGear`, the robot and the shift logic read a speed that is never negative; the signed speed is `carSpeedMs`. The lever (`setSelector`) of an automatic or an electric car chooses the direction: the robot only engages a gear in the direction the car is moving, or under 0.7 m/s; a gear against the lever comes out at once; in reverse it does as in forward, and takes the gear out almost stopped, foot off. A manual engages reverse with `requestShift(-1)`, and its forward gears wait, likewise, until the car no longer rolls back. Slip is counted with each contact's sign, below the 1 m/s reference speed (`kTyreLowSpeedMs`) as above it. The input shaft can turn backwards (the car rolls back in a forward gear, clutch open); the combustion engine cannot: the clutch slips. An electric car turns in the chosen direction; if the wheels drove its motor backwards, the motor stays at rest and holds them (a limit of the model, not a modelled hill hold).
+
+Two things do not exist in the internal model, whose brakes act on the body and whose wheels never lock. **The robot declutches when the brakes hold the driven wheels** below 80 % of idle, like an automated gearbox that feels the engine drop; without it, the city car braked in reverse stalled. **Slip control reads the driven wheel that slips the most**, each against its own contact (`κ_target·max(|v|, 1 m/s)`), and its gains are placed on the sum of the driven wheels' inertias (`slipPlantGain`), the same as the internal model's. It only holds the engine back: it does not brake a single wheel. The rear-wheel drive with a rear wheel on ice, open differential: without slip control the wheel spins at κ = 52 on average; with the sport setting, 0.49 (up to 2.4 in the jolts).
+
+The sound receives the body's speed, whatever its direction, and the largest slip of the four wheels (`roadSpeedMs`, `roadSlipMs`); the gearbox its state as usual (`gearboxDrive`, shafts in the direction of the gear).
+
+### Wheels and brakes
+
+| | Value | Source |
+|---|---|---|
+| Inertia of a driven wheel | 0.8 kg·m² | the internal model: 1.6 kg·m² for "two wheels and the axle", shared |
+| Inertia of a free wheel | 0.774 kg·m² | steel rim and 195/60R15 tyre (Ubysz, "Problems of rotational mass in passenger vehicles", *Transport Problems* 5(1), 2010, table 3), for every rim (assumed) |
+| Brakes, pedal to the floor | 1.5 times what the tyres hold on dry, μ·m·g·r | assumed: a driver who stamps on the pedal locks his wheels; no ABS |
+| Front share | weight share at the front + μ·h/L | the one that locks both axles together at the dry peak: below it the front locks first, as UN Regulation No. 13-H requires (annex 5: the rear axle's adhesion utilisation curve does not lie above the front's, from 0.15 to 0.8 g) |
+| Handbrake | 1.5 times what a rear tyre holds under its static load | assumed; far beyond the 20 % slope the same regulation asks it to hold |
+
+Free wheels have their inertia, which the internal model does not count: two wheels of 0.774 kg·m² weigh 2·I/r² on the body, 1.75 % of the city car, whose 0-100 loses 1.43 %. The comparison with the internal model (below) therefore removes their inertia, and takes a locked centre differential for an all-wheel drive: it is the internal model's only wheel.
+
+**Integration.** Each wheel is integrated implicitly against the slope of its tyre, like the internal model's single wheel: (I + dt·dR/dω)·Δω = dt·(τ − R − brake). A brake, clutch plates or a bounded reaction are frictions: each has a regime (the brake holds the wheel or it turns; the plates stick or slip; the reaction is linear or at its bound). The regimes the state suggests are assumed, the whole step is solved (`Driveline::solve`), checked, and started again at most twelve times. As long as no regime changes, everything is linear: each differential has a response ω = a + b·T, which the next one composes. The engine connects through a torque T = E − K·ω: K is zero for the drive shafts, which push with a known torque; K > 0 for an electric motor or a locked-up converter, connected without slip. Nothing in it allocates.
+
+Counter-test: without the implicit term, the slipping rear wheel of the rear-wheel drive changes direction 1233 times in 6000 substeps (35 with it), and the comparison with the internal model fails on all six presets (the all-wheel drive does not even reach 100 km/h).
+
+### The differentials
+
+Two outputs, the first being the left of an axle or the front for the centre. The planet gears share the input torque T according to `firstShare` (½ for an axle, the split for the centre); the coupling moves Δ more towards the slower output, bounded or not:
+
+| Kind | The coupling | Default | Source |
+|---|---|---|---|
+| Open | Δ = 0 | | |
+| Locked | both outputs at the same speed, Δ unbounded | | |
+| Plate (`clutch`) | Δ ≤ preload + S·\|T\|/2, S the ramps' locking value on drive or coast | preload 50 Nm, S = 25 % both ways | 25 % locking: BMW E30 ("Limited-slip differential 25% locking value", workshop documentation) and "up to 25 per cent" on the 2000 M3 (BMW press release); 25 to 40 % for most (Wünsche, *auto motor und sport*, 2019). Breakaway: 50 to 75 Nm on the E34, one side gear held, the other turned (BMW). Same ramps both ways: assumed |
+| Torsen | (τ₁/s)/(τ₂/(1 − s)) ≤ R: Δ ≤ (R − 1)·s(1 − s)·\|T\|/(1 − s + R·s) towards the first | R = 3 | type 1: 2.8 to 4; type 2: 2 to 2.5 (Torsen, FAQ). As a 50:50 centre, R = 3 sends up to 75 % to one axle, like the Torsen of the 1986 Audi 80 quattro (audi-technology-portal). Audi's crown-gear centre, 40:60 and "up to 70 percent to the front, 85 to the rear", comes back with R = 3.5: 70 and 84 % (test) |
+| Viscous | Δ = c·(ω₂ − ω₁), implicit | c = 31.8 N·m·s/rad | 250 Nm at 75 rpm of slip, a centre coupling (Ford patent US 7,653,471 B2); the same for an axle (assumed). The "hump" effect (Peschke, SAE 860386), where hot oil welds the coupling, is not modelled |
+
+The centre sits at the gearbox output: brought to the wheels, its preload is multiplied by the final drive, its viscous coefficient by the square of the final drive (`drivelineSpecOf`). Its default split, 50:50, is assumed; published: Subaru with a manual gearbox 50:50 (viscous), its DCCD 41:59, the Lancer Evolution 50:50 (ACD), Audi 50:50 then 40:60, the Porsche 964 Carrera 4 31:69. A clutch-coupled drive (Haldex) is described as a centre that sends everything to the front (`--center-split 1`) plus a coupling. **By default every differential is open**: no preset declares one, and the internal model reads none. An open centre limits a powerful all-wheel drive's start to what the lighter axle holds: the W16, 5.77 s instead of 4.22 with a Torsen centre (`--scenario host`).
+
+What the tests measure, the city car in first gear, pedal at 60 %, the front left wheel on ice (μ ≈ 0.1 at the peak against 0.8 to 0.9 on dry asphalt: Wong, *Theory of Ground Vehicles*, table 1.2):
+
+| Differential | Torques left / right | Forces left / right |
+|---|---|---|
+| Open | 80 / 80 Nm (the left spins, κ = 20) | 275 / 280 N (1602 N per wheel on dry) |
+| Plate | 74 / 257 Nm (Δ = 60 Nm, at its bound) | 271 / 896 N |
+| Torsen | 75 / 233 Nm, ratio 3.11 | |
+| Viscous | Δ = 285 Nm for 8.9 rad/s of difference | |
+| Locked | zero speed difference | 267 / 2221 N |
+
+`hot_hatch_turbo`, the front on ice: the rear pushes with 923 N with an open centre, 3229 N viscous, 3525 N locked.
+
+### Validation
+
+The test host (`LineHost`) does a game's job: a one-dimensional body, its mass, the internal model's road load (`roadLoadN`), the load transfer the internal model derives from acceleration (`cgHeightM`, `wheelbaseM`), on the flat and in a straight line. Foot to the floor from idle, same wheels as the internal model (free wheels without inertia, locked centre):
+
+| Preset | Internal: 0-100, top speed | Host at 1/60 s | 1/120 s | 1/240 s |
+|---|---|---|---|---|
+| `city_14` (front drive, synchros) | 13.637 s, 175.9 km/h | +0.02 %, −0.01 % | +0.02 %, −0.00 % | +0.02 %, −0.00 % |
+| `inline_six` (rear drive without slip control, spinning) | 8.752 s, 283.2 km/h | −0.31 %, −0.01 % | −0.34 %, −0.00 % | −0.31 %, −0.00 % |
+| `hot_hatch_turbo` (all-wheel drive) | 6.837 s, 265.5 km/h | +0.01 %, −0.01 % | +0.00 %, −0.00 % | +0.00 %, −0.00 % |
+| `electric` | 7.746 s, 257.2 km/h | +0.01 %, −0.01 % | +0.01 %, −0.00 % | +0.01 %, −0.00 % |
+| `w12_continental` (all-wheel drive, converter) | 5.434 s, 322.8 km/h | +0.01 %, +0.00 % | +0.01 %, +0.00 % | +0.01 %, +0.00 % |
+| `flat_six` (rear drive, dual clutch) | 6.187 s, 298.9 km/h | +0.02 %, −0.01 % | +0.01 %, −0.00 % | +0.01 %, −0.00 % |
+
+The tests' threshold is 1 %; the largest gap, 0.34 %, is the rear-wheel drive spinning beyond the tyre's peak. The other tests: each wheel without oscillation (above); the host's tyres; the five differentials and the centre; reverse, stop and forward for the city car, the W12 with its converter, the dual-clutch six and the electric car (−4.2 to −12.8 m/s in 4 s at 30 % pedal, stopped, then 4.1 to 12.5 m/s), and for a manual; braking pedal to the floor from 100 km/h (all four wheels locked, κ = −1, 8.02 m/s² for the 7.83 the sliding tyre gives; then stopped, without stalling), the same at 0.4 without locking; the handbrake, which locks the rear at 50 km/h; slip control; the force that does not beat; the copy of the body on a standing start and braking to a stop, at 1/60 s; the 20 % slope; nothing allocates during a step.
+
+`--scenario host` drives this path: `revforge-render --preset hot_hatch_turbo --scenario host --center-diff locked` writes "Host 0-100 km/h: 6.826 s (host step 1/60 s); internal model: 6.827 s", and renders the sound, which follows as usual (`--host-hz` changes the host's step). Against the internal model's start (`--scenario launch`), the city car's 12 s render has the same level within 0.01 dB and the same octave spectrum within 0.2 dB. Two fingerprints hold it (`host_city`, `host_w16_torsen`), and `host_zero_to_100` the 0-100: enough to compare native with WASM once the path is exposed there. Everything goes through `revforge::portable` except `sqrt`: the tyre through tyre.cpp, and the rest is only sums, products and divisions.
+
+### What is assumed, and what is missing
+
+- Assumed: a free wheel's inertia for every rim, the brakes' authority (1.5), the handbrake, the centre's 50:50 split, the symmetric ramps and the preload of the plate differential, the axle viscous coupling equal to the centre one, the slope of the host's tyre reaction against contact speed.
+- No ABS, no brake-based slip control, no actively controlled locking (DCCD, ACD): their fixed settings only. The viscous "hump", wear and heating of the plates are missing.
+- The copy of the body is longitudinal only: lateral speed is reserved, nothing yaws or drifts. It becomes a six-degree-of-freedom body at step 3, with the combined-slip tyre and its deflection, which will also hold the car still on a slope.
+- An electric car in forward does not roll back: its motor stays at rest. The site and the WASM do not expose this path yet, nor the differentials.
+- Listening remains to be done: the squeal now follows the wheel that slips the most, and a wheel locked under braking (`--preset city_14 --scenario host --seconds 16 --host-brake 12`).
