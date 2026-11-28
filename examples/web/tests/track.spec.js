@@ -108,6 +108,39 @@ test('les revêtements sous les roues sont ceux de la scène : vibreur, gravier,
   expect(errors).toEqual([]);
 });
 
+test('la manette : la gâchette accélère, le stick braque, RB et LB passent les rapports en manuelle', async ({ page }) => {
+  const errors = watchErrors(page);
+  // Une manette de la disposition standard, simulée : l'API Gamepad est lue à chaque image.
+  await page.addInitScript(() => {
+    const pad = { index: 0, id: 'essai', connected: true, mapping: 'standard', axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ value: 0, pressed: false })) };
+    window.__pad = pad;
+    navigator.getGamepads = () => [pad];
+  });
+  await openTrack(page);
+  await page.evaluate(() => {
+    window.__pad.buttons[7] = { value: 0.7, pressed: true };
+  });
+  await page.waitForFunction(() => window.__track.state().speedKmh > 20, null, { timeout: 60_000 });
+  const before = await page.evaluate(() => window.__track.state().heading);
+  await page.evaluate(() => {
+    window.__pad.axes[0] = -0.8;
+  });
+  await page.waitForFunction((h) => window.__track.state().heading - h > 0.3, before, { timeout: 60_000 });
+  // La boîte manuelle : RB monte d'un rapport.
+  await page.locator('#gearbox').selectOption('manual');
+  const gear = await page.evaluate(() => window.__track.state().gear);
+  await page.evaluate(() => {
+    window.__pad.buttons[5] = { value: 1, pressed: true };
+  });
+  await page.waitForTimeout(300);
+  await page.evaluate(() => {
+    window.__pad.buttons[5] = { value: 0, pressed: false };
+  });
+  await page.waitForFunction((g) => window.__track.state().gear === g + 1, gear, { timeout: 20_000 });
+  await expect(page.locator('#pad')).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
 test('les textes sont en anglais par défaut, en français au choix, avec les mêmes clés', async ({ page }) => {
   await openTrack(page);
   await expect(page.locator('#panel h1')).toHaveText('Revforge test track');

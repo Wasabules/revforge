@@ -314,12 +314,17 @@ export class PhysicsOverlay {
         lastY = y;
       }
       ctx.stroke();
-      // L'étiquette directe : le nom et la valeur actuelle, à l'encre du texte, la pastille à la couleur de la série.
-      ctx.fillStyle = SERIES[name];
-      ctx.fillRect(x0 + 6, top + 6, 8, 8);
-      ctx.fillStyle = TEXT;
+      // L'étiquette directe : le nom et la valeur actuelle, à l'encre du texte, la pastille à la couleur de la série, sur un fond qui
+      // la garde lisible quand la courbe passe dessous.
+      const text = `${t(key)}  ${label(name === 'gear' ? Math.round(last) : last)}`;
       ctx.font = font(10.5, 600);
-      ctx.fillText(`${t(key)}  ${label(name === 'gear' ? Math.round(last) : last)}`, x0 + 18, top + 14);
+      ctx.fillStyle = 'rgba(22, 24, 28, 0.82)';
+      roundRect(ctx, x0 + 3, top + 3, ctx.measureText(text).width + 22, 15, 3);
+      ctx.fill();
+      ctx.fillStyle = SERIES[name];
+      ctx.fillRect(x0 + 7, top + 6.5, 8, 8);
+      ctx.fillStyle = TEXT;
+      ctx.fillText(text, x0 + 19, top + 14.5);
     });
   }
 }
