@@ -367,6 +367,14 @@ else()
   # Le 0 à 100 de l'hôte, face au modèle interne au même départ : à comparer plus tard avec le WASM.
   add_test(NAME host_zero_to_100 COMMAND revforge-render --out none --preset hot_hatch_turbo --scenario host --center-diff locked --seconds 9)
   set_tests_properties(host_zero_to_100 PROPERTIES PASS_REGULAR_EXPRESSION "Host 0-100 km/h: 6\\.8[0-9][0-9] s \\(host step 1/60 s\\); internal model: 6\\.8[0-9][0-9] s")
+  # La brique véhicule (étape 3, vehicle.hpp) : ses essais sur le châssis de référence et sous l'hôte de test, le son suivant le
+  # modèle de la brique. Nouvelles empreintes, rien d'autre ne bouge ; de quoi comparer, plus tard, le natif et le WASM.
+  golden(vehicle_skidpad_city 0f098611 --preset city_14 --scenario skidpad --seconds 10)
+  golden(vehicle_slalom_host e5b75a3b --preset hot_hatch_turbo --scenario slalom --host on)
+  golden(vehicle_step_semislick d79a5d5f --preset flat_six --scenario step-steer --tyre semislick)
+  golden(vehicle_brake_city 85952dd2 --preset city_14 --scenario brake)
+  add_test(NAME vehicle_brake_distance COMMAND revforge-render --out none --preset city_14 --scenario brake)
+  set_tests_properties(vehicle_brake_distance PROPERTIES PASS_REGULAR_EXPRESSION "Braking from 100 km/h: 40\\.[0-9][0-9] m in 2\\.9[0-9] s")
   # `--fuel` se lit à sa valeur : petrol ou diesel, le carburant ; 0 ou 1, l'affichage de la consommation. Un diesel n'a pas d'étincelle.
   add_test(NAME cli_fuel_diesel COMMAND revforge-render --out none --cylinders 4 --cc 1900 --bore 82 --redline 4500 --fuel diesel --scenario steady --seconds 1 --knock 1)
   set_tests_properties(cli_fuel_diesel PROPERTIES PASS_REGULAR_EXPRESSION "Knock: none \\(no spark\\)")
