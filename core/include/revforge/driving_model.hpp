@@ -366,6 +366,14 @@ public:
      * `wheels` : le sol et le revêtement sous chaque roue. Voir le contrat dans docs/modele.md.
      */
     void stepWheels(double dt, const WheelControls& controls, const HostBody& body, const std::array<WheelInput, kWheels>& wheels);
+    /**
+     * Étape 3 : un seul sous-pas de 1 ms, le sol calculé par la brique véhicule (`WheelSubstep`, driveline.hpp ; vehicle.hpp) au lieu
+     * de l'hôte. Le moteur, la boîte et leur logique avancent comme avec `stepWheels` ; les roues reçoivent le couple de leur pneu et
+     * de leurs freins. Les roues doivent être branchées (`attachWheels`) ; la copie de la caisse est celle de la brique.
+     */
+    void substepWheels(const WheelControls& controls, const WheelSubstep& ground);
+    /** Roues branchées : pose leur vitesse de rotation (rad/s, signée), pour une voiture qui apparaît en roulant. Le moteur reste tel quel. */
+    void setWheelOmegas(const std::array<double, kWheels>& omega);
     const std::array<WheelOutput, kWheels>& wheelOutputs() const { return wheelOut_; }
     const BodyOutput& bodyOutput() const { return bodyOut_; }
     /** La vitesse de la caisse que lit Revforge : la moyenne des vitesses de contact au dernier sous-pas (m/s, signée). */
@@ -670,8 +678,8 @@ private:
     void reconfigureWheels();
     int travelSign() const;
     void syncWheelFrame();
-    void wheelSubstep(const WheelControls& controls, const std::array<WheelInput, kWheels>& wheels);
-    void integrateWheels(double handbrake, const std::array<WheelInput, kWheels>& wheels);
+    void wheelSubstep(const WheelControls& controls, const std::array<WheelInput, kWheels>& wheels, const WheelSubstep* external = nullptr);
+    void integrateWheels(double handbrake, const std::array<WheelInput, kWheels>& wheels, const WheelSubstep* external = nullptr);
     void drivenWheels();
     void freeWheels();
     void converterWheels();

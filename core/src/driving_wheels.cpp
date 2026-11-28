@@ -160,14 +160,49 @@ void DrivingModel::stepWheels(double dt, const WheelControls& controls, const Ho
     bodyOut_.speedMs = body.speedMs + bodyShift_;
 }
 
-void DrivingModel::wheelSubstep(const WheelControls& controls, const std::array<WheelInput, kWheels>& wheels) {
-    sinceShift_ += kStep;
-    piloted_ = false;
-    // La vitesse de chaque contact à ce sous-pas : celle que l'hôte a donnée, plus ce que la copie de la caisse a gagné depuis.
+void DrivingModel::substepWheels(const WheelControls& controls, const WheelSubstep& ground) {
+    if (!wheels_) return;
+    clock_ += kStep;
+    // L'accélération que lit la logique de passage, dans le sens du rapport : celle de la caisse de la brique.
+    acceleration_ = static_cast<double>(travelSign()) * ground.accelerationMs2;
+    const std::array<WheelInput, kWheels> none{};
+    wheelSubstep(controls, none, &ground);
+    // Ce que rendent les roues : le dernier sous-pas, sans moyenne (la brique moyenne elle-même ce qu'elle rend à l'hôte).
+    const double r = driveline_.spec().radiusM;
+    for (int i = 0; i < kWheels; ++i) {
+        const std::size_t k = static_cast<std::size_t>(i);
+        WheelOutput& out = wheelOut_[k];
+        out.forceN = driveline_.reactionUsedNm(i) / r;
+        out.driveNm = driveline_.driveNm(i);
+        out.brakeNm = driveline_.brakeNm(i);
+        out.omega = driveline_.omega(i);
+        out.slipRatio = tyreSlipRatio(out.omega * r, contact_[k]);
+    }
+}
+
+void DrivingModel::setWheelOmegas(const std::array<double, kWheels>& omega) {
+    if (!wheels_) return;
+    const double r = driveline_.spec().radiusM;
     double sum = 0.0;
     for (int i = 0; i < kWheels; ++i) {
         const std::size_t k = static_cast<std::size_t>(i);
-        contact_[k] = wheels[k].contactMs + bodyShift_;
+        driveline_.setOmega(i, omega[k]);
+        contact_[k] = omega[k] * r;
+        sum += contact_[k];
+    }
+    carMs_ = 0.25 * sum;
+    syncWheelFrame();
+}
+
+void DrivingModel::wheelSubstep(const WheelControls& controls, const std::array<WheelInput, kWheels>& wheels, const WheelSubstep* external) {
+    sinceShift_ += kStep;
+    piloted_ = false;
+    // La vitesse de chaque contact à ce sous-pas : celle que l'hôte a donnée, plus ce que la copie de la caisse a gagné depuis ; ou
+    // celle que donne la brique véhicule.
+    double sum = 0.0;
+    for (int i = 0; i < kWheels; ++i) {
+        const std::size_t k = static_cast<std::size_t>(i);
+        contact_[k] = external != nullptr ? external->contactMs[k] : wheels[k].contactMs + bodyShift_;
         sum += contact_[k];
     }
     carMs_ = 0.25 * sum;
@@ -217,9 +252,9 @@ void DrivingModel::wheelSubstep(const WheelControls& controls, const std::array<
     brake_ = approach(brake_, brakePedal, kBrakeRatePerS * kStep);
     // Une électrique au point mort ne pousse ni ne récupère : son onduleur est coupé.
     updateEngine(throttle_, off || (powertrain_.electric && neutral));
-    integrateWheels(clamp(controls.handbrake, 0.0, 1.0), wheels);
+    integrateWheels(clamp(controls.handbrake, 0.0, 1.0), wheels, external);
     // La copie de la caisse avance sous les quatre pneus et la gravité : le sous-pas suivant lira son contact.
-    if (bodyMassKg_ > 0.0) {
+    if (external == nullptr && bodyMassKg_ > 0.0) {
         const double r = driveline_.spec().radiusM;
         double force = 0.0;
         for (int i = 0; i < kWheels; ++i) force += driveline_.reactionUsedNm(i) / r;
@@ -229,7 +264,7 @@ void DrivingModel::wheelSubstep(const WheelControls& controls, const std::array<
     if (thermalEngine_) stepThermal();
 }
 
-void DrivingModel::integrateWheels(double handbrake, const std::array<WheelInput, kWheels>& wheels) {
+void DrivingModel::integrateWheels(double handbrake, const std::array<WheelInput, kWheels>& wheels, const WheelSubstep* external) {
     const DrivelineSpec& spec = driveline_.spec();
     const double r = spec.radiusM;
     std::array<double, kWheels> reaction{};
@@ -239,6 +274,14 @@ void DrivingModel::integrateWheels(double handbrake, const std::array<WheelInput
     for (int i = 0; i < kWheels; ++i) {
         const std::size_t k = static_cast<std::size_t>(i);
         const WheelInput& in = wheels[k];
+        if (external != nullptr) {
+            // Le pneu de la brique véhicule (TMeasy, sa carcasse comprise), linéarisé par elle à ce sous-pas, et ses freins.
+            reaction[k] = external->reactionNm[k];
+            stiffness[k] = external->reactionNmPerRad[k];
+            limits[k] = external->reactionMaxNm[k];
+            brakes[k] = external->brakeNm[k];
+            continue;
+        }
         if (link_ == WheelLink::Tyre) {
             // Le pneu du modèle interne (tyre.hpp), roue par roue : sa force à ce glissement, et sa pente, que la roue intègre
             // implicitement. La charge, l'adhérence et la vitesse du contact sont celles de l'hôte. Recalculé à chaque sous-pas,

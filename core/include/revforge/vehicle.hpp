@@ -1,0 +1,306 @@
+#pragma once
+
+#include <array>
+
+#include "revforge/chassis.hpp"
+#include "revforge/driveline.hpp"
+#include "revforge/driving_model.hpp"
+#include "revforge/sound_drive.hpp"
+#include "revforge/vec3.hpp"
+
+namespace revforge {
+
+/**
+ * La brique véhicule (étape 3) : tout ce qui tourne et touche la route, sous une caisse tenue par le moteur physique d'un jeu. Voir
+ * « La dynamique du véhicule » dans docs/modele.md, et l'étude docs/vehicule.md, dont le § 1 fixe ce contrat.
+ *
+ * Revforge intègre à 1 ms, pour chaque roue, son débattement (la masse non suspendue est un degré de liberté), sa rotation (avec la
+ * transmission de `DrivingModel` et ses différentiels, driveline.hpp), la déformation de son pneu (TMeasy, tmeasy.hpp), et une copie
+ * de la caisse à six degrés de liberté, recalée sur celle de l'hôte au début de chacun de ses pas. Il rend la force et le couple
+ * moyens appliqués à la copie autour de son centre de gravité, gravité exclue, que l'hôte applique une fois dans ce même pas.
+ *
+ * Repères : le monde est celui de l'hôte, z vers le haut (l'hôte convertit ses axes à l'entrée et à la sortie) ; la caisse est
+ * celle de l'ISO 8855, x vers l'avant, y vers la gauche, z vers le haut, l'origine au centre de gravité de la caisse suspendue.
+ * Mètres, secondes, newtons, radians. Les roues : avant gauche, avant droite, arrière gauche, arrière droite (driveline.hpp).
+ */
+
+/** Les revêtements (docs/vehicule.md, § 2, « Les revêtements »). Le mouillé, la neige et la glace sont hors champ. */
+enum class Surface { Asphalt, Kerb, Grass, Gravel, GravelTrap };
+
+/** Ce que porte un revêtement : son adhérence, sa résistance au roulement, et son relief fin, que la roue suit à chaque milliseconde. */
+struct SurfaceSpec {
+    /** λ_μ du revêtement, rapporté au bitume sec (il multiplie s_M, F_M, s_S et F_S du pneu). */
+    double grip = 1.0;
+    /** Résistance au roulement f_R ; 0 : celle du pneu. */
+    double rolling = 0.0;
+    /** Le relief : des creux de cette profondeur (m), répétés à ce pas (m), sur cette part du pas ; 0 : lisse. */
+    double reliefPitchM = 0.0;
+    double reliefDepthM = 0.0;
+    double reliefShare = 0.5;
+};
+const SurfaceSpec& surfaceSpec(Surface surface);
+/** La hauteur du relief (m, négative dans un creux) à cette position de la roue sur lui (m). */
+double surfaceRelief(const SurfaceSpec& spec, double positionM);
+
+/** L'état d'un solide, au centre de gravité de la caisse suspendue : position, orientation, vitesses (repère du monde). */
+struct RigidState {
+    Vec3 position;
+    Quat orientation;
+    Vec3 velocity;
+    Vec3 angularVelocity;
+};
+
+/** Le sol sous une roue, tel que l'hôte l'a trouvé (un rayon, ou mieux le balayage d'une sphère, le long de l'axe de suspension). */
+struct GroundContact {
+    bool hit = false;
+    /** Distance le long de l'axe de suspension, depuis le point d'attache (m) : pour l'affichage, Revforge lit le plan. */
+    double distanceM = 0.0;
+    /** Le plan du sol pendant ce pas : un point et sa normale (unitaire, vers le haut). */
+    Vec3 point;
+    Vec3 normal{0.0, 0.0, 1.0};
+    /** Vitesse du sol au contact (m/s) : une plateforme mobile ; zéro d'ordinaire. */
+    Vec3 velocity;
+    Surface surface = Surface::Asphalt;
+    /** Un facteur d'adhérence que l'hôte ajoute au revêtement (1 : rien). */
+    double grip = 1.0;
+};
+
+/** Les commandes, à chaque pas. Le levier et les rapports d'une manuelle passent par `model()` (`setSelector`, `requestShift`). */
+struct VehicleControls {
+    /** Angle du volant (rad), positif à gauche : la démultiplication et l'Ackermann en tirent le braquage des roues. */
+    double steeringWheelRad = 0.0;
+    double throttle = 0.0;
+    double brake = 0.0;
+    double handbrake = 0.0;
+    bool ignitionOff = false;
+};
+
+/** Les aides, chacune désactivable. L'antipatinage par le moteur est celui du calculateur (`EngineConfig::tractionControl`). */
+struct VehicleAids {
+    bool abs = true;
+    /** Antipatinage par les freins : il freine la roue motrice qui patine, comme un différentiel qui se bloque. */
+    bool tractionBrakes = true;
+    /** Contrôle de stabilité : un lacet de consigne, et une roue freinée pour le rejoindre. */
+    bool stability = true;
+};
+
+/** Ce que l'hôte donne à chacun de ses pas. */
+struct VehicleInput {
+    /** Le pas de l'hôte (s). */
+    double dt = 1.0 / 60.0;
+    /** Sa caisse au début de son pas. */
+    RigidState body;
+    /** La gravité (m/s²), que la copie applique ; l'hôte l'applique seul à sa caisse. */
+    Vec3 gravity{0.0, 0.0, -9.81};
+    std::array<GroundContact, kWheels> ground;
+    VehicleControls controls;
+    /** Le vent (m/s, repère du monde), facultatif. */
+    Vec3 wind;
+};
+
+/**
+ * L'état d'une roue. Les grandeurs du son (glissements, charge, relief, butée, débattement) sont celles du dernier sous-pas ; les
+ * forces, moyennées sur le pas. Le son les reçoit aussi à chaque sous-pas (`substepCount`, `substepWheel`).
+ */
+struct WheelState {
+    /** La force que ce coin applique à la caisse (N, repère du monde), moyennée, et son point d'application : le contact. */
+    Vec3 forceN;
+    Vec3 pointM;
+    /** Le centre de la roue dans le repère de la caisse (m), son angle de rotation (rad), son braquage et son carrossage (rad). */
+    Vec3 centerBody;
+    double spinAngle = 0.0;
+    double omega = 0.0;
+    double steer = 0.0;
+    double camber = 0.0;
+    /** Glissements : κ (SAE J670), α (rad, positif quand le contact glisse vers la droite de la roue), et ceux de Rill. */
+    double slipRatio = 0.0;
+    double slipAngle = 0.0;
+    double rillSx = 0.0;
+    double rillSy = 0.0;
+    /** Vitesse de glissement dans l'aire de contact, en long et en travers (m/s) : r·Ω − v_x, et −v_y. */
+    double slipSpeedX = 0.0;
+    double slipSpeedY = 0.0;
+    /** Charge (N), forces du pneu dans son repère (N), moment d'autoalignement (N·m), part de l'adhérence utilisée. */
+    double loadN = 0.0;
+    double tyreForceX = 0.0;
+    double tyreForceY = 0.0;
+    double alignNm = 0.0;
+    double gripUsed = 0.0;
+    bool contact = false;
+    Surface surface = Surface::Asphalt;
+    /** La position de la roue sur le relief de son revêtement (m, le chemin roulé), et la hauteur du relief sous elle (m). */
+    double reliefPositionM = 0.0;
+    double reliefM = 0.0;
+    /** Le débattement depuis l'équilibre (m, positif en compression), sa vitesse (m/s), et la force des butées (N, positive en compression). */
+    double travelM = 0.0;
+    double travelMs = 0.0;
+    double bumpStopN = 0.0;
+    /** Couples de la transmission et du frein sur la roue (N·m), moyennés ; pression de frein (0 à 1) après l'ABS et l'ESP. */
+    double driveNm = 0.0;
+    double brakeNm = 0.0;
+    double brakePressure = 0.0;
+    bool absActive = false;
+};
+
+/** Ce que le son reçoit d'une roue à chaque sous-pas : de quoi synthétiser crissement, vibreur, gravier et talonnement (§ 8). */
+struct WheelSoundState {
+    float slipSpeedX = 0.0f;
+    float slipSpeedY = 0.0f;
+    float loadN = 0.0f;
+    float speedMs = 0.0f;
+    float reliefPositionM = 0.0f;
+    float reliefM = 0.0f;
+    float travelM = 0.0f;
+    float bumpStopN = 0.0f;
+    unsigned char surface = 0;
+    bool contact = false;
+};
+
+/** Ce que Revforge rend à chaque pas de l'hôte. */
+struct VehicleOutput {
+    /** Force et couple moyens autour du centre de gravité de la caisse suspendue (N, N·m, repère du monde), gravité exclue. */
+    Vec3 forceN;
+    Vec3 torqueNm;
+    std::array<WheelState, kWheels> wheels;
+    /** La copie en fin de pas : l'hôte y voit s'il s'en est écarté. */
+    RigidState end;
+    /** Le couple que la route renvoie au volant (N·m, positif à gauche), assistance déduite. */
+    double steeringTorqueNm = 0.0;
+    /** Ce que les aides font en ce moment. */
+    bool absActive = false;
+    bool tractionActive = false;
+    bool stabilityActive = false;
+    /** Le lacet de consigne de l'ESP (rad/s), et l'angle de dérive au centre de gravité (rad). */
+    double yawTarget = 0.0;
+    double sideslip = 0.0;
+};
+
+/**
+ * Le sol, pour le châssis de référence et les hôtes de test : un rayon depuis `origin`, le long de `direction` (unitaire), jusqu'à
+ * `reach`. C'est ce que ferait le moteur physique d'un jeu.
+ */
+class Ground {
+public:
+    virtual ~Ground() = default;
+    virtual GroundContact probe(const Vec3& origin, const Vec3& direction, double reach) const = 0;
+};
+
+class Vehicle {
+public:
+    /** Plus de sous-pas qu'un pas de l'hôte n'en fait gardés pour le son : 1/16 s au plus. */
+    static constexpr int kMaxSubsteps = 64;
+
+    explicit Vehicle(const Powertrain& powertrain, Memo* memo = nullptr);
+    Vehicle(const Powertrain& powertrain, const ChassisSpec& chassis, Memo* memo = nullptr);
+
+    const ChassisSpec& spec() const { return spec_; }
+    /** Le moteur, la boîte, les différentiels, le son : le modèle de conduite, aux roues branchées. */
+    DrivingModel& model() { return model_; }
+    const DrivingModel& model() const { return model_; }
+    void setAids(const VehicleAids& aids) { aids_ = aids; }
+    const VehicleAids& aids() const { return aids_; }
+
+    /** Une fois, au montage : la masse et le tenseur d'inertie (diagonal, repère de la caisse) que l'hôte donne à son solide. */
+    double sprungMassKg() const { return spec_.sprungKg; }
+    Vec3 sprungInertia() const { return spec_.inertia; }
+    /** Le point d'attache d'une roue (repère de la caisse), et l'axe de suspension (vers le bas) : d'où partent les rayons. */
+    Vec3 attachment(int wheel) const;
+    Vec3 suspensionAxis() const { return {0.0, 0.0, -1.0}; }
+    /** Ce que les rayons doivent couvrir depuis le point d'attache (m) : course, rayon, marge. */
+    double rayLength() const;
+
+    /**
+     * Pose la voiture : sa caisse à cet état, les suspensions à l'équilibre statique, les roues roulant à sa vitesse, les pneus
+     * détendus. `heightM` : la hauteur du sol sous le centre de gravité (m) — la caisse est posée à sa hauteur d'équilibre au-dessus.
+     */
+    void place(const RigidState& body);
+    /** La hauteur d'équilibre du centre de gravité suspendu au-dessus du sol (m). */
+    double rideHeightM() const;
+
+    /** Un pas de l'hôte, avant son propre pas physique : il applique ensuite `output()` dans ce même pas. */
+    void step(const VehicleInput& in);
+    const VehicleOutput& output() const { return out_; }
+
+    /**
+     * Le châssis de référence (docs/vehicule.md, § 9) : la copie livrée à elle-même. Elle n'est recalée sur rien, et son sol est
+     * sondé à chaque sous-pas. Les essais de validation et la ligne de commande la font rouler.
+     */
+    void stepAlone(double dt, const VehicleControls& controls, const Ground& ground, const Vec3& gravity = {0.0, 0.0, -9.81});
+    /** La copie de la caisse, maintenant. */
+    const RigidState& state() const { return body_; }
+    /** L'accélération de la caisse au dernier sous-pas (m/s², repère du monde, gravité comprise). */
+    const Vec3& acceleration() const { return accel_; }
+
+    /** Les sous-pas du dernier pas, pour le son : leur nombre, et l'état de chaque roue à chacun. */
+    int substepCount() const { return substeps_; }
+    const WheelSoundState& substepWheel(int substep, int wheel) const { return trace_[static_cast<std::size_t>(substep)][static_cast<std::size_t>(wheel)]; }
+    /** Ce que le son doit savoir : celui du modèle, la route lue sur les quatre roues (vitesse, plus fort glissement combiné). */
+    SoundDrive soundDrive() const;
+
+private:
+    struct Corner {
+        double z = 0.0;       // centre de la roue, hauteur dans le repère de la caisse (m)
+        double zRate = 0.0;   // sa vitesse (m/s)
+        TyreCarcass carcass;
+        double relief = 0.0;  // position sur le relief (m)
+        double spin = 0.0;    // angle de rotation (rad)
+        double pressure = 0.0;
+        int absPhase = 0;     // 0 libre, 1 maintien, −1 baisse
+        double tcs = 0.0;     // pression de l'antipatinage par les freins
+        double compliance = 0.0;  // braquage dû aux élasticités (rad)
+        // Le dernier sous-pas, pour le suivant et pour l'état rendu.
+        double kingpinNm = 0.0;
+        double forceY = 0.0;
+        WheelState state;
+    };
+    struct Plane {
+        bool hit = false;
+        Vec3 point;
+        Vec3 normal{0.0, 0.0, 1.0};
+        Vec3 velocity;
+        Surface surface = Surface::Asphalt;
+        double grip = 1.0;
+    };
+
+    void configure();
+    void begin(double dt);
+    void substep(const VehicleControls& controls, const Vec3& gravity, const Ground* ground);
+    void finish(double dt);
+    void steerAngles(double steeringWheel, std::array<double, kWheels>& steer) const;
+    void updateBrakes(const VehicleControls& controls, const std::array<double, kWheels>& sx, const std::array<double, kWheels>& vx);
+    Vec3 cornerBody(int wheel) const;
+    /** Le roulis de l'essieu de cette roue : (c_gauche − c_droite)/voie, les débattements comptés en compression. */
+    double axleRoll(int wheel) const;
+
+    ChassisSpec spec_;
+    DrivingModel model_;
+    VehicleAids aids_;
+    RigidState body_;
+    Vec3 omegaBody_;  // vitesse angulaire, repère de la caisse
+    Vec3 accel_;
+    Vec3 accelBody_;
+    Vec3 alphaBody_;
+    std::array<Corner, kWheels> corners_{};
+    std::array<Plane, kWheels> planes_{};
+    // Le système 6×6 de la caisse et de ses coins (en travers), factorisé une fois.
+    double chol_[6][6] = {};
+    double zStatic_[kWheels] = {};
+    double pending_ = 0.0;
+    double pedalPressure_ = 0.0;
+    double handbrake_ = 0.0;
+    double clock_ = 0.0;
+    // L'ESP : son intégrale et sa roue.
+    double yawTarget_ = 0.0;
+    bool stabilityActive_ = false;
+    // L'impulsion du pas, et la dernière force, prolongée sur le reste (comme les roues d'un hôte, driving_wheels.cpp).
+    Vec3 impulse_, angular_, lastForce_, lastTorque_;
+    std::array<Vec3, kWheels> wheelImpulse_{}, lastWheelForce_{};
+    std::array<double, kWheels> driveImpulse_{}, brakeImpulse_{}, lastDrive_{}, lastBrake_{};
+    double steerTorque_ = 0.0;
+    VehicleOutput out_;
+    int substeps_ = 0;
+    std::array<std::array<WheelSoundState, kWheels>, kMaxSubsteps> trace_{};
+    double lastSpeedAlong_ = 0.0;
+};
+
+}  // namespace revforge

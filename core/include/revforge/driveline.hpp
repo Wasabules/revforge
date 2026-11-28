@@ -126,6 +126,26 @@ struct BodyOutput {
     double speedMs = 0.0;
 };
 
+/**
+ * Étape 3 : un sous-pas de 1 ms dont le sol est calculé ailleurs, par la brique véhicule (vehicle.hpp), qui intègre pneus,
+ * suspension et caisse et appelle `DrivingModel::substepWheels` à chacun de ses sous-pas. Pour chaque roue : la vitesse de son
+ * contact, le couple que son pneu lui oppose à la vitesse de roue actuelle, sa pente et sa borne (le pneu de TMeasy, sa carcasse
+ * comprise, linéarisé exactement : tmeasy.hpp), et ce que peuvent donner ses freins et son roulement. La roue s'intègre
+ * implicitement face à cette pente, comme avec le pneu de Pacejka (`WheelLink::Tyre`) ou ceux de l'hôte (`WheelLink::Torque`).
+ */
+struct WheelSubstep {
+    /** La vitesse du contact le long de la roue (m/s, positive en avant) : ce que lisent l'antipatinage, le son et la logique. */
+    std::array<double, kWheels> contactMs{};
+    /** Le couple du sol sur la roue (N·m, positif : il retient la marche avant), sa pente dR/dω (N·m·s/rad, ≥ 0), sa borne (N·m, > 0). */
+    std::array<double, kWheels> reactionNm{};
+    std::array<double, kWheels> reactionNmPerRad{};
+    std::array<double, kWheels> reactionMaxNm{};
+    /** Ce que peuvent donner les freins de chaque roue (N·m, ≥ 0), aides et résistance au roulement comprises : des frottements. */
+    std::array<double, kWheels> brakeNm{};
+    /** L'accélération de la caisse le long de la voiture (m/s²), pour la logique de passage. */
+    double accelerationMs2 = 0.0;
+};
+
 /** Les commandes du conducteur, à chaque pas de l'hôte. */
 struct WheelControls {
     double pedal = 0.0;      // accélérateur, 0 à 1
@@ -183,6 +203,8 @@ public:
     double driveNm(int wheel) const { return wheels_[static_cast<std::size_t>(wheel)].torque; }
     double brakeNm(int wheel) const { return wheels_[static_cast<std::size_t>(wheel)].braking; }
     double reactionUsedNm(int wheel) const { return wheels_[static_cast<std::size_t>(wheel)].used; }
+    /** La réaction de cette roue est restée à sa borne au dernier pas : le pneu glisse à sa limite. */
+    bool reactionSaturated(int wheel) const { return wheels_[static_cast<std::size_t>(wheel)].saturated != 0; }
     /** Le transfert Δ du couplage de ce différentiel au dernier pas (Nm, vers la première sortie). 0 avant, 1 arrière, 2 central. */
     double transferNm(int node) const { return nodes_[static_cast<std::size_t>(node)].transfer; }
     /** Les passes qu'il a fallu au dernier pas pour que tous les frottements soient cohérents. */

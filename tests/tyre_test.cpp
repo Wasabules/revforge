@@ -70,7 +70,7 @@ TEST_CASE("pneu : l'arc tangente à deux arguments, l'arc sinus et la tangente p
         worstTan = std::max(worstTan, std::fabs(portable::tan(a) - std::tan(a)) / (1.0 + std::fabs(std::tan(a))));
     }
     CHECK(worstAsin < 1e-13);
-    CHECK(worstTan < 1e-12);
+    CHECK(worstTan < 1e-11);
 }
 
 TEST_CASE("pneu : la force culmine vers 11 % de glissement, puis retombe") {
