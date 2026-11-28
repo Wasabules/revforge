@@ -102,7 +102,7 @@ private:
         float envelopeM = 0.12f;
         float treadPrev = 0.0f;      // le relief vu par un pain de gomme, à l'échantillon précédent
         float slapGain = 0.0f;
-        dsp::Svf slapBand, slapNoiseBand;
+        dsp::Svf slapBand, slapNoiseBand, slapHigh;
         dsp::Noise reliefNoise;
         // La caisse.
         Ramp damper, bump;           // forces (N)
@@ -125,7 +125,7 @@ private:
     void controlWheel(Wheel& w);
     float squealSample(Wheel& w);
     float reliefSample(Wheel& w, float& bodyForce);
-    float gravelSample(Wheel& w);
+    float gravelSample(Wheel& w, float& inside);
     float grassSample(Wheel& w);
     float body(float force);
 

@@ -72,6 +72,12 @@ constexpr float kTreadBlockM = 0.03f;
 // en sortent bien plus fortes, comme le disent les études qui ont mené aux bandes sinusoïdales.
 constexpr float kSlapHz = 900.0f;
 constexpr float kSlapQ = 0.6f;
+constexpr float kSlapLowHz = 500.0f;
+// Le choc d'une arête de rainure, par mètre par seconde de passage, pour 13 mm de profondeur (s, en part de `kSlapPaPerMs`) :
+// calé pour que, dans l'habitacle, les harmoniques des bandes fraisées tombent comme sur l'enregistrement d'une sortie
+// d'autoroute (de −20 à −25 dB pour la troisième et la quatrième).
+constexpr float kEdgeArea = 4e-5f;
+constexpr float kEdgeDepthM = 0.013f;
 constexpr float kSlapPaPerMs = 2.4f;
 constexpr float kSlapNoise = 1.0f;
 // Ce qui descend dans un creux claque moins que ce qui en remonte (supposé).
@@ -98,13 +104,13 @@ constexpr float kGrainsPerM = 2000.0f;
 constexpr float kTrapGrainsPerM = 700.0f;
 constexpr float kCrunchPa = 0.5f;
 constexpr float kCrunchRefMs = 14.0f;
-constexpr float kCrunchTopHz = 1500.0f;
+constexpr float kCrunchTopHz = 2000.0f;
 constexpr float kCrunchLowHz = 150.0f;
 // Les projections : peu sous 30 km/h, stables au-delà de 50 km/h (Kebig). 25 chocs par seconde et par roue (mesurés : 13 à 26 à
 // un micro près du pneu) ; leur force varie de 4 dB (écart type, mesuré : 15 dB médians et 19 dB au 9e décile sur le fond aigu).
-constexpr float kThrowsPerS = 25.0f;
+constexpr float kThrowsPerS = 15.0f;
 constexpr float kThrowPa = 2.3f;
-constexpr float kThrowSpreadLn = 0.46f;  // 4 dB
+constexpr float kThrowSpreadLn = 0.35f;  // 3 dB
 constexpr float kThrowFromMs = 4.0f;
 constexpr float kThrowFullMs = 14.0f;
 // Un caillou frappe une tôle : quelques résonances aiguës, et une note creuse vers 1 kHz pour les plus gros (Kebig).
@@ -114,8 +120,13 @@ constexpr float kHollowHz = 1000.0f;
 constexpr float kHollowQ = 4.0f;
 // Ce que rend une résonance de tôle pour un choc d'une unité, face au choc direct (supposé : de quoi faire tinter, sans
 // noyer le claquement).
-constexpr float kPingGain = 4.0f;
+constexpr float kPingGain = 2.5f;
 constexpr float kHollowGain = 3.0f;
+// Ce que la tôle frappée fait entendre à la tête, pour ce qu'elle rayonne à 1 m dehors : surtout sa note creuse, le tintement
+// restant dans le garnissage (Wyerman : le « ping » devient un « thud »). Calé sur Kebig dans l'habitacle à 60 km/h : 63 à
+// 66 dB(A) dans la bande de 1 kHz, 51 à 53 dans celle de 4 kHz.
+constexpr float kPingInside = 0.12f;
+constexpr float kHollowInside = 1.6f;
 constexpr float kLn10 = 2.302585f;
 // Valeur efficace inverse d'un bruit uniforme dans [-1, 1[ : un bruit d'écart type 1.
 constexpr float kNoiseRms = 1.732f;
@@ -226,6 +237,7 @@ ChassisSound::ChassisSound(float sampleRate) : sr_(sampleRate), dt_(1.0f / sampl
         w.slideBand.set(kSlideHz, kSlideQ, sampleRate);
         w.slapBand.set(kSlapHz, kSlapQ, sampleRate);
         w.slapNoiseBand.set(kSlapHz, kSlapQ, sampleRate);
+        w.slapHigh.set(kSlapLowHz, 0.707f, sampleRate);
         w.crunchLow.set(kCrunchTopHz, 0.6f, sampleRate);
         w.crunchHigh.set(kCrunchLowHz, 0.7f, sampleRate);
         w.pingBand.set(kPingHz, kPingQ, sampleRate);
@@ -403,15 +415,16 @@ float ChassisSound::squealSample(Wheel& w) {
 
 float ChassisSound::reliefSample(Wheel& w, float& bodyForce) {
     const ChassisWheel& in = w.in;
+    const double before = w.reliefAt;
     w.reliefAt += static_cast<double>(w.reliefVel);
     ++w.since;
     const Relief& relief = reliefOf(in.ground);
     const bool shaped = relief.shape != ReliefShape::Flat && relief.pitchM > 0.0f;
     if (!shaped) {
-        const float ringing = km::abs(w.slapBand.ic1) + km::abs(w.slapBand.ic2) + km::abs(w.slapNoiseBand.ic1) + km::abs(w.slapNoiseBand.ic2);
+        const float ringing = km::abs(w.slapBand.ic1) + km::abs(w.slapBand.ic2) + km::abs(w.slapNoiseBand.ic1) + km::abs(w.slapNoiseBand.ic2) + km::abs(w.slapHigh.ic1) + km::abs(w.slapHigh.ic2);
         if (km::abs(w.hubX) < kQuiet && km::abs(w.hubV) < 1e-5f && ringing < kQuiet) {
             w.hubX = w.hubV = w.treadPrev = 0.0f;
-            w.slapBand.ic1 = w.slapBand.ic2 = w.slapNoiseBand.ic1 = w.slapNoiseBand.ic2 = 0.0f;
+            w.slapBand.ic1 = w.slapBand.ic2 = w.slapNoiseBand.ic1 = w.slapNoiseBand.ic2 = w.slapHigh.ic1 = w.slapHigh.ic2 = 0.0f;
             return 0.0f;
         }
     }
@@ -428,12 +441,29 @@ float ChassisSound::reliefSample(Wheel& w, float& bodyForce) {
     const float lift = (tread - w.treadPrev) * sr_;
     w.treadPrev = tread;
     const float strike = lift > 0.0f ? lift : -kSlapDrop * lift;
-    w.slapBand.process(lift);
+    // Une arête franche (une rainure fraisée) : les pains la heurtent d'un coup, un choc par arête franchie. L'impulsion a
+    // une aire, pas une hauteur : le même choc à toute fréquence d'échantillonnage.
+    float edge = 0.0f;
+    if (relief.shape == ReliefShape::Grooves && touching) {
+        const double p = static_cast<double>(relief.pitchM);
+        const double g = static_cast<double>(relief.grooveM);
+        const double climbs = std::floor((w.reliefAt - g) / p) - std::floor((before - g) / p);
+        const double drops = std::floor(w.reliefAt / p) - std::floor(before / p);
+        // En marche avant, on sort de la rainure à son bout et on y tombe à son début ; en arrière, l'inverse.
+        const float up = static_cast<float>(climbs > 0.0 ? climbs : -drops);
+        const float down = static_cast<float>(drops > 0.0 ? drops : -climbs);
+        const float speed = km::abs(w.reliefVel) * sr_;
+        edge = (km::max(up, 0.0f) + kSlapDrop * km::max(down, 0.0f)) * kEdgeArea * speed * relief.depthM / kEdgeDepthM * sr_;
+    }
+    w.slapBand.process(edge);
     w.slapNoiseBand.process(strike * w.reliefNoise.next() * kNoiseRms);
-    return (w.slapBand.bp * w.slapBand.k + kSlapNoise * w.slapNoiseBand.bp * w.slapNoiseBand.k) * w.slapGain;
+    // Sous 400 Hz, le pneu ne rayonne plus (NCHRP 1107) : ce qui reste là passe par la caisse.
+    const float slap = w.slapBand.bp * w.slapBand.k + kSlapNoise * w.slapNoiseBand.bp * w.slapNoiseBand.k;
+    w.slapHigh.process(slap);
+    return highOf(w.slapHigh, slap) * w.slapGain;
 }
 
-float ChassisSound::gravelSample(Wheel& w) {
+float ChassisSound::gravelSample(Wheel& w, float& inside) {
     const bool feeding = w.grainChance > 0.0f || !w.crunch.idle() || w.throwChance > 0.0f;
     if (!feeding) {
         const float ringing = km::abs(w.crunchLow.ic1) + km::abs(w.crunchLow.ic2) + km::abs(w.crunchHigh.ic1) + km::abs(w.crunchHigh.ic2) +
@@ -471,7 +501,11 @@ float ChassisSound::gravelSample(Wheel& w) {
     const float direct = 0.5f * (click - w.clickPrev);
     w.clickPrev = click;
     w.crunch.next();
-    return crunch + direct + kPingGain * w.pingBand.bp * w.pingBand.k + kHollowGain * w.hollowBand.bp * w.hollowBand.k;
+    const float ping = kPingGain * w.pingBand.bp * w.pingBand.k;
+    const float knock = kHollowGain * w.hollowBand.bp * w.hollowBand.k;
+    // La tôle que frappe un caillou est aussi une paroi de l'habitacle : elle y rayonne sans rien traverser (Kebig).
+    inside += kPingInside * ping + kHollowInside * knock;
+    return crunch + direct + ping + knock;
 }
 
 float ChassisSound::grassSample(Wheel& w) {
@@ -522,12 +556,13 @@ void ChassisSound::sample(std::array<float, kWheels>& out, float& cabin) {
     }
     --controlLeft_;
     float force = 0.0f;
+    float stonesInside = 0.0f;
     for (int k = 0; k < kWheels; ++k) {
         Wheel& w = wheels_[static_cast<std::size_t>(k)];
         float wheelForce = 0.0f;
         float y = squealSample(w);
         y += reliefSample(w, wheelForce);
-        y += gravelSample(w);
+        y += gravelSample(w, stonesInside);
         y += grassSample(w);
         // La caisse : l'amortisseur sur une bosse et la butée, avec ce que la roue fait sur un relief.
         wheelForce += w.damper.now + w.bump.now;
@@ -537,7 +572,7 @@ void ChassisSound::sample(std::array<float, kWheels>& out, float& cabin) {
         out[static_cast<std::size_t>(k)] = y;
     }
     const float shaken = body(force);
-    cabin = shaken * kBodyNtfPaPerN;
+    cabin = shaken * kBodyNtfPaPerN + stonesInside;
     // Dehors, la caisse rayonne aussi, près des roues (supposé : à parts égales entre elles).
     if (shaken != 0.0f) {
         const float outside = 0.25f * shaken * kBodyRadiationPaPerN;
