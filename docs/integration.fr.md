@@ -42,7 +42,7 @@ cmake -S examples/cpp -B build-example -DCMAKE_PREFIX_PATH=/opt/revforge && cmak
 ```
 
 ```cmake
-find_package(revforge 0.1 REQUIRED)
+find_package(revforge 0.2 REQUIRED)
 target_link_libraries(mon_jeu PRIVATE revforge::revforge)
 ```
 

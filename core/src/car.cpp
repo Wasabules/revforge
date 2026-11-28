@@ -57,8 +57,23 @@ void Car::rebuildModel() {
 void Car::setDriver(Driver driver) {
     if (driver == driver_) return;
     const bool rebuild = driver == Driver::Autopilot || driver_ == Driver::Autopilot;
+    // Les roues d'un hôte : branchées en y entrant, rendues au modèle interne en en sortant, à la vitesse de l'hôte.
+    if (driver_ == Driver::ExternalWheels) model_->detachWheels();
     driver_ = driver;
     if (rebuild) rebuildModel();
+    if (driver_ == Driver::ExternalWheels) model_->attachWheels(wheelLink_);
+}
+
+void Car::setWheelLink(WheelLink link) {
+    wheelLink_ = link;
+    if (driver_ == Driver::ExternalWheels) model_->attachWheels(link);
+}
+
+void Car::stepWheels(double dt, const WheelControls& controls, const HostBody& body, const std::array<WheelInput, kWheels>& wheels) {
+    if (driver_ != Driver::ExternalWheels || dt <= 0.0) return;
+    model_->stepWheels(dt, controls, body, wheels);
+    time_ += dt;
+    if (sound_) follower_.push(soundDrive(), time_);
 }
 
 void Car::setControls(double pedal, double brake, double clutch) {
@@ -96,11 +111,14 @@ void Car::crank() { model_->crank(); }
 void Car::releaseKey() { model_->releaseKey(); }
 
 void Car::advance(double dt) {
+    // Les roues d'un hôte n'avancent qu'à ses pas (`stepWheels`).
+    if (driver_ == Driver::ExternalWheels) return;
     switch (driver_) {
         case Driver::Neutral: model_->stepNeutral(dt, pedal_); break;
         case Driver::Pedals: model_->stepPedal(dt, pedal_, brake_); break;
         case Driver::Autopilot: model_->step(dt); break;
         case Driver::ExternalRpm: break;
+        case Driver::ExternalWheels: break;
         case Driver::Off: model_->stepOff(dt); break;
     }
     time_ += dt;

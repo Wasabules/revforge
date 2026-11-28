@@ -128,6 +128,13 @@ if(EMSCRIPTEN)
     -sALLOW_MEMORY_GROWTH=0 -sINITIAL_MEMORY=${REVFORGE_LIBRARY_MEMORY_MB}MB -sSTACK_SIZE=256KB
     -sERROR_ON_UNDEFINED_SYMBOLS=1
     "-sEXPORTED_FUNCTIONS=${REVFORGE_LIBRARY_EXPORTS}")
+  # La ligne de commande en WebAssembly, pour les essais seulement (tools/check_library.mjs, sous le WASI de node) : les empreintes
+  # golden_vehicle_* et golden_host_* rejouées dans le WebAssembly. Elle importe le WASI : elle n'est ni livrée ni chargée par une page.
+  add_executable(revforge_render_wasm cli/render.cpp)
+  target_link_libraries(revforge_render_wasm PRIVATE revforge_core)
+  set_target_properties(revforge_render_wasm PROPERTIES OUTPUT_NAME revforge-render SUFFIX .wasm)
+  target_compile_options(revforge_render_wasm PRIVATE -fno-exceptions -fno-rtti)
+  target_link_options(revforge_render_wasm PRIVATE -O3 -sSTANDALONE_WASM -sALLOW_MEMORY_GROWTH=1 -sINITIAL_MEMORY=64MB -sSTACK_SIZE=1MB -sERROR_ON_UNDEFINED_SYMBOLS=1)
 else()
   add_executable(revforge-render cli/render.cpp)
   target_link_libraries(revforge-render PRIVATE revforge_core)
@@ -145,6 +152,19 @@ else()
   target_link_libraries(revforge-minimal PRIVATE revforge_core)
   add_test(NAME example_minimal COMMAND revforge-minimal ${CMAKE_CURRENT_BINARY_DIR}/example_minimal.wav)
   set_tests_properties(example_minimal PROPERTIES PASS_REGULAR_EXPRESSION "km/h in gear [1-9]")
+  # Les essais de parité de la bibliothèque (tools/library_trials.cpp) : le véhicule et les roues d'un hôte par l'interface C seule ;
+  # tools/check_library.mjs rejoue les mêmes dans le WebAssembly. Leurs empreintes, son puis états, sont tenues ici comme les golden_*.
+  add_executable(revforge-trials tools/library_trials.cpp)
+  target_link_libraries(revforge-trials PRIVATE revforge_core)
+  function(library_trial name sound states)
+    add_test(NAME library_${name} COMMAND revforge-trials ${name})
+    set_tests_properties(library_${name} PROPERTIES PASS_REGULAR_EXPRESSION "^${name} ${sound} ${states} ")
+  endfunction()
+  library_trial(alone_city_cabin a1340ddf 38e6b819)
+  library_trial(alone_supercar_noaids f311297b 29736898)
+  library_trial(host60_hot_hatch fb35cad3 0f3043d7)
+  library_trial(wheels_tyre_city 7f5415df b28e2bb9)
+  library_trial(wheels_torque_hot_hatch 7f5ca3b2 415ea4bd)
   # La reprise de la CLI : elle passait la troisième pendant que l'embrayage patinait encore au départ, et le moteur calait
   # (« Tip-in from 0 rpm ») avec --advance 6. Elle lit maintenant la vitesse de la voiture : le moteur tient ses 1500 tr/min.
   add_test(NAME tipin_advance COMMAND revforge-render --out none --preset hot_hatch_na --scenario tipin --rpm 1500 --advance 6)

@@ -1,6 +1,6 @@
 {
   "name": "revforge",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "A car and the sound of its engine, simulated in real time: physics in the game thread, sound in an AudioWorklet (WebAssembly, no dependencies).",
   "type": "module",

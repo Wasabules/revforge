@@ -11,7 +11,7 @@ if(NOT CMAKE_BUILD_TYPE)
   set(CMAKE_BUILD_TYPE Release)
 endif()
 
-find_package(revforge 0.1 REQUIRED)
+find_package(revforge 0.2 REQUIRED)
 
 add_executable(minimal minimal.cpp)
 target_link_libraries(minimal PRIVATE revforge::revforge)

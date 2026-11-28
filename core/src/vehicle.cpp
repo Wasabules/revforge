@@ -737,6 +737,8 @@ void Vehicle::substep(const VehicleControls& controls, const Vec3& gravity, cons
             const double ux = px > 0.0 ? s.tyreForceX / px : 0.0;
             const double uy = py > 0.0 ? s.tyreForceY / py : 0.0;
             s.gripUsed = std::sqrt(ux * ux + uy * uy);
+            s.peakForceX = wk.contact_ ? px : 0.0;
+            s.peakForceY = wk.contact_ ? py : 0.0;
         }
         s.surface = planes_[k].surface;
         s.reliefPositionM = c.relief;

@@ -217,6 +217,8 @@ constexpr Choice<OilGrade> kOilGrades[] = {{"5w30", OilGrade::Sae5W30},   {"0w20
                                            {"15w40", OilGrade::Sae15W40}, {"20w50", OilGrade::Sae20W50}, {"sae30", OilGrade::Sae30}};
 constexpr Choice<Body> kBodies[] = {{"city", Body::City}, {"compact", Body::Compact}, {"coupe", Body::Coupe}, {"supercar", Body::Supercar}, {"van", Body::Van}, {"retro", Body::Retro}};
 constexpr Choice<Drive> kDrives[] = {{"front", Drive::Front}, {"rear", Drive::Rear}, {"all", Drive::All}};
+// Les pneus de la brique véhicule : mêmes noms que --tyre de la CLI.
+constexpr Choice<TyreGrade> kTyres[] = {{"touring", TyreGrade::Touring}, {"summer", TyreGrade::Summer}, {"sport", TyreGrade::Sport}, {"semislick", TyreGrade::SemiSlick}};
 constexpr Choice<Differential> kDifferentials[] = {{"open", Differential::Open},   {"locked", Differential::Locked}, {"clutch", Differential::ClutchPack},
                                                  {"torsen", Differential::Torsen}, {"viscous", Differential::Viscous}};
 constexpr Choice<GearboxKind> kGearboxes[] = {{"synchro", GearboxKind::Synchro},        {"dog", GearboxKind::Dog},         {"sequential", GearboxKind::Sequential},
@@ -873,6 +875,14 @@ private:
         if (k == "rearDiff") return readEnum(c.rearDiff, kDifferentials);
         if (k == "centerDiff") return readEnum(c.centerDiff, kDifferentials);
         if (k == "centerSplit") return readFloat(c.centerFrontShare);
+        // Ce que lit seule la brique véhicule : ses pneus et ses aides (mêmes noms que --tyre, --abs, --tcs, --esp de la CLI).
+        if (k == "tyre") {
+            car.vehicle.hasTyre = true;
+            return readEnum(car.vehicle.tyre, kTyres);
+        }
+        if (k == "abs") return readBool(car.vehicle.abs);
+        if (k == "tcs") return readBool(car.vehicle.tcs);
+        if (k == "esp") return readBool(car.vehicle.esp);
         // La boîte.
         if (k == "boxKind") return readEnum(g.kind, kGearboxes);
         if (k == "boxGears") return readInt(g.gears, 0, kMaxGears);

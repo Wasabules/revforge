@@ -12,10 +12,10 @@ namespace revforge {
 
 /**
  * Comment la voiture est conduite : contact coupé, coups de gaz au point mort, pédales (boîte automatique ou manuelle),
- * pilote automatique sur un trajet, ou régime imposé de l'extérieur, sans voiture. Les valeurs sont celles des modes du site
- * (`rf_set_mode`) : la position compte.
+ * pilote automatique sur un trajet, régime imposé de l'extérieur, sans voiture, ou roues d'un hôte (driveline.hpp), qui garde la
+ * caisse. Les valeurs sont celles des modes du site (`rf_set_mode`) et de `REVFORGE_DRIVER_*` (revforge.h) : la position compte.
  */
-enum class Driver { Off = 0, Neutral = 1, Pedals = 2, Autopilot = 3, ExternalRpm = 4 };
+enum class Driver { Off = 0, Neutral = 1, Pedals = 2, Autopilot = 3, ExternalRpm = 4, ExternalWheels = 8 };
 
 /**
  * Une voiture entière, autonome : sa configuration, son modèle de conduite et son son. Rien n'est partagé entre deux
@@ -75,6 +75,16 @@ public:
     void releaseKey();
     /** Le régime de `Driver::ExternalRpm`. */
     void setExternalRpm(float rpm) { externalRpm_ = rpm; }
+    /**
+     * Les roues d'un hôte (`Driver::ExternalWheels`) : par le pneu de Revforge ou par le couple de ceux de l'hôte. Changer le lien
+     * roues branchées le change aussitôt. Ensuite seul `stepWheels` fait avancer la physique (`step` et `process` n'avancent rien).
+     */
+    void setWheelLink(WheelLink link);
+    WheelLink wheelLink() const { return wheelLink_; }
+    /** Un pas de l'hôte (`DrivingModel::stepWheels`), avant son propre pas physique ; le son, s'il y en a un, recevra cet état. */
+    void stepWheels(double dt, const WheelControls& controls, const HostBody& body, const std::array<WheelInput, kWheels>& wheels);
+    /** Le levier d'une automatique ou d'une électrique, roues d'un hôte. */
+    void setSelector(Selector selector) { model_->setSelector(selector); }
 
     // ── La physique ──
 
@@ -123,6 +133,7 @@ private:
     bool clutchAssist_ = true;
     ShiftMode shiftMode_ = ShiftMode::Normal;
     DriveScenario scenario_ = DriveScenario::City;
+    WheelLink wheelLink_ = WheelLink::Tyre;
     double time_ = 0.0;
     double renderedTime_ = 0.0;
     unsigned generation_ = 0;

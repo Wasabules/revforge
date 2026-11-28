@@ -24,10 +24,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - run: cmake -S . -B build -G Ninja && cmake --build build --target revforge-render revforge-minimal
+      - run: cmake -S . -B build -G Ninja && cmake --build build --target revforge-render revforge-minimal revforge-trials
       - run: emcmake cmake -S . -B build-wasm -G Ninja && cmake --build build-wasm
       - run: node tools/check_wasm.mjs build-wasm/revforge.wasm build/revforge-render
-      # La bibliothèque : le même son que le natif et que le site, au bit près ; puis les essais du paquet npm.
+      # La bibliothèque : le même son que le natif et que le site, au bit près (le véhicule et les roues d'un hôte compris, et les
+      # empreintes golden_vehicle_* et golden_host_* rejouées par la ligne de commande en WebAssembly) ; puis les essais du paquet npm.
       - run: node tools/check_library.mjs build-wasm/revforge-lib.wasm build/revforge-minimal build-wasm/revforge.wasm
       - run: cp build-wasm/revforge-lib.wasm packages/revforge/revforge.wasm
       - run: npm test

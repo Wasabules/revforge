@@ -136,6 +136,9 @@ struct WheelState {
     double brakeNm = 0.0;
     double brakePressure = 0.0;
     bool absActive = false;
+    /** Ce que le pneu peut donner au plus en long et en travers à cette charge, sur ce sol (N) : le cercle d'adhérence, pour l'affichage. */
+    double peakForceX = 0.0;
+    double peakForceY = 0.0;
 };
 
 /** Ce que le son reçoit d'une roue (chassis_drive.hpp), à chaque sous-pas : glissements, charge, roulement, sol et relief, butée, débattement, et le coin. */
