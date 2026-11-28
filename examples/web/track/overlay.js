@@ -12,7 +12,6 @@ const TEXT_DIM = '#9c9c9c';
 const GRID = 'rgba(239, 239, 239, 0.16)';
 const SERIES = { steering: '#338ced', throttle: '#00a888', brake: '#e76624', gear: '#9887ef' };
 const WARNING = '#d28e05';
-const WHEEL_NAMES = ['FL', 'FR', 'RL', 'RR'];
 const HISTORY_S = 10;
 const TRAIL_S = 3;
 
@@ -141,7 +140,7 @@ export class PhysicsOverlay {
       ctx.fillStyle = TEXT;
       ctx.font = font(12, 600);
       ctx.textAlign = 'center';
-      ctx.fillText(WHEEL_NAMES[i], cx, cy - R - 8);
+      ctx.fillText(t('ov.wheels').split(' ')[i], cx, cy - R - 8);
       ctx.font = font(11);
       ctx.fillStyle = sliding ? WARNING : TEXT;
       ctx.fillText(`${fixed(Math.min(w.gripUsed, 9.99) * 100, 0)} %`, cx, cy + R + 15);

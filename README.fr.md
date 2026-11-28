@@ -149,8 +149,11 @@ revforge_car_process(car, left, right, 128);         /* physique et son d'un blo
 Une voiture peut être un fichier JSON au format de `presets/presets.json` ; un jeu qui a sa propre physique peut piloter le son
 seul par le régime et la charge ; une caméra de jeu a son vrai Doppler et des sauts sans clic ; un spatialiseur reçoit six pistes
 sèches en pascals. Construire avec `cmake --install` et `find_package(revforge)`, ou `packages/revforge/build.sh` pour le paquet
-npm. Des exemples dans `examples/` (C++ vers un WAV, une page web conduite au clavier). [Revforge dans un jeu](docs/integration.fr.md)
-explique les briques, les fils, l'écoute, le format des voitures, les coûts et les limites.
+npm. Un jeu peut aussi confier à Revforge ses quatre roues sous sa propre caisse (`revforge_car_set_wheels`), ou tout ce qui est sous
+la caisse suspendue (`revforge_vehicle` : pneus, suspension, direction, freins, aides). Des exemples dans `examples/` (C++ vers un
+WAV, une page web conduite au clavier, et la piste d'essai `examples/web/track.html` : la brique véhicule en three.js, au clavier ou
+à la manette, son son qui suit la caméra, sa physique montrée). [Revforge dans un jeu](docs/integration.fr.md) explique les
+briques, les fils, l'écoute, le format des voitures, la piste d'essai, les coûts et les limites.
 
 ## Organisation
 

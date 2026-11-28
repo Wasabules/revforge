@@ -166,9 +166,12 @@ revforge_car_process(car, left, right, 128);         /* physics and sound for on
 
 A car can be a JSON file in the format of `presets/presets.json`; a game with its own physics can drive the sound alone from
 rpm and load; a game camera gets its true Doppler and clean cuts; a spatializer gets six dry tracks in pascals. Build with
-`cmake --install` and `find_package(revforge)`, or `packages/revforge/build.sh` for the npm package. Examples in `examples/`
-(C++ to a WAV, a web page driven with the keyboard). [Using Revforge in a game](docs/integration.md) explains the bricks, the
-threads, listening, the car format, the costs and the limits.
+`cmake --install` and `find_package(revforge)`, or `packages/revforge/build.sh` for the npm package. A game can also hand
+Revforge its four wheels under its own body (`revforge_car_set_wheels`), or everything under the sprung body (`revforge_vehicle`:
+tyres, suspension, steering, brakes, aids). Examples in `examples/` (C++ to a WAV, a web page driven with the keyboard, and the
+test track `examples/web/track.html`: the vehicle brick in three.js, keyboard or gamepad, its sound following the camera, its
+physics on show). [Using Revforge in a game](docs/integration.md) explains the bricks, the threads, listening, the car format,
+the test track, the costs and the limits.
 
 ## Repository layout
 
