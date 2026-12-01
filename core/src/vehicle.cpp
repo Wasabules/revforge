@@ -353,8 +353,10 @@ void Vehicle::updateBrakes(const VehicleControls& controls, const std::array<dou
             out_.absActive = out_.absActive || c.state.absActive;
         }
         // L'antipatinage par les freins : la roue motrice qui patine est freinée, comme par un différentiel qui se bloque.
+        // Dans le sens de la marche : lu en marche avant, il tenait au frein, en marche arrière, la roue que la voiture entraîne déjà.
         const bool driven = drivenWheel(model_.driveline().drive, i);
-        if (aids_.tractionBrakes && driven && contact && controls.throttle > 0.05 && sx[static_cast<std::size_t>(i)] > kTcsSlip) {
+        const double spin = model_.reversing() ? -sx[static_cast<std::size_t>(i)] : sx[static_cast<std::size_t>(i)];
+        if (aids_.tractionBrakes && driven && contact && controls.throttle > 0.05 && spin > kTcsSlip) {
             c.tcs = approach(c.tcs, kTcsMaxPressure, kTcsRisePerS * kStep);
         } else {
             c.tcs = approach(c.tcs, 0.0, kTcsDropPerS * kStep);

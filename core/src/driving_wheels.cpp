@@ -24,7 +24,41 @@ using driving::kGradePerSecond;
 using driving::kPedalDownPerS;
 using driving::kPedalUpPerS;
 using driving::kStep;
+using driving::toOmega;
 using driving::toRpm;
+
+namespace {
+
+constexpr double kGravity = 9.81;
+// L'accord du moteur aux roues : le calculateur vise leur régime en cette constante de temps, en avance de phase sur le collecteur
+// (deux fois l'écart), à ce régime près ; au-delà de ce temps, l'embrayage mord quand même (un moteur coupé, à bout de souffle).
+constexpr double kMatchTauS = 0.1;
+constexpr double kMatchLead = 2.0;
+constexpr double kMatchedRpm = 100.0;
+constexpr double kMatchGiveUpS = 0.6;
+// Les roues motrices bloquées ou qui patinent ne disent plus le régime : le moteur suit la voiture à cette part près.
+constexpr double kMatchSlip = 0.15;
+// Un embrayage qui glisse ramène le moteur au régime des roues en ce temps, pied léger ou pied au plancher ; à ce régime près, les
+// disques tournent ensemble, et il serre (comme le robot du départ).
+constexpr double kBiteGentleS = 0.3;
+constexpr double kBiteUrgentS = 0.1;
+constexpr double kBiteSyncRpm = 150.0;
+// Pied léger, l'embrayage serre à cette part de sa capacité par seconde : serré en quinze millisecondes, il vrillait les arbres de
+// roue, et le pneu glissait deux fois plus que ne le demandait le couple (supposé).
+constexpr double kBiteGentlePerS = 3.0;
+// Un pontage ramène le moteur au régime de la turbine en ce temps, et ne colle qu'à ce régime près (supposés).
+constexpr double kBridgeS = 0.1;
+constexpr double kBridgeRpm = 20.0;
+constexpr double kBridgeHoldShare = 0.8;
+// Un pied qui s'enfonce d'au moins cela en ce temps (une pédale au plancher en une seconde) n'a pas fini de demander : on attend (supposé).
+constexpr double kPressStep = 0.04;
+constexpr double kPressWindowS = 0.04;
+constexpr double kPressHoldS = 0.3;
+constexpr double kKickHoldFoot = 0.5;
+// Ce que la route oppose à la voiture, lu sur ses roues, se lisse sur ce temps.
+constexpr double kFeltRoadS = 1.0;
+
+}  // namespace
 
 void DrivingModel::attachWheels(WheelLink link) {
     link_ = link;
@@ -55,6 +89,15 @@ void DrivingModel::attachWheels(WheelLink link) {
     lastBrake_.fill(0.0);
     wheelOut_ = {};
     pending_ = 0.0;
+    foot_ = throttle_;
+    footMark_ = foot_;
+    footMarkS_ = 0.0;
+    pressingS_ = 0.0;
+    kickHoldS_ = 0.0;
+    matching_ = false;
+    wheelsHeld_ = false;
+    feltResistanceN_ = 0.0;
+    drivenGripN_ = kTyreGrip * static_cast<double>(powertrain_.car.massKg) * kGravity;
     wheels_ = true;
 }
 
@@ -67,6 +110,7 @@ void DrivingModel::detachWheels() {
     radius_ = wheelRadiusM(powertrain_.car);
     electricReverse_ = false;
     pending_ = 0.0;
+    matching_ = false;
 }
 
 void DrivingModel::setDriveline(const DrivelineSpec& spec) {
@@ -197,6 +241,20 @@ void DrivingModel::setWheelOmegas(const std::array<double, kWheels>& omega) {
 void DrivingModel::wheelSubstep(const WheelControls& controls, const std::array<WheelInput, kWheels>& wheels, const WheelSubstep* external) {
     sinceShift_ += kStep;
     piloted_ = false;
+    double pedal = clamp(controls.pedal, 0.0, 1.0);
+    foot_ = approach(foot_, pedal, (pedal > foot_ ? kPedalUpPerS : kPedalDownPerS) * kStep);
+    // Le pied s'enfonce : de plus de `kPressStep` en `kPressWindowS`, ce que ne fait ni un pied calme ni le bruit d'une gâchette.
+    pressingS_ = std::max(pressingS_ - kStep, 0.0);
+    if (foot_ < kKickHoldFoot) kickHoldS_ = std::max(kickHoldS_ - kStep, 0.0);
+    footMarkS_ += kStep;
+    if (foot_ - footMark_ > kPressStep) {
+        pressingS_ = kPressHoldS;
+        footMark_ = foot_;
+        footMarkS_ = 0.0;
+    } else if (footMarkS_ >= kPressWindowS || foot_ < footMark_) {
+        footMark_ = foot_;
+        footMarkS_ = 0.0;
+    }
     // La vitesse de chaque contact à ce sous-pas : celle que l'hôte a donnée, plus ce que la copie de la caisse a gagné depuis ; ou
     // celle que donne la brique véhicule.
     double sum = 0.0;
@@ -215,7 +273,6 @@ void DrivingModel::wheelSubstep(const WheelControls& controls, const std::array<
     grade_ = approach(grade_, gradeTarget_, kGradePerSecond * kStep);
     updateDemand();
 
-    double pedal = clamp(controls.pedal, 0.0, 1.0);
     const double brakePedal = clamp(controls.brake, 0.0, 1.0);
     const bool off = controls.ignitionOff;
     const bool neutral = selector_ == Selector::Neutral;
@@ -229,26 +286,44 @@ void DrivingModel::wheelSubstep(const WheelControls& controls, const std::array<
             ignitionCut_ = false;
             torqueScale_ = 1.0;
             queuedShift_ = 0;
+            matching_ = false;
         } else {
             selectGear(pedal > 0.02);
-            // Le passage à fond garde le pied au plancher : c'est le calculateur qui coupe.
-            if (shiftLiftsPedal() && !flatUpshift_) pedal = 0.0;
+            if (step_ == ShiftStep::None) matching_ = false;
+            // Le passage à fond garde le pied au plancher : c'est le calculateur qui coupe. Un rétrogradage accordé rend le pied dès que
+            // l'embrayage mord : lever encore, c'était un trou d'un cinquième de seconde dans la reprise.
+            const bool given = step_ == ShiftStep::Reclutch && downshifting_ && !matching_;
+            if (shiftLiftsPedal() && !flatUpshift_ && !given) pedal = 0.0;
         }
         // Un rapport engagé ou sorti peut changer le sens de marche.
         syncWheelFrame();
     }
-    updateClutch(pedal > 0.02);
     // Les freins tiennent les roues motrices sous ce qui ferait caler le moteur : le robot débraye, comme une boîte pilotée qui sent
     // le moteur tomber. Le modèle interne n'a pas ce cas : ses freins agissent sur la caisse, et ses roues ne se bloquent jamais.
     const bool braking = brake_ > 0.02 || controls.handbrake > 0.02;
-    if (braking && !manual_ && !powertrain_.electric && gearing_.box.kind != GearboxKind::Converter && meshed_ && gear_ != 0 &&
-        toRpm(std::fabs(wheelOmega_ * ratio(gear_))) < idle_ * 0.8) {
+    wheelsHeld_ = braking && !manual_ && !powertrain_.electric && gearing_.box.kind != GearboxKind::Converter && meshed_ && gear_ != 0 &&
+                  toRpm(std::fabs(wheelOmega_ * ratio(gear_))) < idle_ * 0.8;
+    updateClutch(pedal > 0.02);
+    // Un pontage s'ouvre d'un coup quand les freins retiennent les roues bien sous la voiture : resté fermé, il calait le moteur.
+    if (braking && gearing_.box.kind == GearboxKind::Converter && meshed_ && gear_ != 0) {
+        const double turbine = toRpm(wheelOmega_ * ratio(gear_));
+        if (turbine < idle_ || turbine < rpmInGear(gear_) * kBridgeHoldShare) {
+            clutch_ = 0.0;
+            locked_ = false;
+        }
+    }
+    if (wheelsHeld_) {
         clutch_ = approach(clutch_, 0.0, kStep / std::max(stepSeconds(ShiftStep::Declutch), 0.04));
         if (clutch_ <= 0.5) locked_ = false;
     }
-    // Rev-match : au rétrogradage, un coup de gaz cale le moteur sur le nouveau rapport.
-    if (step_ != ShiftStep::None && downshifting_ && assisted() && gear_ > 0 && toRpm(omega_) < rpmInGear(gear_) - 80.0) pedal = 0.75;
-    throttle_ = approach(throttle_, pedal, (pedal > throttle_ ? kPedalUpPerS : kPedalDownPerS) * kStep);
+    // Rev-match : au rétrogradage, ou sur un rapport engagé en roulant, le calculateur accorde le moteur au nouveau rapport. Le modèle
+    // interne ouvre le papillon aux trois quarts tant que le moteur est dessous : la synchronisation durant plus que la montée, le
+    // moteur dépasse de plusieurs centaines de tours, et l'embrayage passe cet écart aux roues.
+    const bool accorded = revMatching();
+    if (accorded) pedal = revMatchPedal();
+    throttle_ = approach(throttle_, pedal, (accorded || pedal < throttle_ ? kPedalDownPerS : kPedalUpPerS) * kStep);
+    // Accordé, l'embrayage mord, et le pied reprend le papillon.
+    if (matching_ && (step_ == ShiftStep::Reclutch || step_ == ShiftStep::Handover) && mayBite()) matching_ = false;
     brake_ = approach(brake_, brakePedal, kBrakeRatePerS * kStep);
     // Une électrique au point mort ne pousse ni ne récupère : son onduleur est coupé.
     updateEngine(throttle_, off || (powertrain_.electric && neutral));
@@ -317,8 +392,8 @@ void DrivingModel::integrateWheels(double handbrake, const std::array<WheelInput
     // Ce que lisent l'antipatinage, la logique de passage et le son : la roue motrice qui patine le plus, dans le sens de la marche,
     // chacune face à son propre contact ; et le plus fort glissement des quatre, dans le sens de la marche (négatif : elle se bloque).
     const double dir = static_cast<double>(travelSign());
-    double drivenForce = 0.0;
-    double slipMs = -1e300, slipRatio = -1e300, error = -1e300, road = 0.0;
+    double drivenForce = 0.0, grip = 0.0;
+    double slipMs = -1e300, slipRatio = -1e300, leastRatio = 1e300, error = -1e300, road = 0.0;
     for (int i = 0; i < kWheels; ++i) {
         const std::size_t k = static_cast<std::size_t>(i);
         const double slip = driveline_.omega(i) * r - contact_[k];
@@ -326,16 +401,86 @@ void DrivingModel::integrateWheels(double handbrake, const std::array<WheelInput
         if (!drivenWheel(spec.drive, i)) continue;
         const double ahead = dir * slip;
         slipMs = std::max(slipMs, ahead);
-        slipRatio = std::max(slipRatio, dir * tyreSlipRatio(driveline_.omega(i) * r, contact_[k]));
+        const double ratioNow = dir * tyreSlipRatio(driveline_.omega(i) * r, contact_[k]);
+        slipRatio = std::max(slipRatio, ratioNow);
+        leastRatio = std::min(leastRatio, ratioNow);
         error = std::max(error, ahead - tractionTarget_ * std::max(std::fabs(contact_[k]), kTyreLowSpeedMs));
         drivenForce += driveline_.reactionUsedNm(i) / r;
+        grip += limits[k] > 0.0 ? limits[k] / r : kTyreGrip * wheels[k].loadN;
     }
+    drivenGripN_ = grip;
     drivenSlipMs_ = slipMs;
     drivenSlipRatio_ = slipRatio;
+    drivenLeastSlipRatio_ = leastRatio;
     tractionError_ = error;
     roadSlipMs_ = road;
     tyreUsed_ = dir * drivenForce;
+    feelRoad(tyreUsed_, handbrake);
 }
+
+void DrivingModel::feelRoad(double drivenForceN, double handbrake) {
+    // Ce que les roues motrices poussent, moins ce que la voiture en prend : la pente, l'air, le roulement, ce qu'un virage coûte. Aux
+    // freins, ou embrayage ouvert, la voiture ne le dit plus : on garde le dernier.
+    if (brake_ > 0.0 || handbrake > 0.0 || step_ != ShiftStep::None || gear_ < 1) return;
+    // Un choc n'est pas une route : l'accélération est bornée comme celle du modèle interne.
+    const double mass = bodyMassKg_ > 0.0 ? bodyMassKg_ : static_cast<double>(powertrain_.car.massKg) + trailerKg_;
+    feltResistanceN_ += (drivenForceN - mass * clamp(acceleration_, -12.0, 12.0) - feltResistanceN_) * kStep / kFeltRoadS;
+}
+
+// ── La boîte : un moteur accordé, un embrayage qui ne passe pas plus que le pied ──
+
+double DrivingModel::matchOmega() const {
+    const double g = ratio(step_ != ShiftStep::None && pendingGear_ > 0 ? pendingGear_ : gear_);
+    const double car = speedMs_ / radius_;
+    return clamp(wheelOmega_, car * (1.0 - kMatchSlip), car * (1.0 + kMatchSlip)) * g;
+}
+
+bool DrivingModel::revMatching() const {
+    if (!matching_) return false;
+    // L'embrayage encore fermé, le moteur pousse l'ancien rapport : le pied est levé, on attend qu'il s'ouvre.
+    if (step_ == ShiftStep::Declutch || step_ == ShiftStep::PullOut) return clutch_ <= 0.05;
+    return true;
+}
+
+double DrivingModel::revMatchPedal() const {
+    const double rpmNow = toRpm(omega_);
+    const double net = inertia_ * (matchOmega() - omega_) / kMatchTauS;
+    const double indicated = std::max(fullLoadTorqueNm(powertrain_, rpmNow, boost_) + frictionTorqueNm(powertrain_, rpmNow), 1.0);
+    const double opened = clamp(manifold_ + kMatchLead * (net - torque_) / indicated, 0.0, 1.0);
+    // La pédale qui donne ce remplissage : l'inverse de `updateEngine`.
+    const double softness = driving::pedalSoftness(rpmNow, redline_);
+    const double pedal = clamp(opened * softness / (1.0 + softness - opened), 0.0, 1.0);
+    // Un convertisseur pousse déjà pendant que le moteur monte : le pied garde la main s'il demande plus.
+    return gearing_.box.kind == GearboxKind::Converter ? std::max(pedal, foot_) : pedal;
+}
+
+bool DrivingModel::mayBite() const {
+    if (!matching_) return true;
+    const double target = matchOmega();
+    const double gap = omega_ - target;
+    if (gearing_.box.kind == GearboxKind::Converter && gap > 0.0) return true;
+    return std::fabs(gap) <= toOmega(kMatchedRpm) || target < toOmega(idle_) || stepHeld_ > kMatchGiveUpS;
+}
+
+double DrivingModel::footTorqueNm() const {
+    const double rpmNow = toRpm(omega_);
+    const double softness = driving::pedalSoftness(rpmNow, redline_);
+    return foot_ * (1.0 + softness) / (foot_ + softness) * std::max(fullLoadTorqueNm(powertrain_, rpmNow, boost_), 0.0);
+}
+
+double DrivingModel::biteShare() const {
+    if (!assisted() || locked_ || gearing_.box.kind == GearboxKind::Sequential) return 1.0;
+    if (wheelsHeld_ || !mayBite()) return 0.0;
+    const double slip = omega_ - inputOmega_;
+    if (std::fabs(slip) <= toOmega(kBiteSyncRpm)) return 1.0;
+    // Le moteur tourne trop vite : ce que l'embrayage passe pousse la voiture, pas plus que le pied, ou de quoi ramener le moteur.
+    // Trop lentement : ce qu'il passe la retient, et c'est de quoi monter le moteur.
+    const double settle = inertia_ * std::fabs(slip) / (kBiteGentleS + (kBiteUrgentS - kBiteGentleS) * foot_);
+    const double passed = slip > 0.0 ? std::max(footTorqueNm(), torque_ + settle) : std::max(settle - torque_, 0.0);
+    return clamp(passed / clutchCapacity_, 0.0, 1.0);
+}
+
+double DrivingModel::biteRate(double boxPerS) const { return kBiteGentlePerS + (boxPerS - kBiteGentlePerS) * foot_; }
 
 /** Un rapport en prise : les arbres de roue, tordus entre la sortie de boîte et la tête des différentiels, poussent les roues. */
 void DrivingModel::drivenWheels() {
@@ -387,6 +532,9 @@ void DrivingModel::converterWheels() {
     const double drag = wheelsInputDrag();
     double pump = 0.0, turbine = 0.0;
     converterTorque(pump, turbine);
+    // Pendant un passage, l'embrayage interne qui arrive glisse : il ne passe pas plus que le pied ne demande, ou que de quoi ramener
+    // le moteur ; le reste s'y dissipe.
+    if (step_ == ShiftStep::Handover) turbine = std::min(turbine, biteShare() * clutchCapacity_);
     const bool driving = meshed_ && gear_ != 0;
     const double g = driving ? ratio(gear_) : 1.0;
     if (locked_) {
@@ -409,19 +557,23 @@ void DrivingModel::converterWheels() {
         }
         locked_ = false;
     }
-    omega_ = std::max(omega_ + (torque_ - pump) / inertia_ * kStep, 0.0);
+    // Le pontage qui se ferme glisse : il passe de quoi ramener le moteur au régime de la turbine, dans sa capacité. Le modèle
+    // interne les réunit d'un coup, ce qu'une roue unique intégrée avec la caisse encaisse ; quatre roues, non.
+    const double bite = driving ? clutchCapacity_ * clutch_ : 0.0;
+    const double bridge = clamp(torque_ - pump + inertia_ * (omega_ - inputOmega_) / kBridgeS, -bite, bite);
+    omega_ = std::max(omega_ + (torque_ - pump - bridge) / inertia_ * kStep, 0.0);
     if (driving) {
         // La turbine pousse le primaire, lié aux roues par le rapport : son inertie s'ajoute à la tête des différentiels.
-        const double E = g * efficiency_ * (turbine - drag + J * inputOmega_ / kStep);
+        const double E = g * efficiency_ * (turbine + bridge - drag + J * inputOmega_ / kStep);
         const double K = g * g * efficiency_ * J / kStep;
         driveline_.solve(dir * E, K);
         driveline_.commit();
         wheelOmega_ = dir * driveline_.rootOmega();
         inputOmega_ = wheelOmega_ * g;
-        trackOverload(turbine - drag);
+        trackOverload(turbine + bridge - drag);
         clutchSlipKw_ = 0.0;
-        if (clutch_ > 0.9) {
-            // Le pontage referme : les deux roues du convertisseur se rejoignent, sans perdre leur élan. Les roues motrices,
+        if (clutch_ > 0.9 && std::fabs(omega_ - inputOmega_) <= toOmega(kBridgeRpm)) {
+            // Le pontage colle : les deux roues du convertisseur se rejoignent, sans perdre leur élan. Les roues motrices,
             // vues du primaire, pèsent leur inertie, comme la roue unique du modèle interne.
             const double wheelSide = driveline_.drivenInertia() / (g * g * efficiency_) + J;
             const double shared = (inertia_ * omega_ + wheelSide * inputOmega_) / (inertia_ + wheelSide);

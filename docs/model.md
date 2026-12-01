@@ -2821,7 +2821,7 @@ Listening remains to be done, on files, without playing them (rendered into `son
 
 ## The wheels of a host
 
-So that a video game can use it, Revforge has a second path: the game's physics engine keeps the body (a rigid body, with its collisions), and Revforge takes everything that turns and touches the road. Four separate wheels, their brakes, their differentials, and the tyre of "The tyre, slip control and the start", wheel by wheel; the engine, clutch, gearbox and its logic are the internal model's. This is step 2; step 3 (combined-slip tyre, suspension, steering) follows the study `docs/vehicule.md` on the `etude/dynamique` branch, whose § 1 set the contract below. Code: `core/src/driving_wheels.cpp` (the path inside `DrivingModel`), `core/src/driveline.cpp` (wheels and differentials), `core/src/line_host.cpp` (a demonstration host); tests: `tests/roues_test.cpp`.
+So that a video game can use it, Revforge has a second path: the game's physics engine keeps the body (a rigid body, with its collisions), and Revforge takes everything that turns and touches the road. Four separate wheels, their brakes, their differentials, and the tyre of "The tyre, slip control and the start", wheel by wheel; the engine, clutch and gearbox are the internal model's, with their own way of choosing gears and of clutching ("The gearbox on the wheels of a host"). This is step 2; step 3 (combined-slip tyre, suspension, steering) follows the study `docs/vehicule.md` on the `etude/dynamique` branch, whose § 1 set the contract below. Code: `core/src/driving_wheels.cpp` (the path inside `DrivingModel`), `core/src/driveline.cpp` (wheels and differentials), `core/src/line_host.cpp` (a demonstration host); tests: `tests/roues_test.cpp`.
 
 **The internal path does not move.** What it shares with the new one (the clutch, the twist of the drive shafts, the cones, stalling: `clutchStep`, `shaftTorque`, `freeShafts`, `guardStall`; the step and the pedals: `driving_steps.hpp`) was extracted without changing a single operation: every fingerprint stays the same, and so does `check_wasm.mjs`. What only serves a host's wheels sits behind `wheels_`, false in the internal model.
 
@@ -2912,20 +2912,64 @@ What the tests measure, the city car in first gear, pedal at 60 %, the front lef
 
 `hot_hatch_turbo`, the front on ice: the rear pushes with 917 N with an open centre, 3247 N viscous, 3526 N locked.
 
+### The gearbox on the wheels of a host
+
+The internal model's gearbox was tuned on a driver who follows a journey: he never holds 25 km/h, and his car has one wheel. On the wheels of a host and the vehicle brick (`wheels_`), a player does, and the automatic changed gear 8 to 10 times in 12 s, from 20 to 25 km/h, on a light foot; at each return to first, a rear-wheel drive spun up to 5 m/s, and its tyres squealed. The internal model keeps its logic, to the bit (`golden_*`, `check_wasm.mjs`); what follows only runs behind `wheels_` (`ShiftView::hostWheels` in `decideShift`). Code: `core/src/shift_logic.cpp`, `core/src/driving_wheels.cpp`; tests: `tests/boite_roues_test.cpp`.
+
+**The cause.** In normal mode, on a light foot, one shifts up at max(2.6 idle, 0.38 N_max) and down below max(1.7 idle, 0.23 N_max): 1.53 to 1.65 apart, when first and second are 1.7 to 2.3 apart. On 19 presets out of 23, the 1→2 upshift therefore lands below second's floor, which shifts back down. Three defects added to it: the floor read the engine's speed, which the driveline's surge sweeps by 200 rpm after a shift; the downshift waited for nothing; and it opened the throttle to three quarters as long as the engine was below its target, while the cone took 0.2 s to synchronise: on `inline_six`, 3930 rpm for the 3400 asked, which the clutch, closed to 30 % of its capacity in 15 ms, passed to the wheels. The downshift fell back, the foot lifted, the upshift returned.
+
+**Shifting up if the next gear holds.** The mode's upshift point and its floor, U(g, d) and P, become, for the step s between these two gears and h = 1 + (s − 1)/3:
+
+- the upshift: max(U(g, d), P_eco·h·s) (`heldUpshift`);
+- the floor of the gear above: min(P, upshift/(s·h)) (`heldFloor`), never below Eco's, max(1.2 idle, 0.14 N_max).
+
+One therefore only shifts down if, once down, the same foot would not shift back up: the hysteresis is h in speed, 24 % from first to second, 8 % on the last gears, in every mode and at every demand (test, on the 23 engines). The next gear must also pull 1.25 to 2.6 times (depending on the mode) what the road opposes, which the gearbox reads on its wheels: the driven wheels' force minus m·a, smoothed over 1 s, brakes released; a slope or a tight corner are in it. The upshift's speed is the car's; the floor's and the kick-down's, the larger of the wheels' and the car's, without which wheels locked under braking called for first at 94 km/h. The foot that is read is the driver's, not the throttle that shifts lift.
+
+**No upshift while the wheels spin**: beyond the tyre's peak (κ = 0.122) on one driven wheel, one waits. The limiter bounds their speed, the car catches up with them, and the upshift comes then: on a road at 0.35 of the dry one, flat out, the rear-wheel drive spins for 19 s, and no upshift starts at κ > 0.122. A downshift is only refused if all of them spin.
+
+**Matching, then biting.** A downshift, or a gear engaged while rolling, aims at the speed the wheels will impose (bounded to ±15 % of the car's): wanted torque J·Δω/0.1 s, in phase lead on the manifold, whose pedal is the inverse of `updateEngine`. The clutch only waits for it, within 100 rpm, 0.6 s at most. It then only passes the larger of what the foot asks and what brings the engine back, T + J·Δω/τ (τ from 0.3 s foot lifted to 0.1 s flat out); at 150 rpm, it clamps. Flat out, it is the original law. The oncoming clutch of a dual clutch starts from what it may pass, instead of being closed beforehand: it emptied the flywheel into the wheels in one millisecond (up to 583 Nm). A converter opens its lock-up for the shift, its internal clutch passes no more than that, and the lock-up closes by slipping; at once, it was 2 to 4 m/s of slip in one substep. Lock-up and robot open when the brakes hold the wheels back.
+
+**The foot.** The kick-down goes down in a row (0.4 s between two gears, instead of 2.5 s), if the gear below is of use, h² under its upshift point; in normal, only below 0.42 N_max, as in the internal model. It keeps its gear for 4 s after the foot has come back under half, and a pedal being pressed (more than 4 % in 40 ms) does not shift up for 0.3 s: a keyboard player went through every light demand, shifted up, then back down. A car placed while rolling takes the gear its speed holds. In reverse, the robot clamps as it does forward, to the torque the engine announces; and the brick's brake-based slip control reads the direction of travel: in reverse, it held the stopped wheel, and the city car did not back up below 30 % pedal.
+
+Six cars (`city_14`, `four_cyl_sport`, `inline_six`, `flat_six`, `diesel_four`, `retro_coupe`) on the brick, twelve speeds from 10 to 130 km/h held 12 s by a calm foot, in a 0.35 g corner and in a straight line:
+
+| Mode, the preset's gearbox | Shifts before (most in one test) | after | Back-and-forths | Slip below 60 km/h (van at 20 left out) |
+|---|---|---|---|---|
+| Normal, corner | 61 (9) | 3 (1) | 42 → 0 | 4.98 → 0.16 m/s |
+| Normal, straight | 59 (9) | 0 | 40 → 0 | 1.83 → 0.08 |
+| Eco, corner; straight | 15; 14 | 1; 1 | 0 | 0.16 → 0.42; 0.07 → 0.06 |
+| Sport, corner; straight | 49; 47 (2) | 5; 5 (1) | 0 | 0.17 → 0.59; 0.14 → 0.53 |
+| Track, corner; straight | 97; 97 (3) | 4; 3 (1) | 0 | 0.93 → 0.24; 0.87 → 0.18 |
+| Normal, all as dual clutch, corner | 52 (9) | 1 | 35 → 0 | 6.67 → 0.15 |
+| Normal, all as converter, corner | 60 (7) | 3 (1) | 20 → 0 | 4.41 → 0.15 |
+
+| Test, the preset's gearbox; dual clutch; converter | Driven wheels' slip, before | after |
+|---|---|---|
+| Acceleration at 15, 30 and 50 % pedal, normal | 2.6; 5.3; 5.4 m/s (49, 59 and 6 back-and-forths) | 1.4; 1.4; 0.7 (none) |
+| Braking at 0.4 g from 130 km/h to a stop, normal | 1.6; 3.4; 3.0 | 0.6; 0.6; 0.6 |
+| same, track | 6.8; 7.3; 6.4 | 0.9; 0.9; 0.8 |
+| Kick-down at 40, 80 and 110 km/h, track | 7.5; 7.5; 10.4 | 2.4; 3.2; 2.2 |
+
+Under braking, the gap between the engine and the wheels at the bite goes from 615 rpm (normal) and 1643 (track) to 82 and 139. On a keyboard, pedal floored or released, 35 and 50 km/h in normal: 5 or 6 shifts in 18 s, 1 to 4 now.
+
+**The 0-100** of the cars that spin without slip control is no longer the internal model's, which shifts up while they spin and bogs down in second: `city_14` 13.71 s (−4.9 %), `inline_six` 7.20 s (−21 %), `flat_six` 5.92 s (−6.9 %), the W16 with a Torsen centre 4.15 s instead of 4.36. The whole gap comes from there: the same driver, gears by hand at the same speed on both sides, is at 0.04 %, 0.9 % and 0.02 % (test), and without the spin rule the automatic of `city_14` and `flat_six` is at 0.8 and 0.4 % (that of `inline_six` is held there by `decideShift`'s older rule: with the wheels spinning, no upshift to a gear that would stall at the car's speed). The others stay within 0.05 %. On the brick (TMeasy, load transfer), `city_14`, `inline_six` and `retro_coupe` do not move (13.98, 6.09 and 9.62 s), `four_cyl_sport` and `diesel_four` gain 0.02 and 0.05 s, `flat_six` loses 0.08 (4.79 s): its dual clutch no longer empties the flywheel into the wheels.
+
+Assumed: the hysteresis at a third of the step, the times of matching, biting, locking up and of the foot. Remaining: in normal, two upshifts are 2.5 s apart, even if it means touching the limiter, as in the internal model (the W12 would gain 3.8 %); foot lifted, normal does not shift up; a sequential still shifts up at once, clutch closed; a turbo diesel with a converter, which no preset has, stalls at 30 % pedal; the logic does not know it is in a corner (`setCornerRadius`), except by what the wheels oppose to it.
+
 ### Validation
 
 The test host (`LineHost`) does a game's job: a one-dimensional body, its mass, the internal model's road load (`roadLoadN`), the load transfer the internal model derives from acceleration (`cgHeightM`, `wheelbaseM`), on the flat and in a straight line. Foot to the floor from idle, same wheels as the internal model (free wheels without inertia, locked centre):
 
 | Preset | Internal: 0-100, top speed | Host at 1/60 s | 1/120 s | 1/240 s |
 |---|---|---|---|---|
-| `city_14` (front drive, synchros) | 14.416 s, 175.9 km/h | +0.02 %, −0.01 % | +0.02 %, −0.00 % | +0.02 %, −0.00 % |
-| `inline_six` (rear drive without slip control, spinning) | 9.127 s, 283.2 km/h | −0.29 %, −0.01 % | −0.28 %, −0.00 % | −0.27 %, −0.00 % |
+| `city_14` (front drive, synchros, spinning) | 14.416 s, 175.9 km/h | −4.90 %, −0.00 % | −4.90 %, −0.00 % | −4.90 %, −0.00 % |
+| `inline_six` (rear drive without slip control, spinning) | 9.127 s, 283.2 km/h | −21.1 %, −0.02 % | −21.1 %, −0.02 % | −21.1 %, −0.01 % |
 | `hot_hatch_turbo` (all-wheel drive) | 6.839 s, 265.5 km/h | −0.00 %, −0.01 % | −0.00 %, −0.00 % | +0.00 %, −0.00 % |
 | `electric` | 7.747 s, 257.2 km/h | +0.01 %, −0.01 % | +0.01 %, −0.00 % | +0.01 %, −0.00 % |
-| `w12_continental` (all-wheel drive, converter) | 5.436 s, 322.8 km/h | +0.01 %, +0.00 % | +0.01 %, +0.00 % | +0.01 %, −0.00 % |
-| `flat_six` (rear drive, dual clutch) | 6.358 s, 298.9 km/h | +0.02 %, −0.01 % | +0.01 %, −0.00 % | +0.01 %, −0.00 % |
+| `w12_continental` (all-wheel drive, converter) | 5.436 s, 322.8 km/h | −0.04 %, −0.01 % | −0.05 %, −0.01 % | −0.05 %, −0.01 % |
+| `flat_six` (rear drive, dual clutch, spinning) | 6.358 s, 298.9 km/h | −6.86 %, −0.01 % | −7.19 %, −0.00 % | −7.15 %, −0.00 % |
 
-The tests' threshold is 1 %; the largest gap, 0.29 %, is the rear-wheel drive spinning beyond the tyre's peak. The other tests: each wheel without oscillation (above); the host's tyres; the five differentials and the centre; reverse, stop and forward for the city car, the W12 with its converter, the dual-clutch six and the electric car (−4.2 to −12.8 m/s in 4 s at 30 % pedal, stopped, then 4.1 to 12.5 m/s), and for a manual; braking pedal to the floor from 100 km/h (all four wheels locked, κ = −1, 7.49 m/s² for the 7.29 the sliding tyre gives; then stopped, without stalling), the same at 0.4 without locking; the handbrake, which locks the rear at 50 km/h; slip control; the force that does not beat; the copy of the body on a standing start and braking to a stop, at 1/60 s; the 20 % slope; nothing allocates during a step.
+The tests' threshold is 1 %, except for the 0-100 of the three that spin: the internal model shifts up while they spin, the host does not (above). The same driver, gears by hand, is within 0.9 %, that of the rear-wheel drive, whose wheels pass the tyre's peak. The other tests: each wheel without oscillation (above); the host's tyres; the five differentials and the centre; reverse, stop and forward for the city car, the W12 with its converter, the dual-clutch six and the electric car (−4.2 to −12.8 m/s in 4 s at 30 % pedal, stopped, then 4.1 to 12.5 m/s), and for a manual; braking pedal to the floor from 100 km/h (all four wheels locked, κ = −1, 7.49 m/s² for the 7.29 the sliding tyre gives; then stopped, without stalling), the same at 0.4 without locking; the handbrake, which locks the rear at 50 km/h; slip control; the force that does not beat; the copy of the body on a standing start and braking to a stop, at 1/60 s; the 20 % slope; nothing allocates during a step.
 
 `--scenario host` drives this path: `revforge-render --preset hot_hatch_turbo --scenario host --center-diff locked` writes "Host 0-100 km/h: 6.827 s (host step 1/60 s); internal model: 6.829 s", and renders the sound, which follows as usual (`--host-hz` changes the host's step). Against the internal model's start (`--scenario launch`), the city car's 12 s render has the same level within 0.01 dB and the same octave spectrum within 0.2 dB. Two fingerprints hold it (`host_city`, `host_w16_torsen`), and `host_zero_to_100` the 0-100; `tools/check_library.mjs` replays them in WebAssembly (the command line under WASI), to the bit, and the C interface exposes the path (`revforge_car_set_wheels`, docs/integration.md). Everything goes through `revforge::portable` except `sqrt`: the tyre through tyre.cpp, and the rest is only sums, products and divisions.
 
@@ -3325,25 +3369,25 @@ The tests of § 7, on the reference chassis. The tolerances are the study's. A g
 
 | # | Test | Target | Before | Obtained | Status |
 |---|---|---|---|---|---|
-| 1 | Skidpad 45.72 m, city car | 0.82 ± 0.03 g | 0.757 | 0.774 | −6 %, out |
-| 2 | same, compact | 0.84 ± 0.03 | 0.765 | 0.818 | met |
+| 1 | Skidpad 45.72 m, city car | 0.82 ± 0.03 g | 0.757 | 0.772 | −6 %, out |
+| 2 | same, compact | 0.84 ± 0.03 | 0.765 | 0.817 | met |
 | 3 | same, compact on summer tyres | 0.95 ± 0.04 | 0.815 | 0.885 | −7 %, out |
 | 4 | same, coupé on sport tyres (sets λ) | 0.97 ± 0.05 | 0.920 | 0.998 | met |
 | 5 | same, supercar on sport tyres | 1.04 ± 0.05 | 0.951 | 1.066 | met |
 | 6 | same, supercar on semi-slicks | 1.11 ± 0.03 | 1.036 | 1.154 | +4 %, out |
-| 7 | same, van | 0.79 ± 0.03 | 0.715 | 0.713 | −10 %, out |
-| 8 | Skidpad 30.48 m, 80s coupé | 0.78 ± 0.04 | 0.788 | 0.793 | met |
-| 9 | Understeer gradient at constant radius | 3.0 ± 1.0 °/g, K > 0 | 2.21 / 2.29 / 2.76 | 2.39 / 2.22 / 3.15 (city, compact, van) | met |
-| 10 | K by method | constant speed > constant radius > constant steer | 2.24; 2.29; 2.55 °/g | 2.25; 2.22; 2.24 °/g | order not reproduced, all three within 0.5 °/g |
-| 11 | Slowly Increasing Steer, city car | A = 25.0 ± 1.5° | 22.6° | 22.8° | −9 %, out |
+| 7 | same, van | 0.79 ± 0.03 | 0.715 | 0.691 | −13 %, out (0.713 counted one second of an upshift while the wheel spun) |
+| 8 | Skidpad 30.48 m, 80s coupé | 0.78 ± 0.04 | 0.788 | 0.792 | met |
+| 9 | Understeer gradient at constant radius | 3.0 ± 1.0 °/g, K > 0 | 2.21 / 2.29 / 2.76 | 2.45 / 2.26 / 3.22 (city, compact, van) | met |
+| 10 | K by method | constant speed > constant radius > constant steer | 2.24; 2.29; 2.55 °/g | 2.25; 2.26; 2.27 °/g | order not reproduced, all three within 0.5 °/g |
+| 11 | Slowly Increasing Steer, city car | A = 25.0 ± 1.5° | 22.6° | 22.9° | −9 %, out |
 | 12 | same, compact | 24 to 35° | 24.7° | 23.8° | met (± 10 %) |
-| 13 | same, van | 29.4 to 35.6° | 33.4° | 35.3° | met |
-| 14 | Roll gradient | 5.5 ± 1.5 °/g | 6.2 / 5.2 / 5.8 | 5.6 / 4.6 / 4.7 (city, compact, 80s) | met |
+| 13 | same, van | 29.4 to 35.6° | 33.4° | 35.4° | met |
+| 14 | Roll gradient | 5.5 ± 1.5 °/g | 6.2 / 5.2 / 5.8 | 6.2 / 5.0 / 5.4 (city, compact, 80s) | met |
 | 15 | Zero sideslip, city car | 51 ± 10 km/h | 51.4 | 54.7 km/h | met |
-| 16 | Step steer, yaw response time | 0.18 ± 0.05 s | 0.167 | 0.131 s | at the bound (Astra 0.184, CATARC 0.16) |
-| 17 | same, yaw peak; overshoot | 0.30 ± 0.08 s; 20 to 45 % | 0.41 s; 21 % | 0.29 s; 21 % | met |
+| 16 | Step steer, yaw response time | 0.18 ± 0.05 s | 0.167 | 0.133 s | at the bound (Astra 0.184, CATARC 0.16) |
+| 17 | same, yaw peak; overshoot | 0.30 ± 0.08 s; 20 to 45 % | 0.41 s; 21 % | 0.29 s; 20 % | met |
 | 18 | same, a_y response and peak | 0.27 ± 0.05; 0.50 ± 0.1 s | 0.44; 0.83 s | 0.30; 0.50 s | met |
-| 19 | Astra H copied | 0.569 g/rad, 0.282 s⁻¹ ± 5 % | 0.593; 0.302 | 0.604; 0.305 | +6 %; +8 %, out: unknown steering ratio (15.5 instead of 14.5 would give both) |
+| 19 | Astra H copied | 0.569 g/rad, 0.282 s⁻¹ ± 5 % | 0.593; 0.302 | 0.600; 0.304 | +5 %; +8 %, out: unknown steering ratio (15.5 instead of 14.5 would give both) |
 | 20 | Sine with dwell, at 1.07 s | ≥ 1.83 m (2.8 to 3.8 observed) | 2.79 / 2.71 m | 2.88 / 3.07 m | met |
 | 21 | same, yaw with ESP | ≤ 35 % and ≤ 20 % | 0.8 % and 0.04 % | 0.8 % and 0.1 % | met |
 | 22 | Braking 100-0, city car, summer, +200 kg | 34.5 ± 2 m | 40.3 m | 38.3 m from the pedal; 35.6 m as a window | met as a window |
@@ -3353,11 +3397,11 @@ The tests of § 7, on the reference chassis. The tolerances are the study's. A g
 | 26 | same, semi-slicks | 29 ± 1 | 32.8 | 31.8; 29.3 | met as a window |
 | 27 | same, van | 37.0 ± 2 | 41.2 | 38.3; 35.4 | met |
 | 28 | same, 80s, no ABS, threshold braking | 45 ± 4 | 53.1 (locked wheels) | 43.4; 41.9 | met |
-| 29 | 18 m slalom, city car | 62 ± 3 km/h | 56.9 | 58.3 | −6 %, out |
+| 29 | 18 m slalom, city car | 62 ± 3 km/h | 56.9 | 57.9 | −7 %, out |
 | 30 | same, compact | 64.5 ± 2.5 | 58.0 | 62.7 | met |
 | 31 | same, supercar | 72 ± 1.5 | 60.9 | 67.0 | −7 %, out |
-| 32 | ISO 3888-2, compact, summer, entry speed | 76 ± 5 km/h | not reproduced | 77.4 (75.9 without ESP) | met |
-| 33 | same, van | 70 ± 4 | not reproduced | 63.5 | −9 %, out |
+| 32 | ISO 3888-2, compact, summer, entry speed | 76 ± 5 km/h | not reproduced | 77.5 (76.0 without ESP) | met |
+| 33 | same, van | 70 ± 4 | not reproduced | 63.6 | −9 %, out |
 
 **Where the grip gaps came from.** The grip-limited tests were all 5 to 18 % below, for four reasons, and none was the longitudinal level of the tyre, which road measurements confirm.
 
@@ -3366,7 +3410,7 @@ The tests of § 7, on the reference chassis. The tolerances are the study's. A g
 3. **The starting point of the braking.** From the pedal, pressure rise and dive cost 2.2 to 2.8 m (TRL PPR 227: 1.04 g at 0.26 s, the equivalent of 3.1 m at 100 km/h, read). A device set on a speed window does not count them (Racelogic, read; Edmunds, seen quoted), and neither the ADAC, nor *sport auto*, nor *auto motor und sport* publish their trigger. The test writes both: the window is within tolerance everywhere, the pedal 4 to 11 % above the middle of the range.
 4. **The 1985 tester** braked at the threshold, without locking the front: the strongest pedal that does not lock gives 43.4 m, locked wheels 53.
 
-**What remains far.** The city car and the van on the skidpad, the compact on summer tyres and the slalom: front-wheel-drive cars with an open differential, whose inner front wheel, loaded with 70 to 100 kg, spins (the van also has its centre of gravity at 0.85 m, that of a loaded van, when the tests are those of small vans at 0.65-0.70 m: that is its avoidance too); their tall tyre keeps a peak at 9 to 12°, the mean of three old sets. The semi-slicks exceed by 4 %: the λ of 1.30 comes from a skidpad calculated with the former tyre; the ratios read give 1.09 to 1.12 times the UHP when hot (1.30/1.18 = 1.10, kept) and 0.93 to 1.0 when cold. The city car's Slowly Increasing Steer follows its understeer, 2.4 °/g for about 3. Dixit's order of methods comes from the non-linearities of the steering and tyres at low speed, which the model, almost linear from 0.1 to 0.4 g, does not have. Yaw responds slightly early (0.131 s).
+**What remains far.** The city car and the van on the skidpad, the compact on summer tyres and the slalom: front-wheel-drive cars with an open differential, whose inner front wheel, loaded with 70 to 100 kg, spins (the van also has its centre of gravity at 0.85 m, that of a loaded van, when the tests are those of small vans at 0.65-0.70 m: that is its avoidance too); their tall tyre keeps a peak at 9 to 12°, the mean of three old sets. The semi-slicks exceed by 4 %: the λ of 1.30 comes from a skidpad calculated with the former tyre; the ratios read give 1.09 to 1.12 times the UHP when hot (1.30/1.18 = 1.10, kept) and 0.93 to 1.0 when cold. The city car's Slowly Increasing Steer follows its understeer, 2.4 °/g for about 3. Dixit's order of methods comes from the non-linearities of the steering and tyres at low speed, which the model, almost linear from 0.1 to 0.4 g, does not have. Yaw responds slightly early (0.133 s).
 
 **The ISO 3888-2 avoidance** now runs. The geometry was almost right, the path wrong: the lanes (2002 and 2011, table and figures read; 12, 13.5, 11, 12.5 and 12 m; 1.1·W + 0.25, W + 1, 1.3·W + 0.25 and **at least** 3 m; the right edge of the third 1 m to the left of the left edge of the first; the fifth aligned **on the left** with the first; five pairs of tangent cones, at a spacing assumed equal) shift the centre by W + 1 = 2.8 m at least, which the driver followed from one axis to the other, within the 13.5 free metres: 2 g. A tester grazes the cones: he stays right, steers inside the first lane, peaks in the middle of the third and straightens in the fifth. The path of each car is sought outside the repository by an evolution strategy (12 points, speed raised by 1.5 km/h steps), the way a tester practises, and kept in the test; changing the physics means redoing it. Throttle released 2 m after the entry, no brake: the compact enters at 77.4 km/h, leaves at 54, at 1.09 g at most; a Volvo S60 with a robot, 74.3 (65.9 without ESP), a Hyundai Kona 67 to 77 (body a_y 1.0 to 1.15 g, exit at 47-54) and the press 69 to 83.
 

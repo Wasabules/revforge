@@ -2846,7 +2846,7 @@ L'écoute reste à faire, sur fichiers, sans les jouer (rendus dans `sons2/froid
 
 ## Les roues d'un hôte
 
-Pour qu'un jeu vidéo puisse s'en servir, Revforge a un second chemin : le moteur physique du jeu garde la caisse (un solide, avec ses collisions), et Revforge prend tout ce qui tourne et touche la route. Quatre roues séparées, leurs freins, leurs différentiels, et le pneu de « Le pneu, l'antipatinage et le départ », roue par roue ; le moteur, l'embrayage, la boîte et sa logique sont ceux du modèle interne. C'est l'étape 2 ; l'étape 3 (pneu combiné, suspension, direction) suit l'étude `docs/vehicule.md` de la branche `etude/dynamique`, dont le § 1 a fixé le contrat ci-dessous. Code : `core/src/driving_wheels.cpp` (le chemin dans `DrivingModel`), `core/src/driveline.cpp` (roues et différentiels), `core/src/line_host.cpp` (un hôte de démonstration) ; tests : `tests/roues_test.cpp`.
+Pour qu'un jeu vidéo puisse s'en servir, Revforge a un second chemin : le moteur physique du jeu garde la caisse (un solide, avec ses collisions), et Revforge prend tout ce qui tourne et touche la route. Quatre roues séparées, leurs freins, leurs différentiels, et le pneu de « Le pneu, l'antipatinage et le départ », roue par roue ; le moteur, l'embrayage et la boîte sont ceux du modèle interne, avec leur propre façon de choisir les rapports et d'embrayer (« La boîte sur les roues d'un hôte »). C'est l'étape 2 ; l'étape 3 (pneu combiné, suspension, direction) suit l'étude `docs/vehicule.md` de la branche `etude/dynamique`, dont le § 1 a fixé le contrat ci-dessous. Code : `core/src/driving_wheels.cpp` (le chemin dans `DrivingModel`), `core/src/driveline.cpp` (roues et différentiels), `core/src/line_host.cpp` (un hôte de démonstration) ; tests : `tests/roues_test.cpp`.
 
 **Le chemin interne ne bouge pas.** Ce qu'il partage avec le nouveau (l'embrayage, la torsion des arbres de roue, les cônes, le calage : `clutchStep`, `shaftTorque`, `freeShafts`, `guardStall` ; le pas et les pédales : `driving_steps.hpp`) en a été extrait sans changer une opération : toutes les empreintes restent les mêmes, et `check_wasm.mjs` aussi. Ce qui ne sert qu'aux roues d'un hôte est derrière `wheels_`, faux dans le modèle interne.
 
@@ -2937,20 +2937,64 @@ Ce que mesurent les tests, la citadine en première, pied à 60 %, la roue avant
 
 `hot_hatch_turbo`, l'avant sur la glace : l'arrière pousse de 917 N avec un central libre, 3247 N visqueux, 3526 N bloqué.
 
+### La boîte sur les roues d'un hôte
+
+La boîte du modèle interne a été réglée sur un pilote qui suit un trajet : il ne tient jamais 25 km/h, et sa voiture a une roue. Sur les roues d'un hôte et la brique véhicule (`wheels_`), un joueur le fait, et l'automatique changeait de rapport 8 à 10 fois en 12 s, de 20 à 25 km/h, pied léger ; à chaque retour en première, une propulsion patinait jusqu'à 5 m/s, et ses pneus criaient. Le modèle interne garde sa logique, au bit près (`golden_*`, `check_wasm.mjs`) ; ce qui suit ne s'exécute que derrière `wheels_` (`ShiftView::hostWheels` dans `decideShift`). Code : `core/src/shift_logic.cpp`, `core/src/driving_wheels.cpp` ; tests : `tests/boite_roues_test.cpp`.
+
+**La cause.** En mode normal, pied léger, on monte à max(2,6 ralenti, 0,38 N_max) et on descend sous max(1,7 ralenti, 0,23 N_max) : 1,53 à 1,65 d'écart, quand la première et la seconde s'écartent de 1,7 à 2,3. Sur 19 préréglages sur 23, la montée 1→2 retombe donc sous le plancher de la seconde, qui redescend. S'y ajoutaient trois défauts : le plancher lisait le régime du moteur, que les à-coups de la transmission promènent de 200 tr/min après un passage ; le rétrogradage n'attendait rien ; et il ouvrait le papillon aux trois quarts tant que le moteur était sous sa cible, pendant que le cône mettait 0,2 s à synchroniser : sur `inline_six`, 3930 tr/min pour 3400 demandés, que l'embrayage, fermé à 30 % de sa capacité en 15 ms, passait aux roues. La descente retombait, le pied levait, la montée revenait.
+
+**Monter si le rapport suivant tient.** Le point de montée du mode et son plancher, U(g, d) et P, deviennent, pour l'écart s de ces deux rapports et h = 1 + (s − 1)/3 :
+
+- la montée : max(U(g, d), P_éco·h·s) (`heldUpshift`) ;
+- le plancher du rapport d'au-dessus : min(P, montée/(s·h)) (`heldFloor`), jamais sous celui d'Éco, max(1,2 ralenti, 0,14 N_max).
+
+On ne redescend donc que si, redescendu, le même pied ne remonterait pas : l'hystérésis vaut h en vitesse, 24 % de première en seconde, 8 % sur les derniers rapports, dans tous les modes et à toute demande (test, sur les 23 moteurs). Le rapport suivant doit aussi tirer 1,25 à 2,6 fois (selon le mode) ce que la route oppose, que la boîte lit sur ses roues : la force des roues motrices moins m·a, lissée sur 1 s, freins lâchés ; une côte ou un virage serré y sont. Le régime de la montée est celui de la voiture ; celui du plancher et du kick-down, le plus grand des roues et de la voiture, sans quoi des roues bloquées au freinage appelaient la première à 94 km/h. Le pied lu est celui du conducteur, pas le papillon que les passages lèvent.
+
+**Pas de montée pendant que les roues patinent** : au-delà du sommet du pneu (κ = 0,122) sur une roue motrice, on attend. Le rupteur borne leur vitesse, la voiture les rattrape, et la montée vient alors : sur une route à 0,35 du sec, au plancher, la propulsion patine 19 s, et aucune montée ne part à κ > 0,122. Un rétrogradage, lui, n'est refusé que si toutes patinent.
+
+**Accorder, puis mordre.** Un rétrogradage, ou un rapport engagé en roulant, vise le régime que les roues imposeront (bornées à ±15 % de la voiture) : couple voulu J·Δω/0,1 s, en avance de phase sur le collecteur, dont la pédale est l'inverse de `updateEngine`. L'embrayage n'attend que lui, à 100 tr/min près, au plus 0,6 s. Il ne passe ensuite que le plus grand de ce que le pied demande et de quoi ramener le moteur, T + J·Δω/τ (τ de 0,3 s pied levé à 0,1 s au plancher) ; à 150 tr/min, il serre. Pied au plancher, c'est la loi d'origine. L'embrayage qui arrive d'un double embrayage part de ce qu'il peut passer, au lieu d'être fermé d'avance : il vidait le volant dans les roues en une milliseconde (jusqu'à 583 Nm). Un convertisseur ouvre son pontage au passage, son embrayage interne ne passe pas plus, et le pontage referme en glissant ; d'un coup, c'étaient 2 à 4 m/s de glissement en un sous-pas. Pontage et robot s'ouvrent quand les freins retiennent les roues.
+
+**Le pied.** Le kick-down descend de suite (0,4 s entre deux rapports, au lieu de 2,5 s), si le rapport d'en dessous sert, à h² sous son point de montée ; en normal, seulement sous 0,42 N_max, comme dans le modèle interne. Il garde son rapport 4 s après que le pied est revenu sous la moitié, et une pédale qui s'enfonce (plus de 4 % en 40 ms) ne fait pas monter pendant 0,3 s : un joueur au clavier passait par toutes les demandes légères, montait, puis redescendait. Une voiture posée en roulant prend le rapport que sa vitesse tient. En marche arrière, le robot serre comme en marche avant, au couple que le moteur annonce ; et l'antipatinage par les freins de la brique lit le sens de la marche : en marche arrière, il tenait la roue arrêtée, et la citadine ne reculait pas sous 30 % de pédale.
+
+Six voitures (`city_14`, `four_cyl_sport`, `inline_six`, `flat_six`, `diesel_four`, `retro_coupe`) sur la brique, douze vitesses de 10 à 130 km/h tenues 12 s d'un pied calme, en virage à 0,35 g et en ligne droite :
+
+| Mode, boîte du préréglage | Passages avant (au plus en un essai) | après | Allers-retours | Glissement sous 60 km/h (hors fourgon à 20) |
+|---|---|---|---|---|
+| Normal, virage | 61 (9) | 3 (1) | 42 → 0 | 4,98 → 0,16 m/s |
+| Normal, droite | 59 (9) | 0 | 40 → 0 | 1,83 → 0,08 |
+| Éco, virage ; droite | 15 ; 14 | 1 ; 1 | 0 | 0,16 → 0,42 ; 0,07 → 0,06 |
+| Sport, virage ; droite | 49 ; 47 (2) | 5 ; 5 (1) | 0 | 0,17 → 0,59 ; 0,14 → 0,53 |
+| Piste, virage ; droite | 97 ; 97 (3) | 4 ; 3 (1) | 0 | 0,93 → 0,24 ; 0,87 → 0,18 |
+| Normal, toutes en double embrayage, virage | 52 (9) | 1 | 35 → 0 | 6,67 → 0,15 |
+| Normal, toutes en convertisseur, virage | 60 (7) | 3 (1) | 20 → 0 | 4,41 → 0,15 |
+
+| Essai, boîte du préréglage ; double embrayage ; convertisseur | Glissement des roues motrices, avant | après |
+|---|---|---|
+| Accélération à 15, 30 et 50 % de pédale, normal | 2,6 ; 5,3 ; 5,4 m/s (49, 59 et 6 allers-retours) | 1,4 ; 1,4 ; 0,7 (aucun) |
+| Freinage à 0,4 g de 130 km/h à l'arrêt, normal | 1,6 ; 3,4 ; 3,0 | 0,6 ; 0,6 ; 0,6 |
+| idem, piste | 6,8 ; 7,3 ; 6,4 | 0,9 ; 0,9 ; 0,8 |
+| Kick-down à 40, 80 et 110 km/h, piste | 7,5 ; 7,5 ; 10,4 | 2,4 ; 3,2 ; 2,2 |
+
+Au freinage, l'écart entre le moteur et les roues à la morsure passe de 615 tr/min (normal) et 1643 (piste) à 82 et 139. Au clavier, pédale à fond ou lâchée, 35 et 50 km/h en normal : 5 ou 6 passages en 18 s, 1 à 4 maintenant.
+
+**Le 0 à 100** des voitures qui patinent sans antipatinage n'est plus celui du modèle interne, qui monte pendant qu'elles patinent et s'enlise en seconde : `city_14` 13,71 s (−4,9 %), `inline_six` 7,20 s (−21 %), `flat_six` 5,92 s (−6,9 %), la W16 à central Torsen 4,15 s au lieu de 4,36. Tout l'écart vient de là : le même conducteur, rapports à la main au même régime des deux côtés, est à 0,04 %, 0,9 % et 0,02 % (test), et sans la règle du patinage l'automatique de `city_14` et `flat_six` est à 0,8 et 0,4 % (celle d'`inline_six` y est retenue par la règle plus ancienne de `decideShift` : roues qui patinent, on ne monte pas un rapport qui calerait à l'allure de la voiture). Les autres restent à 0,05 %. Sur la brique (TMeasy, report de charge), `city_14`, `inline_six` et `retro_coupe` ne bougent pas (13,98, 6,09 et 9,62 s), `four_cyl_sport` et `diesel_four` gagnent 0,02 et 0,05 s, `flat_six` en perd 0,08 (4,79 s) : son double embrayage ne vide plus le volant dans les roues.
+
+Supposés : l'hystérésis au tiers de l'écart, les temps d'accord, de morsure, de pontage et de pied. Restent : en normal, deux montées s'espacent de 2,5 s, quitte à toucher le rupteur, comme dans le modèle interne (la W12 gagnerait 3,8 %) ; pied levé, le normal ne monte pas ; une boîte séquentielle monte toujours d'un coup, embrayage fermé ; un turbo diesel à convertisseur, qu'aucun préréglage ne monte, cale à 30 % de pédale ; la logique ne sait pas qu'on est en virage (`setCornerRadius`), sinon par ce que les roues lui opposent.
+
 ### La validation
 
 L'hôte de test (`LineHost`) fait le travail d'un jeu : une caisse à une dimension, sa masse, la résistance à l'avancement du modèle interne (`roadLoadN`), le report de charge que le modèle interne déduit de l'accélération (`cgHeightM`, `wheelbaseM`), sur le plat et en ligne droite. Pied au plancher depuis le ralenti, mêmes roues que le modèle interne (roues libres sans inertie, central bloqué) :
 
 | Préréglage | Interne : 0 à 100, pointe | Hôte à 1/60 s | 1/120 s | 1/240 s |
 |---|---|---|---|---|
-| `city_14` (traction, synchros) | 14,416 s, 175,9 km/h | +0,02 %, −0,01 % | +0,02 %, −0,00 % | +0,02 %, −0,00 % |
-| `inline_six` (propulsion sans antipatinage, qui patine) | 9,127 s, 283,2 km/h | −0,29 %, −0,01 % | −0,28 %, −0,00 % | −0,27 %, −0,00 % |
+| `city_14` (traction, synchros, qui patine) | 14,416 s, 175,9 km/h | −4,90 %, −0,00 % | −4,90 %, −0,00 % | −4,90 %, −0,00 % |
+| `inline_six` (propulsion sans antipatinage, qui patine) | 9,127 s, 283,2 km/h | −21,1 %, −0,02 % | −21,1 %, −0,02 % | −21,1 %, −0,01 % |
 | `hot_hatch_turbo` (intégrale) | 6,839 s, 265,5 km/h | −0,00 %, −0,01 % | −0,00 %, −0,00 % | +0,00 %, −0,00 % |
 | `electric` | 7,747 s, 257,2 km/h | +0,01 %, −0,01 % | +0,01 %, −0,00 % | +0,01 %, −0,00 % |
-| `w12_continental` (intégrale, convertisseur) | 5,436 s, 322,8 km/h | +0,01 %, +0,00 % | +0,01 %, +0,00 % | +0,01 %, −0,00 % |
-| `flat_six` (propulsion, double embrayage) | 6,358 s, 298,9 km/h | +0,02 %, −0,01 % | +0,01 %, −0,00 % | +0,01 %, −0,00 % |
+| `w12_continental` (intégrale, convertisseur) | 5,436 s, 322,8 km/h | −0,04 %, −0,01 % | −0,05 %, −0,01 % | −0,05 %, −0,01 % |
+| `flat_six` (propulsion, double embrayage, qui patine) | 6,358 s, 298,9 km/h | −6,86 %, −0,01 % | −7,19 %, −0,00 % | −7,15 %, −0,00 % |
 
-Le seuil des tests est 1 % ; le plus grand écart, 0,29 %, est celui de la propulsion qui patine au-delà du sommet du pneu. Les autres tests : chaque roue sans oscillation (ci-dessus) ; les pneus de l'hôte ; les cinq différentiels et le central ; la marche arrière, l'arrêt et la marche avant de la citadine, de la W12 à convertisseur, du six cylindres à double embrayage et de l'électrique (de −4,2 à −12,8 m/s en 4 s à 30 % de pédale, arrêtées, puis de 4,1 à 12,5 m/s), et d'une manuelle ; le freinage pédale au fond depuis 100 km/h (les quatre roues bloquées, κ = −1, 7,49 m/s² pour 7,29 que donne le pneu glissant ; puis arrêtée, sans caler), le même à 0,4 sans blocage ; le frein à main, qui bloque l'arrière à 50 km/h ; l'antipatinage ; la force qui ne bat pas ; la copie de la caisse au départ arrêté et au freinage jusqu'à l'arrêt, à 1/60 s ; la côte de 20 % ; rien n'alloue pendant un pas.
+Le seuil des tests est 1 %, sauf le 0 à 100 des trois qui patinent : le modèle interne monte pendant qu'elles patinent, l'hôte non (ci-dessus). Un même conducteur, rapports à la main, y est à 0,9 % au plus, celui de la propulsion, dont les roues passent le sommet du pneu. Les autres tests : chaque roue sans oscillation (ci-dessus) ; les pneus de l'hôte ; les cinq différentiels et le central ; la marche arrière, l'arrêt et la marche avant de la citadine, de la W12 à convertisseur, du six cylindres à double embrayage et de l'électrique (de −4,2 à −12,8 m/s en 4 s à 30 % de pédale, arrêtées, puis de 4,1 à 12,5 m/s), et d'une manuelle ; le freinage pédale au fond depuis 100 km/h (les quatre roues bloquées, κ = −1, 7,49 m/s² pour 7,29 que donne le pneu glissant ; puis arrêtée, sans caler), le même à 0,4 sans blocage ; le frein à main, qui bloque l'arrière à 50 km/h ; l'antipatinage ; la force qui ne bat pas ; la copie de la caisse au départ arrêté et au freinage jusqu'à l'arrêt, à 1/60 s ; la côte de 20 % ; rien n'alloue pendant un pas.
 
 `--scenario host` fait rouler ce chemin : `revforge-render --preset hot_hatch_turbo --scenario host --center-diff locked` écrit « Host 0-100 km/h: 6.827 s (host step 1/60 s); internal model: 6.829 s », et rend le son, qui suit comme d'habitude (`--host-hz` change le pas de l'hôte). Face au départ du modèle interne (`--scenario launch`), le rendu de la citadine sur 12 s a le même niveau à 0,01 dB et le même spectre par octave à 0,2 dB. Deux empreintes le tiennent (`host_city`, `host_w16_torsen`), et `host_zero_to_100` le 0 à 100 ; `tools/check_library.mjs` les rejoue dans le WebAssembly (la ligne de commande sous WASI), au bit près, et le chemin est exposé par l'interface C (`revforge_car_set_wheels`, docs/integration.fr.md). Tout y passe par `revforge::portable`, hors `sqrt` : le pneu par tyre.cpp, et le reste n'est que sommes, produits et divisions.
 
@@ -3350,25 +3394,25 @@ Les essais du § 7, sur le châssis de référence. Les tolérances sont celles 
 
 | # | Essai | Visé | Avant | Obtenu | Statut |
 |---|---|---|---|---|---|
-| 1 | Skidpad 45,72 m, citadine | 0,82 ± 0,03 g | 0,757 | 0,774 | −6 %, hors |
-| 2 | idem, compacte | 0,84 ± 0,03 | 0,765 | 0,818 | tenu |
+| 1 | Skidpad 45,72 m, citadine | 0,82 ± 0,03 g | 0,757 | 0,772 | −6 %, hors |
+| 2 | idem, compacte | 0,84 ± 0,03 | 0,765 | 0,817 | tenu |
 | 3 | idem, compacte en pneus d'été | 0,95 ± 0,04 | 0,815 | 0,885 | −7 %, hors |
 | 4 | idem, coupé en pneus sport (fixe λ) | 0,97 ± 0,05 | 0,920 | 0,998 | tenu |
 | 5 | idem, supercar en pneus sport | 1,04 ± 0,05 | 0,951 | 1,066 | tenu |
 | 6 | idem, supercar en semi-slicks | 1,11 ± 0,03 | 1,036 | 1,154 | +4 %, hors |
-| 7 | idem, fourgon | 0,79 ± 0,03 | 0,715 | 0,713 | −10 %, hors |
-| 8 | Skidpad 30,48 m, coupé des années 80 | 0,78 ± 0,04 | 0,788 | 0,793 | tenu |
-| 9 | Gradient de sous-virage à rayon constant | 3,0 ± 1,0 °/g, K > 0 | 2,21 / 2,29 / 2,76 | 2,39 / 2,22 / 3,15 (citadine, compacte, fourgon) | tenu |
-| 10 | K selon la méthode | vitesse constante > rayon constant > volant constant | 2,24 ; 2,29 ; 2,55 °/g | 2,25 ; 2,22 ; 2,24 °/g | ordre non reproduit, les trois à 0,5 °/g près |
-| 11 | Slowly Increasing Steer, citadine | A = 25,0 ± 1,5° | 22,6° | 22,8° | −9 %, hors |
+| 7 | idem, fourgon | 0,79 ± 0,03 | 0,715 | 0,691 | −13 %, hors (0,713 comptait une seconde de montée pendant que la roue patinait) |
+| 8 | Skidpad 30,48 m, coupé des années 80 | 0,78 ± 0,04 | 0,788 | 0,792 | tenu |
+| 9 | Gradient de sous-virage à rayon constant | 3,0 ± 1,0 °/g, K > 0 | 2,21 / 2,29 / 2,76 | 2,45 / 2,26 / 3,22 (citadine, compacte, fourgon) | tenu |
+| 10 | K selon la méthode | vitesse constante > rayon constant > volant constant | 2,24 ; 2,29 ; 2,55 °/g | 2,25 ; 2,26 ; 2,27 °/g | ordre non reproduit, les trois à 0,5 °/g près |
+| 11 | Slowly Increasing Steer, citadine | A = 25,0 ± 1,5° | 22,6° | 22,9° | −9 %, hors |
 | 12 | idem, compacte | 24 à 35° | 24,7° | 23,8° | tenu (± 10 %) |
-| 13 | idem, fourgon | 29,4 à 35,6° | 33,4° | 35,3° | tenu |
-| 14 | Gradient de roulis | 5,5 ± 1,5 °/g | 6,2 / 5,2 / 5,8 | 5,6 / 4,6 / 4,7 (citadine, compacte, années 80) | tenu |
+| 13 | idem, fourgon | 29,4 à 35,6° | 33,4° | 35,4° | tenu |
+| 14 | Gradient de roulis | 5,5 ± 1,5 °/g | 6,2 / 5,2 / 5,8 | 6,2 / 5,0 / 5,4 (citadine, compacte, années 80) | tenu |
 | 15 | Dérive nulle, citadine | 51 ± 10 km/h | 51,4 | 54,7 km/h | tenu |
-| 16 | Échelon, temps de réponse du lacet | 0,18 ± 0,05 s | 0,167 | 0,131 s | à la borne (Astra 0,184, CATARC 0,16) |
-| 17 | idem, pic du lacet ; dépassement | 0,30 ± 0,08 s ; 20 à 45 % | 0,41 s ; 21 % | 0,29 s ; 21 % | tenu |
+| 16 | Échelon, temps de réponse du lacet | 0,18 ± 0,05 s | 0,167 | 0,133 s | à la borne (Astra 0,184, CATARC 0,16) |
+| 17 | idem, pic du lacet ; dépassement | 0,30 ± 0,08 s ; 20 à 45 % | 0,41 s ; 21 % | 0,29 s ; 20 % | tenu |
 | 18 | idem, réponse et pic de a_y | 0,27 ± 0,05 ; 0,50 ± 0,1 s | 0,44 ; 0,83 s | 0,30 ; 0,50 s | tenu |
-| 19 | Astra H recopiée | 0,569 g/rad, 0,282 s⁻¹ ± 5 % | 0,593 ; 0,302 | 0,604 ; 0,305 | +6 % ; +8 %, hors : démultiplication inconnue (15,5 au lieu de 14,5 rendrait les deux) |
+| 19 | Astra H recopiée | 0,569 g/rad, 0,282 s⁻¹ ± 5 % | 0,593 ; 0,302 | 0,600 ; 0,304 | +5 % ; +8 %, hors : démultiplication inconnue (15,5 au lieu de 14,5 rendrait les deux) |
 | 20 | Sinus avec palier, à 1,07 s | ≥ 1,83 m (2,8 à 3,8 observés) | 2,79 / 2,71 m | 2,88 / 3,07 m | tenu |
 | 21 | idem, lacet avec ESP | ≤ 35 % et ≤ 20 % | 0,8 % et 0,04 % | 0,8 % et 0,1 % | tenu |
 | 22 | Freinage 100-0, citadine, été, +200 kg | 34,5 ± 2 m | 40,3 m | 38,3 m dès la pédale ; 35,6 m en tranche | tenu en tranche |
@@ -3378,11 +3422,11 @@ Les essais du § 7, sur le châssis de référence. Les tolérances sont celles 
 | 26 | idem, semi-slicks | 29 ± 1 | 32,8 | 31,8 ; 29,3 | tenu en tranche |
 | 27 | idem, fourgon | 37,0 ± 2 | 41,2 | 38,3 ; 35,4 | tenu |
 | 28 | idem, années 80, sans ABS, freinage au seuil | 45 ± 4 | 53,1 (roues bloquées) | 43,4 ; 41,9 | tenu |
-| 29 | Slalom de 18 m, citadine | 62 ± 3 km/h | 56,9 | 58,3 | −6 %, hors |
+| 29 | Slalom de 18 m, citadine | 62 ± 3 km/h | 56,9 | 57,9 | −7 %, hors |
 | 30 | idem, compacte | 64,5 ± 2,5 | 58,0 | 62,7 | tenu |
 | 31 | idem, supercar | 72 ± 1,5 | 60,9 | 67,0 | −7 %, hors |
-| 32 | ISO 3888-2, compacte, été, vitesse d'entrée | 76 ± 5 km/h | non reproduit | 77,4 (75,9 sans ESP) | tenu |
-| 33 | idem, fourgon | 70 ± 4 | non reproduit | 63,5 | −9 %, hors |
+| 32 | ISO 3888-2, compacte, été, vitesse d'entrée | 76 ± 5 km/h | non reproduit | 77,5 (76,0 sans ESP) | tenu |
+| 33 | idem, fourgon | 70 ± 4 | non reproduit | 63,6 | −9 %, hors |
 
 **D'où venaient les écarts d'adhérence.** Les essais limités par l'adhérence étaient tous de 5 à 18 % en deçà, pour quatre raisons, et aucune n'était le niveau du pneu en long, que les mesures routières confirment.
 
@@ -3391,7 +3435,7 @@ Les essais du § 7, sur le châssis de référence. Les tolérances sont celles 
 3. **Le point de départ du freinage.** Dès la pédale, la montée de pression et la plongée coûtent 2,2 à 2,8 m (TRL PPR 227 : 1,04 g à 0,26 s, l'équivalent de 3,1 m à 100 km/h, lu). Un appareil réglé sur une fenêtre de vitesse ne les compte pas (Racelogic, lu ; Edmunds, vu cité), et ni l'ADAC, ni *sport auto*, ni *auto motor und sport* ne publient leur déclencheur. L'essai écrit les deux : la tranche est dans la tolérance partout, la pédale de 4 à 11 % au-dessus du milieu de la plage.
 4. **L'essayeur de 1985** freinait au seuil, sans bloquer l'avant : la pédale la plus forte qui ne bloque pas donne 43,4 m, les roues bloquées 53.
 
-**Ce qui reste loin.** La citadine et le fourgon au skidpad, la compacte en pneus d'été et le slalom : des tractions à différentiel libre, dont la roue avant intérieure, chargée de 70 à 100 kg, patine (le fourgon est en plus à 0,85 m de centre de gravité, celui d'un fourgon chargé, quand les essais sont ceux de fourgonnettes à 0,65-0,70 m : c'est aussi son évitement) ; leur pneu haut garde un sommet à 9 à 12°, moyenne de trois jeux anciens. Les semi-slicks passent de 4 % : le λ de 1,30 vient d'un skidpad calculé avec l'ancien pneu ; les rapports lus donnent 1,09 à 1,12 fois l'UHP à chaud (1,30/1,18 = 1,10, tenu) et 0,93 à 1,0 à froid. Le Slowly Increasing Steer de la citadine suit son sous-virage, 2,4 °/g pour environ 3. L'ordre des méthodes de Dixit tient aux non-linéarités de la direction et des pneus à basse vitesse, que le modèle, presque linéaire de 0,1 à 0,4 g, n'a pas. Le lacet répond un peu tôt (0,131 s).
+**Ce qui reste loin.** La citadine et le fourgon au skidpad, la compacte en pneus d'été et le slalom : des tractions à différentiel libre, dont la roue avant intérieure, chargée de 70 à 100 kg, patine (le fourgon est en plus à 0,85 m de centre de gravité, celui d'un fourgon chargé, quand les essais sont ceux de fourgonnettes à 0,65-0,70 m : c'est aussi son évitement) ; leur pneu haut garde un sommet à 9 à 12°, moyenne de trois jeux anciens. Les semi-slicks passent de 4 % : le λ de 1,30 vient d'un skidpad calculé avec l'ancien pneu ; les rapports lus donnent 1,09 à 1,12 fois l'UHP à chaud (1,30/1,18 = 1,10, tenu) et 0,93 à 1,0 à froid. Le Slowly Increasing Steer de la citadine suit son sous-virage, 2,4 °/g pour environ 3. L'ordre des méthodes de Dixit tient aux non-linéarités de la direction et des pneus à basse vitesse, que le modèle, presque linéaire de 0,1 à 0,4 g, n'a pas. Le lacet répond un peu tôt (0,133 s).
 
 **L'évitement ISO 3888-2** se joue maintenant. La géométrie était presque juste, le chemin faux : les couloirs (2002 et 2011, tableau et figures lus ; 12, 13,5, 11, 12,5 et 12 m ; 1,1·W + 0,25, W + 1, 1,3·W + 0,25 et **au moins** 3 m ; le bord droit du troisième à 1 m à gauche du bord gauche du premier ; le cinquième aligné **à gauche** sur le premier ; cinq paires de plots tangents, au pas supposé égal) déportent le centre de W + 1 = 2,8 m au moins, que le pilote suivait d'un axe à l'autre, dans les 13,5 m libres : 2 g. Un essayeur rase les plots : il reste à droite, braque dans le premier couloir, culmine au milieu du troisième et se redresse dans le cinquième. Le chemin de chaque voiture est cherché hors du dépôt par une stratégie d'évolution (12 points, vitesse montée de 1,5 en 1,5 km/h), comme un essayeur s'exerce, et gardé dans le test ; changer la physique demande de le refaire. Accélérateur lâché 2 m après l'entrée, sans frein : la compacte entre à 77,4 km/h, sort à 54, à 1,09 g au plus ; une Volvo S60 au robot, 74,3 (65,9 sans ESP), un Hyundai Kona 67 à 77 (a_y de caisse 1,0 à 1,15 g, sortie à 47-54) et la presse 69 à 83.
 

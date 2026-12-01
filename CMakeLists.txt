@@ -140,7 +140,7 @@ else()
   target_link_libraries(revforge-render PRIVATE revforge_core)
 
   enable_testing()
-  add_executable(revforge_tests tests/main.cpp tests/engine_sound_test.cpp tests/engine_config_test.cpp tests/driving_model_test.cpp tests/powertrain_test.cpp tests/gearbox_test.cpp tests/acoustics_test.cpp tests/starter_test.cpp tests/shift_modes_test.cpp tests/turbo_test.cpp tests/consumption_test.cpp tests/retro_body_test.cpp tests/air_filter_test.cpp tests/turbo_pipe_test.cpp tests/anti_lag_test.cpp tests/valvetrain_test.cpp tests/supercharger_test.cpp tests/carburetor_test.cpp tests/rotary_test.cpp tests/jonctions_test.cpp tests/architecture_test.cpp tests/atmosphere_test.cpp tests/thermal_test.cpp tests/combustion_test.cpp tests/ecu_test.cpp tests/injection_test.cpp tests/cam_test.cpp tests/valve_float_test.cpp tests/boost_control_test.cpp tests/twin_turbo_test.cpp tests/charge_air_test.cpp tests/two_stroke_test.cpp tests/tyre_test.cpp tests/cold_start_test.cpp tests/depart_test.cpp tests/demarreur_test.cpp tests/roues_test.cpp tests/chassis_sound_test.cpp tests/preset_reader_test.cpp tests/library_test.cpp tests/tmeasy_test.cpp tests/vehicule_test.cpp tests/conduite_test.cpp tests/tyre_sound_test.cpp)
+  add_executable(revforge_tests tests/main.cpp tests/engine_sound_test.cpp tests/engine_config_test.cpp tests/driving_model_test.cpp tests/powertrain_test.cpp tests/gearbox_test.cpp tests/acoustics_test.cpp tests/starter_test.cpp tests/shift_modes_test.cpp tests/turbo_test.cpp tests/consumption_test.cpp tests/retro_body_test.cpp tests/air_filter_test.cpp tests/turbo_pipe_test.cpp tests/anti_lag_test.cpp tests/valvetrain_test.cpp tests/supercharger_test.cpp tests/carburetor_test.cpp tests/rotary_test.cpp tests/jonctions_test.cpp tests/architecture_test.cpp tests/atmosphere_test.cpp tests/thermal_test.cpp tests/combustion_test.cpp tests/ecu_test.cpp tests/injection_test.cpp tests/cam_test.cpp tests/valve_float_test.cpp tests/boost_control_test.cpp tests/twin_turbo_test.cpp tests/charge_air_test.cpp tests/two_stroke_test.cpp tests/tyre_test.cpp tests/cold_start_test.cpp tests/depart_test.cpp tests/demarreur_test.cpp tests/roues_test.cpp tests/chassis_sound_test.cpp tests/preset_reader_test.cpp tests/library_test.cpp tests/tmeasy_test.cpp tests/vehicule_test.cpp tests/conduite_test.cpp tests/tyre_sound_test.cpp tests/boite_roues_test.cpp)
   target_include_directories(revforge_tests PRIVATE tests/vendor core/src)
   target_link_libraries(revforge_tests PRIVATE revforge_core)
   target_compile_definitions(revforge_tests PRIVATE REVFORGE_PRESETS_JSON="${CMAKE_CURRENT_SOURCE_DIR}/presets/presets.json")
@@ -163,14 +163,16 @@ else()
     add_test(NAME library_${name} COMMAND revforge-trials ${name})
     set_tests_properties(library_${name} PROPERTIES PASS_REGULAR_EXPRESSION "^${name} ${sound} ${states} ")
   endfunction()
-  library_trial(alone_city_cabin 04db9c8c 99853184)
-  library_trial(alone_supercar_noaids 7e46aa89 64ca076d)
-  library_trial(host60_hot_hatch 49d43f6c 8b4afb0d)
+  # Boîte sur les roues d'un hôte : les cinq essais, dont aucun ne passe par le modèle interne, changent de son et d'états (04db9c8c 99853184,
+  # 7e46aa89 64ca076d, 49d43f6c 8b4afb0d, ee6a3d90 3eec354a, 832e6f52 ce2fa92a avant).
+  library_trial(alone_city_cabin cfb7d609 ba87b4c8)
+  library_trial(alone_supercar_noaids 13cc1c1a 26485519)
+  library_trial(host60_hot_hatch 1e0cfd21 6c056137)
   # Pneu de TNO : 7f5415df b28e2bb9 -> 3a98b594 33b85ecc. Les roues de l'hôte sont sur le pneu de Revforge (tyre.hpp).
-  library_trial(wheels_tyre_city ee6a3d90 3eec354a)
+  library_trial(wheels_tyre_city 38e091e0 6f457967)
   # Pneu de TNO : 7f5ca3b2 415ea4bd -> e9d37d72 1f354562. Les pneus sont ceux de l'hôte, mais les freins de Revforge se dimensionnent
   # sur l'adhérence de son pneu (`drivelineSpecOf`, −0,7 %).
-  library_trial(wheels_torque_hot_hatch 832e6f52 ce2fa92a)
+  library_trial(wheels_torque_hot_hatch f18c7d54 f0baa536)
   # La reprise de la CLI : elle passait la troisième pendant que l'embrayage patinait encore au départ, et le moteur calait
   # (« Tip-in from 0 rpm ») avec --advance 6. Elle lit maintenant la vitesse de la voiture : le moteur tient ses 1500 tr/min.
   add_test(NAME tipin_advance COMMAND revforge-render --out none --preset hot_hatch_na --scenario tipin --rpm 1500 --advance 6)
@@ -457,9 +459,11 @@ else()
   # Les sons du châssis (chassis_sound.cpp, tyre_sound.cpp), sur leur banc (chassis_bench.cpp).
   # Cri en virage et roues bloquées, vibreur à 60 et 120 km/h, bandes rugueuses, gravier et bac, herbe, talonnement ;
   # Pneu de TNO : 4d029895 -> 1caa2df9. les roues motrices patinent au-delà du sommet (κ jusqu'à 6,7), où le pneu tient moins : 59 km/h à la fin au lieu de 65. Niveau −0,72 dB.
-  golden(host_city 406a62f4 --preset city_14 --scenario host --seconds 8)
+  # Boîte sur les roues d'un hôte : 406a62f4 -> 9e0fd87d. elle ne monte plus pendant que les roues patinent : 64 km/h à la fin au lieu de 59. Niveau +0,49 dB.
+  golden(host_city 9e0fd87d --preset city_14 --scenario host --seconds 8)
   # Pneu de TNO : 773e8cb6 -> b4bbba47. les roues motrices patinent au-delà du sommet (κ jusqu'à 2,4), où le pneu tient moins : 120 km/h à la fin au lieu de 125. Niveau −0,01 dB.
-  golden(host_w16_torsen f22c9c80 --preset w16_hypercar --scenario host --center-diff torsen --seconds 6)
+  # Boîte sur les roues d'un hôte : f22c9c80 -> c66b2522. de même : 0 à 100 km/h en 4,15 s au lieu de 4,36. Niveau −0,08 dB.
+  golden(host_w16_torsen c66b2522 --preset w16_hypercar --scenario host --center-diff torsen --seconds 6)
   # Les sons du châssis (chassis_sound.cpp), sur leur banc (chassis_bench.cpp) : nouvelles, sans rien changer aux autres.
   # Crissement en virage et roues bloquées, vibreur à 60 et 120 km/h, bandes rugueuses, gravier et bac, herbe, talonnement ;
   # trois d'entre elles dans l'habitacle, où passe la caisse.
@@ -487,12 +491,17 @@ else()
   # La brique véhicule (étape 3, vehicle.hpp) : ses essais sur le châssis de référence et sous l'hôte de test, le son suivant le
   # modèle de la brique, et les sons du châssis ses roues réelles. Nouvelles empreintes, rien d'autre ne bouge ; de quoi comparer,
   # plus tard, le natif et le WASM.
-  golden(vehicle_skidpad_city 6003f9fe --preset city_14 --scenario skidpad --seconds 10)
-  golden(vehicle_slalom_host 8f2dd00b --preset hot_hatch_turbo --scenario slalom --host on)
-  golden(vehicle_step_semislick 267297a7 --preset flat_six --scenario step-steer --tyre semislick)
-  golden(vehicle_brake_city 8a44c1f2 --preset city_14 --scenario brake)
+  # Boîte sur les roues d'un hôte : 6003f9fe -> 302ecdfb. le rapport engagé en roulant l'est moteur accordé. Niveau −0,05 dB.
+  golden(vehicle_skidpad_city 302ecdfb --preset city_14 --scenario skidpad --seconds 10)
+  # Boîte sur les roues d'un hôte : 8f2dd00b -> 7beccfbc. de même. Niveau +0,11 dB.
+  golden(vehicle_slalom_host 7beccfbc --preset hot_hatch_turbo --scenario slalom --host on)
+  # Boîte sur les roues d'un hôte : 267297a7 -> f86d29e0. de même. Niveau −0,15 dB.
+  golden(vehicle_step_semislick f86d29e0 --preset flat_six --scenario step-steer --tyre semislick)
+  # Boîte sur les roues d'un hôte : 8a44c1f2 -> 2a8a9bba. les rétrogradages du freinage accordent le moteur au lieu de le lancer plusieurs
+  # centaines de tours trop haut. Niveau −1,04 dB.
+  golden(vehicle_brake_city 2a8a9bba --preset city_14 --scenario brake)
   add_test(NAME vehicle_brake_distance COMMAND revforge-render --out none --preset city_14 --scenario brake)
-  set_tests_properties(vehicle_brake_distance PROPERTIES PASS_REGULAR_EXPRESSION "Braking from 100 km/h: 39\\.[0-9][0-9] m in 3\\.0[0-9] s")
+  set_tests_properties(vehicle_brake_distance PROPERTIES PASS_REGULAR_EXPRESSION "Braking from 100 km/h: 39\\.[0-9][0-9] m in 2\\.9[0-9] s")
   # `--fuel` se lit à sa valeur : petrol ou diesel, le carburant ; 0 ou 1, l'affichage de la consommation. Un diesel n'a pas d'étincelle.
   add_test(NAME cli_fuel_diesel COMMAND revforge-render --out none --cylinders 4 --cc 1900 --bore 82 --redline 4500 --fuel diesel --scenario steady --seconds 1 --knock 1)
   set_tests_properties(cli_fuel_diesel PROPERTIES PASS_REGULAR_EXPRESSION "Knock: none \\(no spark\\)")
