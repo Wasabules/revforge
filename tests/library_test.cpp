@@ -440,6 +440,42 @@ TEST_CASE("l'interface C : préréglages, fichiers JSON, erreurs et état versio
     revforge_car_destroy(fromPreset);
 }
 
+TEST_CASE("l'interface C : les détonations se comptent de partout, avec la force de la dernière") {
+    // Le V10 détone franchement au lever de pied : lancé, puis pied au plancher et levé tour à tour. Le compte ne vient que du rendu.
+    revforge_car* car = revforge_car_create("v10_open", kRate, nullptr);
+    REQUIRE(car != nullptr);
+    revforge_sound* sound = revforge_car_sound(car);
+    revforge_car_set_driver(car, REVFORGE_DRIVER_PEDALS);
+    std::vector<float> left(kBlock), right(kBlock);
+    float force = -1.0f;
+    CHECK(revforge_sound_pops(sound, &force) == 0u);
+    CHECK(force == 0.0f);
+    CHECK(revforge_sound_pops(nullptr, &force) == 0u);
+    std::uint32_t last = 0;
+    int heard = 0;
+    float low = 10.0f, high = 0.0f;
+    revforge_car_crank(car);
+    for (int i = 0; i < 14 * kRate / kBlock; ++i) {
+        const double t = static_cast<double>(i) * kBlock / kRate;
+        revforge_car_set_controls(car, t > 2.0 && std::fmod(t, 3.0) < 1.8 ? 1.0f : 0.0f, 0.0f, 0.0f);
+        revforge_car_process(car, left.data(), right.data(), kBlock);
+        const std::uint32_t now = revforge_sound_pops(sound, &force);
+        CHECK(now >= last);
+        if (now != last) {
+            ++heard;
+            low = std::min(low, force);
+            high = std::max(high, force);
+        }
+        last = now;
+    }
+    MESSAGE("détonations : " << last << ", forces de " << low << " à " << high);
+    CHECK(heard >= 3);
+    CHECK(low > 0.1f);
+    CHECK(high <= 1.0f);
+    CHECK(revforge_sound_pops(sound, nullptr) == last);
+    revforge_car_destroy(car);
+}
+
 TEST_CASE("le son seul, piloté par un régime et une charge venus d'ailleurs") {
     revforge_sound* a = revforge_sound_create("hot_hatch_turbo", kRate, nullptr);
     revforge_sound* b = revforge_sound_create("hot_hatch_turbo", kRate, nullptr);

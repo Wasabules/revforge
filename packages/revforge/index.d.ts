@@ -347,6 +347,8 @@ declare abstract class Voice {
   setListener(listener: ListenerName | number): void;
   setListenerPose(pose: ListenerPose): void;
   readonly levelDbA: number;
+  /** Les détonations à l'échappement depuis le début, et la force de la dernière (0 à 1 à peu près). */
+  readonly pops: { count: number; force: number };
   sourcePosition(source: SourceName | number): Vec3;
   /** Les pistes sèches (Pa à 1 m), dans l'ordre de `SOURCES` : vues valables jusqu'au rendu suivant. */
   renderSources(frames: number): Float32Array[];
@@ -483,6 +485,8 @@ export declare class RevforgeNode {
   /** Le dernier coût du rendu reçu (`measure`). */
   stats: RenderStats | null;
   onstats: ((stats: RenderStats) => void) | null;
+  /** Une détonation vient de partir dans le son : sa force (0 à 1 à peu près), et leur nombre depuis le début. De quoi faire jaillir une flamme. */
+  onpop: ((force: number, count: number) => void) | null;
   /** Mode 'sound' : l'état de cette voiture ou de ce véhicule (sans son, dans la page), à chaque pas de sa physique. */
   follow(car: Car | RevforgeVehicle): void;
   setInput(input: SoundInput): void;

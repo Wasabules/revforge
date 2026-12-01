@@ -286,6 +286,11 @@ class Voice {
   get levelDbA() {
     return this.revforge.rf.revforge_sound_level_dba(this.voice);
   }
+  /** Les détonations à l'échappement depuis le début, et la force de la dernière (0 à 1 à peu près) : `{ count, force }`. */
+  get pops() {
+    const count = this.revforge.rf.revforge_sound_pops(this.voice, this.revforge.scratch) >>> 0;
+    return { count, force: new Float32Array(this.revforge.memory, this.revforge.scratch, 1)[0] };
+  }
   /** Où est une source sur la voiture : `[x, y, z]` (m). */
   sourcePosition(source) {
     const index = typeof source === 'string' ? SOURCES.indexOf(source) : source;
@@ -626,6 +631,7 @@ export class RevforgeNode {
     this.followed = null;
     this.stats = null;
     this.onstats = null;
+    this.onpop = null;
     this.ready = new Promise((resolve, reject) => {
       node.port.onmessage = ({ data }) => {
         if (data.type === 'ready') resolve(this);
@@ -633,6 +639,8 @@ export class RevforgeNode {
         else if (data.type === 'stats') {
           this.stats = data.stats;
           this.onstats?.(data.stats);
+        } else if (data.type === 'pop') {
+          this.onpop?.(data.force, data.count);
         } else if (data.type === 'state') {
           this.state = data.state;
           this.onstate?.(data.state);

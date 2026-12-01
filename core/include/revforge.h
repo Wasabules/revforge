@@ -405,6 +405,12 @@ REVFORGE_API int32_t revforge_sound_source_position(const revforge_sound* sound,
 /** Niveau estimé à l'écoute, pondéré A, constante « fast » : avant le volume. Une estimation, pas une mesure. */
 REVFORGE_API float revforge_sound_level_dba(const revforge_sound* sound);
 /**
+ * Le nombre de détonations à l'échappement depuis le début, et la force de la dernière (0 à 1 à peu près ; `force` NULL : pas lue) : de
+ * quoi faire jaillir une flamme quand le son, lui, détone. Se lit de partout ; mis à jour par chaque
+ * rendu (sans rendu, pas de détonation).
+ */
+REVFORGE_API uint32_t revforge_sound_pops(const revforge_sound* sound, float* force);
+/**
  * Le gain qui mène des pascals à la sortie numérique pour un niveau entendu de `heard_dba`, à volume 1 : celui que le son
  * applique lui-même à sa sortie. Pour les pistes sèches, à appliquer après la spatialisation du jeu.
  */

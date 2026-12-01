@@ -392,6 +392,15 @@ struct revforge_sound {
     EngineSound* sound;
     Car* car = nullptr;
     std::atomic<float> level{0.0f};
+    std::atomic<std::uint32_t> pops{0};
+    std::atomic<float> popForce{0.0f};
+
+    /** Ce qu'on lit de partout, après chaque rendu. La force avant le compte : qui voit le nouveau compte lit sa force. */
+    void publish(const revforge::EngineSound& from) {
+        level.store(from.levelDbA(), std::memory_order_relaxed);
+        popForce.store(from.lastPopForce(), std::memory_order_relaxed);
+        pops.store(from.pops(), std::memory_order_release);
+    }
 
     // Du fil du jeu vers le fil audio.
     Mailbox<SoundFrame> frames;
@@ -745,13 +754,13 @@ int32_t revforge_car_get_state(const revforge_car* car, revforge_car_state* stat
 void revforge_car_process(revforge_car* car, float* left, float* right, int32_t frames) {
     if (car == nullptr || left == nullptr || frames <= 0 || !car->car.hasSound()) return;
     car->car.process(left, right, frames);
-    car->view->level.store(car->car.sound().levelDbA(), std::memory_order_relaxed);
+    car->view->publish(car->car.sound());
 }
 
 void revforge_car_render(revforge_car* car, float* left, float* right, int32_t frames) {
     if (car == nullptr || left == nullptr || frames <= 0 || !car->car.hasSound()) return;
     car->car.render(left, right, frames);
-    car->view->level.store(car->car.sound().levelDbA(), std::memory_order_relaxed);
+    car->view->publish(car->car.sound());
 }
 
 revforge_sound* revforge_car_sound(revforge_car* car) { return car != nullptr ? car->view.get() : nullptr; }
@@ -950,7 +959,7 @@ void revforge_sound_render(revforge_sound* sound, float* left, float* right, int
     if (sound == nullptr || left == nullptr || frames <= 0) return;
     if (sound->car != nullptr) {
         sound->car->render(left, right, frames);
-        sound->level.store(sound->sound->levelDbA(), std::memory_order_relaxed);
+        sound->publish(*sound->sound);
         return;
     }
     sound->drain();
@@ -961,13 +970,14 @@ void revforge_sound_render(revforge_sound* sound, float* left, float* right, int
         else sound->sound->render(left + done, n);
         done += n;
     }
-    sound->level.store(sound->sound->levelDbA(), std::memory_order_relaxed);
+    sound->publish(*sound->sound);
 }
 
 void revforge_sound_render_sources(revforge_sound* sound, float* const* sources, int32_t frames) {
     if (sound == nullptr || sources == nullptr || frames <= 0) return;
     if (sound->car != nullptr) {
         sound->car->renderSources(sources, frames);
+        sound->publish(*sound->sound);
         return;
     }
     sound->drain();
@@ -979,6 +989,7 @@ void revforge_sound_render_sources(revforge_sound* sound, float* const* sources,
         sound->sound->renderSources(slice, n);
         done += n;
     }
+    sound->publish(*sound->sound);
 }
 
 int32_t revforge_sound_source_position(const revforge_sound* sound, int32_t source, float out_xyz[3]) {
@@ -995,6 +1006,12 @@ int32_t revforge_sound_source_position(const revforge_sound* sound, int32_t sour
 }
 
 float revforge_sound_level_dba(const revforge_sound* sound) { return sound != nullptr ? sound->level.load(std::memory_order_relaxed) : 0.0f; }
+
+uint32_t revforge_sound_pops(const revforge_sound* sound, float* force) {
+    const std::uint32_t count = sound != nullptr ? sound->pops.load(std::memory_order_acquire) : 0;
+    if (force != nullptr) *force = sound != nullptr ? sound->popForce.load(std::memory_order_relaxed) : 0.0f;
+    return count;
+}
 
 float revforge_tone_gain(float heard_dba) { return toneGainOf(heard_dba); }
 

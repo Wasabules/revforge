@@ -588,6 +588,63 @@ double slopeCreep(bool standstill, double hostHz, bool carcass = true) {
 
 }  // namespace
 
+namespace {
+
+/** Une voiture posée sur une pente, le cap à `heading` de la montée, retenue à la pédale ou au frein à main : ce qu'elle bouge de 5 à 65 s (m), et sa vitesse au plus de 20 à 65 s (m/s). */
+struct ParkedOnSlope {
+    double creepM = 0.0;
+    double lateMs = 0.0;
+};
+ParkedOnSlope parkAcross(const Powertrain& p, double gradePercent, double heading, bool handbrake, double hostHz) {
+    Vehicle car(p);
+    FlatGround ground(gradePercent);
+    const double angle = portable::atan(gradePercent / 100.0);
+    RigidState s;
+    s.orientation = quatFromAxisAngle({0.0, 1.0, 0.0}, -angle) * quatFromAxisAngle({0.0, 0.0, 1.0}, heading);
+    s.position = Vec3{-portable::sin(angle), 0.0, portable::cos(angle)} * car.rideHeightM();
+    VehicleControls ctl;
+    (handbrake ? ctl.handbrake : ctl.brake) = 1.0;
+    RigidHost host(car, ground, hostHz > 0.0 ? hostHz : 60.0);
+    if (hostHz > 0.0) host.place(s);
+    else car.place(s);
+    ParkedOnSlope out;
+    Vec3 from;
+    const double dt = hostHz > 0.0 ? host.dt() : 0.001;
+    const int steps = static_cast<int>(65.0 / dt + 0.5);
+    for (int i = 0; i < steps; ++i) {
+        if (hostHz > 0.0) host.step(ctl);
+        else car.stepAlone(dt, ctl, ground);
+        const RigidState& now = hostHz > 0.0 ? host.state() : car.state();
+        const double t = (i + 1) * dt;
+        if (t < 5.0) from = now.position;
+        out.creepM = std::sqrt(dot(now.position - from, now.position - from));
+        if (t > 20.0) out.lateMs = std::max(out.lateMs, std::sqrt(dot(now.velocity, now.velocity)));
+    }
+    return out;
+}
+
+}  // namespace
+
+TEST_CASE("véhicule : arrêtée en travers d'une pente, la voiture s'immobilise et ne descend pas") {
+    // La borne de la variante d'arrêt suivait la vitesse du contact : à l'arrêt, ce n'est que la carcasse qui se balance (vers 4 Hz), et sa
+    // direction change à chaque balancement. La force qui retenait la voiture y passait : freins serrés en travers de 15 %, elle se
+    // balançait sans fin (25 à 40 mm/s) et descendait de 300 à 440 mm en une minute. Dans l'axe de la pente, rien : l'essai suivant ne le
+    // voyait pas.
+    for (const char* id : {"city_14", "hot_hatch_na", "diesel_four", "retro_coupe", "v12", "inline_six"}) {
+        for (double heading : {0.8, 1.571, 2.4, -0.8}) {
+            const ParkedOnSlope alone = parkAcross(findPreset(id)->powertrain(), 15.0, heading, false, 0.0);
+            MESSAGE(std::string(id) << ", cap " << heading << " rad sur 15 % : " << alone.creepM * 1000.0 << " mm de 5 à 65 s, " << alone.lateMs * 1000.0 << " mm/s au plus après 20 s");
+            CHECK(alone.creepM < 1e-3);
+            CHECK(alone.lateMs < 1e-3);
+        }
+    }
+    const ParkedOnSlope host = parkAcross(findPreset("hot_hatch_na")->powertrain(), 15.0, 0.8, false, 60.0);
+    const ParkedOnSlope hand = parkAcross(findPreset("city_14")->powertrain(), 10.0, 0.8, true, 0.0);
+    MESSAGE("sous un hôte à 60 Hz : " << host.creepM * 1000.0 << " mm ; au frein à main sur 10 % : " << hand.creepM * 1000.0 << " mm");
+    CHECK(host.creepM < 1e-3);
+    CHECK(hand.creepM < 1e-3);
+}
+
 TEST_CASE("véhicule : contrat, frein à main serré en côte de 20 %, la voiture ne glisse pas en 60 s") {
     // R13-H, annexe 3 : tenir la voiture en charge sur 20 % ; la variante d'arrêt de Rill. Contre-épreuve : sans elle (v_N dans le
     // terme de transport), la carcasse se détend et la voiture descend.

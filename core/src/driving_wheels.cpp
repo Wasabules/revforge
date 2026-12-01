@@ -36,6 +36,12 @@ constexpr double kMatchTauS = 0.1;
 constexpr double kMatchLead = 2.0;
 constexpr double kMatchedRpm = 100.0;
 constexpr double kMatchGiveUpS = 0.6;
+// Le moteur que ses roues tirent vers le calage (un choc) : ce qu'il perd, filtré, au-delà de ce qu'aucun passage ni frein moteur ne lui
+// prend, et le temps qu'il faut au robot pour ouvrir (supposés).
+constexpr double kDragRpmPerS = 3000.0;
+constexpr double kDragFilterS = 0.01;
+constexpr double kDragLeadS = 0.1;
+constexpr double kDumpS = 0.04;
 // Les roues motrices bloquées ou qui patinent ne disent plus le régime : le moteur suit la voiture à cette part près.
 constexpr double kMatchSlip = 0.15;
 // Un embrayage qui glisse ramène le moteur au régime des roues en ce temps, pied léger ou pied au plancher ; à ce régime près, les
@@ -96,6 +102,8 @@ void DrivingModel::attachWheels(WheelLink link) {
     kickHoldS_ = 0.0;
     matching_ = false;
     wheelsHeld_ = false;
+    engineRate_ = 0.0;
+    omegaSeen_ = omega_;
     feltResistanceN_ = 0.0;
     drivenGripN_ = kTyreGrip * static_cast<double>(powertrain_.car.massKg) * kGravity;
     wheels_ = true;
@@ -257,6 +265,9 @@ void DrivingModel::setWheelOmegas(const std::array<double, kWheels>& omega) {
             }
         }
     }
+    // Le régime a sauté avec les roues : ce n'est pas un choc.
+    engineRate_ = 0.0;
+    omegaSeen_ = omega_;
 }
 
 void DrivingModel::wheelSubstep(const WheelControls& controls, const std::array<WheelInput, kWheels>& wheels, const WheelSubstep* external) {
@@ -321,9 +332,15 @@ void DrivingModel::wheelSubstep(const WheelControls& controls, const std::array<
     }
     // Les freins tiennent les roues motrices sous ce qui ferait caler le moteur : le robot débraye, comme une boîte pilotée qui sent
     // le moteur tomber. Le modèle interne n'a pas ce cas : ses freins agissent sur la caisse, et ses roues ne se bloquent jamais.
+    // Un mur, une marche, une autre voiture les arrêtent aussi, sans frein, et tirent le moteur vers le calage plus vite que le robot
+    // n'ouvre : il le voit tomber, et ouvre d'un coup, au régime où le moteur calerait le temps d'ouvrir.
     const bool braking = brake_ > 0.02 || controls.handbrake > 0.02;
-    wheelsHeld_ = braking && !manual_ && !powertrain_.electric && gearing_.box.kind != GearboxKind::Converter && meshed_ && gear_ != 0 &&
-                  toRpm(std::fabs(wheelOmega_ * ratio(gear_))) < idle_ * 0.8;
+    const bool piloted = !manual_ && !powertrain_.electric && gearing_.box.kind != GearboxKind::Converter && meshed_ && gear_ != 0;
+    engineRate_ += ((omega_ - omegaSeen_) / kStep - engineRate_) * (kStep / (kDragFilterS + kStep));
+    omegaSeen_ = omega_;
+    const bool dragged = piloted && step_ == ShiftStep::None && engineRate_ < -toOmega(kDragRpmPerS) &&
+                         toRpm(omega_ + engineRate_ * kDragLeadS) < idle_ * 0.8;
+    wheelsHeld_ = piloted && (dragged || (braking && toRpm(std::fabs(wheelOmega_ * ratio(gear_))) < idle_ * 0.8));
     updateClutch(pedal > 0.02);
     // Un pontage s'ouvre d'un coup quand les freins retiennent les roues bien sous la voiture : resté fermé, il calait le moteur.
     if (braking && gearing_.box.kind == GearboxKind::Converter && meshed_ && gear_ != 0) {
@@ -334,8 +351,8 @@ void DrivingModel::wheelSubstep(const WheelControls& controls, const std::array<
         }
     }
     if (wheelsHeld_) {
-        clutch_ = approach(clutch_, 0.0, kStep / std::max(stepSeconds(ShiftStep::Declutch), 0.04));
-        if (clutch_ <= 0.5) locked_ = false;
+        clutch_ = approach(clutch_, 0.0, kStep / (dragged ? kDumpS : std::max(stepSeconds(ShiftStep::Declutch), 0.04)));
+        if (dragged || clutch_ <= 0.5) locked_ = false;
     }
     // Rev-match : au rétrogradage, ou sur un rapport engagé en roulant, le calculateur accorde le moteur au nouveau rapport. Le modèle
     // interne ouvre le papillon aux trois quarts tant que le moteur est dessous : la synchronisation durant plus que la montée, le

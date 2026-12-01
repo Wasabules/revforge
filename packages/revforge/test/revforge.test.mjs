@@ -115,6 +115,20 @@ test('le son seul, piloté par un régime venu d’ailleurs', () => {
   assert.ok(sound.levelDbA > 40);
 });
 
+test('les détonations se comptent au rendu, avec leur force', () => {
+  const car = new Revforge(module).createCar({ preset: 'v10_open', sampleRate: RATE });
+  car.setDriver('pedals');
+  car.crank();
+  assert.deepEqual(car.pops, { count: 0, force: 0 });
+  for (let i = 0; i < Math.ceil((9 * RATE) / BLOCK); i++) {
+    const t = (i * BLOCK) / RATE;
+    car.setControls(t > 2 && t % 3 < 1.8 ? 1 : 0);
+    car.process(BLOCK);
+  }
+  assert.ok(car.pops.count >= 2, `${car.pops.count} détonations`);
+  assert.ok(car.pops.force > 0.1 && car.pops.force <= 1);
+});
+
 test("les erreurs remontent avec leur code et leur place dans le JSON ; l'état se lit d'un coup", async () => {
   const rf = await loadRevforge(module);
   assert.throws(() => rf.createCar({ preset: 'no_such_car' }), (e) => e instanceof RevforgeError && e.code === 2);

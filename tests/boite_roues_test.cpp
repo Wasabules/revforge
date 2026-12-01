@@ -18,7 +18,7 @@ using namespace revforge;
 
 // La boîte sur les roues d'un hôte et sur la brique véhicule (« La boîte sur les roues d'un hôte » dans docs/modele.md) : elle ne fait
 // rien qu'elle déferait aussitôt, elle accorde le moteur aux roues avant que l'embrayage morde, et elle ne monte pas pendant que les
-// roues patinent. Le modèle interne a sa propre logique, d'origine : rien de ceci ne le concerne.
+// roues patinent (cette règle-là, le modèle interne l'a aussi ; le reste de sa logique est d'origine).
 
 namespace {
 
@@ -381,6 +381,56 @@ TEST_CASE("boîte, véhicule : roues bloquées, la boîte suit la voiture et non
             CHECK(d.gear > 1);
         }
     }
+}
+
+TEST_CASE("boîte, véhicule : un mur n'étouffe pas le moteur d'une automatique") {
+    // La voiture s'arrête net, le pied au plancher ou sur le frein : ses roues, sans frein, étaient un cas que le robot ne voyait pas. Il
+    // restait collé, ou ouvrait trop tard : 37 de ces murs calaient le moteur, qui ne se relançait pas.
+    std::size_t count = 0;
+    const Preset* all = presets(count);
+    int trials = 0;
+    for (std::size_t n = 0; n < count; ++n) {
+        const Powertrain p = test::withMemo(all[n].powertrain());
+        if (p.electric) continue;
+        for (double wallMs : {5.0, 12.0, 20.0}) {
+            for (ShiftMode mode : {ShiftMode::Normal, ShiftMode::Sport}) {
+                for (bool braking : {false, true}) {
+                    Vehicle car(p);
+                    car.model().setShiftMode(mode);
+                    FlatGround ground;
+                    RigidState s;
+                    s.position = {0.0, 0.0, car.rideHeightM()};
+                    car.place(s);
+                    VehicleControls ctl;
+                    ctl.throttle = 1.0;
+                    for (int i = 0; i < 25000 && car.state().velocity.x < wallMs; ++i) car.stepAlone(0.001, ctl, ground);
+                    // Le mur : l'hôte tient la caisse où elle est.
+                    s = car.state();
+                    s.velocity = {};
+                    s.angularVelocity = {};
+                    s.orientation = Quat{};
+                    if (braking) {
+                        ctl.throttle = 0.0;
+                        ctl.brake = 1.0;
+                    }
+                    bool stalled = false;
+                    for (int i = 0; i < 4 * 120; ++i) {
+                        VehicleInput in;
+                        in.dt = 1.0 / 120.0;
+                        in.body = s;
+                        in.controls = ctl;
+                        for (int w = 0; w < kWheels; ++w) in.ground[static_cast<std::size_t>(w)] = ground.probe(s.position + car.attachment(w), {0.0, 0.0, -1.0}, car.rayLength());
+                        car.step(in);
+                        stalled = stalled || car.model().stalled();
+                    }
+                    INFO(std::string(all[n].id) << " à " << wallMs << " m/s, mode " << static_cast<int>(mode) << (braking ? ", freinée" : ", pied au plancher"));
+                    CHECK_FALSE(stalled);
+                    ++trials;
+                }
+            }
+        }
+    }
+    MESSAGE(trials << " murs");
 }
 
 TEST_CASE("boîte, véhicule : arrêts et départs, marche arrière et boîte manuelle assistée") {
