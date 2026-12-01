@@ -13,6 +13,8 @@ Cette étude prépare l'étape 3 : rendre Revforge intégrable dans un jeu vidé
 
 Plusieurs livres de référence **n'ont pas été lus** : Pacejka (*Tyre and Vehicle Dynamics*), Milliken et Milliken (*Race Car Vehicle Dynamics*), Gillespie (*Fundamentals of Vehicle Dynamics*), Dixon (*The Shock Absorber Handbook*), Hucho, Katz, Rajamani, le *Bosch Automotive Handbook*. Ce qu'ils disent n'est cité que de seconde main, et marqué comme tel. Les notes de cours de Rill (Hochschule Regensburg, 2009), la thèse de Kutluay (TU Darmstadt, 2012), la base d'inerties de la NHTSA, les rapports FMVSS 126 et les essais de l'ADAC, eux, ont été lus.
 
+**Reprise (décembre 2026).** Le premier conducteur de la piste d'essai a trouvé la caisse rebondissante et les pneus glissants au moindre virage. Les passages marqués **repris** corrigent l'étude d'après une seconde recherche : l'amortissement et le frottement sec, la géométrie de côté, les formes de pneu, l'ABS, l'effort au volant, les aides de direction, le départ des distances de freinage, la géométrie de l'ISO 3888-2. Ce qui est codé, et ce que cela donne, est dans `docs/modele.md`.
+
 ---
 
 ## 1. Le contrat avec le moteur physique du jeu
@@ -261,6 +263,23 @@ Recommandé : la forme de Pauwelussen avec f_R1 = 0,0015 et f_R4 = 0,0003 (milie
 5. **Le plancher de 1 m/s disparaît**, remplacé par v_N = 0,01 m/s et les deux déformations de carcasse par roue. L'intégration implicite de la roue (`TyreContact::perWheelMs`) peut rester, par prudence : TMeasy donne sa pente analytique.
 6. **Les cibles s'expriment en s_x** : l'antipatinage (κ* = 0,110 en sport) vise s_xM ; le passage de rapport « au-delà du sommet » aussi. Le tableau des 0 à 100 km/h de `docs/modele.md` bougera, et les empreintes où la voiture roule avec lui.
 
+### Les formes de pneu (repris)
+
+Un seul échantillon, celui de TNO, ne représente pas les pneus des voitures essayées. Les jeux Magic Formula publics, évalués à leur propre F_N (4 kN × charge maximale / 615 kg) et à 2·F_N (coefficients lus, grandeurs calculées ; μ_x au freinage) :
+
+| Jeu | F_z | K/F_z | μ_x (κ) | bloqué/sommet | C_α/F_z | μ_y (α) |
+|---|---|---|---|---|---|---|
+| TNO 205/60R15 | 4,0 / 8,0 kN | 21,7 / 23,5 | 1,042 / 0,959 (0,12) | 0,71 / 0,74 | 13,3 / 7,6 | 0,878 / 0,814 (9,1 / 13,1°) |
+| MSC PAC2002 235/60R16 | 5,2 / 10,4 | 22,7 / 29,2 | 1,162 / 0,986 (0,15) | 0,72 / 0,81 | 17,0 / 10,2 | 1,036 / 0,842 (10,9 / 14,9°) |
+| Continental UC6 225/50R18 (MF 6.2, 2020, Tencent TAD_Sim) | 4,49 / 8,98 | 29,9 / 34,7 | 1,234 / 1,106 (0,104 / 0,070) ; traction 1,356 / 1,181 | 0,82 / 0,80 | 19,6 / 13,4 | 1,130 / 0,885 (6,4 / 6,1°) |
+| PAC2002 185/80R14 (Chrono) | 4 / 6 | 19,9 / 21,3 | 1,086 / 1,044 | 0,76 | 11,5 / 7,9 | 0,931 / 0,838 |
+
+Écartés, leurs en-têtes le disant : CarSim 225/60R18 (« does not relate to any existing tire »), KT 245/60R16, les pneus de Simscape (génériques), la 205/55R16 de Lagrange.
+
+Sur la route : 225/45R17 été, μ_x 1,20 à 4 kN, K/F_z 37, sommet à 6-8 % (Svendenius, Lund 2007, lu) ; 195/65R15 été, μ_x 1,11 / 1,08 / 1,05 à 3,5 / 4,0 / 4,5 kN, μ_y 0,94 / 0,85 / 0,74 à 2 / 3,5 / 5 kN (Klempau, Darmstadt 2004, lu sur figure) ; treize toutes saisons 225/60R16 à 64 km/h, μ_x moyen 0,974 sur enrobé et 1,014 sur béton, UHP d'été 1,067 fois plus (DOT HS 811 154, lu) ; μ_x 1,063 / 1,026 / 0,997 à 20 / 40 / 64 km/h (DOT HS 809 747, lu). Le banc est 10 à 16 % au-dessus de la route en long (SAE 2026-26-0578, vu cité) ; aucun rapport publié en travers.
+
+Le niveau en long de l'étude tient (1,04, toutes saisons), comme ses λ_μ : toutes saisons → été, 1,05 à 1,15 au freinage et 1,06 à 1,10 au skidpad sur une même voiture (Maverick 1,146 et 1,059, Civic Si 1,11 et 1,10, i20 N 1,054, Série 3 1,105) ; semi-slick, 1,09 à 1,12 fois l'UHP à chaud, 0,93 à 1,0 à froid ; slick, ≈ 1,23 (vu cité). Ce qui ne tient pas, c'est la forme : la raideur de dérive et la position du sommet. D'où deux autres formes au même niveau, l'une de la moyenne de TNO, de PAC2002 et de Chrono (pneus hauts), l'autre de l'UC6 (pneus bas) ; TNO reste aux années 80.
+
 ### Supposé, et ce qui manque
 
 - Les deux λ_μ tirés du skidpad, et la forme de TNO prêtée à tous les pneus : un UHP est plus raide en dérive (17,4 par unité de charge dans le fichier générique de Chrono, contre 13,3).
@@ -292,12 +311,28 @@ Ces fréquences sont celles de la caisse sur ses ressorts, raideur à la roue K_
 
 | Donnée | Valeur | Source |
 |---|---|---|
-| ζ des voitures de tourisme | « environ 0,25 » | OptimumG, partie 3 (lu (copie)) |
+| ζ des voitures de tourisme | « environ 0,25 » | OptimumG, partie 3 (lu (copie)) : une règle, sans vitesse ni mesure |
 | ζ typique des voitures de tourisme | 0,2 à 0,4 | Gillespie, chapitre 5, résumé dans le cours TTC066 (vu cité) |
 | ζ de base en course | 0,65 à 0,70 | OptimumG, parties 3 à 6 (lu (copie)) |
-| Compression, détente | 2/3 et 3/2 de la pente de base ζ·C_cr, C_cr = 2√(K_w·m_s) : un rapport de 2,25 | OptimumG, épisode 4 (lu (copie)) |
-| Au-delà du coude haute vitesse | 1/3 et 3/4 de la pente de base | idem ; la vitesse du coude n'y est pas donnée |
 | ζ conseillé par PhysX | 0,8 à 1,2 | documentation PhysX 5 (lu) : un choix de jeu, pas une voiture |
+
+**Repris.** Ces règles ne disent pas à quelle vitesse ζ vaut 0,25, et oublient le frottement sec. Les courbes réelles :
+
+| Voiture | Donnée | Source |
+|---|---|---|
+| Volvo « standard dynamic » | avant, détente / compression (N) à 0,052, 0,131, 0,262, 0,393, 0,524, 1,047 m/s : 459/388, 1153/633, 1449/735, 1653/857, 1837/980, 2673/1592 ; arrière 367/184, 1143/408, 1469/531, 1612/592, 1776/633, 2449/837 ; ζ moyen 0,77 / 0,71 / 0,44 / 0,33 / 0,28 / 0,21 ; ζ de roulis 0,78 à 10 °/s, 0,54 à 20, 0,40 à 30, 0,29 à 60, 0,22 à 115 | Albinsson et Routledge, Chalmers 2013:47 (lu, sur les figures) |
+| Honda Civic 2007 | 4,708 kN·s/m à l'avant, 1 à 4 Hz ; 3,662 / 2,452 sur toute la bande ; 54° de phase mesurés au mode de caisse contre 37° du modèle linéaire | Bennett 2012 (lu) |
+| Mini Cooper | 48 et 32,2 kN/m, 4500 et 1660 N·s/m : ζ 0,55 et 0,34 | Ibicek, Oxford Brookes 2012 (lu) |
+| Hillman Minx 1968 | hydraulique progressif, ζ 0,34 ; 0,41 avec le frottement | Watson, Aston 1970 (lu) |
+| Voitures américaines vers 1970 | 12 et 21 % du critique | HVOSM (lu) |
+| VAZ-2110 ; Moskvich 2141 arrière, à 0,31 m/s | 752/153 et 799/247 N ; 1127/284 N | tarages d'usine (vu cité) |
+| Porsche 964 Carrera RS, à 0,5 m/s | 259/84 et 415/237 daN | forum (vu cité) |
+| Mercury Tracer, roulis | ζ 0,21 lâchée à l'arrêt ; 0,56 à 0,70 en roulant | Cameron, Penn State 2005 (lu, calculé) |
+| Coude | 0,13 à 0,15 m/s | grille VDA ; Kraft, KIT (lu) |
+
+**Le frottement sec**, par roue : MacPherson avant 135 à 155 N (Civic), 158 (Isuzu D-Max), 222 (Minx), 133 à 245 (berlines américaines, TTI 140-9) ; essieu de torsion 70 à 90 (Civic), 20 (Agila) ; essieu rigide à lames 111 (Minx), 18 à 222 (TTI) ; tige d'amortisseur seule 35 à 50 (Stretz 2012, Kłockiewicz 2023) (lus). Déplacement caractéristique : au plus 0,2 mm à la résolution des boucles de Bennett, aucune valeur publiée. **Pneu**, en vertical : 163 N·s/m à l'arrêt, 109 à 30 km/h, 53 à 45 km/h, 147 à 165 sous 2° de dérive (Besselink et al. 2023, lu).
+
+**La géométrie de côté** : Acura RSX, 16 % d'anti-plongée, 59 % d'anti-soulèvement, 8,8 % d'anti-cabrage en traction (plans mesurés, kktse, lu) ; tourisme 14 à 48 % et 40 à 120 % (Heißing et Ersoy, vu cité), moins de 40 % à l'avant (Polytechnique de Turin, lu) ; Dodge Viper 32, 23 et 30 % (vu cité). **Plongée** : VW Polo, 1,63 °/g, cabrage 2,53 (Jensen et al. 2025, lu). **Carrossage et pince statiques** : Golf −0,5°/−1,33°, 10′ par essieu ; Fiesta −0,7°/−1,5° ; Model Y −0,5°/−1,0° (lus) ; BMW M3 E46, Porsche 991, Corvette C7 (vus cités).
 
 ### Roulis et barres
 
@@ -360,8 +395,9 @@ La proposition de l'étude. Les entrées (fréquences, ζ, part au roulis, gradi
 | Fréquence avant / arrière, sans pneu | 1,15 / 1,30 Hz | 1,25 / 1,40 | 1,45 / 1,60 | 1,70 / 1,85 | 1,10 / 1,30 | 1,10 / 1,25 | tourisme 0,5-1,5 Hz, arrière +10-20 % ; Clio R.S. 1,45-1,6 ; supercar extrapolée vers les berlines de course |
 | Avec le pneu en série | 1,11 / 1,26 | 1,19 / 1,34 | 1,37 / 1,51 | 1,61 / 1,70 | 1,06 / 1,25 | 1,07 / 1,21 | calculé |
 | Raideur à la roue, avant / arrière | 15,0 / 13,6 kN/m | 22,5 / 21,6 | 28,6 / 31,8 | 33,5 / 54,2 | 22,7 / 24,9 | 12,3 / 14,0 | calculé |
-| ζ ; compression / détente (avant) | 0,25 ; 694 / 1562 N·s/m | 0,27 ; 1029 / 2316 | 0,32 ; 1341 / 3017 | 0,40 ; 1675 / 3768 | 0,25 ; 1097 / 2469 | 0,22 ; 524 / 1179 | ζ tourisme 0,2-0,4, course 0,65-0,7 ; rapport 2,25 (OptimumG) ; calculé |
-| Idem, arrière | 553 / 1245 N·s/m | 884 / 1988 | 1351 / 3040 | 2486 / 5593 | 1018 / 2290 | 522 / 1174 | calculé ; coude à 0,1 m/s (supposé) |
+| ζ moyen sous 0,13 m/s ; part de la pente au-delà (repris) | 0,45 ; 0,30 | 0,50 ; 0,25 | 0,70 ; 0,20 | 0,80 ; 0,20 | 0,45 ; 0,30 | 0,40 ; 0,50 | Volvo, Civic, VAZ, Minx, 964 RS ; détente/compression 1,9 à l'avant, 2,7 à l'arrière |
+| Frottement sec avant / arrière (repris) | 130 / 75 N | 145 / 80 | 140 / 80 | 90 / 90 | 200 / 120 | 180 / 100 | Civic, D-Max, Minx, TTI ; double triangle et fourgon supposés |
+| Anti-plongée ; anti-soulèvement (repris) | 22 ; 59 % | 22 ; 59 | 25 ; 45 | 32 ; 23 | 22 ; 59 | 15 ; 40 | RSX, Viper ; fourgon et essieu rigide supposés |
 | Part avant de la raideur au roulis | 0,65 | 0,63 | 0,57 | 0,48 | 0,62 | 0,58 | part avant du poids + 5 à 7 points |
 | Gradient de roulis visé | 6,0 °/g | 5,0 | 3,5 | 2,0 | 7,0 | 5,5 | tourisme 4,9-6,6 mesurés ; course 1-1,8 ; sportive et supercar **supposées** |
 | Barre antiroulis, avant / arrière | 13,3 / 1,6 kN·m/rad | 17,1 / 0 | 17,2 / 0 | 20,1 / 0 | 35,6 / 6,9 | 12,6 / 4,2 | calculé : ce qui manque aux ressorts ; à l'arrière, les ressorts dépassent déjà la part visée sur trois carrosseries |
@@ -380,8 +416,8 @@ Le `BodySpec` actuel (empattement, hauteur du centre de gravité, part avant) re
 
 ### Supposé, et ce qui manque
 
-- Aucun gradient de roulis mesuré de sportive ou de supercar, aucune courbe de butée de série, aucun débattement publié hors forum, aucune vitesse de coude d'amortisseur.
-- Les centres de roulis hors Clio, l'anti-plongée et l'anti-cabrage (0 % par défaut : pas de source).
+- Aucun gradient de roulis mesuré de sportive ou de supercar, aucune courbe de butée de série, aucun débattement publié hors forum ; aucune courbe d'amortisseur en newtons d'une citadine ou d'un fourgon modernes, ni d'une supercar hors forum ; aucun temps de retour ni nombre d'oscillations mesurés après un lâcher.
+- Les centres de roulis hors Clio.
 - La cinématique (carrossage et pince selon le débattement) et les élasticités (braquage induit) : aucune donnée K&C lue. Elles comptent dans le sous-virage (§ 7).
 
 ---
@@ -410,9 +446,9 @@ Le couple au volant naît du moment d'autoalignement des pneus (§ 2 : chasse pn
 | Ford Explorer 2011, effort maximal à la jante en sinusoïde jusqu'à 0,8 g | sans assistance : 73 à 80 lb à l'arrêt, 24 à 53 lb de 5 à 40 mph ; avec : 2,2 à 5,2 lb à l'arrêt, 3,5 à 7,2 lb en roulant | NHTSA ODI, PE12-017 (lu) |
 | Idem, en couple (jante de 0,19 m, supposé) | sans assistance 62 à 68 N·m à l'arrêt ; avec, 2 à 6 N·m : l'assistance fournit 93 à 97 % à l'arrêt, 85 à 90 % en roulant (calculé) | calculé |
 
-Aucun gradient de couple autour du centre (N·m/g) ni de chasse mécanique n'a été lu.
+**Repris.** À la jante de voitures à assistance électrique, vers 100 km/h : gradient à 0 g 18 à 32 N·m/g (Norman 1984, Higuchi et Sakai 2001, Han 2014, Li 2017) ; 2,4 à 2,8 N·m à 0,1 g ; 3,6 à 4,3 à 0,3 g (Volvo, Gil Gómez 2015) et 3,9 à 5,3 sur des sportives (Pfeffer et Harrer) ; 4,3 à 5,8 à 0,5 g, puis un plateau ; 0,9 à 1,7 à 0 g (frottement et retard du pneu) ; 3 à 4 à l'arrêt. Les cartes d'assistance lues : Volvo EPAS (Ljungberg, KTH, fig. 20), VW Golf V (SSP 317), Han 2014, Gröndahl (Chalmers 2018). Retenu : l'effort de la carte de Volvo selon la force de crémaillère et la vitesse, plus 0,7 N·m de frottement.
 
-**Recommandé.** Couple sur la crémaillère = Σ (M_z + F_y·chasse mécanique) des roues avant, ramené au volant par la démultiplication, multiplié par (1 − assistance(v)) ; l'assistance passe de 0,95 à l'arrêt à 0,85 au-delà de 60 km/h (supposé, d'après l'Explorer). Pour une manette, ce n'est pas un couple qu'on rend mais une vibration : son amplitude peut suivre le couple, et surtout **sa chute** quand la chasse pneumatique s'effondre avant le sommet des pneus avant. C'est ce que le conducteur sent dans un volant quand la voiture sous-vire ; une manette peut le dire par une baisse de la vibration ou un motif à part.
+**Recommandé, avant la reprise.** Couple sur la crémaillère = Σ (M_z + F_y·chasse mécanique) des roues avant, ramené au volant par la démultiplication, multiplié par (1 − assistance(v)) ; l'assistance passe de 0,95 à l'arrêt à 0,85 au-delà de 60 km/h (supposé, d'après l'Explorer). Pour une manette, ce n'est pas un couple qu'on rend mais une vibration : son amplitude peut suivre le couple, et surtout **sa chute** quand la chasse pneumatique s'effondre avant le sommet des pneus avant. C'est ce que le conducteur sent dans un volant quand la voiture sous-vire ; une manette peut le dire par une baisse de la vibration ou un motif à part.
 
 ### Les aides du clavier et de la manette
 
@@ -438,6 +474,8 @@ Ce sont des **aides de conduite**, appliquées à la commande avant Revforge, co
 4. en option, un retour au centre et une aide au contre-braquage, qui imitent ce que la chasse fait sur un vrai volant.
 
 Les aides qui tournent la vitesse ou poussent la caisse (Unity, Chaos) restent au jeu : Revforge ne les fait pas.
+
+**Repris.** Ces aides « au sommet du pneu » visent la piste : aucune n'a d'étage « conduite ordinaire », et au clavier une touche y demande la limite. La commande y devient une demande de virage. Ce que font les conducteurs (m/s², selon la vitesse) : 85ᵉ centile 6,2217·e^(−0,0134·V) (Xu et al. 2015, lu), 3,18 à 50 km/h, 1,86 à 90, 1,09 à 130 ; quantile 0,999, 5,22/√(1 + (v/14,84)⁴) (Bosetti, Da Lio et Saroldi 2014, lu) ; au-delà de 0,4 g, 8 % des épisodes latéraux en ville, 0,5 g 1 % (SHRP2, Ali 2023, lu) ; direction automatique bornée à 3 m/s² et 5 m/s³ (UN R79, lu). Un coup de volant dure ≈ 0,84 s quelle que soit son amplitude (Markkula 2014, lu) ; en urgence, 500 à 1000 °/s (NHTSA, lu). Du code lu : Assetto Corsa Advanced Gamepad Assist (borne à 0,95 du sommet appris, auto-braquage, gamma et zone morte), BeamNG (sortie × (1 − 0,7·a_y/g), ralentissement levé quand ça glisse), Speed Dreams, TORCS, Rigs of Rods, PhysX, VDrift, CARLA (butée en 0,4 à 1,3 s, retour 1,4 à 2 fois plus vite), Vehicle Physics Pro (documentation). Aucun code lu n'inverse la touche en marche arrière.
 
 ---
 
@@ -481,7 +519,7 @@ Aujourd'hui, « le frein agit toujours sur la caisse, à μ·N au plus, comme un
 
 **Recommandé.**
 
-- **ABS** : par roue, une boucle sur le glissement s_x, qui vise s_xM (§ 2) avec une hystérésis, en trois phases (maintien, baisse, montée), la pression évoluant à une vitesse finie : la fréquence des cycles en découle, et doit tomber dans les 2 à 15 Hz publiés. Les valeurs de pente de pression restent à trouver.
+- **ABS** (repris) : un ABS Bosch relevé sur une BMW Série 5 (Gérard, thèse, TU Delft 2011, lu) : seuils d'accélération de roue −40, +20 et +50 m/s², −275 / +275 / +15 bar/s, 2,4 cycles par seconde, pression de 60 à 88 bar, glissement de 3 à 40 % ; il tire 0,81 à 0,90 du μ de sommet sur cinq voitures (DOT HS 809 747, lu). Avant : par roue, une boucle sur le glissement s_x, qui vise s_xM (§ 2) avec une hystérésis, en trois phases (maintien, baisse, montée), la pression évoluant à une vitesse finie : la fréquence des cycles en découle, et doit tomber dans les 2 à 15 Hz publiés. Les valeurs de pente de pression restent à trouver.
 - **Antipatinage** : celui du moteur existe (`ecu.hpp`, PI sur le glissement). Par les freins, il freine la roue motrice qui patine, comme un différentiel bloqué : utile avec les différentiels ouverts de l'étape 2.
 - **ESP** : lacet de consigne r_ref = v·δ/(L·(1 + v²/v_ch²)), borné par μ·g/v (forme de Rajamani, de mémoire ; la borne vient du brevet, lu) ; au-delà d'un écart, freiner une roue pour créer le moment qui manque ; au-delà de 5° de dérive, freiner plus fort. Le facteur de 0,85 sur μ·g/v souvent cité est de mémoire.
 
@@ -530,7 +568,7 @@ La portance s'applique à chaque essieu ; la traînée, au centre de poussée, q
 | *Sine with dwell* (FMVSS 126) | déplacement latéral à 1,07 s ≥ 1,83 m ; lacet ≤ 35 % à 1 s et ≤ 20 % à 1,75 s | sinus de 0,7 Hz, palier de 0,5 s, 80 km/h, amplitude de 1,5 à 6,5 A | 49 CFR 571.126 (lu) |
 | Freinage 100-0 km/h | distance | ADAC : moyenne de 10 mesures, voiture chargée de 200 kg, ABS ; *sport auto* : dixième freinage, freins chauds | ADAC, *sport auto* (lu) |
 | Slalom de 18 m | vitesse moyenne | plots à 18 m, 180 m | *auto motor und sport*, *Auto Zeitung*, *sport auto* (lu) |
-| Évitement, ISO 3888-2 | vitesse d'entrée maximale sans cône touché | 61 m, décalage de 1 m | ISO 3888-2:2011, extrait (lu) ; km77 (lu) |
+| Évitement, ISO 3888-2 (repris) | vitesse d'entrée maximale sans cône touché | 12, 13,5, 11, 12,5 et 12 m ; couloirs de 1,1·W + 0,25, W + 1, 1,3·W + 0,25 et au moins 3 m ; le bord droit du troisième à 1 m à gauche du bord gauche du premier, le cinquième aligné à gauche sur lui ; cinq paires de plots tangents par couloir ; accélérateur lâché 2 m après l'entrée | ISO 3888-2:2002 et 2011 (lues, tableau, figures, annexe A) ; Tidlund et Angelis, KTH/Volvo 2013 (lu) ; km77 (lu) |
 
 Deux constats changent ce que l'on peut tester :
 
@@ -539,7 +577,7 @@ Deux constats changent ce que l'on peut tester :
 
 ### Les tests proposés
 
-Les tolérances sont des propositions de l'étude, tirées de la dispersion entre voitures d'une catégorie. Les distances de freinage se comptent dès le frein actionné, avec une montée de pression de 0,1 à 0,2 s (supposé : aucun organisme ne publie son déclencheur). Les essais du *Slowly Increasing Steer* et de l'échelon dépendent de la démultiplication : le test prend celle de la carrosserie (§ 4) et compare à la voiture citée la plus proche.
+Les tolérances sont des propositions de l'étude, tirées de la dispersion entre voitures d'une catégorie. Les distances de freinage se comptent dès le frein actionné, avec une montée de pression de 0,1 à 0,2 s, **et** (repris) en tranche de vitesse de 100 à 0 km/h, freinée depuis plus haut : aucun organisme ne publie son déclencheur, Racelogic recommande la tranche (lu), Edmunds l'emploie (vu cité), et la montée pèse 3,1 m à 100 km/h (TRL PPR 227, lu). Les essais du *Slowly Increasing Steer* et de l'échelon dépendent de la démultiplication : le test prend celle de la carrosserie (§ 4) et compare à la voiture citée la plus proche.
 
 | # | Essai | Carrosserie, pneu | Visé | Tolérance | Source |
 |---|---|---|---|---|---|
@@ -699,7 +737,7 @@ Les essais du § 7 demandent une caisse sans moteur de jeu. Elle existe déjà :
 | Contrat | Revforge intègre à 1 ms roues, pneus, suspension, transmission et **une copie de la caisse** recalée à chaque pas de l'hôte ; il rend la force et le couple moyens sur le pas (impulsion / h), plus les états par roue. L'hôte donne l'état de sa caisse et, par roue, un rayon ou un balayage : distance, point, normale, vitesse du sol, revêtement |
 | Masses | l'hôte porte la caisse suspendue ; Revforge porte les quatre coins (débattement et rotation) |
 | Pneu | TMeasy (Rill) : glissement combiné, sensibilité à la charge, carrossage, chasse pneumatique ; dynamique du premier ordre de la carcasse, v_N = 0,01 m/s, variante d'arrêt. Forme de l'exemple TNO 205/60R15 ; niveau par λ_μ selon le pneu ; λ_μ du revêtement |
-| Suspension | ressort, amortisseur bilinéaire (compression 2/3, détente 3/2 de ζ·C_cr), barres calculées depuis le gradient visé, butées progressives, centres de roulis, raideur verticale du pneu ; cinématique et élasticités par tables |
+| Suspension | ressort, amortisseur bilinéaire (coude à 0,13 m/s, courbes mesurées), frottement sec de Dahl, géométrie de côté, barres calculées depuis le gradient visé, butées progressives, centres de roulis, raideur verticale du pneu ; cinématique et élasticités par tables |
 | Direction | démultiplication, braquage maximal, Ackermann ; couple au volant par M_z et chasse, assistance selon la vitesse ; aides de manette sur la commande |
 | Freins | couple par roue, répartition fixe conforme à R13-H, frein à main arrière ; ABS par roue sur s_x ; antipatinage par le moteur (existant) et par les freins ; ESP sur le lacet de consigne borné par μ·g/v |
 | Aérodynamique | C_x·S existant ; C_z·S par essieu |
@@ -714,7 +752,9 @@ Les essais du § 7 demandent une caisse sans moteur de jeu. Elle existe déjà :
 | Voie | 1,43 m | 1,55 | 1,60 | 1,70 | 1,65 | 1,40 |
 | Pneus (supposé) ; λ_μ | 185/65R15 ; 1,00 | 225/45R17 ; 1,00 ou 1,12 | 235/40R18 ; 1,18 | 245/35R20 et 305/30R21 ; 1,18 ou 1,30 | 215/65R16C ; 1,00 | 195/60R14 ; 1,00 |
 | Fréquences avant / arrière | 1,15 / 1,30 Hz | 1,25 / 1,40 | 1,45 / 1,60 | 1,70 / 1,85 | 1,10 / 1,30 | 1,10 / 1,25 |
-| ζ (compression 2/3, détente 3/2) | 0,25 | 0,27 | 0,32 | 0,40 | 0,25 | 0,22 |
+| ζ moyen sous 0,13 m/s ; part au-delà (repris) | 0,45 ; 0,30 | 0,50 ; 0,25 | 0,70 ; 0,20 | 0,80 ; 0,20 | 0,45 ; 0,30 | 0,40 ; 0,50 |
+| Frottement sec avant / arrière (repris) | 130 / 75 N | 145 / 80 | 140 / 80 | 90 / 90 | 200 / 120 | 180 / 100 |
+| Forme de pneu (repris) | haute | basse | basse | basse | haute | TNO |
 | Part avant au roulis ; gradient | 0,65 ; 6,0 °/g | 0,63 ; 5,0 | 0,57 ; 3,5 | 0,48 ; 2,0 | 0,62 ; 7,0 | 0,58 ; 5,5 |
 | Centres de roulis | 80 / 150 mm | 80 / 120 | 60 / 100 | 50 / 80 | 100 / 200 | 100 / 150 |
 | Débattement (compression / détente) | 90 / 100 mm | 95 / 105 | 75 / 85 | 60 / 70 | 110 / 120 | 90 / 100 |
@@ -834,7 +874,12 @@ Rien n'a été trouvé pour l'herbe, un vibreur de circuit automobile ni un talo
 - *sport auto*, Supertest des Porsche 911 GT3 (992) et (991.2), données techniques : https://www.auto-motor-und-sport.de/test/porsche-911-gt3-992-nordschleife-supertest/technische-daten/ (lu)
 - Porsche AG, communiqué de la 911 GT3 RS, 2022 : https://newsroom.porsche.com/en/2022/products/porsche-911-gt3-rs-world-premiere-29177.html (lu)
 - Wikipedia, *Steering ratio* (lu) ; *Vehicle Dynamics International*, article sur l'Ackermann (vu cité)
-- Non lus : Milliken et Milliken ; Gillespie ; Dixon ; Reimpell ; Heißing et Ersoy ; Hucho ; Katz ; Rajamani ; *Bosch Automotive Handbook*
+- Reprise, amortissement et frottement : C. Albinsson, J. Routledge, Chalmers 2013:47, https://odr.chalmers.se/server/api/core/bitstreams/da15e2f9-a56b-4a24-8901-edacbcdea924/content (lu) ; C. G. Watson, Aston 1970, https://publications.aston.ac.uk/id/eprint/21277/ (lu) ; S. Ibicek, Oxford Brookes 2012 (lu) ; J. T. Cameron, Penn State 2005 (lu) ; C. Kraft, KIT, https://publikationen.bibliothek.kit.edu/1000021173 (lu) ; R. Stretz, TU Darmstadt 2012 (lu) ; M. Guzek, P. Zdanowicz 2020 (lu) ; TTI 140-9 (lu) ; I. Besselink et al., 2023, https://research.tue.nl/p/file/document/351497023/978-3-031-66968-2_18.pdf (lu) ; G. R. Watts, TRRL LR597, 1973 (lu) ; Jensen et al., *MSSP* 223, 2025 (lu) ; AAFS 2008 C9 (lu) ; kktse, https://kktse.github.io/post/2021/02/19/rsx-suspension-longitudinal-antis (lu)
+- Reprise, pneus : https://github.com/Tencent/TAD_Sim, `C100_Continental_225_50R18.tir` (coefficients lus, le fichier n'est pas copié) ; https://github.com/jcmadsen/PacTire_Matlab (PAC2002 235/60R16, lu) ; J. Svendenius, Lund 2007 (lu) ; J. Klempau, TU Darmstadt 2004 (lu) ; DOT HS 811 154 et 809 747 (lus, archive.org) ; Jubel, WHZ (lu)
+- Reprise, freins : M. Gérard, thèse, TU Delft 2011 (lu) ; TRL PPR 227 (lu) ; Racelogic, *Brake Testing* (lu) ; FAT 265 (lu)
+- Reprise, direction et aides : M. Ljungberg, KTH, diva2:802587 (lu) ; G. Gil Gómez, KTH 2015, diva2:819660 (lu) ; R. Chevatco, KTH 2015, diva2:854670 (lu) ; Z. Han et al. 2014, doi 10.1155/2014/929164 (lu) ; Volkswagen, SSP 317 (lu) ; J. Xu, K. Yang, Y. Shao, G. Lu 2015, doi 10.1155/2015/494130 (lu) ; P. Bosetti, M. Da Lio, A. Saroldi 2014, doi 10.1007/s12544-013-0120-2 (lu) ; G. Markkula 2014 (lu) ; adam10603, Speed Dreams, TORCS, Rigs of Rods, CARLA, PhysX (code lu)
+- Reprise, évitement : ISO 3888-2:2002 et 2011 (lues) ; J. Tidlund, S. Angelis, KTH, TRITA-AVE 2013:64 (lu) ; Angelis et al., AVEC'14 (lu) ; J. Bilík, EVU 2023 (lu) ; J. Breuer, ESV 1998 (lu ; une autre piste que l'ISO)
+- Non lus : Milliken et Milliken ; Gillespie ; Dixon ; Reimpell ; Heißing et Ersoy ; Hucho ; Katz ; Rajamani ; *Bosch Automotive Handbook* ; ISO 3888-2:2025
 
 ### Validation (§ 7)
 

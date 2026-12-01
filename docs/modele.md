@@ -3122,7 +3122,7 @@ La transmission reçoit de chaque roue, à chaque milliseconde, la force du pneu
 
 ### La suspension
 
-Les choix de l'étude par carrosserie (§ 3 et synthèse), et le reste calculé pour la masse, la jante et la place du moteur de la voiture (`chassisSpecOf`) : le test retrouve les raideurs, les amortissements, les masses suspendues, les centres de gravité, les inerties et les diamètres de braquage du tableau de l'étude à 3 % près.
+Les choix de l'étude par carrosserie (§ 3 et synthèse), et le reste calculé pour la masse, la jante et la place du moteur de la voiture (`chassisSpecOf`) : le test retrouve les raideurs, les masses suspendues, les centres de gravité, les inerties et les diamètres de braquage du tableau de l'étude à 3 % près. L'amortissement, le frottement, la géométrie de côté, le carrossage et la pince sont ceux du tableau, plus bas.
 
 | | City | Compact | Coupe | Supercar | Van | Retro |
 |---|---|---|---|---|---|---|

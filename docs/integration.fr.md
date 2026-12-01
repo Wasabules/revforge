@@ -206,7 +206,7 @@ in.body = etat_de(caisse);                                 /* position, quaterni
 for (int i = 0; i < REVFORGE_WHEELS; i++) {                /* un rayon (mieux, le balayage d'une sphère) le long de l'axe */
     in.ground[i] = rayon(monde(caisse, m.attachment[i]), direction(caisse, m.suspension_axis), m.ray_length_m);
 }
-in.controls.steering_wheel_rad = revforge_vehicle_assist_steering(v, stick_x, dt);  /* manette ou clavier ; un volant : l'angle */
+in.controls.steering_wheel_rad = revforge_vehicle_assist_steering(v, stick_x, dt);  /* stick ; touches : _assist_keys ; un volant : l'angle */
 in.controls.throttle = gachette_droite;
 in.controls.brake = gachette_gauche;
 revforge_vehicle_step(v, &in);
@@ -232,14 +232,16 @@ ajouter_couple(caisse, out.torque);
 | `body` | la copie en fin de pas : le jeu y voit s'il a divergé. Pour le châssis de référence, la voiture elle-même |
 | `acceleration` | de la caisse au dernier sous-pas (monde) |
 | `wheels[i]` | la force du coin sur la caisse et son point ; le centre de la roue (repère de la caisse, débattement compris), son angle et sa vitesse de rotation, braquage, carrossage ; κ, α et les vitesses de glissement ; charge, forces du pneu, les **sommets** qu'il peut donner à cette charge sur ce sol (son ellipse d'adhérence), moment d'autoalignement, part de l'adhérence utilisée ; débattement, force des butées, relief sous elle ; couples de transmission et de frein, pression de frein, ABS |
-| `steering_torque_nm` | ce que la route renvoie au volant, assistance déduite : le retour de force |
+| `steering_torque_nm` | ce que la route renvoie au volant, assistance déduite, frottement de la direction compris : le retour de force |
 | `aids_active`, `yaw_target`, `sideslip` | ce que font l'ABS (`REVFORGE_AID_ABS`), l'antipatinage et l'ESP, le lacet de consigne et la dérive |
 | `steering_wheel_rad`, `time_s` | l'angle qu'a reçu le pas, le temps de la physique |
 
 `revforge_vehicle_get_car_state` lit le moteur et la boîte comme pour une voiture. `revforge_vehicle_set_aids` met en marche ou coupe
 l'ABS, l'antipatinage (par les freins ; celui du moteur est un réglage du calculateur, `tractionControl`) et l'ESP ;
-`revforge_vehicle_set_steering_assist(v, 0)` coupe les aides de la manette pour un volant (zone morte, gamma, vitesse de braquage
-limitée, braquage borné à ce que tiennent les pneus avant). Rien n'alloue pendant un pas, et un pas rend chaque fois le même
+`revforge_vehicle_set_steering_assist(v, 0)` coupe les aides de direction pour un volant. En marche, elles changent une commande en
+virage : `revforge_vehicle_assist_steering` pour un stick (le virage ordinaire à 70 % de sa course, la limite au bout),
+`revforge_vehicle_assist_keys` pour des touches (tenue, un virage ordinaire ; la limite si l'on insiste), le braquage borné par la dérive
+des roues avant et l'arrière rattrapé (docs/modele.md, « Les aides de direction »). Rien n'alloue pendant un pas, et un pas rend chaque fois le même
 résultat. `revforge_vehicle_configure` met une autre voiture sous la même poignée, à l'arrêt là où était la caisse.
 
 **Une intégration à un moteur physique.** Le contrat demande trois choses au moteur : un solide dont il accepte la masse et
@@ -278,6 +280,7 @@ terrain.addPatch(50, 80, -3, 3, 'kerb');
 const sound = await createRevforgeNode(context, { mode: 'sound' });
 let out;
 // à chaque pas fixe de la physique :
+// Au clavier : vehicle.assistKeys(touche, 1 / 120), touche valant −1, 0 ou 1.
 vehicle.stepAlone(1 / 120, { throttle, brake, steeringWheelRad: vehicle.assistSteering(stick, 1 / 120) }, terrain);
 sound.follow(vehicle);
 out = vehicle.output(out);        // le même objet, rempli à nouveau

@@ -203,7 +203,7 @@ in.body = state_of(body);                                  /* position, quaterni
 for (int i = 0; i < REVFORGE_WHEELS; i++) {                /* a ray (or better a sphere cast) along the suspension axis */
     in.ground[i] = raycast(world_of(body, m.attachment[i]), world_dir(body, m.suspension_axis), m.ray_length_m);
 }
-in.controls.steering_wheel_rad = revforge_vehicle_assist_steering(v, stick_x, dt);  /* gamepad/keyboard; a wheel: the angle */
+in.controls.steering_wheel_rad = revforge_vehicle_assist_steering(v, stick_x, dt);  /* stick; keys: _assist_keys; a wheel: the angle */
 in.controls.throttle = rt;
 in.controls.brake = lt;
 revforge_vehicle_step(v, &in);
@@ -229,14 +229,16 @@ add_torque(body, out.torque);
 | `body` | the copy at the end of the step: the game sees whether it diverged. For the reference chassis, the car itself |
 | `acceleration` | of the body at the last sub-step (world) |
 | `wheels[i]` | the corner's force on the body and its point; the wheel's centre (body frame, travel included), spin angle and speed, steer, camber; κ, α and the slip speeds; load, tyre forces, the **peak forces** the tyre can give at this load on this ground (its friction ellipse), aligning moment, share of grip used; travel, bump-stop force, the relief under it; drive and brake torques, brake pressure, ABS |
-| `steering_torque_nm` | what the road sends back to the steering wheel, assistance deducted: force feedback |
+| `steering_torque_nm` | what the road sends back to the steering wheel, assistance deducted, steering friction included: force feedback |
 | `aids_active`, `yaw_target`, `sideslip` | what ABS (`REVFORGE_AID_ABS`), traction control and stability control are doing, the yaw target and the sideslip angle |
 | `steering_wheel_rad`, `time_s` | the angle the step received, the physics time |
 
 `revforge_vehicle_get_car_state` reads the engine and gearbox as for a car. `revforge_vehicle_set_aids` switches ABS, traction
 control (by the brakes; the engine's is a setting of the ECU, `tractionControl`) and stability control on or off;
-`revforge_vehicle_set_steering_assist(v, 0)` switches the gamepad aids off for a steering wheel (dead zone, gamma, limited steering
-rate, steering bounded to what the front tyres hold). Nothing allocates during a step, and a step returns the same result each
+`revforge_vehicle_set_steering_assist(v, 0)` switches the steering aids off for a steering wheel. When on, they turn an input into a
+turn: `revforge_vehicle_assist_steering` for a stick (the ordinary turn at 70 % of its travel, the limit at the end),
+`revforge_vehicle_assist_keys` for keys (held, an ordinary turn; the limit if one insists), the steer angle bounded by the slip angle of
+the front wheels and the rear caught when it slides (docs/model.md, "The steering aids"). Nothing allocates during a step, and a step returns the same result each
 time. `revforge_vehicle_configure` puts another car under the same handle, at rest where the body was.
 
 **An integration with a physics engine.** The contract asks three things of the engine: a rigid body whose mass and inertia it
@@ -274,6 +276,7 @@ terrain.addPatch(50, 80, -3, 3, 'kerb');
 const sound = await createRevforgeNode(context, { mode: 'sound' });
 let out;
 // at each fixed physics step:
+// On a keyboard: vehicle.assistKeys(key, 1 / 120), key being −1, 0 or 1.
 vehicle.stepAlone(1 / 120, { throttle, brake, steeringWheelRad: vehicle.assistSteering(stick, 1 / 120) }, terrain);
 sound.follow(vehicle);
 out = vehicle.output(out);        // the same object, refilled
