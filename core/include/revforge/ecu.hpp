@@ -174,7 +174,7 @@ inline constexpr double kTractionFullGrip = 0.9;
 inline constexpr double kTractionMaxRetardDeg = 25.0;
 
 /**
- * Le glissement κ que l'antipatinage vise (tyre.hpp). Le pneu culmine vers 11 % puis perd de l'adhérence : la cible se lit
+ * Le glissement κ que l'antipatinage vise (tyre.hpp). Le pneu culmine à 12,2 % puis perd de l'adhérence : la cible se lit
  * sur la montée de sa courbe, à la part du sommet que le mode laisse prendre. Le sommet en sport (κ*), 90 % en complet. 0 : aucun.
  */
 double tractionSlipTarget(TractionControl mode);

@@ -156,8 +156,8 @@ TEST_CASE("une voiture a l'empreinte qu'elle a dans un processus neuf, quoi qu'a
     // Les empreintes d'un processus neuf, où rien d'autre n'a tourné : un état partagé entre voitures (un mémo global dont la clé
     // oublie un réglage, par exemple) les ferait dépendre de ce qui a tourné avant, ici ou dans les tests précédents. Comme les
     // empreintes `golden_*` : un changement voulu du son les change, et se reprend ici.
-    CHECK(alone("v8_supercharged") == 0xe149ab33a225da5eull);
-    CHECK(alone("v8_supercharged", 0.45f) == 0xb3dd601beba24b13ull);
+    CHECK(alone("v8_supercharged") == 0x52735de2bbeed9a8ull);
+    CHECK(alone("v8_supercharged", 0.45f) == 0xf27659f5391e71a6ull);
 }
 
 TEST_CASE("les mémos ne changent rien : vidés en route, le son reste le même au bit près") {

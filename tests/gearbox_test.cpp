@@ -449,7 +449,10 @@ TEST_CASE("un rapport sous charge ne sort pas sans lever le pied") {
 TEST_CASE("une séquentielle passe en moins de 100 ms ; une manuelle prend son temps") {
     const auto duration = [](GearboxKind kind) {
         DrivingModel model = inGear(withBox("hot_hatch_na", kind, ToothForm::Spur, 400.0f), 3);
-        for (int i = 0; i < 200; ++i) model.stepPedal(0.001, 1.0, 0.0);
+        // Les roues reprises : `inGear` rend la main dès la troisième passée, parfois à 28 km/h et au-delà du sommet du pneu ; les
+        // crabots attendent alors que le moteur retombe, et le passage prend 92 ms au lieu de 67.
+        for (int i = 0; i < 1500; ++i) model.stepPedal(0.001, 1.0, 0.0);
+        REQUIRE(model.wheelSlipRatio() < tyrePeakSlip());
         model.requestShift(1);
         int steps = 0;
         while (model.shifting() && steps < 3000) {

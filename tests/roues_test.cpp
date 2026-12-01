@@ -394,7 +394,7 @@ TEST_CASE("roues : pied au fond sur le frein, les roues se bloquent et la voitur
     const double slip = trial.wheel(kFrontLeft).slipRatio;
     trial.run(1.0);
     const double deceleration = (from - trial.host.speedMs()) / 1.0;
-    // Roue bloquée, le pneu glisse à κ = −1 : 76 % de son sommet (tyre.hpp), moins le report de charge vers l'avant, plus l'air.
+    // Roue bloquée, le pneu glisse à κ = −1 : 71 % de son sommet (tyre.hpp), moins le report de charge vers l'avant, plus l'air.
     const double sliding = tyreGripShare(1.0) * kTyreGrip * 9.81;
     MESSAGE("freinage : κ " << slip << ", décélération " << deceleration << " m/s² (pneu glissant " << sliding << ")");
     CHECK(allLocked);
