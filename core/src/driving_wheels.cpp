@@ -49,6 +49,12 @@ constexpr double kBiteGentlePerS = 3.0;
 // Un pontage ramène le moteur au régime de la turbine en ce temps, et ne colle qu'à ce régime près (supposés).
 constexpr double kBridgeS = 0.1;
 constexpr double kBridgeRpm = 20.0;
+constexpr double kBridgeHoldShare = 0.8;
+// Un pied qui s'enfonce d'au moins cela en ce temps (une pédale au plancher en une seconde) n'a pas fini de demander : on attend (supposé).
+constexpr double kPressStep = 0.04;
+constexpr double kPressWindowS = 0.04;
+constexpr double kPressHoldS = 0.3;
+constexpr double kKickHoldFoot = 0.5;
 // Ce que la route oppose à la voiture, lu sur ses roues, se lisse sur ce temps.
 constexpr double kFeltRoadS = 1.0;
 
@@ -84,6 +90,10 @@ void DrivingModel::attachWheels(WheelLink link) {
     wheelOut_ = {};
     pending_ = 0.0;
     foot_ = throttle_;
+    footMark_ = foot_;
+    footMarkS_ = 0.0;
+    pressingS_ = 0.0;
+    kickHoldS_ = 0.0;
     matching_ = false;
     wheelsHeld_ = false;
     feltResistanceN_ = 0.0;
@@ -233,6 +243,18 @@ void DrivingModel::wheelSubstep(const WheelControls& controls, const std::array<
     piloted_ = false;
     double pedal = clamp(controls.pedal, 0.0, 1.0);
     foot_ = approach(foot_, pedal, (pedal > foot_ ? kPedalUpPerS : kPedalDownPerS) * kStep);
+    // Le pied s'enfonce : de plus de `kPressStep` en `kPressWindowS`, ce que ne fait ni un pied calme ni le bruit d'une gâchette.
+    pressingS_ = std::max(pressingS_ - kStep, 0.0);
+    if (foot_ < kKickHoldFoot) kickHoldS_ = std::max(kickHoldS_ - kStep, 0.0);
+    footMarkS_ += kStep;
+    if (foot_ - footMark_ > kPressStep) {
+        pressingS_ = kPressHoldS;
+        footMark_ = foot_;
+        footMarkS_ = 0.0;
+    } else if (footMarkS_ >= kPressWindowS || foot_ < footMark_) {
+        footMark_ = foot_;
+        footMarkS_ = 0.0;
+    }
     // La vitesse de chaque contact à ce sous-pas : celle que l'hôte a donnée, plus ce que la copie de la caisse a gagné depuis ; ou
     // celle que donne la brique véhicule.
     double sum = 0.0;
@@ -282,6 +304,14 @@ void DrivingModel::wheelSubstep(const WheelControls& controls, const std::array<
     wheelsHeld_ = braking && !manual_ && !powertrain_.electric && gearing_.box.kind != GearboxKind::Converter && meshed_ && gear_ != 0 &&
                   toRpm(std::fabs(wheelOmega_ * ratio(gear_))) < idle_ * 0.8;
     updateClutch(pedal > 0.02);
+    // Un pontage s'ouvre d'un coup quand les freins retiennent les roues bien sous la voiture : resté fermé, il calait le moteur.
+    if (braking && gearing_.box.kind == GearboxKind::Converter && meshed_ && gear_ != 0) {
+        const double turbine = toRpm(wheelOmega_ * ratio(gear_));
+        if (turbine < idle_ || turbine < rpmInGear(gear_) * kBridgeHoldShare) {
+            clutch_ = 0.0;
+            locked_ = false;
+        }
+    }
     if (wheelsHeld_) {
         clutch_ = approach(clutch_, 0.0, kStep / std::max(stepSeconds(ShiftStep::Declutch), 0.04));
         if (clutch_ <= 0.5) locked_ = false;
@@ -418,7 +448,7 @@ double DrivingModel::revMatchPedal() const {
     const double indicated = std::max(fullLoadTorqueNm(powertrain_, rpmNow, boost_) + frictionTorqueNm(powertrain_, rpmNow), 1.0);
     const double opened = clamp(manifold_ + kMatchLead * (net - torque_) / indicated, 0.0, 1.0);
     // La pédale qui donne ce remplissage : l'inverse de `updateEngine`.
-    const double softness = 0.15 + 0.6 * clamp(rpmNow / redline_, 0.0, 1.0);
+    const double softness = driving::pedalSoftness(rpmNow, redline_);
     const double pedal = clamp(opened * softness / (1.0 + softness - opened), 0.0, 1.0);
     // Un convertisseur pousse déjà pendant que le moteur monte : le pied garde la main s'il demande plus.
     return gearing_.box.kind == GearboxKind::Converter ? std::max(pedal, foot_) : pedal;
@@ -434,7 +464,7 @@ bool DrivingModel::mayBite() const {
 
 double DrivingModel::footTorqueNm() const {
     const double rpmNow = toRpm(omega_);
-    const double softness = 0.15 + 0.6 * clamp(rpmNow / redline_, 0.0, 1.0);
+    const double softness = driving::pedalSoftness(rpmNow, redline_);
     return foot_ * (1.0 + softness) / (foot_ + softness) * std::max(fullLoadTorqueNm(powertrain_, rpmNow, boost_), 0.0);
 }
 

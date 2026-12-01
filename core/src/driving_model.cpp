@@ -50,6 +50,8 @@ constexpr double kReleaseAfterCatchS = 0.3;
 constexpr double kMeshHoldS = 0.25;
 constexpr double kStarterEfficiency = 0.85;
 constexpr double kColdFriction = 1.5;
+// Les roues d'un hôte : un kick-down garde son rapport ce temps après que le pied est revenu sous la moitié (supposé).
+constexpr double kKickHoldS = 4.0;
 // Un moteur froid a pris quand il dépasse franchement son régime d'entraînement (supposé).
 constexpr double kCaughtOverCrank = 1.5;
 // ... et jamais sous 150 tr/min : sous 120 tr/min (deux fois `kStopRpm`), le modèle tient un moteur qui tourne seul pour calé.
@@ -855,8 +857,11 @@ void DrivingModel::chooseGear() {
         view.throttle = foot_;
         view.tractionN = drivenGripN_;
         view.feltN = feltResistanceN_;
+        view.pressing = pressingS_ > 0.0;
+        view.kicked = kickHoldS_ > 0.0;
     }
     const int decision = decideShift(shiftMap_, activeMode(), view);
+    if (wheels_ && decision != 0) kickHoldS_ = decision < 0 && !view.braking && foot_ >= shiftTraits(activeMode()).kickdownPedal ? kKickHoldS : 0.0;
     if (decision != 0) beginShift(gear_ + decision);
 }
 
@@ -1202,6 +1207,13 @@ void DrivingModel::updateClutch(bool wantsToMove) {
             const double launch = idle_ * (1.0 + 0.5 * throttle_);
             wanted = clamp((toRpm(omega_) - launch * 0.85) / (launch * 0.3), 0.0, 1.0);
             if (!wantsToMove && speedMs_ < 0.5) wanted = 0.0;
+            // Les roues d'un hôte : le robot ne serre pas plus qu'en marche avant, au-delà du couple que le moteur annonce. Serré selon
+            // le seul régime, il vrillait les arbres de roue, et le contrecoup calait le moteur.
+            if (wheels_ && !(std::fabs(omega_ - inputOmega_) <= toOmega(kLaunchSyncRpm) && throttle_ > 0.05)) {
+                const double announced = ecuShare_ * manifold_ * fullLoadTorqueNm(powertrain_, toRpm(omega_), boost_);
+                const double settle = inertia_ * std::max(omega_ - toOmega(launch), 0.0) / kLaunchSettleS;
+                wanted = std::min(wanted, std::max(announced + settle, 0.0) / clutchCapacity_);
+            }
             rate = 2.5;
         } else {
             // Une fois les vitesses presque égales, l'embrayage peut transmettre tout le couple.
@@ -1790,9 +1802,7 @@ void DrivingModel::updateEngine(double throttle, bool off) {
     const double idleAuthority = catching_ || coldIdleRise_ > 0.0 ? 0.8 : 0.45;
     const double idleOpen = off ? 0.0 : clamp(balance * (1.0 + (idleTarget - rpmNow) / 60.0), 0.0, idleAuthority);
 
-    // Un petit filet d'accélérateur remplit vite à bas régime, moins à haut régime.
-    const double fraction = clamp(rpmNow / redline_, 0.0, 1.0);
-    const double softness = 0.15 + 0.6 * fraction;
+    const double softness = driving::pedalSoftness(rpmNow, redline_);
     const double opened = throttle * (1.0 + softness) / (throttle + softness);
     double wantedManifold = std::max(opened, idleOpen);
     if (antiLag_.active) wantedManifold = std::max(wantedManifold, antiLagOpening(antiLag_.kind));

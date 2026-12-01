@@ -736,6 +736,10 @@ private:
     // Le pied du conducteur, que les passages ne lèvent pas ; l'accord du moteur en cours ; la route, lue sur les roues ; et ce que
     // les pneus moteurs peuvent transmettre à ce sous-pas (N).
     double foot_ = 0.0;
+    double footMark_ = 0.0;
+    double footMarkS_ = 0.0;
+    double pressingS_ = 0.0;
+    double kickHoldS_ = 0.0;
     bool matching_ = false;
     // Les freins tiennent les roues motrices sous ce qui ferait caler le moteur : l'embrayage piloté reste ouvert.
     bool wheelsHeld_ = false;

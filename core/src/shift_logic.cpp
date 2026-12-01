@@ -252,7 +252,8 @@ int decideShift(const ShiftMap& m, ShiftMode mode, const ShiftView& v) {
 
     if (!canUp || !gapOver) return 0;
     if (rpmAbove < (v.hostWheels ? heldFloor(m, mode, v.gear + 1, v.demand) * shiftHysteresis(m, v.gear) : floor * kLandingMargin)) return 0;
-    if (stallingAbove || spinning) return 0;
+    // Une pédale qui s'enfonce passe par des demandes légères avant d'être lourde : monter là, c'était redescendre une fois au plancher.
+    if (stallingAbove || spinning || (v.hostWheels && v.pressing)) return 0;
     // Le rapport suivant doit tenir la route, même si la vitesse fléchit un peu : c'est ce qui évite d'hésiter dans une côte,
     // surtout sous un turbo, dont le couple s'effondre avec le régime.
     const double pull = m.torqueAt(rpmAbove * 0.9) * m.overall[static_cast<std::size_t>(v.gear)] * m.efficiency / m.radius;
@@ -261,10 +262,12 @@ int decideShift(const ShiftMap& m, ShiftMode mode, const ShiftView& v) {
     const bool holding = v.cornering && (mode == ShiftMode::Sport || mode == ShiftMode::Track);
     if (holding) return 0;
     if (v.throttle > 0.05) {
-        return v.coupled && v.rpm > (v.hostWheels ? heldUpshift(m, mode, v.gear, v.demand) : upshiftPoint(m, mode, v.gear, v.demand)) ? 1 : 0;
+        // Un kick-down garde son rapport le temps qu'on sache si le pied revient : au clavier, un appui en appelle un autre.
+        const double demand = v.kicked ? 1.0 : v.demand;
+        return v.coupled && v.rpm > (v.hostWheels ? heldUpshift(m, mode, v.gear, demand) : upshiftPoint(m, mode, v.gear, v.demand)) ? 1 : 0;
     }
     // Pied levé, l'éco monte quand même : la voiture court plus loin sur son élan, sans frein moteur.
-    if (mode == ShiftMode::Eco && v.speedKmh > 25.0 && v.coupled && v.rpm > upshiftPoint(m, mode, v.gear, 0.0)) return 1;
+    if (mode == ShiftMode::Eco && !v.kicked && v.speedKmh > 25.0 && v.coupled && v.rpm > upshiftPoint(m, mode, v.gear, 0.0)) return 1;
     return 0;
 }
 

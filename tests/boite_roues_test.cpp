@@ -462,3 +462,35 @@ TEST_CASE("boîte, véhicule : une voiture posée en roulant prend un rapport qu
         }
     }
 }
+
+TEST_CASE("boîte, véhicule : au clavier, une pédale qui s'enfonce ne fait pas monter, et un kick-down garde son rapport") {
+    // Un joueur : l'accélérateur au plancher ou lâché (la pédale monte en 0,2 s, descend en 0,125 s), pour tenir une vitesse à 2 km/h près.
+    for (const char* id : {"city_14", "inline_six", "flat_six", "retro_coupe"}) {
+        for (const double kmh : {35.0, 50.0}) {
+            const double v = kmh / 3.6, radius = std::max(v * v / (0.2 * kG), 15.0);
+            Trip d(preset(id), Path::circle(radius, true));
+            d.roll(v, v / radius);
+            bool on = false;
+            double pedal = 0.0;
+            int rising = 0, gear = 0;
+            for (int i = 0; i < 20000; ++i) {
+                if (i == 2000) d.forget();
+                const double now = d.speed() * 3.6;
+                if (on && now > kmh + 2.0) on = false;
+                else if (!on && now < kmh - 2.0) on = true;
+                const double before = pedal;
+                pedal += std::clamp((on ? 1.0 : 0.0) - pedal, -0.008, 0.005);
+                d.step(pedal, 0.0);
+                // Le rapport change une centaine de millisecondes après la décision : c'est elle qu'on lit.
+                const int target = d.model().shifting() ? d.model().pendingGear() : d.model().gear();
+                if (gear > 0 && target > gear && pedal > before) ++rising;
+                gear = target;
+            }
+            CAPTURE(std::string(id));
+            CAPTURE(kmh);
+            MESSAGE(std::string(id) << " à " << kmh << " km/h au clavier : " << d.shifts << " passages en 18 s, " << rising << " montées pédale montante");
+            CHECK(rising == 0);
+            CHECK(d.shifts <= 4);
+        }
+    }
+}

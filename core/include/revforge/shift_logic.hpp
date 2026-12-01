@@ -104,6 +104,8 @@ struct ShiftView {
     bool hostWheels = false;
     double carRpm = 0.0;          // roues d'un hôte : le régime de la voiture, celui qu'on retrouve au rapport suivant si elles patinent
     bool afterDownshift = false;  // roues d'un hôte : le dernier passage descendait
+    bool pressing = false;        // roues d'un hôte : le pied s'enfonce, on ne sait pas encore ce qu'il veut
+    bool kicked = false;          // roues d'un hôte : un kick-down vient de descendre ce rapport, et le pied peut revenir au plancher
     double feltN = 0.0;           // roues d'un hôte : ce que la route oppose à la voiture, lu sur ses roues (pente, virage), pour monter
     double leastSlipRatio = 0.0;  // roues d'un hôte : le glissement de la roue motrice qui patine le moins (`slipRatio` : le plus)
 };

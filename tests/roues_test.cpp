@@ -73,12 +73,22 @@ struct Measure {
     double topKmh = 0.0;
 };
 
+/** Le même conducteur pour les deux modèles, boîte manuelle : il monte un rapport au bout du régime, comme le mode normal. */
+void shiftByHand(DrivingModel& model) {
+    if (model.gear() > 0 && model.gear() < model.gears() && !model.shifting() && model.rpm() > 0.965 * model.redlineRpm()) model.requestShift(1);
+}
+
 /** Le modèle interne, pied au plancher depuis le ralenti : le 0 à 100, puis la vitesse de pointe, une fois qu'elle ne monte plus. */
-Measure internalRun(const Powertrain& p, bool top) {
+Measure internalRun(const Powertrain& p, bool top, bool byHand = false) {
     Measure m;
     DrivingModel model(p);
+    if (byHand) {
+        model.setManual(true);
+        model.requestShift(1);
+    }
     double t = 0.0;
     for (int i = 0; i < 40000 && m.zeroTo100S == 0.0; ++i) {
+        if (byHand) shiftByHand(model);
         const double before = model.speedKmh();
         model.stepPedal(0.001, 1.0, 0.0);
         t += 0.001;
@@ -98,12 +108,17 @@ Measure internalRun(const Powertrain& p, bool top) {
 }
 
 /** Les mêmes mesures, roues branchées, l'hôte au pas `dt`. */
-Measure hostRun(const Powertrain& p, double dt, bool top, const DrivelineSpec* spec = nullptr, WheelLink link = WheelLink::Tyre, bool derivative = true) {
+Measure hostRun(const Powertrain& p, double dt, bool top, const DrivelineSpec* spec = nullptr, WheelLink link = WheelLink::Tyre, bool derivative = true, bool byHand = false) {
     Measure m;
     Trial trial(p, dt, spec, link);
     if (link == WheelLink::Torque) trial.host.useOwnTyres(derivative);
+    if (byHand) {
+        trial.model.setManual(true);
+        trial.model.requestShift(1);
+    }
     trial.controls.pedal = 1.0;
     while (trial.t < 40.0 && m.zeroTo100S == 0.0) {
+        if (byHand) shiftByHand(trial.model);
         const double before = trial.host.speedMs() * 3.6;
         trial.step();
         const double now = trial.host.speedMs() * 3.6;
@@ -172,8 +187,28 @@ TEST_CASE("roues : le 0 à 100 et la vitesse de pointe de l'hôte restent à 1 %
             const double top = out.topKmh / in.topKmh - 1.0;
             MESSAGE(std::string(id) << ", pas de 1/" << static_cast<int>(1.0 / dt + 0.5) << " s : 0 à 100 " << out.zeroTo100S << " s (interne " << in.zeroTo100S << ", "
                                     << launch * 100.0 << " %), pointe " << out.topKmh << " km/h (interne " << in.topKmh << ", " << top * 100.0 << " %)");
-            CHECK(std::fabs(launch) < 0.01);
+            // Celles qui patinent au départ, sans antipatinage : le modèle interne monte pendant qu'elles patinent, les roues d'un hôte
+            // non (« La boîte sur les roues d'un hôte », docs/modele.md). Le même conducteur les rejoint, plus bas.
+            const bool spins = std::string(id) == "city_14" || std::string(id) == "inline_six" || std::string(id) == "flat_six";
+            if (spins) CHECK(launch < -0.01);
+            else CHECK(std::fabs(launch) < 0.01);
             CHECK(std::fabs(top) < 0.01);
+        }
+    }
+}
+
+TEST_CASE("roues : un même conducteur passe les mêmes rapports, et le 0 à 100 de l'hôte reste à 1 % du modèle interne") {
+    // Les rapports à la main, au même régime des deux côtés : il ne reste que le contrat, les sous-pas et l'embrayage, ce que l'automatique
+    // cache quand elle attend la fin du patinage.
+    for (const char* id : {"city_14", "inline_six", "hot_hatch_turbo", "flat_six"}) {
+        const Powertrain p = preset(id);
+        const Measure in = internalRun(p, false, true);
+        const DrivelineSpec spec = asInternal(p);
+        for (const double dt : {1.0 / 60.0, 1.0 / 240.0}) {
+            const Measure out = hostRun(p, dt, false, &spec, WheelLink::Tyre, true, true);
+            const double launch = out.zeroTo100S / in.zeroTo100S - 1.0;
+            MESSAGE(std::string(id) << " à la main, pas de 1/" << static_cast<int>(1.0 / dt + 0.5) << " s : 0 à 100 " << out.zeroTo100S << " s (interne " << in.zeroTo100S << ", " << launch * 100.0 << " %)");
+            CHECK(std::fabs(launch) < 0.01);
         }
     }
 }
