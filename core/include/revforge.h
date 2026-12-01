@@ -58,7 +58,7 @@ extern "C" {
  * `revforge_car_sound_setup`) change d'une façon qu'un programme compilé avant ne supporte pas. Une structure qui commence par
  * `size` grandit sans changer l'ABI : la bibliothèque n'écrit et ne lit que ce que l'appelant déclare.
  */
-#define REVFORGE_ABI_VERSION 2
+#define REVFORGE_ABI_VERSION 3
 
 /** `REVFORGE_VERSION` de la bibliothèque chargée : (majeur << 16) | (mineur << 8) | correctif. */
 REVFORGE_API uint32_t revforge_version(void);
@@ -188,7 +188,8 @@ REVFORGE_API const char* revforge_preset_description(int32_t index);
 #define REVFORGE_GROUND_GRASS 3
 #define REVFORGE_GROUND_GRAVEL 4       /* route en gravier */
 #define REVFORGE_GROUND_GRAVEL_TRAP 5  /* bac à graviers */
-#define REVFORGE_GROUNDS 6
+#define REVFORGE_GROUND_SMOOTH_FLOOR 6 /* sol lisse : béton peint ou lissé d'un parking */
+#define REVFORGE_GROUNDS 7
 
 /** Les commandes : contact coupé. */
 #define REVFORGE_CONTROL_IGNITION_OFF 0x1u
@@ -361,7 +362,7 @@ typedef struct revforge_sound_input {
     int32_t gear;         /* 0 point mort, -1 marche arrière, 1 à n : la boîte siffle ; hors bornes, elle se tait */
     float clutch;         /* 1 embrayé, 0 débrayé */
     float speed_ms;       /* vitesse de la voiture : vent, roulement */
-    float wheel_slip_ms;  /* glissement des pneus : crissement */
+    float wheel_slip_ms;  /* glissement des pneus moteurs, positif quand ils tournent plus vite que la route : leur cri */
 } revforge_sound_input;
 
 REVFORGE_API int32_t revforge_sound_set_input(revforge_sound* sound, const revforge_sound_input* input);
@@ -660,14 +661,18 @@ REVFORGE_API int32_t revforge_vehicle_get_mount(const revforge_vehicle* vehicle,
 REVFORGE_API void revforge_vehicle_set_aids(revforge_vehicle* vehicle, uint32_t aids);
 REVFORGE_API uint32_t revforge_vehicle_aids(const revforge_vehicle* vehicle);
 /**
- * Les aides de la manette et du clavier, hors de la physique : zone morte, gamma, vitesse de braquage limitée, braquage borné à ce que
- * tiennent les pneus avant. `revforge_vehicle_assist_steering` rend l'angle de volant (rad) pour une commande de −1 à 1 (positive à
- * gauche), à appeler une fois par pas de `dt` secondes ; coupées (`enabled` 0, pour un volant), la commande va droit au bout de course.
+ * Les aides de la manette et du clavier, hors de la physique : la commande demande un virage (une accélération latérale), l'aide trouve
+ * le braquage qui le donne à cette vitesse, borné par la dérive des roues avant, et contre-braque quand l'arrière part.
+ * `revforge_vehicle_assist_steering` rend l'angle de volant (rad) pour une position de stick de −1 à 1 (positive à gauche) ;
+ * `revforge_vehicle_assist_keys`, pour des touches (−1 droite, 0, 1 gauche) : une pression brève corrige, une touche tenue tourne de plus
+ * en plus, jusqu'à la limite. L'une ou l'autre, une fois par pas de `dt` secondes ; coupées (`enabled` 0, pour un volant), la
+ * commande va droit au bout de course.
  */
 REVFORGE_API void revforge_vehicle_set_steering_assist(revforge_vehicle* vehicle, int32_t enabled);
 REVFORGE_API double revforge_vehicle_assist_steering(revforge_vehicle* vehicle, double input, double dt);
+REVFORGE_API double revforge_vehicle_assist_keys(revforge_vehicle* vehicle, double key, double dt);
 
-/** Pose la caisse à cet état, suspensions à l'équilibre, roues roulant à sa vitesse, pneus détendus : il peut apparaître en roulant. */
+/** Pose la caisse à cet état, suspensions à l'équilibre, roues et moteur embrayé à sa vitesse, pneus détendus : elle peut apparaître en roulant, et se remettre en place. */
 REVFORGE_API int32_t revforge_vehicle_place(revforge_vehicle* vehicle, const revforge_body_state* body);
 /** Un pas de l'hôte, avant son propre pas physique : il applique ensuite `force` et `torque` dans ce même pas. */
 REVFORGE_API int32_t revforge_vehicle_step(revforge_vehicle* vehicle, const revforge_vehicle_input* input);

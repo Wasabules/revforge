@@ -372,7 +372,11 @@ public:
      * de leurs freins. Les roues doivent être branchées (`attachWheels`) ; la copie de la caisse est celle de la brique.
      */
     void substepWheels(const WheelControls& controls, const WheelSubstep& ground);
-    /** Roues branchées : pose leur vitesse de rotation (rad/s, signée), pour une voiture qui apparaît en roulant. Le moteur reste tel quel. */
+    /**
+     * Roues branchées : pose leur vitesse de rotation (rad/s, signée), pour une voiture qui apparaît, ou qu'on remet en place.
+     * Ce qui leur est lié sans glisser (le rotor d'une électrique, un moteur embrayé) prend leur vitesse ; à un régime qu'il ne tient pas,
+     * l'embrayage s'ouvre. Le reste du moteur reste tel quel.
+     */
     void setWheelOmegas(const std::array<double, kWheels>& omega);
     const std::array<WheelOutput, kWheels>& wheelOutputs() const { return wheelOut_; }
     const BodyOutput& bodyOutput() const { return bodyOut_; }
@@ -380,7 +384,7 @@ public:
     double carSpeedMs() const { return carMs_; }
     /** La voiture roule en marche arrière : rapport de marche arrière, ou électrique en marche arrière. */
     bool reversing() const { return travelSign() < 0; }
-    /** Pour le son (`EngineSound::setRoad`) : la vitesse de la caisse, et le plus fort glissement des quatre roues (m/s). */
+    /** Pour le son (`EngineSound::setRoad`) : la vitesse de la caisse, et le plus fort glissement des quatre roues (m/s, signé). */
     double roadSpeedMs() const { return wheels_ ? std::fabs(carMs_) : speedMs_; }
     double roadSlipMs() const { return wheels_ ? roadSlipMs_ : wheelSlip(); }
 
@@ -685,6 +689,24 @@ private:
     void converterWheels();
     void electricWheels();
     double wheelsInputDrag() const;
+    // La boîte sur les roues d'un hôte (« La boîte sur les roues d'un hôte » dans docs/modele.md) : le moteur accordé aux roues avant
+    // que l'embrayage morde, et un embrayage qui ne passe pas plus que ce que demande le pied.
+    /** Le régime (rad/s) que les roues imposeront au moteur dans le rapport qu'on engage, à la vitesse de la voiture. */
+    double matchOmega() const;
+    /** Un rétrogradage, ou un rapport engagé en roulant : le calculateur tient le papillon et accorde le moteur. */
+    bool revMatching() const;
+    /** La pédale qu'il donne pour cela. */
+    double revMatchPedal() const;
+    /** Le moteur est accordé, ou il ne le sera pas (`kMatchGiveUpS`) : l'embrayage peut mordre. */
+    bool mayBite() const;
+    /** Le couple que demande le pied au moteur (Nm), sans attendre qu'il le donne. */
+    double footTorqueNm() const;
+    /** Ce que l'embrayage qui glisse peut passer au plus, en part de sa capacité : 1 sans borne. */
+    double biteShare() const;
+    /** La vitesse à laquelle il serre, de celle d'un pied léger à celle de la boîte, pied au plancher. */
+    double biteRate(double boxPerS) const;
+    /** Ce que la route oppose à la voiture, lu sur les roues motrices et l'accélération de la caisse (N). */
+    void feelRoad(double drivenForceN, double handbrake);
     /** La vitesse de l'air autour de la voiture, pour les échangeurs et le compteur : la caisse de l'hôte, quel que soit son sens. */
     double airMs() const { return wheels_ ? std::fabs(carMs_) : speedMs_; }
     bool wheels_ = false;
@@ -713,7 +735,20 @@ private:
     std::array<WheelOutput, kWheels> wheelOut_{};
     double drivenSlipMs_ = 0.0;
     double drivenSlipRatio_ = 0.0;
+    double drivenLeastSlipRatio_ = 0.0;
     double tractionError_ = 0.0;
+    // Le pied du conducteur, que les passages ne lèvent pas ; l'accord du moteur en cours ; la route, lue sur les roues ; et ce que
+    // les pneus moteurs peuvent transmettre à ce sous-pas (N).
+    double foot_ = 0.0;
+    double footMark_ = 0.0;
+    double footMarkS_ = 0.0;
+    double pressingS_ = 0.0;
+    double kickHoldS_ = 0.0;
+    bool matching_ = false;
+    // Les freins tiennent les roues motrices sous ce qui ferait caler le moteur : l'embrayage piloté reste ouvert.
+    bool wheelsHeld_ = false;
+    double feltResistanceN_ = 0.0;
+    double drivenGripN_ = 0.0;
     double roadSlipMs_ = 0.0;
 
     // La came : deux profils, un déphaseur. Voir cam.hpp.

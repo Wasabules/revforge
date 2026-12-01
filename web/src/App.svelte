@@ -33,7 +33,7 @@
   import { TelemetryHistory } from './lib/history';
   import { Readings } from './lib/instruments';
   import { Motion, rememberAnimations, rememberSpeed, SPEEDS, systemReducesMotion } from './lib/motion';
-  import { EMPTY_SPEC, Engine, IDLE_TELEMETRY, KW_TO_HP, Listener, Mode, type ModeValue, type Spec, type Telemetry } from './lib/engine';
+  import { EMPTY_SPEC, Engine, IDLE_TELEMETRY, KW_TO_HP, Listener, Mode, NoAudioOutput, type ModeValue, type Spec, type Telemetry } from './lib/engine';
   import { fixed, lang, setLang, t, whole, type MessageKey } from './lib/i18n.svelte';
 
   /** Pendant un glissé, ce qui coûte attend que le curseur reste immobile ce temps-là : la fiche, le son, les pièces de la vue du moteur. */
@@ -224,7 +224,7 @@
       await engine.start(config, current.mode, volume);
       running = true;
     } catch (error) {
-      failure = () => t('error.start', { error: String(error) });
+      failure = error instanceof NoAudioOutput ? () => t('error.noAudio') : () => t('error.start', { error: String(error) });
     } finally {
       starting = false;
     }

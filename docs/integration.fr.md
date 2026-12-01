@@ -206,7 +206,7 @@ in.body = etat_de(caisse);                                 /* position, quaterni
 for (int i = 0; i < REVFORGE_WHEELS; i++) {                /* un rayon (mieux, le balayage d'une sphère) le long de l'axe */
     in.ground[i] = rayon(monde(caisse, m.attachment[i]), direction(caisse, m.suspension_axis), m.ray_length_m);
 }
-in.controls.steering_wheel_rad = revforge_vehicle_assist_steering(v, stick_x, dt);  /* manette ou clavier ; un volant : l'angle */
+in.controls.steering_wheel_rad = revforge_vehicle_assist_steering(v, stick_x, dt);  /* stick ; touches : _assist_keys ; un volant : l'angle */
 in.controls.throttle = gachette_droite;
 in.controls.brake = gachette_gauche;
 revforge_vehicle_step(v, &in);
@@ -232,14 +232,16 @@ ajouter_couple(caisse, out.torque);
 | `body` | la copie en fin de pas : le jeu y voit s'il a divergé. Pour le châssis de référence, la voiture elle-même |
 | `acceleration` | de la caisse au dernier sous-pas (monde) |
 | `wheels[i]` | la force du coin sur la caisse et son point ; le centre de la roue (repère de la caisse, débattement compris), son angle et sa vitesse de rotation, braquage, carrossage ; κ, α et les vitesses de glissement ; charge, forces du pneu, les **sommets** qu'il peut donner à cette charge sur ce sol (son ellipse d'adhérence), moment d'autoalignement, part de l'adhérence utilisée ; débattement, force des butées, relief sous elle ; couples de transmission et de frein, pression de frein, ABS |
-| `steering_torque_nm` | ce que la route renvoie au volant, assistance déduite : le retour de force |
+| `steering_torque_nm` | ce que la route renvoie au volant, assistance déduite, frottement de la direction compris : le retour de force |
 | `aids_active`, `yaw_target`, `sideslip` | ce que font l'ABS (`REVFORGE_AID_ABS`), l'antipatinage et l'ESP, le lacet de consigne et la dérive |
 | `steering_wheel_rad`, `time_s` | l'angle qu'a reçu le pas, le temps de la physique |
 
 `revforge_vehicle_get_car_state` lit le moteur et la boîte comme pour une voiture. `revforge_vehicle_set_aids` met en marche ou coupe
 l'ABS, l'antipatinage (par les freins ; celui du moteur est un réglage du calculateur, `tractionControl`) et l'ESP ;
-`revforge_vehicle_set_steering_assist(v, 0)` coupe les aides de la manette pour un volant (zone morte, gamma, vitesse de braquage
-limitée, braquage borné à ce que tiennent les pneus avant). Rien n'alloue pendant un pas, et un pas rend chaque fois le même
+`revforge_vehicle_set_steering_assist(v, 0)` coupe les aides de direction pour un volant. En marche, elles changent une commande en
+virage : `revforge_vehicle_assist_steering` pour un stick (0,3 à 0,4 g à moitié, la limite à fond), `revforge_vehicle_assist_keys` pour
+des touches (une pression brève corrige de 0,1 à 0,2 g ; tenue, elle tourne de plus en plus, jusqu'à la limite en 1,5 à 2 s), le braquage
+borné par la dérive des roues avant et l'arrière rattrapé (docs/modele.md, « Les aides de direction »). Rien n'alloue pendant un pas, et un pas rend chaque fois le même
 résultat. `revforge_vehicle_configure` met une autre voiture sous la même poignée, à l'arrêt là où était la caisse.
 
 **Une intégration à un moteur physique.** Le contrat demande trois choses au moteur : un solide dont il accepte la masse et
@@ -259,7 +261,8 @@ d'autres revêtements par-dessus (`revforge_terrain_add_patch`, la dernière l'e
 dont un hôte peut se servir pour les siens. Les essais de validation et la piste d'essai font rouler ce châssis.
 
 **Le son d'un véhicule.** Un véhicule n'a pas de son à lui : après chaque pas, `revforge_sound_push_vehicle(son, v)` depuis le même
-fil passe l'état du moteur, de la boîte et des quatre roues (crissement, vibreurs, gravier, herbe, talonnement), et la configuration
+fil passe l'état du moteur, de la boîte et des quatre roues (roulement, frottement et cri des pneus, vibreurs, gravier, herbe,
+talonnement), et la configuration
 quand elle a changé ou vient d'un autre véhicule ; ou les octets, `revforge_vehicle_sound_frame` et `revforge_vehicle_sound_setup`
 (quand `revforge_vehicle_generation` change), pour un son dans un autre module. La pose d'écoute est dans le repère acoustique de la
 voiture (au sol, au milieu de sa longueur) : depuis le repère de la caisse, ajouter `m.acoustic_offset`. Une caméra du monde :
@@ -278,6 +281,7 @@ terrain.addPatch(50, 80, -3, 3, 'kerb');
 const sound = await createRevforgeNode(context, { mode: 'sound' });
 let out;
 // à chaque pas fixe de la physique :
+// Au clavier : vehicle.assistKeys(touche, 1 / 120), touche valant −1, 0 ou 1.
 vehicle.stepAlone(1 / 120, { throttle, brake, steeringWheelRad: vehicle.assistSteering(stick, 1 / 120) }, terrain);
 sound.follow(vehicle);
 out = vehicle.output(out);        // le même objet, rempli à nouveau
@@ -318,8 +322,8 @@ distance), la directivité et l'occultation.
 | `INTAKE` | la prise d'air |
 | `BAY` | le bloc, la distribution, l'injection, le turbo, à travers le capot |
 | `UNDERFLOOR` | la ligne sous le plancher, la boîte |
-| `ROAD` | les pneus et le vent |
-| `WHEEL_FRONT_LEFT`, `WHEEL_FRONT_RIGHT`, `WHEEL_REAR_LEFT`, `WHEEL_REAR_RIGHT` | chaque roue : crissement, vibreurs, gravier, herbe, talonnement. Muettes tant qu'un modèle de véhicule ne donne pas ses roues : la brique véhicule (`revforge_sound_push_vehicle`, ou ses octets), ou `EngineSound::setChassis` en C++ (transporté par `SoundDrive::hasChassis` ; voir « Les sons du châssis » dans docs/modele.md) |
+| `ROAD` | les pneus et le vent ; avec un véhicule, le vent seul : ses pneus roulent à leurs roues |
+| `WHEEL_FRONT_LEFT`, `WHEEL_FRONT_RIGHT`, `WHEEL_REAR_LEFT`, `WHEEL_REAR_RIGHT` | chaque roue : roulement, frottement et cri du pneu, vibreurs, gravier, herbe, talonnement. Muettes tant qu'un modèle de véhicule ne donne pas ses roues, sauf le cri des roues motrices qui patinent (`wheel_slip_ms`, positif quand elles tournent plus vite que la route) : la brique véhicule (`revforge_sound_push_vehicle`, ou ses octets), ou `EngineSound::setChassis` en C++ (transporté par `SoundDrive::hasChassis` ; voir « Les sons du châssis » dans docs/modele.md) |
 
 Niveaux mesurés à 1 m (efficaces sur une seconde, au point mort) : au ralenti, de 0,02 à 0,5 Pa (60 à 87 dB) ; à pleine charge
 au rupteur, de 0,8 à 4 Pa (92 à 107 dB) sur les lignes d'origine et sportives, jusqu'à 60 Pa (129 dB) sur un V10 en ligne
@@ -375,8 +379,9 @@ touche.
 l'herbe ; un skidpad de 45,72 m de rayon (300 pieds de diamètre) balisé de plots ; un slalom de dix plots tous les 18 m ; une zone
 de freinage avec sa ligne et des repères tous les 10 m ; une voie des revêtements avec un vibreur, du gravier, de l'herbe, des
 bandes rugueuses, une bosse de 9 cm sur la carte de hauteurs (pour le talonnement) et un bac à graviers au bout. Chaque revêtement
-est un `Ground` de Revforge : la physique en tire l'adhérence, la résistance au roulement et le relief, le son ses crissements, ses
-chocs, ses cailloux et son herbe.
+est un `Ground` de Revforge : la physique en tire l'adhérence, la résistance au roulement et le relief, le son le bruit de ses
+pneus, ses chocs, ses cailloux et son herbe. Le sol lisse d'un parking (`REVFORGE_GROUND_SMOOTH_FLOOR`) adhère comme l'enrobé et y crie à
+bien plus petite vitesse.
 
 **La voiture** : une caisse simple aux dimensions de sa carrosserie (`BodySpec`, par le montage) ; quatre roues placées par les
 sorties de la brique (centre avec le débattement, braquage, rotation à la vraie vitesse ; un disque flou prend le relais des rayons

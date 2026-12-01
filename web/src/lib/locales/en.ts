@@ -43,6 +43,7 @@ export const en = {
 
   'error.load': 'Could not load the engine: {error}',
   'error.start': 'Could not start: {error}',
+  'error.noAudio': 'The sound does not start: no audio output is answering. Plug in or enable headphones or speakers, then try again.',
   'error.engine': 'Engine error',
   'error.notLoaded': 'Engine not loaded',
   'error.wasm': 'revforge.wasm: {status}',

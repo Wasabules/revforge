@@ -203,7 +203,7 @@ in.body = state_of(body);                                  /* position, quaterni
 for (int i = 0; i < REVFORGE_WHEELS; i++) {                /* a ray (or better a sphere cast) along the suspension axis */
     in.ground[i] = raycast(world_of(body, m.attachment[i]), world_dir(body, m.suspension_axis), m.ray_length_m);
 }
-in.controls.steering_wheel_rad = revforge_vehicle_assist_steering(v, stick_x, dt);  /* gamepad/keyboard; a wheel: the angle */
+in.controls.steering_wheel_rad = revforge_vehicle_assist_steering(v, stick_x, dt);  /* stick; keys: _assist_keys; a wheel: the angle */
 in.controls.throttle = rt;
 in.controls.brake = lt;
 revforge_vehicle_step(v, &in);
@@ -229,14 +229,16 @@ add_torque(body, out.torque);
 | `body` | the copy at the end of the step: the game sees whether it diverged. For the reference chassis, the car itself |
 | `acceleration` | of the body at the last sub-step (world) |
 | `wheels[i]` | the corner's force on the body and its point; the wheel's centre (body frame, travel included), spin angle and speed, steer, camber; κ, α and the slip speeds; load, tyre forces, the **peak forces** the tyre can give at this load on this ground (its friction ellipse), aligning moment, share of grip used; travel, bump-stop force, the relief under it; drive and brake torques, brake pressure, ABS |
-| `steering_torque_nm` | what the road sends back to the steering wheel, assistance deducted: force feedback |
+| `steering_torque_nm` | what the road sends back to the steering wheel, assistance deducted, steering friction included: force feedback |
 | `aids_active`, `yaw_target`, `sideslip` | what ABS (`REVFORGE_AID_ABS`), traction control and stability control are doing, the yaw target and the sideslip angle |
 | `steering_wheel_rad`, `time_s` | the angle the step received, the physics time |
 
 `revforge_vehicle_get_car_state` reads the engine and gearbox as for a car. `revforge_vehicle_set_aids` switches ABS, traction
 control (by the brakes; the engine's is a setting of the ECU, `tractionControl`) and stability control on or off;
-`revforge_vehicle_set_steering_assist(v, 0)` switches the gamepad aids off for a steering wheel (dead zone, gamma, limited steering
-rate, steering bounded to what the front tyres hold). Nothing allocates during a step, and a step returns the same result each
+`revforge_vehicle_set_steering_assist(v, 0)` switches the steering aids off for a steering wheel. When on, they turn an input into a
+turn: `revforge_vehicle_assist_steering` for a stick (0.3 to 0.4 g at half, the limit at the end), `revforge_vehicle_assist_keys` for keys
+(a short press corrects by 0.1 to 0.2 g; held, it turns ever more, up to the limit in 1.5 to 2 s), the steer angle bounded by the slip
+angle of the front wheels and the rear caught when it slides (docs/model.md, "The steering aids"). Nothing allocates during a step, and a step returns the same result each
 time. `revforge_vehicle_configure` puts another car under the same handle, at rest where the body was.
 
 **An integration with a physics engine.** The contract asks three things of the engine: a rigid body whose mass and inertia it
@@ -255,7 +257,8 @@ top (`revforge_terrain_add_patch`, the last one wins). `revforge_terrain_probe` 
 own rays. The validation tests and the test track drive this chassis.
 
 **The sound of a vehicle.** A vehicle has no sound of its own: after each step, `revforge_sound_push_vehicle(sound, v)` from the
-same thread passes the state of the engine, the gearbox and the four wheels (squeal, kerbs, gravel, grass, bottoming), and the
+same thread passes the state of the engine, the gearbox and the four wheels (rolling, rubbing and squeal of the tyres, kerbs, gravel,
+grass, bottoming), and the
 configuration when it changed or comes from another vehicle; or the bytes, `revforge_vehicle_sound_frame` and
 `revforge_vehicle_sound_setup` (when `revforge_vehicle_generation` changes), for a sound in another module. The listening pose is
 in the car's acoustic frame (on the ground, at mid-length): from the body frame, add `m.acoustic_offset`. A world camera:
@@ -274,6 +277,7 @@ terrain.addPatch(50, 80, -3, 3, 'kerb');
 const sound = await createRevforgeNode(context, { mode: 'sound' });
 let out;
 // at each fixed physics step:
+// On a keyboard: vehicle.assistKeys(key, 1 / 120), key being −1, 0 or 1.
 vehicle.stepAlone(1 / 120, { throttle, brake, steeringWheelRad: vehicle.assistSteering(stick, 1 / 120) }, terrain);
 sound.follow(vehicle);
 out = vehicle.output(out);        // the same object, refilled
@@ -314,8 +318,8 @@ directivity and occlusion.
 | `INTAKE` | the air intake |
 | `BAY` | the block, valvetrain, injection, turbo, through the bonnet |
 | `UNDERFLOOR` | the line under the floor, the gearbox |
-| `ROAD` | tyres and wind |
-| `WHEEL_FRONT_LEFT`, `WHEEL_FRONT_RIGHT`, `WHEEL_REAR_LEFT`, `WHEEL_REAR_RIGHT` | each wheel: squeal, kerbs, gravel, grass, bottoming. Silent until a vehicle model gives its wheels: the vehicle brick (`revforge_sound_push_vehicle`, or its bytes), or `EngineSound::setChassis` in C++ (carried by `SoundDrive::hasChassis`; see "The sounds of the chassis" in docs/model.md) |
+| `ROAD` | tyres and wind; with a vehicle, the wind alone: its tyres roll at their wheels |
+| `WHEEL_FRONT_LEFT`, `WHEEL_FRONT_RIGHT`, `WHEEL_REAR_LEFT`, `WHEEL_REAR_RIGHT` | each wheel: rolling, rubbing and squeal of the tyre, kerbs, gravel, grass, bottoming. Silent until a vehicle model gives its wheels, except the squeal of driven wheels that spin (`wheel_slip_ms`, positive when they turn faster than the road): the vehicle brick (`revforge_sound_push_vehicle`, or its bytes), or `EngineSound::setChassis` in C++ (carried by `SoundDrive::hasChassis`; see "The sounds of the chassis" in docs/model.md) |
 
 Measured levels at 1 m (RMS over one second, in neutral): idle 0.02 to 0.5 Pa (60 to 87 dB); full load at the limiter 0.8 to
 4 Pa (92 to 107 dB) on stock and sporty exhausts, up to 60 Pa (129 dB) on a straight-piped V10, with pop peaks of several
@@ -368,7 +372,8 @@ licence, joined): no CDN at run time.
 grass; a skidpad of 45.72 m radius (300 ft diameter) marked by cones; a slalom of ten cones 18 m apart; a braking zone with its
 line and markers every 10 m; a surfaces lane with a kerb, gravel, grass, rumble strips, a 9 cm bump on the height map (for
 bottoming) and a gravel trap at the end. Each surface is a Revforge `Ground`: the physics takes its grip, rolling resistance and
-relief from it, the sound its squeal, impacts, stones and grass.
+relief from it, the sound the noise of its tyres, its impacts, stones and grass. The smooth floor of a car park
+(`REVFORGE_GROUND_SMOOTH_FLOOR`) grips like asphalt and squeals at much lower speed.
 
 **The car**: a simple body with the dimensions of its body style (`BodySpec`, from the mount); four wheels placed by the brick's
 outputs (centre with travel, steer, spin at the true speed; a blur disc takes over from the spokes above a few turns per frame);

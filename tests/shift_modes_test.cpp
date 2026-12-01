@@ -8,6 +8,7 @@
 
 #include "revforge/driving_model.hpp"
 #include "revforge/presets.hpp"
+#include "revforge/tyre.hpp"
 
 extern std::atomic<long> g_allocations;
 
@@ -115,8 +116,7 @@ Lap playScenario(const Powertrain& p, DriveScenario scenario, ShiftMode mode = S
 TEST_CASE("à même pédale, Éco passe avant Normal, Normal avant Sport, Sport avant Piste") {
     for (const char* id : kEngines) {
         // À adhérence tenue : c'est alors le régime qui décide. Sans antipatinage, la propulsion de 3,2 L patine en première dès
-        // 60 % de pédale ; la boîte attend alors que la vitesse de la voiture tienne le rapport suivant (`decideShift`), et l'éco,
-        // qui y passe, monte plus haut que le normal, qui n'y passe pas sur route plate.
+        // 60 % de pédale, et la boîte attend que ses roues reprennent, quel que soit le régime.
         Powertrain p = preset(id);
         p.engine.tractionControl = TractionControl::Sport;
         for (double pedal : {0.35, 0.6, 1.0}) {
@@ -400,6 +400,42 @@ TEST_CASE("lever le pied ne fait pas monter en sport ni en piste, mais l'éco en
 
 // ── Les conséquences ──
 
+TEST_CASE("aucun mode ne monte un rapport pendant que les roues motrices patinent, et le départ n'y perd rien") {
+    // Pied au plancher, sans antipatinage : au-delà du sommet du pneu, le régime est celui de roues qui ne tiennent rien. Montée là, la
+    // boîte retombait trop bas, rétrogradait, ou se traînait : le V8 à compresseur passait la seconde à 7 km/h, revenait en première à 15, et
+    // mettait 9,4 s au lieu de 7,2.
+    for (const char* id : {"city_14", "hot_hatch_na", "inline_six", "v8_cross_plane", "v8_supercharged", "twin_rotor_13", "v12"}) {
+        for (GearboxKind kind : {preset(id).gearbox.kind, GearboxKind::Converter}) {
+            for (ShiftMode mode : {ShiftMode::Normal, ShiftMode::Eco, ShiftMode::Sport, ShiftMode::Track, ShiftMode::Paddles}) {
+                INFO(std::string(id) << " boîte " << static_cast<int>(kind) << " mode " << static_cast<int>(mode));
+                Powertrain p = withBox(id, kind);
+                DrivingModel model(p);
+                model.setShiftMode(mode);
+                double slipTop = 0.0;
+                int ups = 0, spinning = 0, downs = 0;
+                bool was = false;
+                for (int i = 0; i < 15000; ++i) {
+                    const double slip = model.wheelSlipRatio();
+                    const int from = model.gear();
+                    model.stepPedal(kMs, 1.0, 0.0);
+                    const bool now = model.shifting();
+                    if (now && !was && from > 0) {
+                        (model.pendingGear() > from ? ups : downs) += 1;
+                        if (model.pendingGear() > from && slip > 1.02 * tyrePeakSlip()) ++spinning;
+                    }
+                    slipTop = std::max(slipTop, slip);
+                    was = now;
+                }
+                // Elles patinent bel et bien, et la voiture finit par monter ; jamais pendant, et sans revenir en arrière.
+                CHECK(slipTop > 1.5 * tyrePeakSlip());
+                CHECK(ups > 0);
+                CHECK(spinning == 0);
+                CHECK(downs == 0);
+            }
+        }
+    }
+}
+
 TEST_CASE("le 0 à 100 en sport n'est jamais plus lent qu'en éco, sur tous les moteurs et toutes les boîtes") {
     std::size_t count = 0;
     const Preset* all = presets(count);
@@ -408,13 +444,14 @@ TEST_CASE("le 0 à 100 en sport n'est jamais plus lent qu'en éco, sur tous les 
         for (GearboxKind kind : kBoxes) {
             INFO(std::string(all[i].id) << " boîte " << static_cast<int>(kind));
             Powertrain p = withBox(all[i].id, kind);
-            // À adhérence tenue : c'est alors le rapport qui décide. Sans antipatinage, le pneu à sommet donne raison à l'éco
-            // sur les propulsions et les intégrales les plus puissantes, qui patinent au-delà du sommet : monter plus tôt retire
-            // du couple aux roues (docs/modele.md, « Les modes de la boîte automatique »).
-            p.engine.tractionControl = TractionControl::Sport;
-            const double eco = zeroTo100(p, ShiftMode::Eco);
-            const double sport = zeroTo100(p, ShiftMode::Sport);
-            CHECK(sport <= eco + 0.05);
+            // À adhérence tenue, et sans antipatinage : la boîte n'y monte plus pendant que les roues patinent, ce qui donnait raison à
+            // l'éco sur les plus puissantes.
+            for (TractionControl traction : {TractionControl::Sport, TractionControl::Off}) {
+                p.engine.tractionControl = traction;
+                const double eco = zeroTo100(p, ShiftMode::Eco);
+                const double sport = zeroTo100(p, ShiftMode::Sport);
+                CHECK(sport <= eco + 0.05);
+            }
         }
     }
 }

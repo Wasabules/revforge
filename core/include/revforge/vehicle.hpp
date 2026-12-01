@@ -152,7 +152,7 @@ struct VehicleOutput {
     std::array<WheelState, kWheels> wheels;
     /** La copie en fin de pas : l'hôte y voit s'il s'en est écarté. */
     RigidState end;
-    /** Le couple que la route renvoie au volant (N·m, positif à gauche), assistance déduite. */
+    /** Le couple que la route renvoie au volant (N·m, positif à gauche), assistance déduite, frottement de la direction compris. */
     double steeringTorqueNm = 0.0;
     /** Ce que les aides font en ce moment. */
     bool absActive = false;
@@ -172,6 +172,12 @@ public:
     virtual ~Terrain() = default;
     virtual GroundContact probe(const Vec3& origin, const Vec3& direction, double reach) const = 0;
 };
+
+/**
+ * Le couple que sent le conducteur (N·m, au volant) quand la route en renvoie `wheelNm` au volant sans assistance, à cette vitesse :
+ * ce qui reste une fois l'assistance déduite (`SteeringSpec`).
+ */
+double driverTorqueNm(const SteeringSpec& steering, double wheelNm, double speedMs);
 
 class Vehicle {
 public:
@@ -241,8 +247,19 @@ private:
         TyreCarcass carcass;
         double relief = 0.0;  // position sur le relief (m)
         double spin = 0.0;    // angle de rotation (rad)
+        double friction = 0.0;  // frottement sec de la suspension (N, à la roue, positif en compression)
+        // Pour les sons : amortisseur et frottement au dernier sous-pas, leur somme depuis le début du pas (N) et son nombre de
+        // sous-pas, et la vitesse moyenne de débattement (m/s).
+        double damperN = 0.0;
+        double damperSum = 0.0;
+        double damperSteps = 0.0;
+        double rateMean = 0.0;
         double pressure = 0.0;
-        int absPhase = 0;     // 0 libre, −1 baisse, 1 maintien, 2 et plus remontée (compte des millisecondes)
+        // L'ABS : sa phase, le temps passé dedans (s), la pression du dernier relâcher, et l'accélération filtrée de la roue (m/s²).
+        int absPhase = 0;
+        double absTime = 0.0;
+        double absLock = 1.0;
+        double wheelAccel = 0.0;
         double lastOmega = 0.0;
         double tcs = 0.0;     // pression de l'antipatinage par les freins
         double compliance = 0.0;  // braquage dû aux élasticités (rad)
@@ -296,6 +313,9 @@ private:
     std::array<Vec3, kWheels> wheelImpulse_{}, lastWheelForce_{};
     std::array<double, kWheels> driveImpulse_{}, brakeImpulse_{}, lastDrive_{}, lastBrake_{};
     double steerTorque_ = 0.0;
+    // L'angle du volant au dernier sous-pas, et le frottement de la direction, vu de la jante (N·m).
+    double wheelAngle_ = 0.0;
+    double steeringFriction_ = 0.0;
     VehicleOutput out_;
     int substeps_ = 0;
     std::array<std::array<WheelSoundState, kWheels>, kMaxSubsteps> trace_{};

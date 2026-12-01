@@ -11,7 +11,7 @@ namespace revforge {
  * Les sons du châssis : ce que le son reçoit de chaque roue (`EngineSound::setChassis`). Voir « Les sons du châssis » dans
  * docs/modele.md, et l'étude, docs/vehicule.md, § 8.
  *
- * Tout arrive à la cadence de la physique (1 ms, ou le pas de l'hôte) et se lisse échantillon par échantillon : le crissement,
+ * Tout arrive à la cadence de la physique (1 ms, ou le pas de l'hôte) et se lisse échantillon par échantillon : le bruit des pneus,
  * les chocs d'un vibreur ou d'un caillou se synthétisent à la fréquence audio, à partir de ces états. Tant que `setChassis` n'a
  * pas été appelé, rien ne tourne et rien ne s'entend.
  */
@@ -20,8 +20,8 @@ namespace revforge {
  * Le sol sous une roue, tel que le son l'entend : son relief fin (`reliefOf`), ses cailloux, son herbe. L'ordre compte : la CLI
  * (`--ground`) et les futures interfaces envoient la position.
  */
-enum class Ground { Asphalt, RumbleStrip, Kerb, Grass, Gravel, GravelTrap };
-inline constexpr int kGrounds = 6;
+enum class Ground { Asphalt, RumbleStrip, Kerb, Grass, Gravel, GravelTrap, SmoothFloor };
+inline constexpr int kGrounds = 7;
 
 /** La forme du motif d'un relief : rien, des rainures fraisées (créneaux), des vagues (sinusoïde). */
 enum class ReliefShape { Flat, Grooves, Waves };
@@ -61,9 +61,13 @@ struct ChassisWheel {
     double reliefM = 0.0;
     /** La force de la butée de compression sur la caisse (N) : 0 tant qu'elle ne touche pas. */
     float bumpStopN = 0.0f;
-    /** Le débattement de la suspension (m, compression positive), mesuré depuis n'importe quelle position fixe. */
-    float travelM = 0.0f;
-    /** L'amortisseur, vu à la roue (N·s/m) : sa force sur la caisse suit la vitesse de débattement. */
+    /**
+     * La force de l'amortisseur et du frottement sec de la suspension sur la caisse (N, compression positive), en moyenne sur le pas :
+     * ce qu'une bosse y fait entrer. Une force, pas une position : la loi de l'amortisseur est celle de l'hôte, et une voiture qu'on
+     * remet en place ne fait pas une bosse.
+     */
+    float damperN = 0.0f;
+    /** L'amortisseur, vu à la roue (N·s/m), à la vitesse où il travaille : pour la roue que le son fait suivre au relief. */
     float damperNsPerM = 1600.0f;
     /**
      * Le coin, pour la roue que le son fait suivre au relief à la fréquence audio : masse non suspendue (kg), raideur verticale
@@ -72,13 +76,19 @@ struct ChassisWheel {
     float unsprungKg = 41.0f;
     float tyreNPerM = 230000.0f;
     float springNPerM = 22000.0f;
-    /** L'épaisseur de gomme de la bande de roulement (mm) : elle fait la note du crissement (Senda et al., 1984). */
+    /** L'épaisseur de gomme de la bande de roulement (mm) : elle fait la note du cri (Senda et al., 1984). */
     float treadMm = 8.0f;
+    /**
+     * Le glissement combiné, rapporté à celui du sommet d'adhérence (TMeasy : s / s_M) : 0 en roulement libre, 1 à la saturation, plus
+     * au-delà. C'est, pour un pneu à brosse, la part de l'aire de contact qui glisse. Négatif : inconnu, le son l'estime des
+     * glissements et du roulement.
+     */
+    float saturation = -1.0f;
 };
 
 /** Les quatre roues, dans l'ordre de driveline.hpp : avant gauche, avant droite, arrière gauche, arrière droite. */
 struct ChassisDrive {
-    /** La vitesse de la voiture (m/s, signe indifférent) : le seuil du crissement monte avec elle. */
+    /** La vitesse de la voiture (m/s, signe indifférent) : pour l'affichage, le son lit celle de chaque roue. */
     float speedMs = 0.0f;
     std::array<ChassisWheel, kWheels> wheels{};
 };

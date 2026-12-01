@@ -117,8 +117,20 @@ test.describe('l\'air de charge, sur la page', () => {
     expect((await tele(page)).nitrousBar).toBeGreaterThan(40);
     // Pied au plancher au point mort : au-delà du régime d'activation, le kit s'ouvre et la charge refroidit.
     await page.keyboard.down('Space');
-    // Au rupteur, le kit se ferme à chaque coupure : on lit la charge pendant qu'il débite.
-    await expect.poll(() => tele(page).then((t) => (t.nitrousFlow > 5 ? t.chargeC : 99)), { timeout: 8000 }).toBeLessThan(15);
+    // Au rupteur, le kit se ferme à chaque coupure : on lit la charge pendant qu'il débite. Chaque télémétrie compte : lues de loin en
+    // loin, sur une machine chargée, elles tombaient toutes pendant une coupure.
+    await page.evaluate(() => {
+      const w = window as any;
+      w.__coldest = 99;
+      const read = () => {
+        const t = w.__revforge.telemetry();
+        if (t.nitrousFlow > 5) w.__coldest = Math.min(w.__coldest, t.chargeC);
+        w.__coldestTimer = setTimeout(read, 10);
+      };
+      read();
+    });
+    await expect.poll(() => page.evaluate(() => (window as any).__coldest), { timeout: 15000 }).toBeLessThan(15);
+    await page.evaluate(() => clearTimeout((window as any).__coldestTimer));
     await page.keyboard.up('Space');
     await expect.poll(() => tele(page).then((t) => t.nitrousFlow), { timeout: 4000 }).toBe(0);
     expect((await tele(page)).nitrousKg).toBeLessThan(full);

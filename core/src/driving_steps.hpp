@@ -21,6 +21,9 @@ inline double approach(double from, double to, double maxStep) {
 
 inline double clamp(double v, double low, double high) { return v < low ? low : (v > high ? high : v); }
 
+// Un petit filet d'accélérateur remplit vite à bas régime, moins à haut régime : le remplissage vaut p·(1 + s)/(p + s), p la pédale.
+inline double pedalSoftness(double rpm, double redline) { return 0.15 + 0.6 * clamp(rpm / redline, 0.0, 1.0); }
+
 inline double toOmega(double rpm) { return rpm * 2.0 * kPi / 60.0; }
 inline double toRpm(double omega) { return omega * 60.0 / (2.0 * kPi); }
 

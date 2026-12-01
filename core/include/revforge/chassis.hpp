@@ -33,13 +33,24 @@ struct AxleSpec {
     double reboundDamping = 1500.0;
     double bumpDampingHigh = 350.0;
     double reboundDampingHigh = 780.0;
-    double dampingKneeMs = 0.1;
+    double dampingKneeMs = 0.13;
     /** Barre antiroulis de l'essieu (N·m/rad, au roulis de l'essieu). */
     double antiRollNmPerRad = 0.0;
     /** Centre de roulis au-dessus du sol (m). */
     double rollCenterM = 0.1;
-    /** Anti-plongée (avant) ou anti-cabrage (arrière), en part : 0 par défaut (aucune source, docs/vehicule.md § 3). */
-    double antiPitch = 0.0;
+    /**
+     * Le frottement sec de la suspension (tige et joints de l'amortisseur, rotules, silentblocs), à la roue : sa borne (N), et le
+     * déplacement sur lequel il s'établit (m), celui de ses élastomères et de ses joints. Dahl : dF/dz = (F_c/z_c)·(1 − F/F_c·signe(ż)).
+     */
+    double frictionN = 100.0;
+    double frictionSlideM = 0.0005;
+    /**
+     * La géométrie du train vue de côté : la tangente de l'angle du chemin du contact, roue bloquée sur le porte-moyeu (freinage, freins
+     * au moyeu), et de celui du centre de la roue (traction, différentiel porté par la caisse). À l'avant, l'anti-plongée au freinage et
+     * l'anti-cabrage en traction ; à l'arrière, l'anti-soulèvement au freinage et l'anti-affaissement en traction (`ChassisChoice`, en parts).
+     */
+    double brakeTan = 0.0;
+    double driveTan = 0.0;
     /** Débattements depuis l'équilibre (m), et l'engagement de la butée avant la fin de la compression (m). */
     double bumpTravelM = 0.09;
     double reboundTravelM = 0.10;
@@ -82,10 +93,15 @@ struct SteeringSpec {
     double maxRoadAngle = 0.628;
     /** Part de l'épure d'Ackermann (0 : direction parallèle, 1 : Ackermann complet). */
     double ackermann = 0.6;
-    /** Assistance : part du couple qu'elle fournit à l'arrêt, et au-delà de `assistSpeedMs` (supposé, d'après le Ford Explorer). */
-    double assistStill = 0.95;
-    double assistMoving = 0.85;
-    double assistSpeedMs = 60.0 / 3.6;
+    /**
+     * L'assistance électrique : l'effort à la jante que laisse une carte de fournisseur (Volvo, Ljungberg, KTH), selon la force de la
+     * crémaillère et la vitesse (`driverTorqueNm`). La force se lit au volant par le rayon du pignon. Fausse : une direction manuelle.
+     */
+    bool assist = true;
+    double pinionRadiusM = 0.008;
+    /** Le frottement de la direction à la jante, moteur compensé (N·m), et l'angle de volant sur lequel il s'établit (rad). */
+    double frictionNm = 0.7;
+    double frictionSlideRad = 0.026;
 };
 
 /** Les freins (docs/vehicule.md, § 5). */
@@ -144,7 +160,12 @@ struct ChassisChoice {
     double trackM = 1.43;
     double rideHzFront = 1.15;
     double rideHzRear = 1.30;
-    double damping = 0.25;
+    /**
+     * L'amortisseur, rapporté au critique de la caisse sur son ressort, 2·√(K·m) : ζ moyen (détente et compression) sous le coude, et la
+     * part de cette pente qui reste au-delà.
+     */
+    double damping = 0.45;
+    double dampingHighShare = 0.30;
     double rollShareFront = 0.65;
     double rollGradientDegPerG = 6.0;
     double rollCenterFrontM = 0.08;
@@ -162,6 +183,7 @@ struct ChassisChoice {
     double tyreLoadFront = 4000.0;
     double tyreLoadRear = 4000.0;
     TyreGrade grade = TyreGrade::Touring;
+    TyreShape tyreShape = TyreShape::HighProfile;
     double steeringRatio = 14.0;
     double maxRoadAngleDeg = 36.0;
     double ackermann = 0.6;
@@ -172,6 +194,23 @@ struct ChassisChoice {
     bool abs = true;
     double liftFront = 0.05;
     double liftRear = 0.10;
+    /**
+     * La part du report de charge du freinage que les trains portent eux-mêmes : anti-plongée à l'avant, anti-soulèvement à l'arrière (la
+     * définition usuelle, à la répartition de freinage de la voiture) ; et celle de la traction : anti-cabrage à l'avant, anti-affaissement
+     * à l'arrière, si l'essieu est moteur.
+     */
+    double antiDive = 0.22;
+    double antiLift = 0.59;
+    double antiLiftDrive = 0.09;
+    double antiSquat = 0.25;
+    /** Le frottement sec de chaque coin, à la roue (N). */
+    double frictionFrontN = 130.0;
+    double frictionRearN = 75.0;
+    /** Carrossage et pince statiques, par roue (°) : négatif, le haut vers l'intérieur ; positive, l'avant vers l'intérieur. */
+    double camberFrontDeg = -0.6;
+    double camberRearDeg = -1.4;
+    double toeFrontDeg = 0.08;
+    double toeRearDeg = 0.04;
     /** L'architecture des trains, d'où viennent leurs K&C (`axleKinematics`). */
     Suspension frontSuspension = Suspension::MacPherson;
     Suspension rearSuspension = Suspension::TwistBeam;

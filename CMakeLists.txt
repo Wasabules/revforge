@@ -38,7 +38,7 @@ add_library(revforge_core STATIC
   core/src/starter_sound.cpp
   core/src/gearbox.cpp
   core/src/gearbox_sound.cpp
-  core/src/chassis_sound.cpp
+  core/src/chassis_sound.cpp core/src/tyre_sound.cpp
   core/src/chassis_bench.cpp
   core/src/driving_model.cpp
   core/src/driving_wheels.cpp
@@ -140,7 +140,7 @@ else()
   target_link_libraries(revforge-render PRIVATE revforge_core)
 
   enable_testing()
-  add_executable(revforge_tests tests/main.cpp tests/engine_sound_test.cpp tests/engine_config_test.cpp tests/driving_model_test.cpp tests/powertrain_test.cpp tests/gearbox_test.cpp tests/acoustics_test.cpp tests/starter_test.cpp tests/shift_modes_test.cpp tests/turbo_test.cpp tests/consumption_test.cpp tests/retro_body_test.cpp tests/air_filter_test.cpp tests/turbo_pipe_test.cpp tests/anti_lag_test.cpp tests/valvetrain_test.cpp tests/supercharger_test.cpp tests/carburetor_test.cpp tests/rotary_test.cpp tests/jonctions_test.cpp tests/architecture_test.cpp tests/atmosphere_test.cpp tests/thermal_test.cpp tests/combustion_test.cpp tests/ecu_test.cpp tests/injection_test.cpp tests/cam_test.cpp tests/valve_float_test.cpp tests/boost_control_test.cpp tests/twin_turbo_test.cpp tests/charge_air_test.cpp tests/two_stroke_test.cpp tests/tyre_test.cpp tests/cold_start_test.cpp tests/depart_test.cpp tests/demarreur_test.cpp tests/roues_test.cpp tests/chassis_sound_test.cpp tests/preset_reader_test.cpp tests/library_test.cpp tests/tmeasy_test.cpp tests/vehicule_test.cpp)
+  add_executable(revforge_tests tests/main.cpp tests/engine_sound_test.cpp tests/engine_config_test.cpp tests/driving_model_test.cpp tests/powertrain_test.cpp tests/gearbox_test.cpp tests/acoustics_test.cpp tests/starter_test.cpp tests/shift_modes_test.cpp tests/turbo_test.cpp tests/consumption_test.cpp tests/retro_body_test.cpp tests/air_filter_test.cpp tests/turbo_pipe_test.cpp tests/anti_lag_test.cpp tests/valvetrain_test.cpp tests/supercharger_test.cpp tests/carburetor_test.cpp tests/rotary_test.cpp tests/jonctions_test.cpp tests/architecture_test.cpp tests/atmosphere_test.cpp tests/thermal_test.cpp tests/combustion_test.cpp tests/ecu_test.cpp tests/injection_test.cpp tests/cam_test.cpp tests/valve_float_test.cpp tests/boost_control_test.cpp tests/twin_turbo_test.cpp tests/charge_air_test.cpp tests/two_stroke_test.cpp tests/tyre_test.cpp tests/cold_start_test.cpp tests/depart_test.cpp tests/demarreur_test.cpp tests/roues_test.cpp tests/chassis_sound_test.cpp tests/preset_reader_test.cpp tests/library_test.cpp tests/tmeasy_test.cpp tests/vehicule_test.cpp tests/conduite_test.cpp tests/tyre_sound_test.cpp tests/boite_roues_test.cpp)
   target_include_directories(revforge_tests PRIVATE tests/vendor core/src)
   target_link_libraries(revforge_tests PRIVATE revforge_core)
   target_compile_definitions(revforge_tests PRIVATE REVFORGE_PRESETS_JSON="${CMAKE_CURRENT_SOURCE_DIR}/presets/presets.json")
@@ -154,17 +154,26 @@ else()
   set_tests_properties(example_minimal PROPERTIES PASS_REGULAR_EXPRESSION "km/h in gear [1-9]")
   # Les essais de parité de la bibliothèque (tools/library_trials.cpp) : le véhicule et les roues d'un hôte par l'interface C seule ;
   # tools/check_library.mjs rejoue les mêmes dans le WebAssembly. Leurs empreintes, son puis états, sont tenues ici comme les golden_*.
+  # Les scènes d'écoute des pneus (tools/tyre_scenes.cpp) : des trajets conduits sur la vraie brique véhicule, pour écouter et mesurer.
+  add_executable(revforge-scenes tools/tyre_scenes.cpp)
+  target_link_libraries(revforge-scenes PRIVATE revforge_core)
   add_executable(revforge-trials tools/library_trials.cpp)
   target_link_libraries(revforge-trials PRIVATE revforge_core)
   function(library_trial name sound states)
     add_test(NAME library_${name} COMMAND revforge-trials ${name})
     set_tests_properties(library_${name} PROPERTIES PASS_REGULAR_EXPRESSION "^${name} ${sound} ${states} ")
   endfunction()
-  library_trial(alone_city_cabin a1340ddf 38e6b819)
-  library_trial(alone_supercar_noaids f311297b 29736898)
-  library_trial(host60_hot_hatch fb35cad3 0f3043d7)
-  library_trial(wheels_tyre_city 7f5415df b28e2bb9)
-  library_trial(wheels_torque_hot_hatch 7f5ca3b2 415ea4bd)
+  # Boîte sur les roues d'un hôte : les cinq essais, dont aucun ne passe par le modèle interne, changent de son et d'états (04db9c8c 99853184,
+  # 7e46aa89 64ca076d, 49d43f6c 8b4afb0d, ee6a3d90 3eec354a, 832e6f52 ce2fa92a avant).
+  # Suspension au son : le son de trois d'entre eux (la force de l'amortisseur et du frottement sec), les états restent.
+  library_trial(alone_city_cabin ae4d930d ba87b4c8)
+  library_trial(alone_supercar_noaids f6763453 26485519)
+  library_trial(host60_hot_hatch 05538986 6c056137)
+  # Pneu de TNO : 7f5415df b28e2bb9 -> 3a98b594 33b85ecc. Les roues de l'hôte sont sur le pneu de Revforge (tyre.hpp).
+  library_trial(wheels_tyre_city 38e091e0 6f457967)
+  # Pneu de TNO : 7f5ca3b2 415ea4bd -> e9d37d72 1f354562. Les pneus sont ceux de l'hôte, mais les freins de Revforge se dimensionnent
+  # sur l'adhérence de son pneu (`drivelineSpecOf`, −0,7 %).
+  library_trial(wheels_torque_hot_hatch f18c7d54 f0baa536)
   # La reprise de la CLI : elle passait la troisième pendant que l'embrayage patinait encore au départ, et le moteur calait
   # (« Tip-in from 0 rpm ») avec --advance 6. Elle lit maintenant la vitesse de la voiture : le moteur tient ses 1500 tr/min.
   add_test(NAME tipin_advance COMMAND revforge-render --out none --preset hot_hatch_na --scenario tipin --rpm 1500 --advance 6)
@@ -192,9 +201,28 @@ else()
   # chaud, ancien air-air (dimensionnement du compresseur compris) et ancien banc, 67 empreintes sur 77 retrouvent celles de
   # `feat/fin-conduite` au bit près ; les dix autres sont les deux départs à froid, les sept du cycle de Woschni et
   # twin_sequential_electronic, qui n'existe pas sur cette branche.
+  # Pneus (tyre_sound.cpp) : 36 empreintes changent, toutes voulues, et les cinq essais de la bibliothèque. Les causes :
+  # - 21 du modèle à une dimension (launch_v8, lap_v10, lap_diesel, lap_twin_rotor, lap_twin_rotor_stroke, drive_country_sport,
+  #   drive_motorway_normal, drive_mountain_sport, drive_drag_track, drive_track_track, drive_hill_start_eco, drive_towing_normal,
+  #   lap_retro, carb_single, compression_rotary, ecu_launch_control, ecu_traction, cam_two_step_launch, cam_phased_lap,
+  #   charge_water_cooler, charge_nitrous) et les deux des roues d'un hôte (host_city, host_w16_torsen) : leurs roues motrices patinent
+  #   au-delà de 2,5 m/s, et le cri, un bruit à 1650 Hz sur la route, passe par la synthèse des pneus, à leur place. Toutes celles où
+  #   il se faisait entendre, et elles seules : sous 60 % du glissement du sommet, ou 0,8 m/s, rien ne change au bit près ;
+  # - les neuf du banc du châssis et les quatre de la brique véhicule : chaque roue roule, frotte et crie pour elle-même ;
+  # - les essais de la bibliothèque : le son, et l'état des deux essais des roues d'un hôte par le niveau entendu (`level_dba`), qui en
+  #   fait partie ; la physique ne change nulle part.
+  # Dans les lignes « Pneu de TNO : avant -> après » ci-dessous, « après » est la valeur avant la fusion avec les sons des pneus et le
+  # châssis : quand un pneu crie ou que la brique roule, l'empreinte tenue est celle des deux changements réunis.
+  # Pneu de TNO (tyre.hpp) : μ, K, C et E d'un seul ajustement publié (205/60R15 à 4 kN, celui de la brique véhicule), au lieu d'un jeu
+  # composé : sommet à 12,2 % de glissement (11,0), 71 % de lui en glissement franc (76), force constante au-delà de |κ| = 1. 58 des 96
+  # empreintes changent, toutes celles où la voiture roule sur ce pneu, et elles seules : ni les régimes tenus, les démarrages, les
+  # ralentis et les coups de gaz à l'arrêt, ni la brique véhicule (TMeasy) ne bougent d'un bit. Face au rendu d'avant, le niveau entier
+  # bouge de 0,11 dB au plus, sauf `drive_drag_track` (−0,23 dB) et `host_city` (−0,72 dB : plus longtemps à patiner en première).
   golden(steady_city 05db5790 --preset city_14 --scenario steady --rpm 5000)
   # Finitions : 078d8bf0 -> 96e24864. thermique et air : réseau thermique branché moteur chaud ; conduite : pneu à sommet : sans antipatinage, la propulsion de 7 L patine au-delà du sommet en première et en deuxième. Niveau −0,18 dB face à l'intégration.
-  golden(launch_v8 96e24864 --cylinders 8 --layout cross_plane --cc 7000 --bore 99 --redline 6000 --exhaust sport --body coupe --mass 1700 --rim 19 --drive rear --scenario launch)
+  # Pneu de TNO : 96e24864 -> 2182ef7e. les roues motrices patinent au-delà du sommet (κ jusqu'à 13,0), où le pneu tient moins : 195 km/h à la fin au lieu de 196. Niveau −0,02 dB.
+  # Boîte du site : fa893031 -> 6d401e84. la boîte ne monte plus un rapport pendant que les roues motrices patinent au-delà du sommet du pneu : elle tient la première jusqu'à ce que la voiture rattrape ses roues, au lieu de 1, 2 et 3 en quatre secondes, sous 40 km/h. Niveau +0,21 dB.
+  golden(launch_v8 6d401e84 --cylinders 8 --layout cross_plane --cc 7000 --bore 99 --redline 6000 --exhaust sport --body coupe --mass 1700 --rim 19 --drive rear --scenario launch)
   # Finitions : c25701f7 -> ad114b42. thermique et air : réseau thermique branché moteur chaud. Niveau −0,04 dB face à l'intégration.
   golden(start_v8 ad114b42 --preset v8_cross_plane --scenario start)
   # Finitions : e34a6e54 -> 2ad91c64. thermique et air : réseau thermique branché moteur chaud. Niveau +0,11 dB face à l'intégration.
@@ -202,13 +230,19 @@ else()
   # Finitions : ff222b09 -> e77380a6. thermique et air : réseau thermique branché moteur chaud. Niveau −0,38 dB face à l'intégration.
   golden(blips_straight e77380a6 --cylinders 4 --cc 2000 --bore 86 --redline 7200 --pops strong --exhaust straight --scenario blips)
   # Finitions : 00779fce -> 6679c29f. thermique et air : réseau thermique branché moteur chaud ; conduite : pneu à sommet. Niveau −0,04 dB face à l'intégration.
-  golden(lap_v10 6679c29f --preset v10_open --scenario lap)
+  # Pneu de TNO : 6679c29f -> fbe0d1c2. les roues motrices patinent au-delà du sommet (κ jusqu'à 4,0), où le pneu tient moins. Niveau −0,02 dB.
+  # Boîte du site : c866cd57 -> 96581a05. la boîte ne monte plus un rapport pendant que les roues motrices patinent au-delà du sommet du pneu. Niveau −0,11 dB.
+  golden(lap_v10 96581a05 --preset v10_open --scenario lap)
   # Finitions : 555e6153 -> 415306c4. thermique et air : réseau thermique branché moteur chaud, air-air ε-NTU ; conduite : pneu à sommet. Niveau −0,05 dB face à l'intégration.
-  golden(lap_boxer_turbo 415306c4 --preset boxer_four_turbo --scenario lap)
+  # Pneu de TNO : 415306c4 -> dfbe016e. sous le sommet, le glissement qui passe la même force change à peine (κ jusqu'à 0,071, 0,066 avant). Niveau +0,01 dB.
+  golden(lap_boxer_turbo dfbe016e --preset boxer_four_turbo --scenario lap)
   # Finitions : 524d49e4 -> 601e91a3. thermique et air : réseau thermique branché moteur chaud, air-air ε-NTU ; conduite : pneu à sommet. Niveau −0,24 dB face à l'intégration.
-  golden(lap_diesel 601e91a3 --preset diesel_four --scenario lap)
+  # Pneu de TNO : 601e91a3 -> 8a772c35. les roues motrices patinent au-delà du sommet (κ jusqu'à 0,3), où le pneu tient moins. Niveau −0,03 dB.
+  # Boîte du site : f76a509b -> 6bdc58ec. de même. Niveau +0,14 dB.
+  golden(lap_diesel 6bdc58ec --preset diesel_four --scenario lap)
   # Finitions : 9542ce3b -> 5cfa8cab. conduite : pneu à sommet. Niveau +0,12 dB face à l'intégration.
-  golden(lap_electric 5cfa8cab --preset electric --scenario lap)
+  # Pneu de TNO : 5cfa8cab -> 6ddbf95e. sous le sommet, le glissement qui passe la même force change à peine (κ jusqu'à 0,043, 0,041 avant). Niveau 0,00 dB.
+  golden(lap_electric 6ddbf95e --preset electric --scenario lap)
   # `--stroke` ne fait que calculer `--cc` : mêmes empreintes que la cylindrée écrite en entier, quel que soit l'ordre.
   golden(stroke_cc 56bd11c4 --cylinders 4 --bore 96 --cc 1999 --redline 6800 --scenario steady --seconds 1)
   golden(stroke_args 56bd11c4 --stroke 69.05 --redline 6800 --bore 96 --cylinders 4 --cc 3000 --scenario steady --seconds 1)
@@ -217,39 +251,64 @@ else()
   golden(stroke_preset_bore 7f3a02ce --preset v10_open --stroke 95 --bore 70 --cylinders 4 --scenario steady --seconds 1)
   # Le rotatif : son calage, ses rangs, et le débit de deux fois sa cylindrée.
   # Finitions : 5174c427 -> 58c5aec9. thermique et air : réseau thermique branché moteur chaud ; conduite : pneu à sommet. Niveau +0,43 dB face à l'intégration.
-  golden(lap_twin_rotor 58c5aec9 --preset twin_rotor_13 --scenario lap --seconds 20)
+  # Pneu de TNO : 58c5aec9 -> 964932da. les roues motrices patinent au-delà du sommet (κ jusqu'à 5,7), où le pneu tient moins. Niveau −0,01 dB.
+  # Boîte du site : fe28af19 -> fba87ddc. de même. Niveau −0,39 dB.
+  golden(lap_twin_rotor fba87ddc --preset twin_rotor_13 --scenario lap --seconds 20)
   # Un rotatif n'a pas de course : l'option ne change rien, même empreinte que sans elle.
   # Finitions : 5174c427 -> 58c5aec9. thermique et air : réseau thermique branché moteur chaud ; conduite : pneu à sommet. Niveau +0,43 dB face à l'intégration.
-  golden(lap_twin_rotor_stroke 58c5aec9 --preset twin_rotor_13 --scenario lap --seconds 20 --stroke 95)
+  # Pneu de TNO : 58c5aec9 -> 964932da. les roues motrices patinent au-delà du sommet (κ jusqu'à 5,7), où le pneu tient moins. Niveau −0,01 dB.
+  # Boîte du site : fe28af19 -> fba87ddc. de même. Niveau −0,39 dB.
+  golden(lap_twin_rotor_stroke fba87ddc --preset twin_rotor_13 --scenario lap --seconds 20 --stroke 95)
   golden(steady_three_rotor_turbo a454f216 --layout rotary --cylinders 3 --cc 1962 --redline 8000 --exhaust sport --aspiration turbo --boost 0.8 --scenario steady --rpm 5000)
   # Les trajets et les modes de boîte : un moteur sans turbo, sur 40 s.
   # Finitions : 40a3403c -> 83ac0e71. thermique et air : réseau thermique branché moteur chaud ; conduite : pneu à sommet, et la logique de passage ne monte plus, roues patinant, un rapport que la vitesse de la voiture ne tient pas. Niveau −0,12 dB face à l'intégration.
-  golden(drive_stop_go_eco 83ac0e71 --preset inline_six --scenario lap --seconds 40 --drive-scenario stop_go --shift-mode eco)
+  # Pneu de TNO : 83ac0e71 -> 670dab08. sous le sommet, le glissement qui passe la même force change à peine (κ jusqu'à 0,063, 0,060 avant). Niveau +0,05 dB.
+  golden(drive_stop_go_eco 670dab08 --preset inline_six --scenario lap --seconds 40 --drive-scenario stop_go --shift-mode eco)
   # Finitions : 3bd2f6e2 -> c6d42df5. thermique et air : réseau thermique branché moteur chaud ; conduite : pneu à sommet, et la logique de passage ne monte plus, roues patinant, un rapport que la vitesse de la voiture ne tient pas. Niveau +0,24 dB face à l'intégration.
-  golden(drive_country_sport c6d42df5 --preset inline_six --scenario lap --seconds 40 --drive-scenario country --shift-mode sport)
+  # Pneu de TNO : c6d42df5 -> 52dc4afd. les roues motrices patinent au-delà du sommet (κ jusqu'à 5,3), où le pneu tient moins. Niveau +0,03 dB.
+  # Boîte du site : 2ca7c130 -> 9909f54f. de même. Niveau −0,26 dB.
+  golden(drive_country_sport 9909f54f --preset inline_six --scenario lap --seconds 40 --drive-scenario country --shift-mode sport)
   # Finitions : 9b590593 -> e6083cce. thermique et air : réseau thermique branché moteur chaud ; conduite : pneu à sommet, et la logique de passage ne monte plus, roues patinant, un rapport que la vitesse de la voiture ne tient pas. Niveau +0,13 dB face à l'intégration.
-  golden(drive_motorway_normal e6083cce --preset inline_six --scenario lap --seconds 40 --drive-scenario motorway --shift-mode normal)
+  # Pneu de TNO : e6083cce -> 21c5e7e7. les roues motrices patinent au-delà du sommet (κ jusqu'à 4,1), où le pneu tient moins. Niveau 0,00 dB.
+  # Boîte du site : 30248900 -> c2ad6b88. de même. Niveau −0,24 dB.
+  golden(drive_motorway_normal c2ad6b88 --preset inline_six --scenario lap --seconds 40 --drive-scenario motorway --shift-mode normal)
   # Finitions : b582784f -> 2dce7e13. thermique et air : réseau thermique branché moteur chaud ; conduite : pneu à sommet, et la logique de passage ne monte plus, roues patinant, un rapport que la vitesse de la voiture ne tient pas. Niveau +0,24 dB face à l'intégration.
-  golden(drive_mountain_sport 2dce7e13 --preset inline_six --scenario lap --seconds 40 --drive-scenario mountain --shift-mode sport)
+  # Pneu de TNO : 2dce7e13 -> b0cbbbd8. les roues motrices patinent au-delà du sommet (κ jusqu'à 6,6), où le pneu tient moins. Niveau −0,02 dB.
+  # Boîte du site : 265ad689 -> 75809032. de même. Niveau +0,09 dB.
+  golden(drive_mountain_sport 75809032 --preset inline_six --scenario lap --seconds 40 --drive-scenario mountain --shift-mode sport)
   # Finitions : c3666b07 -> 2c73066f. thermique et air : réseau thermique branché moteur chaud ; conduite : pneu à sommet, et la logique de passage ne monte plus, roues patinant, un rapport que la vitesse de la voiture ne tient pas. Niveau −0,09 dB face à l'intégration.
-  golden(drive_drag_track 2c73066f --preset inline_six --scenario lap --seconds 40 --drive-scenario drag --shift-mode track)
+  # Pneu de TNO : 2c73066f -> 9240f179. les roues motrices patinent au-delà du sommet (κ jusqu'à 12,6), où le pneu tient moins. Niveau −0,23 dB.
+  # Boîte du site : e8483709 -> b4875c59. de même. Niveau +0,13 dB.
+  golden(drive_drag_track b4875c59 --preset inline_six --scenario lap --seconds 40 --drive-scenario drag --shift-mode track)
   # Finitions : 35997d21 -> 4a1f10e1. thermique et air : réseau thermique branché moteur chaud ; conduite : pneu à sommet, et la logique de passage ne monte plus, roues patinant, un rapport que la vitesse de la voiture ne tient pas. Niveau −0,10 dB face à l'intégration.
-  golden(drive_track_track 4a1f10e1 --preset inline_six --scenario lap --seconds 40 --drive-scenario track --shift-mode track)
+  # Pneu de TNO : 4a1f10e1 -> 5e24b182. les roues motrices patinent au-delà du sommet (κ jusqu'à 12,6), où le pneu tient moins. Niveau −0,08 dB.
+  # Boîte du site : faa31ab9 -> a7a3fa4c. de même. Niveau −0,01 dB.
+  golden(drive_track_track a7a3fa4c --preset inline_six --scenario lap --seconds 40 --drive-scenario track --shift-mode track)
   # Finitions : 67cec9e3 -> e2e77d19. thermique et air : réseau thermique branché moteur chaud ; conduite : pneu à sommet, et la logique de passage ne monte plus, roues patinant, un rapport que la vitesse de la voiture ne tient pas. Niveau −0,41 dB face à l'intégration.
-  golden(drive_hill_start_eco e2e77d19 --preset inline_six --scenario lap --seconds 40 --drive-scenario hill_start --shift-mode eco)
+  # Pneu de TNO : e2e77d19 -> 5d056fb0. les roues motrices patinent au-delà du sommet (κ jusqu'à 8,4), où le pneu tient moins. Niveau +0,01 dB.
+  # Boîte du site : 35824fc0 -> ba9e8fd2. de même. Niveau +0,28 dB.
+  golden(drive_hill_start_eco ba9e8fd2 --preset inline_six --scenario lap --seconds 40 --drive-scenario hill_start --shift-mode eco)
   # Finitions : f7acef8f -> 02ed74fb. thermique et air : réseau thermique branché moteur chaud ; conduite : pneu à sommet, et la logique de passage ne monte plus, roues patinant, un rapport que la vitesse de la voiture ne tient pas. Niveau −0,05 dB face à l'intégration.
-  golden(drive_towing_normal 02ed74fb --preset inline_six --scenario lap --seconds 40 --drive-scenario towing --shift-mode normal)
+  # Pneu de TNO : 02ed74fb -> bfb0440a. les roues motrices patinent au-delà du sommet (κ jusqu'à 8,9), où le pneu tient moins. Niveau 0,00 dB.
+  # Boîte du site : 345b8ad2 -> 36221135. de même. Niveau −0,06 dB.
+  golden(drive_towing_normal 36221135 --preset inline_six --scenario lap --seconds 40 --drive-scenario towing --shift-mode normal)
   # La carrosserie des années 80, sur un moteur aux réglages neutres : sa ligne, son plan et sa caisse.
   # Finitions : fe72a187 -> 076aa0ed. thermique et air : réseau thermique branché moteur chaud ; conduite : pneu à sommet. Niveau −0,16 dB face à l'intégration.
-  golden(lap_retro 076aa0ed --cylinders 6 --cc 2500 --bore 84 --redline 6400 --exhaust stock --body retro --mass 1150 --rim 14 --drive rear --insulation light --scenario lap)
+  # Pneu de TNO : 076aa0ed -> 26ce9267. les roues motrices patinent au-delà du sommet (κ jusqu'à 4,2), où le pneu tient moins. Niveau +0,01 dB.
+  # Boîte du site : 4ca32cd6 -> 9b682528. de même. Niveau +0,12 dB.
+  golden(lap_retro 9b682528 --cylinders 6 --cc 2500 --bore 84 --redline 6400 --exhaust stock --body retro --mass 1150 --rim 14 --drive rear --insulation light --scenario lap)
   # Finitions : a0889b48 -> aaef18f2. thermique et air : réseau thermique branché moteur chaud, air-air ε-NTU ; conduite : pneu à sommet. Niveau −0,22 dB face à l'intégration.
-  golden(turbo_pipe_long aaef18f2 --preset hot_hatch_turbo --scenario turbo --turbo-pipe 2500)
+  # Pneu de TNO : aaef18f2 -> c74dfee6. sous le sommet, le glissement qui passe la même force change à peine (κ jusqu'à 0,015, 0,015 avant). Niveau −0,01 dB.
+  golden(turbo_pipe_long c74dfee6 --preset hot_hatch_turbo --scenario turbo --turbo-pipe 2500)
   # Finitions : 3898802e -> dbb43fb3. thermique et air : réseau thermique branché moteur chaud, air-air ε-NTU ; conduite : pneu à sommet. Niveau −0,09 dB face à l'intégration.
-  golden(turbo_pipe_short dbb43fb3 --preset hot_hatch_turbo --scenario turbo --turbo-pipe 150)
+  # Pneu de TNO : dbb43fb3 -> c3434076. sous le sommet, le glissement qui passe la même force change à peine (κ jusqu'à 0,024, 0,024 avant). Niveau −0,01 dB.
+  golden(turbo_pipe_short c3434076 --preset hot_hatch_turbo --scenario turbo --turbo-pipe 150)
   # Finitions : 463a064f -> 11d4d98e. thermique et air : réseau thermique branché moteur chaud. Niveau +0,05 dB face à l'intégration.
   golden(carb_multi 11d4d98e --preset carb_twin_cam --scenario blips)
   # Finitions : 4d1f365e -> a72cb163. thermique et air : réseau thermique branché moteur chaud ; conduite : pneu à sommet. Niveau −0,10 dB face à l'intégration.
-  golden(carb_single a72cb163 --preset hot_hatch_na --carb single --scenario launch --seconds 10)
+  # Pneu de TNO : a72cb163 -> 61f5c6c1. les roues motrices patinent au-delà du sommet (κ jusqu'à 7,5), où le pneu tient moins : 92 km/h à la fin au lieu de 94. Niveau −0,11 dB.
+  # Boîte du site : ef0853cf -> 28a652a5. de même. Niveau −0,07 dB.
+  golden(carb_single 28a652a5 --preset hot_hatch_na --carb single --scenario launch --seconds 10)
   # Les architectures : un VR6 (une culasse), un W16 et un V14 en deux lignes (culasses, intervalles inégaux), un W12 au démarreur.
   golden(steady_vr6 dc6c1925 --preset vr6_golf --scenario steady --rpm 4000 --seconds 2)
   golden(steady_w16 ff905d02 --cylinders 16 --layout w --cc 7993 --bore 86 --redline 6400 --exhaust sport --routing dual --scenario steady --rpm 4000 --seconds 2)
@@ -263,13 +322,16 @@ else()
   golden(layout_explicit 14b15d69 --cylinders 12 --layout w --cc 6496 --bore 94 --redline 8900 --exhaust no_muffler --routing dual --body supercar --mass 1650 --rim 21 --drive all --placement mid --insulation light --gearbox dual_clutch --scenario steady --seconds 1)
   # L'air du jour : un turbo à 3000 m, une citadine par grand froid, un carburateur qui s'enrichit en altitude, l'électrique.
   # Finitions : 31d03535 -> f55b7994. thermique et air : réseau thermique branché moteur chaud, carte du cliquetis à l'eau réelle, air-air ε-NTU ; conduite : pneu à sommet. Niveau −0,20 dB face à l'intégration.
-  golden(altitude_turbo f55b7994 --preset hot_hatch_turbo --scenario turbo --altitude 3000)
+  # Pneu de TNO : f55b7994 -> b8da3a1e. sous le sommet, le glissement qui passe la même force change à peine (κ jusqu'à 0,016, 0,016 avant). Niveau +0,02 dB.
+  golden(altitude_turbo b8da3a1e --preset hot_hatch_turbo --scenario turbo --altitude 3000)
   # Finitions : 054e6de4 -> ef6fef51. thermique et air : réseau thermique branché moteur chaud, carte du cliquetis à l'eau réelle ; conduite : pneu à sommet. Niveau −0,14 dB face à l'intégration.
-  golden(ambient_cold_lap ef6fef51 --preset city_14 --scenario lap --seconds 20 --ambient -20)
+  # Pneu de TNO : ef6fef51 -> fdce33b4. sous le sommet, le glissement qui passe la même force change à peine (κ jusqu'à 0,059, 0,055 avant). Niveau 0,00 dB.
+  golden(ambient_cold_lap fdce33b4 --preset city_14 --scenario lap --seconds 20 --ambient -20)
   # Finitions : d84f8e06 -> 2d6eb403. thermique et air : réseau thermique branché moteur chaud, carte du cliquetis à l'eau réelle. Niveau −0,01 dB face à l'intégration.
   golden(altitude_carb 2d6eb403 --preset carb_twin_cam --scenario blips --altitude 2500)
   # Finitions : d0299648 -> f923ce33. conduite : pneu à sommet. Niveau +0,09 dB face à l'intégration.
-  golden(ambient_electric f923ce33 --preset electric --scenario lap --seconds 20 --ambient 45 --altitude 1500)
+  # Pneu de TNO : f923ce33 -> 4b35c57a. sous le sommet, le glissement qui passe la même force change à peine (κ jusqu'à 0,022, 0,021 avant). Niveau 0,00 dB.
+  golden(ambient_electric 4b35c57a --preset electric --scenario lap --seconds 20 --ambient 45 --altitude 1500)
   # Départ à froid : ralenti accéléré, frottements de l'huile froide ; et le starter d'un carburateur par -10 °C.
   # Intégration : b3a7b95a -> 25dc320d. Après un départ à froid, le film de l'injection indirecte lit l'eau du réseau thermique, et la paroi froide réchauffe moins l'air piégé.
   # Finitions : 25dc320d -> d3d404e4. thermique et air : départ à froid : l'échangeur eau-huile réchauffe l'huile par l'eau, et l'air piégé lit l'eau, non plus le métal. Niveau −0,48 dB face à l'intégration.
@@ -300,14 +362,18 @@ else()
   # La combustion : des carburateurs à 12:1 qui cliquettent sans capteur, l'E85 sur un turbo, un diesel moins comprimé au démarrage, un rotor plus creusé.
   # Intégration : cd653d6e -> 854924ae. La vaporisation prend à l'air la part d'un carburateur (0,5, injection), non plus 0,15 pour toute alimentation.
   # Finitions : 854924ae -> c9315cfc. régulation : le cycle du cliquetis perd sa chaleur aux parois pas à pas (Woschni) : ces carburateurs sans capteur cliquettent plus, et plus haut ; thermique et air : réseau thermique branché moteur chaud, carte du cliquetis à l'eau réelle ; conduite : pneu à sommet. Niveau −0,02 dB face à l'intégration.
-  golden(knock_carb c9315cfc --preset carb_twin_cam --compression 12 --scenario turbo --seconds 16)
+  # Pneu de TNO : c9315cfc -> b8caef45. sous le sommet, le glissement qui passe la même force change à peine (κ jusqu'à 0,080, 0,072 avant). Niveau +0,02 dB.
+  golden(knock_carb b8caef45 --preset carb_twin_cam --compression 12 --scenario turbo --seconds 16)
   # Intégration : 8c6eee0c -> 98ff3f12. La vaporisation prend à l'air la part d'une injection indirecte (0,2, injection), non plus 0,15.
   # Finitions : 98ff3f12 -> 29ab8533. thermique et air : réseau thermique branché moteur chaud, carte du cliquetis à l'eau réelle, air-air ε-NTU ; conduite : pneu à sommet. Niveau 0,00 dB face à l'intégration.
-  golden(compression_e85_turbo 29ab8533 --preset hot_hatch_turbo --compression 10.5 --grade e85 --scenario launch --seconds 6)
+  # Pneu de TNO : 29ab8533 -> 7c3c05fc. sous le sommet, le glissement qui passe la même force change à peine (κ jusqu'à 0,064, 0,060 avant). Niveau 0,00 dB.
+  golden(compression_e85_turbo 7c3c05fc --preset hot_hatch_turbo --compression 10.5 --grade e85 --scenario launch --seconds 6)
   # Finitions : a48c481b -> 74995596. thermique et air : réseau thermique branché moteur chaud, air-air ε-NTU. Niveau −0,13 dB face à l'intégration.
   golden(compression_diesel_start 74995596 --preset diesel_four --compression 15 --scenario start)
   # Finitions : f21ca74c -> 3df8973b. régulation : le cycle du cliquetis perd sa chaleur aux parois (Woschni), et la carte d'origine en est recalculée ; thermique et air : réseau thermique branché moteur chaud, carte du cliquetis à l'eau réelle ; conduite : pneu à sommet. Niveau +0,09 dB face à l'intégration.
-  golden(compression_rotary 3df8973b --preset twin_rotor_13 --compression 11 --scenario lap --seconds 10)
+  # Pneu de TNO : 3df8973b -> ce240b83. les roues motrices patinent au-delà du sommet (κ jusqu'à 5,5), où le pneu tient moins. Niveau −0,04 dB.
+  # Boîte du site : 2136b6a5 -> 1ae05c11. de même. Niveau +0,24 dB.
+  golden(compression_rotary 1ae05c11 --preset twin_rotor_13 --compression 11 --scenario lap --seconds 10)
   # Le calculateur, actif : la coupure d'allumage et ses détonations, le rupteur progressif avec une carte réglée, le
   # launch control au frein (le 0-100 s'écrit avant l'empreinte), le passage à fond, l'antipatinage.
   # Finitions : 2af90e2c -> d4162846. thermique et air : réseau thermique branché moteur chaud. Niveau −0,10 dB face à l'intégration.
@@ -316,11 +382,15 @@ else()
   # Finitions : 6b783b4b -> 2d0b1ae4. régulation : le meilleur couple est le sommet du cycle aux pertes aux parois : +6° y coûtent, et les 15° du rupteur progressif 7,0 % (Ayala) ; thermique et air : réseau thermique branché moteur chaud, carte du cliquetis à l'eau réelle. Niveau −0,05 dB face à l'intégration.
   golden(ecu_soft_map 2d0b1ae4 --cylinders 4 --cc 2000 --bore 86 --redline 7200 --exhaust sport --limiter soft --advance 6 --lambda 0.95 --scenario blips)
   # Finitions : 7fd42b07 -> 4af3a60d. régulation : les 25° de retard du launch control coûtent 15,9 % de couple (Ayala) au lieu de 13,5 % ; thermique et air : réseau thermique branché moteur chaud, air-air ε-NTU ; conduite : pneu à sommet, et le robot du départ ne serre plus que le couple annoncé par le moteur. Niveau 0,00 dB face à l'intégration.
-  golden(ecu_launch_control 4af3a60d --preset hot_hatch_turbo --launch 4500 --scenario launch_control)
+  # Pneu de TNO : 4af3a60d -> b25f376e. les roues motrices patinent au-delà du sommet (κ jusqu'à 2,9), où le pneu tient moins : 146 km/h à la fin au lieu de 148. Niveau −0,06 dB.
+  # Boîte du site : adae9efe -> 3ec7a0ba. la seconde n'entre plus avant que les roues aient repris : 0 à 100 en 6,16 s depuis le lâcher, au lieu de 6,87. Niveau +0,15 dB.
+  golden(ecu_launch_control 3ec7a0ba --preset hot_hatch_turbo --launch 4500 --scenario launch_control)
   # Finitions : 7d3dc773 -> be544e4d. thermique et air : réseau thermique branché moteur chaud, air-air ε-NTU ; conduite : pneu à sommet. Niveau +0,02 dB face à l'intégration.
-  golden(ecu_flat_shift be544e4d --preset hot_hatch_turbo --flat-shift 1 --scenario launch --seconds 12)
+  # Pneu de TNO : be544e4d -> 9dacd129. sous le sommet, le glissement qui passe la même force change à peine (κ jusqu'à 0,052, 0,049 avant). Niveau 0,00 dB.
+  golden(ecu_flat_shift 9dacd129 --preset hot_hatch_turbo --flat-shift 1 --scenario launch --seconds 12)
   # Finitions : 0bc683ee -> f87f7ea5. régulation : l'antipatinage retire son couple par l'inverse de la corrélation d'Ayala ; thermique et air : réseau thermique branché moteur chaud ; conduite : pneu à sommet, l'antipatinage vise un glissement κ (le sommet en sport) avec des gains placés sur la transmission. Niveau +0,04 dB face à l'intégration.
-  golden(ecu_traction f87f7ea5 --cylinders 8 --layout cross_plane --cc 7000 --bore 99 --redline 6000 --exhaust sport --body coupe --mass 1700 --rim 19 --drive rear --traction sport --scenario launch --seconds 10)
+  # Pneu de TNO : f87f7ea5 -> ef3fa8fd. les roues motrices patinent au-delà du sommet (κ jusqu'à 5,7), où le pneu tient moins : 125 km/h à la fin au lieu de 128. Niveau −0,01 dB.
+  golden(ecu_traction e355e7be --cylinders 8 --layout cross_plane --cc 7000 --bore 99 --redline 6000 --exhaust sport --body coupe --mass 1700 --rim 19 --drive rear --traction sport --scenario launch --seconds 10)
   # L'injection : le tic d'une injection directe (sous le capot, au ralenti), la rampe commune, la recirculation et le filtre.
   # Intégration : 19ac1ec5 -> 038cacdf. La chaleur latente vient du carburant (350 kJ/kg, combustion), et la carte du cliquetis lit le refroidissement de l'injection directe.
   # Finitions : 038cacdf -> 808814ba. thermique et air : réseau thermique branché moteur chaud, carte du cliquetis à l'eau réelle. Niveau −0,14 dB face à l'intégration.
@@ -329,87 +399,147 @@ else()
   # Finitions : be119bb8 -> 92457b85. thermique et air : réseau thermique branché moteur chaud, carte du cliquetis à l'eau réelle. Niveau −0,12 dB face à l'intégration.
   golden(injection_direct_bay 92457b85 --preset hot_hatch_na --fuel-system direct --scenario idle --seconds 4 --listener bay)
   # Finitions : 4781fcd4 -> c9bb827d. thermique et air : réseau thermique branché moteur chaud, air-air ε-NTU ; conduite : pneu à sommet. Niveau −0,29 dB face à l'intégration.
-  golden(injection_common_rail c9bb827d --preset diesel_four --diesel-injection common_rail --scenario lap --seconds 20)
+  # Pneu de TNO : c9bb827d -> cab91619. sous le sommet, le glissement qui passe la même force change à peine (κ jusqu'à 0,041, 0,040 avant). Niveau +0,01 dB.
+  golden(injection_common_rail cab91619 --preset diesel_four --diesel-injection common_rail --scenario lap --seconds 20)
   # Finitions : 089dcc16 -> 38fa9b94. thermique et air : réseau thermique branché moteur chaud, air-air ε-NTU ; conduite : pneu à sommet. Niveau −0,19 dB face à l'intégration.
-  golden(injection_diesel_egr_dpf 38fa9b94 --preset diesel_four --egr 1 --dpf 1 --scenario lap --seconds 20)
+  # Pneu de TNO : 38fa9b94 -> 83156b59. sous le sommet, le glissement qui passe la même force change à peine (κ jusqu'à 0,038, 0,037 avant). Niveau +0,01 dB.
+  golden(injection_diesel_egr_dpf 83156b59 --preset diesel_four --egr 1 --dpf 1 --scenario lap --seconds 20)
   # Finitions : db5318c3 -> bb46f745. thermique et air : réseau thermique branché moteur chaud ; conduite : pneu à sommet. Niveau −0,03 dB face à l'intégration.
-  golden(injection_petrol_egr bb46f745 --preset city_14 --egr 1 --scenario lap --seconds 20)
+  # Pneu de TNO : bb46f745 -> 214dcadc. sous le sommet, le glissement qui passe la même force change à peine (κ jusqu'à 0,048, 0,046 avant). Niveau +0,01 dB.
+  golden(injection_petrol_egr 214dcadc --preset city_14 --egr 1 --scenario lap --seconds 20)
   # La came : ralenti d'une came pointue, bascule de deux profils, déphaseur sur un tour.
   # Finitions : 84564533 -> 6693b901. thermique et air : réseau thermique branché moteur chaud, carte du cliquetis à l'eau réelle. Niveau +0,33 dB face à l'intégration.
   golden(cam_race_idle 6693b901 --preset hot_hatch_na --scenario idle --seconds 6 --cam-duration 300 --cam-lift 13 --lsa 104)
   # Finitions : 8f78b11d -> 11622649. régulation : le cycle du cliquetis perd sa chaleur aux parois (Woschni) : la marge la plus faible passe de −2,8 à −2,3° ; thermique et air : réseau thermique branché moteur chaud, carte du cliquetis à l'eau réelle ; conduite : pneu à sommet. Niveau −0,19 dB face à l'intégration.
-  golden(cam_two_step_launch 11622649 --preset hot_hatch_na --vvt two_step --scenario launch --seconds 10)
+  # Pneu de TNO : 11622649 -> 2ed0b6ba. les roues motrices patinent au-delà du sommet (κ jusqu'à 7,6), où le pneu tient moins : 88 km/h à la fin au lieu de 90. Niveau −0,09 dB.
+  # Boîte du site : 0c3906b2 -> 8a5938f8. la boîte ne monte plus un rapport pendant que les roues motrices patinent au-delà du sommet du pneu. Niveau +0,05 dB.
+  golden(cam_two_step_launch 8a5938f8 --preset hot_hatch_na --vvt two_step --scenario launch --seconds 10)
   # Finitions : 6b59c2ee -> 48d0daf2. thermique et air : réseau thermique branché moteur chaud, carte du cliquetis à l'eau réelle ; conduite : pneu à sommet. Niveau +0,01 dB face à l'intégration.
-  golden(cam_phased_lap 48d0daf2 --preset hot_hatch_na --vvt phased --scenario lap --seconds 20)
+  # Pneu de TNO : 48d0daf2 -> b76667b1. les roues motrices patinent au-delà du sommet (κ jusqu'à 3,0), où le pneu tient moins. Niveau −0,06 dB.
+  # Boîte du site : e00cb38a -> 575cc389. de même. Niveau −0,12 dB.
+  golden(cam_phased_lap 575cc389 --preset hot_hatch_na --vvt phased --scenario lap --seconds 20)
   # Les culbuteurs : le choc des poussoirs au ralenti sous le capot, puis un tour avec des ressorts raides. L'affolement :
   # le son seul, tenu au-delà (8140 tr/min sur ce moteur), là où aucun rupteur ne l'arrête.
   golden(ohv_idle_bay 8a51c3c3 --preset v8_cross_plane --cam ohv --scenario steady --rpm 900 --listener bay --seconds 2)
   # Finitions : bd8fba88 -> 4ebd1052. thermique et air : réseau thermique branché moteur chaud ; conduite : pneu à sommet. Niveau −0,04 dB face à l'intégration.
-  golden(ohv_lap_stiff 4ebd1052 --preset v8_cross_plane --cam ohv --springs stiff --scenario lap --seconds 20)
+  # Pneu de TNO : 4ebd1052 -> 03f35edb. sous le sommet, le glissement qui passe la même force change à peine (κ jusqu'à 0,083, 0,073 avant). Niveau 0,00 dB.
+  golden(ohv_lap_stiff 03f35edb --preset v8_cross_plane --cam ohv --springs stiff --scenario lap --seconds 20)
   golden(valve_float_bay 73732eab --preset hot_hatch_na --scenario steady --rpm 9000 --listener bay --seconds 2)
   # La régulation de pression : l'électrovanne et son PID sur le coup de gaz en quatrième ; selon le rapport, une traction qui part.
   # Finitions : 6b201abd -> 8de72f23. thermique et air : réseau thermique branché moteur chaud, air-air ε-NTU ; conduite : pneu à sommet ; fusion : le banc d'étalonnage attend que la pression soit établie, faisceau stabilisé (`identifyPlant`). Niveau −0,18 dB face à l'intégration.
-  golden(boost_electronic 8de72f23 --preset hot_hatch_turbo --scenario turbo --boost-control electronic)
+  # Pneu de TNO : 8de72f23 -> 4fdd81a7. sous le sommet, le glissement qui passe la même force change à peine (κ jusqu'à 0,022, 0,022 avant). Niveau +0,04 dB.
+  golden(boost_electronic 4fdd81a7 --preset hot_hatch_turbo --scenario turbo --boost-control electronic)
   # Finitions : 64bde81c -> 1ca1cdc0. thermique et air : réseau thermique branché moteur chaud, air-air ε-NTU ; conduite : pneu à sommet : la cible selon le rapport le tient près de son sommet ; fusion : le banc d'étalonnage attend que la pression soit établie, faisceau stabilisé (`identifyPlant`). Niveau −0,17 dB face à l'intégration.
-  golden(boost_by_gear 1ca1cdc0 --preset three_cyl_turbo --scenario launch --seconds 10 --boost-control by_gear)
+  # Pneu de TNO : 1ca1cdc0 -> 2fb46805. sous le sommet, le glissement qui passe la même force change à peine (κ jusqu'à 0,113, 0,106 avant). Niveau +0,02 dB.
+  golden(boost_by_gear 2fb46805 --preset three_cyl_turbo --scenario launch --seconds 10 --boost-control by_gear)
   # Deux turbos, twincharger, aubes : twin_turbo.cpp, et le second sifflement.
   # Finitions : 4a3f8582 -> f8f28aa4. thermique et air : réseau thermique branché moteur chaud, air-air ε-NTU ; conduite : pneu à sommet. Niveau −0,06 dB face à l'intégration.
-  golden(twin_parallel_v6 f8f28aa4 --cylinders 6 --layout v --cc 3000 --bore 86 --redline 6800 --aspiration turbo --boost 1 --exhaust sport --body coupe --mass 1500 --rim 18 --drive rear --scenario turbo --seconds 12 --turbo-layout twin_parallel)
+  # Pneu de TNO : f8f28aa4 -> 0edf18ca. sous le sommet, le glissement qui passe la même force change à peine (κ jusqu'à 0,064, 0,060 avant). Niveau −0,02 dB.
+  golden(twin_parallel_v6 0edf18ca --cylinders 6 --layout v --cc 3000 --bore 86 --redline 6800 --aspiration turbo --boost 1 --exhaust sport --body coupe --mass 1500 --rim 18 --drive rear --scenario turbo --seconds 12 --turbo-layout twin_parallel)
   # Finitions : 32336632 -> 03704d26. thermique et air : réseau thermique branché moteur chaud, air-air ε-NTU ; conduite : pneu à sommet. Niveau +0,04 dB face à l'intégration.
-  golden(twin_sequential 03704d26 --preset hot_hatch_turbo --turbo-layout twin_sequential --scenario turbo --seconds 12)
+  # Pneu de TNO : 03704d26 -> 84e1d92b. sous le sommet, le glissement qui passe la même force change à peine (κ jusqu'à 0,043, 0,041 avant). Niveau +0,02 dB.
+  golden(twin_sequential 84e1d92b --preset hot_hatch_turbo --turbo-layout twin_sequential --scenario turbo --seconds 12)
   # Finitions : 48a5fa18 -> 33937b13. thermique et air : réseau thermique branché moteur chaud, air-air ε-NTU, et le compresseur dimensionné avec lui ; conduite : pneu à sommet. Niveau +0,01 dB face à l'intégration.
-  golden(twincharger 33937b13 --preset hot_hatch_turbo --turbo-layout twincharger --scenario launch --seconds 10)
+  # Pneu de TNO : 33937b13 -> 4cf30b82. sous le sommet, le glissement qui passe la même force change à peine (κ jusqu'à 0,067, 0,062 avant). Niveau −0,01 dB.
+  golden(twincharger 4cf30b82 --preset hot_hatch_turbo --turbo-layout twincharger --scenario launch --seconds 10)
   # Finitions : c1df8a8e -> c3bb0c16. thermique et air : réseau thermique branché moteur chaud, air-air ε-NTU ; conduite : pneu à sommet. Niveau +0,08 dB face à l'intégration.
-  golden(vgt_diesel c3bb0c16 --preset diesel_four --vgt 1 --scenario turbo --seconds 12)
+  # Pneu de TNO : c3bb0c16 -> 17d450ee. sous le sommet, le glissement qui passe la même force change à peine (κ jusqu'à 0,086, 0,080 avant). Niveau −0,08 dB.
+  golden(vgt_diesel 17d450ee --preset diesel_four --vgt 1 --scenario turbo --seconds 12)
   # Finitions (régulation) : l'électrovanne pilote les deux soupapes d'un séquentiel, PID étalonné sur le banc des deux turbos. 960d1218 -> 76b61dc9 : réseau thermique branché moteur chaud et air-air ε-NTU, comme twin_sequential, pneu à sommet ; fusion : le banc d'étalonnage attend l'équilibre, et la précommande des petits turbos tient leurs roues à leur limite (`turboSteady`).
-  golden(twin_sequential_electronic 76b61dc9 --preset hot_hatch_turbo --turbo-layout twin_sequential --boost-control electronic --scenario turbo --seconds 12)
+  # Pneu de TNO : 76b61dc9 -> fa880ab4. sous le sommet, le glissement qui passe la même force change à peine (κ jusqu'à 0,039, 0,038 avant). Niveau −0,02 dB.
+  golden(twin_sequential_electronic fa880ab4 --preset hot_hatch_turbo --turbo-layout twin_sequential --boost-control electronic --scenario turbo --seconds 12)
   # L'air de charge : sans échangeur, air-eau, injection d'eau, protoxyde.
   # Intégration : 07dfbb8d -> 34de3f5e. La carte du cliquetis lit la charge sans échangeur (air de charge), plus chaude.
   # Finitions : 34de3f5e -> fa3b9772. régulation : le cycle du cliquetis perd sa chaleur aux parois (Woschni) ; thermique et air : réseau thermique branché moteur chaud, carte du cliquetis à l'eau réelle, l'air-air ε-NTU de série, sur lequel restent dimensionnés la boîte, l'embrayage et la carte d'origine du cliquetis ; conduite : pneu à sommet. Niveau −0,02 dB face à l'intégration.
-  golden(charge_none_turbo fa3b9772 --preset hot_hatch_turbo --intercooler none --scenario turbo)
+  # Pneu de TNO : fa3b9772 -> 10927bad. sous le sommet, le glissement qui passe la même force change à peine (κ jusqu'à 0,021, 0,021 avant). Niveau +0,01 dB.
+  golden(charge_none_turbo 10927bad --preset hot_hatch_turbo --intercooler none --scenario turbo)
   # Finitions : efc2c12e -> fc147f6a. thermique et air : réseau thermique branché moteur chaud, carte du cliquetis à l'eau réelle, l'air-air ε-NTU de série, sur lequel restent dimensionnés la boîte, l'embrayage, la carte d'origine du cliquetis et le compresseur ; conduite : pneu à sommet. Niveau −0,52 dB face à l'intégration.
-  golden(charge_water_cooler fc147f6a --preset v8_supercharged --intercooler water --scenario launch --seconds 10)
+  # Pneu de TNO : fc147f6a -> 51502ed6. les roues motrices patinent au-delà du sommet (κ jusqu'à 11,8), où le pneu tient moins : 89 km/h à la fin au lieu de 94. Niveau −0,06 dB.
+  # Boîte du site : 3faadf99 -> 496583c4. de même. Niveau +1,19 dB.
+  golden(charge_water_cooler 496583c4 --preset v8_supercharged --intercooler water --scenario launch --seconds 10)
   # Finitions : 59ac8a9c -> 4e855775. thermique et air : réseau thermique branché moteur chaud, carte du cliquetis à l'eau réelle, air-air ε-NTU ; conduite : pneu à sommet. Niveau +0,01 dB face à l'intégration.
-  golden(charge_water_injection 4e855775 --preset hot_hatch_turbo --water 1 --scenario launch --seconds 10)
+  # Pneu de TNO : 4e855775 -> 080a45e9. sous le sommet, le glissement qui passe la même force change à peine (κ jusqu'à 0,062, 0,058 avant). Niveau +0,02 dB.
+  golden(charge_water_injection 080a45e9 --preset hot_hatch_turbo --water 1 --scenario launch --seconds 10)
   # Finitions : bedbec6d -> 965ba0ce. thermique et air : réseau thermique branché moteur chaud, carte du cliquetis à l'eau réelle ; conduite : pneu à sommet. Niveau −0,17 dB face à l'intégration.
-  golden(charge_nitrous 965ba0ce --preset hot_hatch_na --nitrous 75 --scenario launch --seconds 10)
+  # Pneu de TNO : 965ba0ce -> 05bf9881. les roues motrices patinent au-delà du sommet (κ jusqu'à 11,1), où le pneu tient moins : 95 km/h à la fin au lieu de 97. Niveau +0,04 dB.
+  # Boîte du site : 928f6266 -> e58beb41. de même. Niveau +0,25 dB.
+  golden(charge_nitrous e58beb41 --preset hot_hatch_na --nitrous 75 --scenario launch --seconds 10)
   # Le deux-temps : son cycle intégré, ses lumières, ses ratés (à leur propre générateur), puis sa chambre de détente.
   # Finitions : 6d847fab -> 0af7a40d. thermique et air : réseau thermique branché moteur chaud ; conduite : pneu à sommet. Niveau 0,00 dB face à l'intégration.
-  golden(lap_two_stroke 0af7a40d --preset two_stroke_triple --scenario lap --seconds 20)
+  # Pneu de TNO : 0af7a40d -> 7e10b8e0. sous le sommet, le glissement qui passe la même force change à peine (κ jusqu'à 0,026, 0,026 avant). Niveau −0,02 dB.
+  golden(lap_two_stroke 7e10b8e0 --preset two_stroke_triple --scenario lap --seconds 20)
   # Finitions : fc2d68ae -> 3dbb4d96. thermique et air : réseau thermique branché moteur chaud. Niveau −0,16 dB face à l'intégration.
   golden(idle_two_stroke 3dbb4d96 --preset two_stroke_triple --scenario idle --seconds 10)
   # Finitions : fde00d9e -> 0ad085b7. thermique et air : réseau thermique branché moteur chaud ; conduite : pneu à sommet. Niveau −0,06 dB face à l'intégration.
-  golden(lap_two_stroke_expansion 0ad085b7 --preset two_stroke_triple --exhaust expansion --scenario lap --seconds 20)
+  # Pneu de TNO : 0ad085b7 -> 10f9ffe6. sous le sommet, le glissement qui passe la même force change à peine (κ jusqu'à 0,034, 0,034 avant). Niveau −0,02 dB.
+  golden(lap_two_stroke_expansion 10f9ffe6 --preset two_stroke_triple --exhaust expansion --scenario lap --seconds 20)
   # Un bicylindre comme la Trabant, sans modèle de conduite : la charge déduite du régime, et ses ratés.
   golden(steady_two_stroke_twin 38e43381 --cylinders 2 --cc 595 --bore 72 --redline 4500 --cycle two_stroke --carb single --scenario steady --rpm 900 --seconds 3)
   # Les roues d'un hôte (driving_wheels.cpp, driveline.cpp) : la caisse à une dimension à 60 Hz, quatre roues, leurs différentiels.
   # La traction et son différentiel libre ; l'intégrale de 16 cylindres, son central Torsen. Nouvelles, sans rien changer aux autres.
-  golden(host_city 4d029895 --preset city_14 --scenario host --seconds 8)
-  golden(host_w16_torsen 773e8cb6 --preset w16_hypercar --scenario host --center-diff torsen --seconds 6)
+  # Les sons du châssis (chassis_sound.cpp, tyre_sound.cpp), sur leur banc (chassis_bench.cpp).
+  # Cri en virage et roues bloquées, vibreur à 60 et 120 km/h, bandes rugueuses, gravier et bac, herbe, talonnement ;
+  # Pneu de TNO : 4d029895 -> 1caa2df9. les roues motrices patinent au-delà du sommet (κ jusqu'à 6,7), où le pneu tient moins : 59 km/h à la fin au lieu de 65. Niveau −0,72 dB.
+  # Boîte sur les roues d'un hôte : 406a62f4 -> 9e0fd87d. elle ne monte plus pendant que les roues patinent : 64 km/h à la fin au lieu de 59. Niveau +0,49 dB.
+  golden(host_city 9e0fd87d --preset city_14 --scenario host --seconds 8)
+  # Pneu de TNO : 773e8cb6 -> b4bbba47. les roues motrices patinent au-delà du sommet (κ jusqu'à 2,4), où le pneu tient moins : 120 km/h à la fin au lieu de 125. Niveau −0,01 dB.
+  # Boîte sur les roues d'un hôte : f22c9c80 -> c66b2522. de même : 0 à 100 km/h en 4,15 s au lieu de 4,36. Niveau −0,08 dB.
+  golden(host_w16_torsen c66b2522 --preset w16_hypercar --scenario host --center-diff torsen --seconds 6)
   # Les sons du châssis (chassis_sound.cpp), sur leur banc (chassis_bench.cpp) : nouvelles, sans rien changer aux autres.
   # Crissement en virage et roues bloquées, vibreur à 60 et 120 km/h, bandes rugueuses, gravier et bac, herbe, talonnement ;
   # trois d'entre elles dans l'habitacle, où passe la caisse.
-  golden(chassis_turn 2004bcf4 --preset city_14 --scenario chassis --bench turn)
-  golden(chassis_lockup 0be15b61 --preset city_14 --scenario chassis --bench lockup)
-  golden(chassis_kerb_60 83c41c3f --preset city_14 --scenario chassis --bench kerb)
-  golden(chassis_kerb_120 562b767b --preset city_14 --scenario chassis --bench kerb --kmh 120)
-  golden(chassis_rumble_cabin 90b2e8c1 --preset city_14 --scenario chassis --bench rumble --listener cabin)
-  golden(chassis_gravel_trap 2b17e6a0 --preset city_14 --scenario chassis --bench gravel_trap)
-  golden(chassis_gravel_road_cabin b9fee5c2 --preset city_14 --scenario chassis --bench gravel_road --listener cabin)
-  golden(chassis_grass 234c97f6 --preset city_14 --scenario chassis --bench grass)
-  golden(chassis_bottoming_cabin c6e5f81e --preset city_14 --scenario chassis --bench bottoming --listener cabin)
+  # Pneu de TNO : 2004bcf4 -> 6420183d. les sons du châssis ne bougent pas ; le moteur qui suit le banc (`DrivingModel`) tourne sur ce pneu. Niveau 0,00 dB.
+  # Boîte du site : fce8923b -> 402b9f61. les sons du châssis ne bougent pas ; la citadine qui rejoint le banc patine au départ, et la boîte attend. Niveau +0,01 dB.
+  golden(chassis_turn 402b9f61 --preset city_14 --scenario chassis --bench turn)
+  # Pneu de TNO : 0be15b61 -> 541d12a3. les sons du châssis ne bougent pas ; le moteur qui suit le banc (`DrivingModel`) tourne sur ce pneu. Niveau 0,00 dB.
+  # Boîte du site : 5ce6f9a3 -> 3b6e9920. de même. Niveau 0,00 dB.
+  golden(chassis_lockup 3b6e9920 --preset city_14 --scenario chassis --bench lockup)
+  # Pneu de TNO : 83c41c3f -> 2df5ec91. les sons du châssis ne bougent pas ; le moteur qui suit le banc (`DrivingModel`) tourne sur ce pneu. Niveau +0,01 dB.
+  # Suspension au son : 629d6763 -> 95a27b6f. la force de l'amortisseur du banc, sa détente et sa compression à part, au lieu d'une pente moyenne sur la vitesse de débattement. Niveau 0,00 dB.
+  # Boîte du site : 95a27b6f -> 2ed77c57. de même. Niveau 0,00 dB.
+  golden(chassis_kerb_60 2ed77c57 --preset city_14 --scenario chassis --bench kerb)
+  # Pneu de TNO : 562b767b -> bf41915a. les sons du châssis ne bougent pas ; le moteur qui suit le banc (`DrivingModel`) tourne sur ce pneu. Niveau +0,05 dB.
+  # Suspension au son : 2360f4ca -> b570126c. de même. Niveau 0,00 dB.
+  # Boîte du site : b570126c -> 4414fb98. de même. Niveau −0,03 dB.
+  golden(chassis_kerb_120 4414fb98 --preset city_14 --scenario chassis --bench kerb --kmh 120)
+  # Pneu de TNO : 90b2e8c1 -> 74fdfbf4. les sons du châssis ne bougent pas ; le moteur qui suit le banc (`DrivingModel`) tourne sur ce pneu. Niveau 0,00 dB.
+  # Suspension au son : 393531e7 -> 6078d198. de même. Niveau +0,01 dB.
+  # Boîte du site : 6078d198 -> 4ef66dbf. de même. Niveau 0,00 dB.
+  golden(chassis_rumble_cabin 4ef66dbf --preset city_14 --scenario chassis --bench rumble --listener cabin)
+  # Pneu de TNO : 2b17e6a0 -> c16b653e. les sons du châssis ne bougent pas ; le moteur qui suit le banc (`DrivingModel`) tourne sur ce pneu. Niveau −0,02 dB.
+  # Boîte du site : 6f599766 -> caed9a62. de même. Niveau −0,02 dB.
+  golden(chassis_gravel_trap caed9a62 --preset city_14 --scenario chassis --bench gravel_trap)
+  # Pneu de TNO : b9fee5c2 -> fb1dafb6. les sons du châssis ne bougent pas ; le moteur qui suit le banc (`DrivingModel`) tourne sur ce pneu. Niveau −0,01 dB.
+  # Boîte du site : 63dc848f -> bf4a908a. la citadine arrive au banc (50 km/h) en seconde, et non en troisième montée en patinant. Niveau +1,10 dB.
+  golden(chassis_gravel_road_cabin bf4a908a --preset city_14 --scenario chassis --bench gravel_road --listener cabin)
+  # Pneu de TNO : 234c97f6 -> bcc521df. les sons du châssis ne bougent pas ; le moteur qui suit le banc (`DrivingModel`) tourne sur ce pneu. Niveau +0,03 dB.
+  # Boîte du site : 68892fd7 -> 97037d79. de même. Niveau +0,02 dB.
+  golden(chassis_grass 97037d79 --preset city_14 --scenario chassis --bench grass)
+  # Pneu de TNO : c6e5f81e -> df3c2980. les sons du châssis ne bougent pas ; le moteur qui suit le banc (`DrivingModel`) tourne sur ce pneu. Niveau −0,01 dB.
+  # Suspension au son : c68be442 -> 03d8ea1e. de même. Niveau +1,24 dB.
+  # Boîte du site : 03d8ea1e -> 320c32fb. de même. Niveau +0,54 dB.
+  golden(chassis_bottoming_cabin 320c32fb --preset city_14 --scenario chassis --bench bottoming --listener cabin)
   # Le 0 à 100 de l'hôte, face au modèle interne au même départ : à comparer plus tard avec le WASM.
   add_test(NAME host_zero_to_100 COMMAND revforge-render --out none --preset hot_hatch_turbo --scenario host --center-diff locked --seconds 9)
   set_tests_properties(host_zero_to_100 PROPERTIES PASS_REGULAR_EXPRESSION "Host 0-100 km/h: 6\\.8[0-9][0-9] s \\(host step 1/60 s\\); internal model: 6\\.8[0-9][0-9] s")
   # La brique véhicule (étape 3, vehicle.hpp) : ses essais sur le châssis de référence et sous l'hôte de test, le son suivant le
   # modèle de la brique, et les sons du châssis ses roues réelles. Nouvelles empreintes, rien d'autre ne bouge ; de quoi comparer,
   # plus tard, le natif et le WASM.
-  golden(vehicle_skidpad_city dcfcfe47 --preset city_14 --scenario skidpad --seconds 10)
-  golden(vehicle_slalom_host f4ed35d4 --preset hot_hatch_turbo --scenario slalom --host on)
-  golden(vehicle_step_semislick b688427a --preset flat_six --scenario step-steer --tyre semislick)
-  golden(vehicle_brake_city ea35d428 --preset city_14 --scenario brake)
+  # Boîte sur les roues d'un hôte : 6003f9fe -> 302ecdfb. le rapport engagé en roulant l'est moteur accordé. Niveau −0,05 dB.
+  # Suspension au son : 302ecdfb -> 6326d3e2. la caisse reçoit la force de la suspension, loi dégressive et frottement sec compris, au lieu de la pente des basses vitesses. Niveau 0,00 dB.
+  golden(vehicle_skidpad_city 6326d3e2 --preset city_14 --scenario skidpad --seconds 10)
+  # Boîte sur les roues d'un hôte : 8f2dd00b -> 7beccfbc. de même. Niveau +0,11 dB.
+  # Suspension au son : 7beccfbc -> 53825d9d. de même. Niveau −0,58 dB.
+  golden(vehicle_slalom_host 53825d9d --preset hot_hatch_turbo --scenario slalom --host on)
+  # Boîte sur les roues d'un hôte : 267297a7 -> f86d29e0. de même. Niveau −0,15 dB.
+  # Suspension au son : f86d29e0 -> f42ab8a6. de même. Niveau 0,00 dB.
+  golden(vehicle_step_semislick f42ab8a6 --preset flat_six --scenario step-steer --tyre semislick)
+  # Boîte sur les roues d'un hôte : 8a44c1f2 -> 2a8a9bba. les rétrogradages du freinage accordent le moteur au lieu de le lancer plusieurs
+  # centaines de tours trop haut. Niveau −1,04 dB.
+  # Suspension au son : 2a8a9bba -> d8b1d6d9. de même. Niveau 0,00 dB.
+  golden(vehicle_brake_city d8b1d6d9 --preset city_14 --scenario brake)
   add_test(NAME vehicle_brake_distance COMMAND revforge-render --out none --preset city_14 --scenario brake)
-  set_tests_properties(vehicle_brake_distance PROPERTIES PASS_REGULAR_EXPRESSION "Braking from 100 km/h: 40\\.[0-9][0-9] m in 2\\.9[0-9] s")
+  set_tests_properties(vehicle_brake_distance PROPERTIES PASS_REGULAR_EXPRESSION "Braking from 100 km/h: 39\\.[0-9][0-9] m in 2\\.9[0-9] s")
   # `--fuel` se lit à sa valeur : petrol ou diesel, le carburant ; 0 ou 1, l'affichage de la consommation. Un diesel n'a pas d'étincelle.
   add_test(NAME cli_fuel_diesel COMMAND revforge-render --out none --cylinders 4 --cc 1900 --bore 82 --redline 4500 --fuel diesel --scenario steady --seconds 1 --knock 1)
   set_tests_properties(cli_fuel_diesel PROPERTIES PASS_REGULAR_EXPRESSION "Knock: none \\(no spark\\)")

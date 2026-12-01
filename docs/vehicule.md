@@ -13,6 +13,8 @@ Cette étude prépare l'étape 3 : rendre Revforge intégrable dans un jeu vidé
 
 Plusieurs livres de référence **n'ont pas été lus** : Pacejka (*Tyre and Vehicle Dynamics*), Milliken et Milliken (*Race Car Vehicle Dynamics*), Gillespie (*Fundamentals of Vehicle Dynamics*), Dixon (*The Shock Absorber Handbook*), Hucho, Katz, Rajamani, le *Bosch Automotive Handbook*. Ce qu'ils disent n'est cité que de seconde main, et marqué comme tel. Les notes de cours de Rill (Hochschule Regensburg, 2009), la thèse de Kutluay (TU Darmstadt, 2012), la base d'inerties de la NHTSA, les rapports FMVSS 126 et les essais de l'ADAC, eux, ont été lus.
 
+**Reprise (décembre 2026).** Le premier conducteur de la piste d'essai a trouvé la caisse rebondissante et les pneus glissants au moindre virage. Les passages marqués **repris** corrigent l'étude d'après une seconde recherche : l'amortissement et le frottement sec, la géométrie de côté, les formes de pneu, l'ABS, l'effort au volant, les aides de direction, le départ des distances de freinage, la géométrie de l'ISO 3888-2. Ce qui est codé, et ce que cela donne, est dans `docs/modele.md`.
+
 ---
 
 ## 1. Le contrat avec le moteur physique du jeu
@@ -138,7 +140,7 @@ Le modèle à brosse est la théorie de référence (chasse de L/6 à faible dé
 
 ### Recommandation : TMeasy, avec la dynamique du premier ordre de Rill
 
-1. **Chaque paramètre est une grandeur mesurable** : pente à l'origine, glissement et force du sommet, glissement et force en glissement franc, à deux charges. C'est déjà la démarche du pneu actuel, qui tire B, C et E de trois caractéristiques publiées.
+1. **Chaque paramètre est une grandeur mesurable** : pente à l'origine, glissement et force du sommet, glissement et force en glissement franc, à deux charges. C'était déjà la démarche de `tyre.hpp`, qui tirait alors B, C et E de trois caractéristiques publiées.
 2. **Glissement combiné, sensibilité à la charge et carrossage** viennent sans paramètre de plus.
 3. **Un revêtement** se fait en multipliant s_M, F_M, s_S et F_S par μ_revêtement/μ_référence, sans toucher la pente à l'origine (Rill, éq. 3.111 : « the initial inclination will remain unchanged », lu). Chrono fait exactement cela.
 4. **La basse vitesse** sort de la physique. Le pneu a une raideur et un amortissement de carcasse, c_x, d_x, c_y, d_y : sa force s'établit sur une longueur de relaxation qui en découle (r_x = r·|Ω|·τ_x, τ_x = d_x/c_x + f/(v*·c_x)), et qui suit la charge et le glissement comme les mesures. Rill (§ 4.2, lu) : le couple roue-pneu devient un oscillateur de 13 à 18 Hz, sans raideur en 1/v ; la vitesse de référence v_N devient indifférente, « any value of v_N < 1 m/s will be possible ; v_N = 0,01 m/s was chosen here ». À 1 kHz, ω·h ≈ 0,1 : le mode est résolu. Pour l'arrêt complet, Rill retire v_N de la vitesse de transport et borne √(F_x² + F_y²) par F_M : « existing tire forces will be maintained now ». La voiture tient en pente, sans le pneu collant de PhysX ni le plancher de 1 m/s de `tyre.hpp`.
@@ -254,12 +256,31 @@ Recommandé : la forme de Pauwelussen avec f_R1 = 0,0015 et f_R4 = 0,0003 (milie
 
 ### Ce que devient `tyre.hpp`
 
-1. **K/N = 21,5 est confirmé** : 21,51 (Pacejka 2002, vu cité), 21,69 (TNO, lu), 22,3 (fichier générique de Chrono). D'autres sources donnent 30 (Rill, Bakker). Il lui manque sa dépendance à la charge.
-2. **μ = 1,05 est un μ de tourisme**, cohérent avec TNO (1,04), Bakker (1,06), Rill (1,10). Il lui manque sa sensibilité à la charge, qui compte dès que les roues d'un essieu sont séparées (étape 2).
-3. **C = 1,5 tient**, mais pas sa source. Le rapport bloqué/sommet de 0,76 est dans la fourchette publiée (0,65 Bakker, 0,66 Pacejka 2002, 0,71 TNO et Chrono, jusqu'à 0,97 chez Rill). En revanche, le tableau de Bosch que cite `docs/modele.md` (« béton sec, 0,85 au sommet, 0,65 roue bloquée ») range peut-être ses lignes par état de la route : 0,85 serait le sec et 0,65 le mouillé, tous deux au sommet (de mémoire, à relire). La citation doit être relue, ou remplacée par TNO ou Bakker.
-4. **E = −0,45 n'a aucun appui** : tous les ajustements en F_x lus ont E > 0 (0,11 TNO, 0,34 Pacejka 2002, 0,43 à 0,78 Bakker). Avec K/N = 21,5, ils placent le sommet à 12-15 %, pas à 11 %. Un sommet à 10-11 % va avec K/N ≈ 30.
-5. **Le plancher de 1 m/s disparaît**, remplacé par v_N = 0,01 m/s et les deux déformations de carcasse par roue. L'intégration implicite de la roue (`TyreContact::perWheelMs`) peut rester, par prudence : TMeasy donne sa pente analytique.
-6. **Les cibles s'expriment en s_x** : l'antipatinage (κ* = 0,110 en sport) vise s_xM ; le passage de rapport « au-delà du sommet » aussi. Le tableau des 0 à 100 km/h de `docs/modele.md` bougera, et les empreintes où la voiture roule avec lui.
+`tyre.hpp` reste le pneu du modèle interne et des roues d'un hôte (`WheelLink::Tyre`). Il a depuis pris les quatre coefficients F_x de l'exemple de TNO, celui de la brique ; les faits, vérifiés une seconde fois à la source, et ce que cela change sont dans « La loi du pneu » de `docs/modele.md`.
+
+1. **K/N = 21,5 était confirmé** : 21,51 (Pacejka 2002, vu cité), 21,69 (TNO, lu), 22,3 (fichier générique de Chrono). D'autres sources donnent 30 (Rill, Bakker, Weber). C'est maintenant 21,687 (PKX1). Il lui manque sa dépendance à la charge.
+2. **μ = 1,05 était un μ de tourisme**, cohérent avec TNO (1,04), Bakker (1,06), Rill (1,10). C'est maintenant 1,0422 (PDX1). Il lui manque sa sensibilité à la charge, qui compte dès que les roues d'un essieu sont séparées (étape 2).
+3. **C = 1,5 tenait, mais pas sa source.** Le rapport bloqué/sommet de 0,76 était dans la fourchette publiée (0,65 Bakker, 0,66 Pacejka 2002, 0,71 TNO et Chrono, 0,80 Weber, 0,83 à 0,94 Wong, 0,97 Rill). Mais le tableau de Bosch qu'il citait est rangé par état de la route : 0,85 est le sec et 0,65 le mouillé (0,2 mm d'eau), tous deux des adhérences μ_HF, au sommet (vu cité, par deux extraits concordants : les colonnes chez Reif, Springer, 2014 ; les valeurs dans un autre volume de Bosch). C'est maintenant 1,579 (PCX1), et 0,71 en glissement franc.
+4. **E = −0,45 n'avait pas d'appui avec cette raideur**, et cette étude allait trop loin en écrivant que tous les ajustements ont E > 0 : ceux qu'elle avait lus, oui (0,11 TNO, 0,34 Pacejka 2002, 0,43 à 0,78 Bakker), mais un Hankook 205/65R15 (−0,46, Cabrera et al., 2018), un 245/60R16 (−0,18, IIT Madras) et un Continental 225/50R18 (−2,0 à 4 kN) ont E < 0. Ce qui ne tient pas est l'assemblage : à K/N ≈ 21, les ajustements placent le sommet à 12-16 %, pas à 11 % ; un sommet à 8-11 % va avec K/N de 27 à 38. C'est maintenant 0,111 (PEX1), et un sommet à 12,2 %.
+5. **Le plancher de 1 m/s** disparaît dans la brique, remplacé par v_N = 0,01 m/s et les deux déformations de carcasse par roue. Il reste dans `tyre.hpp`, où il est le VXLOW du fichier. L'intégration implicite de la roue (`TyreContact::perWheelMs`) reste aussi. Le domaine de l'ajustement (|κ| ≤ 1) y borne la force, comme le glissement franc de TMeasy.
+6. **Les cibles** de la brique s'expriment en s_x ; celles du modèle interne restent en κ (κ* = 0,122 en sport, 0,066 en complet), et le passage de rapport « au-delà du sommet » aussi.
+
+### Les formes de pneu (repris)
+
+Un seul échantillon, celui de TNO, ne représente pas les pneus des voitures essayées. Les jeux Magic Formula publics, évalués à leur propre F_N (4 kN × charge maximale / 615 kg) et à 2·F_N (coefficients lus, grandeurs calculées ; μ_x au freinage) :
+
+| Jeu | F_z | K/F_z | μ_x (κ) | bloqué/sommet | C_α/F_z | μ_y (α) |
+|---|---|---|---|---|---|---|
+| TNO 205/60R15 | 4,0 / 8,0 kN | 21,7 / 23,5 | 1,042 / 0,959 (0,12) | 0,71 / 0,74 | 13,3 / 7,6 | 0,878 / 0,814 (9,1 / 13,1°) |
+| MSC PAC2002 235/60R16 | 5,2 / 10,4 | 22,7 / 29,2 | 1,162 / 0,986 (0,15) | 0,72 / 0,81 | 17,0 / 10,2 | 1,036 / 0,842 (10,9 / 14,9°) |
+| Continental UC6 225/50R18 (MF 6.2, 2020, Tencent TAD_Sim) | 4,49 / 8,98 | 29,9 / 34,7 | 1,234 / 1,106 (0,104 / 0,070) ; traction 1,356 / 1,181 | 0,82 / 0,80 | 19,6 / 13,4 | 1,130 / 0,885 (6,4 / 6,1°) |
+| PAC2002 185/80R14 (Chrono) | 4 / 6 | 19,9 / 21,3 | 1,086 / 1,044 | 0,76 | 11,5 / 7,9 | 0,931 / 0,838 |
+
+Écartés, leurs en-têtes le disant : CarSim 225/60R18 (« does not relate to any existing tire »), KT 245/60R16, les pneus de Simscape (génériques), la 205/55R16 de Lagrange.
+
+Sur la route : 225/45R17 été, μ_x 1,20 à 4 kN, K/F_z 37, sommet à 6-8 % (Svendenius, Lund 2007, lu) ; 195/65R15 été, μ_x 1,11 / 1,08 / 1,05 à 3,5 / 4,0 / 4,5 kN, μ_y 0,94 / 0,85 / 0,74 à 2 / 3,5 / 5 kN (Klempau, Darmstadt 2004, lu sur figure) ; treize toutes saisons 225/60R16 à 64 km/h, μ_x moyen 0,974 sur enrobé et 1,014 sur béton, UHP d'été 1,067 fois plus (DOT HS 811 154, lu) ; μ_x 1,063 / 1,026 / 0,997 à 20 / 40 / 64 km/h (DOT HS 809 747, lu). Le banc est 10 à 16 % au-dessus de la route en long (SAE 2026-26-0578, vu cité) ; aucun rapport publié en travers.
+
+Le niveau en long de l'étude tient (1,04, toutes saisons), comme ses λ_μ : toutes saisons → été, 1,05 à 1,15 au freinage et 1,06 à 1,10 au skidpad sur une même voiture (Maverick 1,146 et 1,059, Civic Si 1,11 et 1,10, i20 N 1,054, Série 3 1,105) ; semi-slick, 1,09 à 1,12 fois l'UHP à chaud, 0,93 à 1,0 à froid ; slick, ≈ 1,23 (vu cité). Ce qui ne tient pas, c'est la forme : la raideur de dérive et la position du sommet. D'où deux autres formes au même niveau, l'une de la moyenne de TNO, de PAC2002 et de Chrono (pneus hauts), l'autre de l'UC6 (pneus bas) ; TNO reste aux années 80.
 
 ### Supposé, et ce qui manque
 
@@ -292,12 +313,28 @@ Ces fréquences sont celles de la caisse sur ses ressorts, raideur à la roue K_
 
 | Donnée | Valeur | Source |
 |---|---|---|
-| ζ des voitures de tourisme | « environ 0,25 » | OptimumG, partie 3 (lu (copie)) |
+| ζ des voitures de tourisme | « environ 0,25 » | OptimumG, partie 3 (lu (copie)) : une règle, sans vitesse ni mesure |
 | ζ typique des voitures de tourisme | 0,2 à 0,4 | Gillespie, chapitre 5, résumé dans le cours TTC066 (vu cité) |
 | ζ de base en course | 0,65 à 0,70 | OptimumG, parties 3 à 6 (lu (copie)) |
-| Compression, détente | 2/3 et 3/2 de la pente de base ζ·C_cr, C_cr = 2√(K_w·m_s) : un rapport de 2,25 | OptimumG, épisode 4 (lu (copie)) |
-| Au-delà du coude haute vitesse | 1/3 et 3/4 de la pente de base | idem ; la vitesse du coude n'y est pas donnée |
 | ζ conseillé par PhysX | 0,8 à 1,2 | documentation PhysX 5 (lu) : un choix de jeu, pas une voiture |
+
+**Repris.** Ces règles ne disent pas à quelle vitesse ζ vaut 0,25, et oublient le frottement sec. Les courbes réelles :
+
+| Voiture | Donnée | Source |
+|---|---|---|
+| Volvo « standard dynamic » | avant, détente / compression (N) à 0,052, 0,131, 0,262, 0,393, 0,524, 1,047 m/s : 459/388, 1153/633, 1449/735, 1653/857, 1837/980, 2673/1592 ; arrière 367/184, 1143/408, 1469/531, 1612/592, 1776/633, 2449/837 ; ζ moyen 0,77 / 0,71 / 0,44 / 0,33 / 0,28 / 0,21 ; ζ de roulis 0,78 à 10 °/s, 0,54 à 20, 0,40 à 30, 0,29 à 60, 0,22 à 115 | Albinsson et Routledge, Chalmers 2013:47 (lu, sur les figures) |
+| Honda Civic 2007 | 4,708 kN·s/m à l'avant, 1 à 4 Hz ; 3,662 / 2,452 sur toute la bande ; 54° de phase mesurés au mode de caisse contre 37° du modèle linéaire | Bennett 2012 (lu) |
+| Mini Cooper | 48 et 32,2 kN/m, 4500 et 1660 N·s/m : ζ 0,55 et 0,34 | Ibicek, Oxford Brookes 2012 (lu) |
+| Hillman Minx 1968 | hydraulique progressif, ζ 0,34 ; 0,41 avec le frottement | Watson, Aston 1970 (lu) |
+| Voitures américaines vers 1970 | 12 et 21 % du critique | HVOSM (lu) |
+| VAZ-2110 ; Moskvich 2141 arrière, à 0,31 m/s | 752/153 et 799/247 N ; 1127/284 N | tarages d'usine (vu cité) |
+| Porsche 964 Carrera RS, à 0,5 m/s | 259/84 et 415/237 daN | forum (vu cité) |
+| Mercury Tracer, roulis | ζ 0,21 lâchée à l'arrêt ; 0,56 à 0,70 en roulant | Cameron, Penn State 2005 (lu, calculé) |
+| Coude | 0,13 à 0,15 m/s | grille VDA ; Kraft, KIT (lu) |
+
+**Le frottement sec**, par roue : MacPherson avant 135 à 155 N (Civic), 158 (Isuzu D-Max), 222 (Minx), 133 à 245 (berlines américaines, TTI 140-9) ; essieu de torsion 70 à 90 (Civic), 20 (Agila) ; essieu rigide à lames 111 (Minx), 18 à 222 (TTI) ; tige d'amortisseur seule 35 à 50 (Stretz 2012, Kłockiewicz 2023) (lus). Déplacement caractéristique : au plus 0,2 mm à la résolution des boucles de Bennett, aucune valeur publiée. **Pneu**, en vertical : 163 N·s/m à l'arrêt, 109 à 30 km/h, 53 à 45 km/h, 147 à 165 sous 2° de dérive (Besselink et al. 2023, lu).
+
+**La géométrie de côté** : Acura RSX, 16 % d'anti-plongée, 59 % d'anti-soulèvement, 8,8 % d'anti-cabrage en traction (plans mesurés, kktse, lu) ; tourisme 14 à 48 % et 40 à 120 % (Heißing et Ersoy, vu cité), moins de 40 % à l'avant (Polytechnique de Turin, lu) ; Dodge Viper 32, 23 et 30 % (vu cité). **Plongée** : VW Polo, 1,63 °/g, cabrage 2,53 (Jensen et al. 2025, lu). **Carrossage et pince statiques** : Golf −0,5°/−1,33°, 10′ par essieu ; Fiesta −0,7°/−1,5° ; Model Y −0,5°/−1,0° (lus) ; BMW M3 E46, Porsche 991, Corvette C7 (vus cités).
 
 ### Roulis et barres
 
@@ -360,8 +397,9 @@ La proposition de l'étude. Les entrées (fréquences, ζ, part au roulis, gradi
 | Fréquence avant / arrière, sans pneu | 1,15 / 1,30 Hz | 1,25 / 1,40 | 1,45 / 1,60 | 1,70 / 1,85 | 1,10 / 1,30 | 1,10 / 1,25 | tourisme 0,5-1,5 Hz, arrière +10-20 % ; Clio R.S. 1,45-1,6 ; supercar extrapolée vers les berlines de course |
 | Avec le pneu en série | 1,11 / 1,26 | 1,19 / 1,34 | 1,37 / 1,51 | 1,61 / 1,70 | 1,06 / 1,25 | 1,07 / 1,21 | calculé |
 | Raideur à la roue, avant / arrière | 15,0 / 13,6 kN/m | 22,5 / 21,6 | 28,6 / 31,8 | 33,5 / 54,2 | 22,7 / 24,9 | 12,3 / 14,0 | calculé |
-| ζ ; compression / détente (avant) | 0,25 ; 694 / 1562 N·s/m | 0,27 ; 1029 / 2316 | 0,32 ; 1341 / 3017 | 0,40 ; 1675 / 3768 | 0,25 ; 1097 / 2469 | 0,22 ; 524 / 1179 | ζ tourisme 0,2-0,4, course 0,65-0,7 ; rapport 2,25 (OptimumG) ; calculé |
-| Idem, arrière | 553 / 1245 N·s/m | 884 / 1988 | 1351 / 3040 | 2486 / 5593 | 1018 / 2290 | 522 / 1174 | calculé ; coude à 0,1 m/s (supposé) |
+| ζ moyen sous 0,13 m/s ; part de la pente au-delà (repris) | 0,45 ; 0,30 | 0,50 ; 0,25 | 0,70 ; 0,20 | 0,80 ; 0,20 | 0,45 ; 0,30 | 0,40 ; 0,50 | Volvo, Civic, VAZ, Minx, 964 RS ; détente/compression 1,9 à l'avant, 2,7 à l'arrière |
+| Frottement sec avant / arrière (repris) | 130 / 75 N | 145 / 80 | 140 / 80 | 90 / 90 | 200 / 120 | 180 / 100 | Civic, D-Max, Minx, TTI ; double triangle et fourgon supposés |
+| Anti-plongée ; anti-soulèvement (repris) | 22 ; 59 % | 22 ; 59 | 25 ; 45 | 32 ; 23 | 22 ; 59 | 15 ; 40 | RSX, Viper ; fourgon et essieu rigide supposés |
 | Part avant de la raideur au roulis | 0,65 | 0,63 | 0,57 | 0,48 | 0,62 | 0,58 | part avant du poids + 5 à 7 points |
 | Gradient de roulis visé | 6,0 °/g | 5,0 | 3,5 | 2,0 | 7,0 | 5,5 | tourisme 4,9-6,6 mesurés ; course 1-1,8 ; sportive et supercar **supposées** |
 | Barre antiroulis, avant / arrière | 13,3 / 1,6 kN·m/rad | 17,1 / 0 | 17,2 / 0 | 20,1 / 0 | 35,6 / 6,9 | 12,6 / 4,2 | calculé : ce qui manque aux ressorts ; à l'arrière, les ressorts dépassent déjà la part visée sur trois carrosseries |
@@ -380,8 +418,8 @@ Le `BodySpec` actuel (empattement, hauteur du centre de gravité, part avant) re
 
 ### Supposé, et ce qui manque
 
-- Aucun gradient de roulis mesuré de sportive ou de supercar, aucune courbe de butée de série, aucun débattement publié hors forum, aucune vitesse de coude d'amortisseur.
-- Les centres de roulis hors Clio, l'anti-plongée et l'anti-cabrage (0 % par défaut : pas de source).
+- Aucun gradient de roulis mesuré de sportive ou de supercar, aucune courbe de butée de série, aucun débattement publié hors forum ; aucune courbe d'amortisseur en newtons d'une citadine ou d'un fourgon modernes, ni d'une supercar hors forum ; aucun temps de retour ni nombre d'oscillations mesurés après un lâcher.
+- Les centres de roulis hors Clio.
 - La cinématique (carrossage et pince selon le débattement) et les élasticités (braquage induit) : aucune donnée K&C lue. Elles comptent dans le sous-virage (§ 7).
 
 ---
@@ -410,9 +448,9 @@ Le couple au volant naît du moment d'autoalignement des pneus (§ 2 : chasse pn
 | Ford Explorer 2011, effort maximal à la jante en sinusoïde jusqu'à 0,8 g | sans assistance : 73 à 80 lb à l'arrêt, 24 à 53 lb de 5 à 40 mph ; avec : 2,2 à 5,2 lb à l'arrêt, 3,5 à 7,2 lb en roulant | NHTSA ODI, PE12-017 (lu) |
 | Idem, en couple (jante de 0,19 m, supposé) | sans assistance 62 à 68 N·m à l'arrêt ; avec, 2 à 6 N·m : l'assistance fournit 93 à 97 % à l'arrêt, 85 à 90 % en roulant (calculé) | calculé |
 
-Aucun gradient de couple autour du centre (N·m/g) ni de chasse mécanique n'a été lu.
+**Repris.** À la jante de voitures à assistance électrique, vers 100 km/h : gradient à 0 g 18 à 32 N·m/g (Norman 1984, Higuchi et Sakai 2001, Han 2014, Li 2017) ; 2,4 à 2,8 N·m à 0,1 g ; 3,6 à 4,3 à 0,3 g (Volvo, Gil Gómez 2015) et 3,9 à 5,3 sur des sportives (Pfeffer et Harrer) ; 4,3 à 5,8 à 0,5 g, puis un plateau ; 0,9 à 1,7 à 0 g (frottement et retard du pneu) ; 3 à 4 à l'arrêt. Les cartes d'assistance lues : Volvo EPAS (Ljungberg, KTH, fig. 20), VW Golf V (SSP 317), Han 2014, Gröndahl (Chalmers 2018). Retenu : l'effort de la carte de Volvo selon la force de crémaillère et la vitesse, plus 0,7 N·m de frottement.
 
-**Recommandé.** Couple sur la crémaillère = Σ (M_z + F_y·chasse mécanique) des roues avant, ramené au volant par la démultiplication, multiplié par (1 − assistance(v)) ; l'assistance passe de 0,95 à l'arrêt à 0,85 au-delà de 60 km/h (supposé, d'après l'Explorer). Pour une manette, ce n'est pas un couple qu'on rend mais une vibration : son amplitude peut suivre le couple, et surtout **sa chute** quand la chasse pneumatique s'effondre avant le sommet des pneus avant. C'est ce que le conducteur sent dans un volant quand la voiture sous-vire ; une manette peut le dire par une baisse de la vibration ou un motif à part.
+**Recommandé, avant la reprise.** Couple sur la crémaillère = Σ (M_z + F_y·chasse mécanique) des roues avant, ramené au volant par la démultiplication, multiplié par (1 − assistance(v)) ; l'assistance passe de 0,95 à l'arrêt à 0,85 au-delà de 60 km/h (supposé, d'après l'Explorer). Pour une manette, ce n'est pas un couple qu'on rend mais une vibration : son amplitude peut suivre le couple, et surtout **sa chute** quand la chasse pneumatique s'effondre avant le sommet des pneus avant. C'est ce que le conducteur sent dans un volant quand la voiture sous-vire ; une manette peut le dire par une baisse de la vibration ou un motif à part.
 
 ### Les aides du clavier et de la manette
 
@@ -438,6 +476,8 @@ Ce sont des **aides de conduite**, appliquées à la commande avant Revforge, co
 4. en option, un retour au centre et une aide au contre-braquage, qui imitent ce que la chasse fait sur un vrai volant.
 
 Les aides qui tournent la vitesse ou poussent la caisse (Unity, Chaos) restent au jeu : Revforge ne les fait pas.
+
+**Repris.** Ces aides « au sommet du pneu » visent la piste : aucune n'a d'étage « conduite ordinaire », et au clavier une touche y demande la limite. La commande y devient une demande de virage. Sa loi est un choix (docs/modele.md, « Les aides de direction ») : celle d'un conducteur ordinaire, essayée, ne laissait pas le joueur au clavier prendre une courbe de circuit. Ce que font les conducteurs (m/s², selon la vitesse) : 85ᵉ centile 6,2217·e^(−0,0134·V) (Xu et al. 2015, lu), 3,18 à 50 km/h, 1,86 à 90, 1,09 à 130 ; quantile 0,999, 5,22/√(1 + (v/14,84)⁴) (Bosetti, Da Lio et Saroldi 2014, lu) ; au-delà de 0,4 g, 8 % des épisodes latéraux en ville, 0,5 g 1 % (SHRP2, Ali 2023, lu) ; direction automatique bornée à 3 m/s² et 5 m/s³ (UN R79, lu). Un coup de volant dure ≈ 0,84 s quelle que soit son amplitude (Markkula 2014, lu) ; en urgence, 500 à 1000 °/s (NHTSA, lu). Du code lu : Assetto Corsa Advanced Gamepad Assist (borne à 0,95 du sommet appris, auto-braquage, gamma et zone morte), BeamNG (sortie × (1 − 0,7·a_y/g), ralentissement levé quand ça glisse), Speed Dreams, TORCS, Rigs of Rods, PhysX, VDrift, CARLA (butée en 0,4 à 1,3 s, retour 1,4 à 2 fois plus vite), Vehicle Physics Pro (documentation). Aucun code lu n'inverse la touche en marche arrière.
 
 ---
 
@@ -481,7 +521,7 @@ Aujourd'hui, « le frein agit toujours sur la caisse, à μ·N au plus, comme un
 
 **Recommandé.**
 
-- **ABS** : par roue, une boucle sur le glissement s_x, qui vise s_xM (§ 2) avec une hystérésis, en trois phases (maintien, baisse, montée), la pression évoluant à une vitesse finie : la fréquence des cycles en découle, et doit tomber dans les 2 à 15 Hz publiés. Les valeurs de pente de pression restent à trouver.
+- **ABS** (repris) : un ABS Bosch relevé sur une BMW Série 5 (Gérard, thèse, TU Delft 2011, lu) : seuils d'accélération de roue −40, +20 et +50 m/s², −275 / +275 / +15 bar/s, 2,4 cycles par seconde, pression de 60 à 88 bar, glissement de 3 à 40 % ; il tire 0,81 à 0,90 du μ de sommet sur cinq voitures (DOT HS 809 747, lu). Avant : par roue, une boucle sur le glissement s_x, qui vise s_xM (§ 2) avec une hystérésis, en trois phases (maintien, baisse, montée), la pression évoluant à une vitesse finie : la fréquence des cycles en découle, et doit tomber dans les 2 à 15 Hz publiés. Les valeurs de pente de pression restent à trouver.
 - **Antipatinage** : celui du moteur existe (`ecu.hpp`, PI sur le glissement). Par les freins, il freine la roue motrice qui patine, comme un différentiel bloqué : utile avec les différentiels ouverts de l'étape 2.
 - **ESP** : lacet de consigne r_ref = v·δ/(L·(1 + v²/v_ch²)), borné par μ·g/v (forme de Rajamani, de mémoire ; la borne vient du brevet, lu) ; au-delà d'un écart, freiner une roue pour créer le moment qui manque ; au-delà de 5° de dérive, freiner plus fort. Le facteur de 0,85 sur μ·g/v souvent cité est de mémoire.
 
@@ -530,7 +570,7 @@ La portance s'applique à chaque essieu ; la traînée, au centre de poussée, q
 | *Sine with dwell* (FMVSS 126) | déplacement latéral à 1,07 s ≥ 1,83 m ; lacet ≤ 35 % à 1 s et ≤ 20 % à 1,75 s | sinus de 0,7 Hz, palier de 0,5 s, 80 km/h, amplitude de 1,5 à 6,5 A | 49 CFR 571.126 (lu) |
 | Freinage 100-0 km/h | distance | ADAC : moyenne de 10 mesures, voiture chargée de 200 kg, ABS ; *sport auto* : dixième freinage, freins chauds | ADAC, *sport auto* (lu) |
 | Slalom de 18 m | vitesse moyenne | plots à 18 m, 180 m | *auto motor und sport*, *Auto Zeitung*, *sport auto* (lu) |
-| Évitement, ISO 3888-2 | vitesse d'entrée maximale sans cône touché | 61 m, décalage de 1 m | ISO 3888-2:2011, extrait (lu) ; km77 (lu) |
+| Évitement, ISO 3888-2 (repris) | vitesse d'entrée maximale sans cône touché | 12, 13,5, 11, 12,5 et 12 m ; couloirs de 1,1·W + 0,25, W + 1, 1,3·W + 0,25 et au moins 3 m ; le bord droit du troisième à 1 m à gauche du bord gauche du premier, le cinquième aligné à gauche sur lui ; cinq paires de plots tangents par couloir ; accélérateur lâché 2 m après l'entrée | ISO 3888-2:2002 et 2011 (lues, tableau, figures, annexe A) ; Tidlund et Angelis, KTH/Volvo 2013 (lu) ; km77 (lu) |
 
 Deux constats changent ce que l'on peut tester :
 
@@ -539,7 +579,7 @@ Deux constats changent ce que l'on peut tester :
 
 ### Les tests proposés
 
-Les tolérances sont des propositions de l'étude, tirées de la dispersion entre voitures d'une catégorie. Les distances de freinage se comptent dès le frein actionné, avec une montée de pression de 0,1 à 0,2 s (supposé : aucun organisme ne publie son déclencheur). Les essais du *Slowly Increasing Steer* et de l'échelon dépendent de la démultiplication : le test prend celle de la carrosserie (§ 4) et compare à la voiture citée la plus proche.
+Les tolérances sont des propositions de l'étude, tirées de la dispersion entre voitures d'une catégorie. Les distances de freinage se comptent dès le frein actionné, avec une montée de pression de 0,1 à 0,2 s, **et** (repris) en tranche de vitesse de 100 à 0 km/h, freinée depuis plus haut : aucun organisme ne publie son déclencheur, Racelogic recommande la tranche (lu), Edmunds l'emploie (vu cité), et la montée pèse 3,1 m à 100 km/h (TRL PPR 227, lu). Les essais du *Slowly Increasing Steer* et de l'échelon dépendent de la démultiplication : le test prend celle de la carrosserie (§ 4) et compare à la voiture citée la plus proche.
 
 | # | Essai | Carrosserie, pneu | Visé | Tolérance | Source |
 |---|---|---|---|---|---|
@@ -595,7 +635,7 @@ Chaque test se contre-éprouve, comme le veut le projet : retirer la relaxation 
 
 ## 8. Les sons du châssis
 
-Aujourd'hui, Revforge fait un crissement : un bruit passé dans un passe-bande à 1650 Hz, Q = 7, dont le niveau monte quand le glissement longitudinal dépasse 2,5 m/s, jusqu'à 6 Pa à 1 m (`engine_sound.cpp`) ; et un bruit de roulement en 34·lg v (CNOSSOS). Le futur modèle aura, par roue, s_x, α, la vitesse de glissement dans l'aire de contact, la charge, la vitesse, le revêtement et le débattement.
+Quand cette étude a été écrite, Revforge faisait un crissement : un bruit passé dans un passe-bande à 1650 Hz, Q = 7, dont le niveau monte quand le glissement longitudinal dépasse 2,5 m/s, jusqu'à 6 Pa à 1 m (`engine_sound.cpp`) ; et un bruit de roulement en 34·lg v (CNOSSOS). Le modèle a maintenant, par roue, s_x, α, la vitesse de glissement dans l'aire de contact, la charge, la vitesse, le revêtement et le débattement.
 
 **La cadence.** Le châssis tourne à 1 kHz ; un crissement à 700 Hz, ses harmoniques, les chocs d'un gravier jusqu'à 16 kHz n'y tiennent pas. Ces sons se synthétisent à la fréquence audio, à partir des états à 1 ms interpolés : vitesse de glissement, charge, position de la roue sur le relief. La règle de `CLAUDE.md` vaut ici : un nouveau bruit a sa place sur la voiture, `stem(Source::…)`, en pascals à 1 m, à un seul endroit (les roues : `Source::Road` aujourd'hui, une source par roue ou par essieu demain).
 
@@ -620,6 +660,25 @@ Aujourd'hui, Revforge fait un crissement : un bruit passé dans un passe-bande �
 **Le niveau.** Au-delà du seuil, il monte presque verticalement, en 0,5 m/s de glissement ou 2 à 3° de dérive, jusqu'à 108-110 dB(A) à 27 cm (Sakai, fig. 9 et 10, lu). Sur tambour, il passe de 78-85 dB de fond à 100-108 dB à 1,2 m (Senda, fig. 6, lu), soit 2 à 5 Pa efficaces à 1,2 m, sans dépendre de la charge.
 
 **Recommandé.** Par roue, une vibration de fondamentale f = 5600/t (t ≈ 8 mm pour un pneu neuf : 700 Hz), avec 2f et 3f 5 à 10 dB dessous, battante (un léger bruit de fréquence, pas une raie pure), qui démarre quand la vitesse de glissement totale dans l'aire de contact dépasse un seuil de 0,8 m/s à 30 km/h montant à 1,75 m/s à 60 km/h, et monte en 0,5 m/s jusqu'à 2,4 à 6 Pa à 1 m (calculé, en 1/r). Le passe-bande actuel à 1650 Hz est celui d'un pneu usé, ou d'un harmonique ; son seuil de 2,5 m/s en long est plus haut que tout ce qui est publié en travers. **L'écoute tranche**, comme pour tout son du projet ; les spectres ne valident rien seuls.
+
+**Ce que l'écoute a dit.** Cette recommandation, codée telle quelle, a été rejetée : « les pneus font le même bruit tout le temps et crissent au moindre virage ». Trois choses y étaient fausses, ou lues trop vite.
+
+- **Le seuil en vitesse de glissement n'est pas un seuil de route.** Sakai et Senda mesurent jusqu'à 60 km/h, sur une toile abrasive et un tambour garni. Tenu constant au-delà, il tombe à 2,8° de dérive à 130 km/h : 55 à 63 % de la limite, là où aucune voiture ne crie. Senda dit pourtant, pour une vraie voiture, que le cri vient « quand les quatre pneus commencent à déraper ». Ses seuils (1,1 à 1,75 m/s) montent avec la vitesse, et Sakai lit les siens aussi en part d'adhérence : à 60 km/h et 5 kN, le cri naît à F_y/F_z = 0,80 pour plus de 1,0 atteint, à 30 km/h à 1,08 pour 1,14 ; à 6 kN, plus tôt qu'à 3 kN. Une seule cause explique les deux séries : un pain ne vibre que le temps qu'il passe dans la zone qui glisse, et emporte sa vibration en sortant (`docs/modele.md`, « Le bruit des pneus », qui retrouve les huit seuils à 7 % près).
+- **Le niveau n'est pas un palier.** Les courbes de Sakai et de Senda s'arrêtent à 7° et à 1,8 m/s, en pleine montée : rien n'y dit qu'elles s'aplatissent. Senda donne 97 à 98 dB à 1,2 m au seuil et peu au-delà (1,7 Pa à 1 m) ; les 100 à 108 dB notés plus haut dépassent ce que montre sa figure 6.
+- **Avant le cri, il y a du bruit.** Dans l'octave de 700 Hz, Sakai voit +5 à +7 dB entre 0 et 4° ; Senda, de 76 à 90 dB au total entre 0,25 et 1 m/s à 30 km/h. Et le frottement monte aussi en traction : +6 dB au passage à 30 km/h sous 3500 N, +3 à +5 dB à 1500 N, jusqu'à +10 dB près du pneu, au-dessus de 1,5 kHz (Stalter et Gauterin, 2014) ; 4,15 dB de 1250 à 1550 Hz et 12,35 de 2500 à 3400 Hz à 2500 N (Grollius et Gauterin, cités par Leupolz et Gauterin, 2022).
+
+Autres données lues pour la seconde version :
+
+| Grandeur | Valeur | Source |
+|---|---|---|
+| Vraie voiture (4,5 à 9,8 m/s, braquages de 43 à 9°) : accélération latérale au cri | 0,54 à 0,61 g, quand les quatre pneus dérapent (calculé sur le braquage et la vitesse) | Senda, tableaux 2 et 4 (lu) |
+| Deux pneus sur banc plat à 60 km/h | l'un crie de 3 à 6° de dérive, l'autre pas jusqu'à 10° | brevet Yokohama US 7 672 772 B2 (lu) |
+| Température du pneu de 22 à 50 °C | le cri vient à F_y/F_z 10 % plus bas | Sakai, fig. 15 (lu) |
+| Sculpture usée de 7 à 2 mm | le cri vient **plus tard**, à un F_y/F_z plus haut | Sakai, § 4.8 (lu) |
+| Dérive au-delà de 0,5° | le bruit et la résistance au roulement montent nettement ; en virage, autant partout jusqu'à 1 kHz, jusqu'à +10 dB de 5 à 8 kHz | Ejsmont 1990 ; Li 2018 (vus cités) |
+| Charge doublée, gonflage inchangé | +0,7 à +1,5 dB(A) | Taryma 1982, cité par Sandberg et Ejsmont 2002 (vu cité) |
+| Roulement par octave | A_R 83,1 ; 89,2 ; 87,7 ; 93,1 ; 100,1 ; 96,7 ; 86,8 ; 76,2 ; B_R 30,0 ; 41,5 ; 38,9 ; 25,7 ; 32,5 ; 37,2 ; 39,0 ; 40,0 (63 Hz à 8 kHz, catégorie 1, 70 km/h) | RIVM 2019-0023, § 16.29.2 (lu) |
+| Béton brossé face à la référence | +8,2 ; −0,4 ; +2,8 ; +2,7 ; +2,5 ; +0,8 ; −0,3 ; −0,1 dB (63 Hz à 8 kHz) | idem, tableau F-4 (lu) |
 
 ### Les vibreurs et les bandes rugueuses
 
@@ -699,7 +758,7 @@ Les essais du § 7 demandent une caisse sans moteur de jeu. Elle existe déjà :
 | Contrat | Revforge intègre à 1 ms roues, pneus, suspension, transmission et **une copie de la caisse** recalée à chaque pas de l'hôte ; il rend la force et le couple moyens sur le pas (impulsion / h), plus les états par roue. L'hôte donne l'état de sa caisse et, par roue, un rayon ou un balayage : distance, point, normale, vitesse du sol, revêtement |
 | Masses | l'hôte porte la caisse suspendue ; Revforge porte les quatre coins (débattement et rotation) |
 | Pneu | TMeasy (Rill) : glissement combiné, sensibilité à la charge, carrossage, chasse pneumatique ; dynamique du premier ordre de la carcasse, v_N = 0,01 m/s, variante d'arrêt. Forme de l'exemple TNO 205/60R15 ; niveau par λ_μ selon le pneu ; λ_μ du revêtement |
-| Suspension | ressort, amortisseur bilinéaire (compression 2/3, détente 3/2 de ζ·C_cr), barres calculées depuis le gradient visé, butées progressives, centres de roulis, raideur verticale du pneu ; cinématique et élasticités par tables |
+| Suspension | ressort, amortisseur bilinéaire (coude à 0,13 m/s, courbes mesurées), frottement sec de Dahl, géométrie de côté, barres calculées depuis le gradient visé, butées progressives, centres de roulis, raideur verticale du pneu ; cinématique et élasticités par tables |
 | Direction | démultiplication, braquage maximal, Ackermann ; couple au volant par M_z et chasse, assistance selon la vitesse ; aides de manette sur la commande |
 | Freins | couple par roue, répartition fixe conforme à R13-H, frein à main arrière ; ABS par roue sur s_x ; antipatinage par le moteur (existant) et par les freins ; ESP sur le lacet de consigne borné par μ·g/v |
 | Aérodynamique | C_x·S existant ; C_z·S par essieu |
@@ -714,7 +773,9 @@ Les essais du § 7 demandent une caisse sans moteur de jeu. Elle existe déjà :
 | Voie | 1,43 m | 1,55 | 1,60 | 1,70 | 1,65 | 1,40 |
 | Pneus (supposé) ; λ_μ | 185/65R15 ; 1,00 | 225/45R17 ; 1,00 ou 1,12 | 235/40R18 ; 1,18 | 245/35R20 et 305/30R21 ; 1,18 ou 1,30 | 215/65R16C ; 1,00 | 195/60R14 ; 1,00 |
 | Fréquences avant / arrière | 1,15 / 1,30 Hz | 1,25 / 1,40 | 1,45 / 1,60 | 1,70 / 1,85 | 1,10 / 1,30 | 1,10 / 1,25 |
-| ζ (compression 2/3, détente 3/2) | 0,25 | 0,27 | 0,32 | 0,40 | 0,25 | 0,22 |
+| ζ moyen sous 0,13 m/s ; part au-delà (repris) | 0,45 ; 0,30 | 0,50 ; 0,25 | 0,70 ; 0,20 | 0,80 ; 0,20 | 0,45 ; 0,30 | 0,40 ; 0,50 |
+| Frottement sec avant / arrière (repris) | 130 / 75 N | 145 / 80 | 140 / 80 | 90 / 90 | 200 / 120 | 180 / 100 |
+| Forme de pneu (repris) | haute | basse | basse | basse | haute | TNO |
 | Part avant au roulis ; gradient | 0,65 ; 6,0 °/g | 0,63 ; 5,0 | 0,57 ; 3,5 | 0,48 ; 2,0 | 0,62 ; 7,0 | 0,58 ; 5,5 |
 | Centres de roulis | 80 / 150 mm | 80 / 120 | 60 / 100 | 50 / 80 | 100 / 200 | 100 / 150 |
 | Débattement (compression / détente) | 90 / 100 mm | 95 / 105 | 75 / 85 | 60 / 70 | 110 / 120 | 90 / 100 |
@@ -745,7 +806,7 @@ Le tableau complet est au § 7 (essai, carrosserie, valeur visée, tolérance, s
 
 ### Les enregistrements téléchargés
 
-26 enregistrements réels, dans `/tmp/claude-1000/-home-geoffrey-revforge/1dafc5fa-5cb6-4c35-8a82-011eec64bb53/scratchpad/references-chassis/`, **hors du dépôt** : aucun son enregistré n'est livré, ils servent de référence d'écoute et d'analyse. Les fichiers de Freesound sont les aperçus « hq » (MP3 de 160 à 190 kb/s, 44,1 ou 48 kHz) : l'original demande un compte. Page d'un son : `https://freesound.org/s/<numéro>/`. « Pic » : la raie dominante de la seconde la plus forte, calculée, pas écoutée. Tous vérifiés par `ffprobe`.
+55 enregistrements réels, gardés **hors du dépôt** : aucun son enregistré n'est livré, ils servent de référence d'écoute et d'analyse. Les fichiers de Freesound sont les aperçus « hq » (MP3 de 160 à 190 kb/s, 44,1 ou 48 kHz) : l'original demande un compte. Page d'un son : `https://freesound.org/s/<numéro>/`. « Pic » : la raie dominante de la seconde la plus forte, calculée, pas écoutée. Tous vérifiés par `ffprobe`.
 
 | Fichier | Page | Licence, auteur | Durée | Ce qu'on y entend |
 |---|---|---|---|---|
@@ -763,6 +824,33 @@ Le tableau complet est au § 7 (essai, carrosserie, valeur visée, tolérance, s
 | `crissement_parking_ext_fs185735_ccby4.mp3` | freesound.org/s/185735 | CC BY 4.0, enric592 | 2,8 s | sortie de parking, sol de parking, réverbérant ; pic ≈ 1,02 kHz |
 | `crissement_parking-couvert_micro-fenetre_fs148464_cc0.mp3` | freesound.org/s/148464 | CC0, conleec | 3 min 40 | Chevrolet Malibu 2007 dans un parking couvert, micro par la fenêtre ; crissements occasionnels, grincements de suspension |
 | `derive_donut_circuit_ext_fs662820_ccby4.mp3` | freesound.org/s/662820 | CC BY 4.0, OroborosNZ | 21,9 s | donut de 1080° sur circuit, près du micro ; le moteur domine |
+| `crissement_acceleration-virages_chrysler-lhs_ext_fs71737_cc0.mp3` | freesound.org/s/71737 | CC0, audible-edge | 11,1 s | même voiture, accélération puis virages serrés : bouffées de cri de 0,3 s, note en U de 1,3 à 1,0 kHz |
+| `crissement_tours-du-micro_chrysler-lhs_ext_fs71739_cc0.mp3` | freesound.org/s/71739 | CC0, audible-edge | 16,5 s | même voiture qui tourne autour du micro : cri tenu 11 s, **deux raies** (750 et 1050 Hz) et leurs doubles, qui ondulent de 8 % |
+| `frein-a-main-2_volvo740_ext_fs76805_cc0.mp3`, `frein-a-main-3_…_fs76806_cc0.mp3` | freesound.org/s/76805, 76806 | CC0, audible-edge | 7,5 et 9,3 s | Volvo 740, frein à main, deux autres prises |
+| `frein-a-main_nissan-maxima_ext_fs71741_cc0.mp3` | freesound.org/s/71741 | CC0, audible-edge | 10,4 s | Nissan Maxima, frein à main : 1400 → 1230 Hz |
+| `derapage-virage_petite-voiture_70m_ext_fs780196_ccby4.mp3` | freesound.org/s/780196 | CC BY 4.0, klankbeeld | 26,0 s | petite voiture qui dérape en virage, la nuit, à 70 m : 1,8 kHz pendant 1,3 s |
+| `derapage_parking_ext_fs178889_cc0.mp3` | freesound.org/s/178889 | CC0, martian | 7,2 s | dérapages dans un parking : raies larges qui glissent lentement |
+| `crissement_parking-souterrain_ext_fs444767_cc0.mp3` | freesound.org/s/444767 | CC0, edfuentesg | 57,3 s | manœuvres lentes en parking souterrain, cris brefs à 2 kHz |
+| `crissement_freinage_ext_fs850041_cc0.mp3` | freesound.org/s/850041 | CC0, JeffPearson | 34,5 s | cris continus, note qui ondule de 600 à 1100 Hz (basse qualité) |
+| `derive_lointaine_ext_fs752837_cc0.mp3` | freesound.org/s/752837 | CC0, LukaCafuka | 11,6 s | voiture en dérive au loin |
+| `freinage_route_court_ext_fs446480_cc0.mp3` | freesound.org/s/446480 | CC0, UsuarioLeal | 2,4 s | freinage sur route |
+| `patinage_depart_ext_fs271337_cc0.mp3` | freesound.org/s/271337 | CC0, therisingorder | 3,2 s | départ qui patine : 1,3 kHz, raie large |
+| `patinage_depart_ford-mustang_int_fs454688_ccby4.mp3` | freesound.org/s/454688 | CC BY 4.0, YleArkisto (1990) | 31,5 s | le départ de la Mustang, **dans** la voiture |
+| `roulement_pneus_sans-moteur_ext_fs188507_cc0.mp3` | freesound.org/s/188507 | CC0, petruchio_ru | 61,2 s | **sans cri** : pneus d'été, moteur coupé |
+| `roulement_50kmh_yaris-electrique_int_fs477825_ccby4.mp3` | freesound.org/s/477825 | CC BY 4.0, klankbeeld | 160 s | **sans cri** : Yaris hybride, surtout électrique, 50 km/h, enrobé |
+| `roulement_90kmh_yaris_int_fs612011_ccby4.mp3` | freesound.org/s/612011 | CC BY 4.0, klankbeeld | 100 s | **sans cri** : la même à 90 km/h tenus |
+| `roulement_autoroute-130_fiat-punto_int_fs94305_ccby4.mp3` | freesound.org/s/94305 | CC BY 4.0, aUREa | 169 s | **sans cri** : Fiat Punto vers 130 km/h |
+| `roulement_skoda-roomster_autoroute-130_int_fs520999_cc0.mp3` | freesound.org/s/520999 | CC0, blaukreuz | 282 s | **sans cri** : départ, insertion, 130 km/h |
+| `roulement_vw-tiguan_int_fs237374_cc0.mp3` | freesound.org/s/237374 | CC0, squareal | 86,2 s | **sans cri** : VW Tiguan, trajet |
+| `roulement_rapide_passat_tete_int_fs89950_ccby3.mp3`, `…_micro-plancher_…_fs89951_ccby3.mp3` | freesound.org/s/89950, 89951 | CC BY 3.0, Loffy | 13,7 et 11,1 s | **sans cri** : VW Passat diesel 2007, vite, à hauteur de tête et près du plancher |
+| `roulement_route-desert_fenetre-fermee_int_fs685074_cc0.mp3` | freesound.org/s/685074 | CC0, felix.blume | 159 s | **sans cri** : route droite, fenêtres fermées |
+| `roulement_suzuki-alto_int_fs591079_cc0.mp3` | freesound.org/s/591079 | CC0, orlandorizo | 88,9 s | **sans cri** : Suzuki Alto, enrobé, bosses et plaques |
+| `roulement_autoroute_int_fs817389_cc0.mp3` | freesound.org/s/817389 | CC0, ViveleVent | 44,2 s | **sans cri** : autoroute, bruit des pneus |
+| `roulement_route-panneaux_int_fs207795_cc0.mp3` | freesound.org/s/207795 | CC0, ondrosik | 99,3 s | **sans cri** : dalles recouvertes d'enrobé |
+| `trajet_petite-essence_ronds-points_int_fs808203_cc0.mp3` | freesound.org/s/808203 | CC0, IanGW | 362 s | **sans cri** : 1.0 essence de 2009, du supermarché à la maison, ronds-points compris |
+| `passage_40kmh_ext_fs505374_ccby4.mp3` | freesound.org/s/505374 | CC BY 4.0, klankbeeld | 18,5 s | **sans cri** : passage à 40 km/h |
+| `passage_rapide_4fois_ext_fs180324_cc0.mp3` | freesound.org/s/180324 | CC0, martian | 115 s | **sans cri** : quatre passages rapides |
+| `passage_rond-point_ext_fs710418_cc0.mp3` | freesound.org/s/710418 | CC0, llhospit | 5,2 s | **sans cri** : une voiture près d'un rond-point |
 | `bandes-rugueuses_sortie-autoroute_fs62652_cc0.mp3` | freesound.org/s/62652 | CC0, bsumusictech (2008) | 16,6 s | sortie d'autoroute sur bandes rugueuses, sans doute dans l'habitacle ; raie à 98 Hz et ses harmoniques : 108 km/h au pas de 0,305 m (calculé) |
 | `bandes-rugueuses_transversales_int_fs104634_cc0.mp3` | freesound.org/s/104634 | CC0, cognito perceptu (2010) | 31,4 s | berline sur bandes transversales avant un stop, en décélérant (raies de 35 à 45 Hz), puis cigales |
 | `bandes-rugueuses_passage_ext_fs176215_cc0.mp3` | freesound.org/s/176215 | CC0, sengjinn | 13,3 s | voiture qui passe sur des bandes, dehors ; raie ≈ 226 Hz |
@@ -776,7 +864,7 @@ Le tableau complet est au § 7 (essai, carrosserie, valeur visée, tolérance, s
 | `gravier_roulage-lent_ext_fs577501_cc0.mp3` | freesound.org/s/577501 | CC0, TRP (2012) | 3 min 40 | roues au pas sur une route en gravier, prise rapprochée |
 | `gravier_piste_landcruiser_micro-fenetre_fs668552_cc0.mp3` | freesound.org/s/668552 | CC0, felix.blume | 11 min 19 | Land Cruiser sur piste (gravier, boue, flaques), micro par la fenêtre ; moteur et vent présents |
 
-Écartés car fabriqués : deux bouillottes traînées sur du carrelage (Freesound 614627, 650934), un bruitage de studio (La Sonothèque s0500), une « simulation » (816212), un clavier (426021), une « imitation » (690197), une prise fortement débruitée (538213). Bons, mais sous licence non commerciale, donc non téléchargés : deux BMW M en dérive (827226, CC BY-NC 4.0), crissements dans un parking souterrain de Bilbao (253594, CC BY-NC 3.0), marches arrière sur gravier et sur terre (366701, 181129), départ sur gravier (786142). La licence des effets sonores de la BBC (RemArc) n'a pas été explorée.
+Écartés car fabriqués : deux bouillottes traînées sur du carrelage (Freesound 614627, 650934), un bruitage de studio (La Sonothèque s0500), une « simulation » (816212), un clavier (426021), une « imitation » (690197), une prise fortement débruitée (538213). Bons, mais sous licence non commerciale, donc non téléchargés : deux BMW M en dérive (827226, CC BY-NC 4.0), crissements dans un parking souterrain de Bilbao (253594, CC BY-NC 3.0), marches arrière sur gravier et sur terre (366701, 181129), départ sur gravier (786142). La licence des effets sonores de la BBC (RemArc) n'a pas été explorée. Pour la seconde version du bruit des pneus, aucun son généré n'a servi de référence : les prises suffisaient.
 
 Rien n'a été trouvé pour l'herbe, un vibreur de circuit automobile ni un talonnement.
 
@@ -811,6 +899,10 @@ Rien n'a été trouvé pour l'herbe, un vibreur de circuit automobile ni un talo
 - FIA, annexe O, 2021 et 2023 : https://www.fia.com/sites/default/files/appendix_o_2023_published_31.08.2023.pdf (lu)
 - Edy, *Pacejka '94 parameters explained* : https://www.edy.es/dev/docs/pacejka-94-parameters-explained-a-comprehensive-guide/ (lu) ; Vehicle Physics Pro, *Tires* : https://vehiclephysics.com/blocks/tires/ (lu)
 - A. Sethumadhavan et al., SAE 2026-26-0578 (résumé vu cité)
+- J. A. Cabrera et al., « A Procedure for Determining Tire-Road Friction Characteristics Using a Modification of the Magic Formula Based on Experimental Results », *Sensors* 18(3):896, 2018, tableau 2 : https://pmc.ncbi.nlm.nih.gov/articles/PMC5876603/ (lu)
+- I. Weber, *Verbesserungspotenzial von Stabilisierungssystemen im Pkw durch eine Reibwertsensorik*, thèse, TU Darmstadt, 2005, tableau 2.2 : https://www.fzd.tu-darmstadt.de/media/fachgebiet_fzd/previous_design/publikationen_3/2005/2005_weber_dissertation.pdf (lu)
+- Fichiers `.tir` lus sur GitHub : `C100_Continental_225_50R18.tir`, `TASS_car205_60R15.tir` et `pac2002_235_60R16.tir` (Tencent/TAD_Sim), `KT_MF_Tool_245_60_R16.tir` (mathworks/Vehicle-Dynamics-14DOF-Simscape-Multibody), `mf_185_80R14.tir` et `335_65R22_5_G275MSA_95psi.tir` (projectchrono/chrono) ; MFeval 4.0, `Solver.m` (mathworks/Simscape-Vehicle-Templates)
+- Bosch, tableau des coefficients μ_HF (*Kraftfahrtechnisches Taschenbuch*), repris par K. Reif, *Brakes, Brake Control and Driver Assistance Systems*, Springer, 2014, doi:10.1007/978-3-658-03978-3 (vu cité)
 - Non lus : H. B. Pacejka, *Tyre and Vehicle Dynamics*, 2006 et 2012 ; G. Rill, *Road Vehicle Dynamics*, CRC, 2011 ; Hirschberg, Rill et Weinfurter, *VSD* 38(2), 2002, et 45 S1, 2007 ; Besselink, Schmeitz et Pacejka, *VSD* 48 S1, 2010 ; Fiala 1954 ; Dugoff, Fancher et Segel, SAE 700377 ; P. van der Jagt, thèse, TU Eindhoven, 2000 (via Rill)
 
 ### Suspension, direction, freins, aérodynamique, inerties (§ 3 à § 6)
@@ -834,7 +926,12 @@ Rien n'a été trouvé pour l'herbe, un vibreur de circuit automobile ni un talo
 - *sport auto*, Supertest des Porsche 911 GT3 (992) et (991.2), données techniques : https://www.auto-motor-und-sport.de/test/porsche-911-gt3-992-nordschleife-supertest/technische-daten/ (lu)
 - Porsche AG, communiqué de la 911 GT3 RS, 2022 : https://newsroom.porsche.com/en/2022/products/porsche-911-gt3-rs-world-premiere-29177.html (lu)
 - Wikipedia, *Steering ratio* (lu) ; *Vehicle Dynamics International*, article sur l'Ackermann (vu cité)
-- Non lus : Milliken et Milliken ; Gillespie ; Dixon ; Reimpell ; Heißing et Ersoy ; Hucho ; Katz ; Rajamani ; *Bosch Automotive Handbook*
+- Reprise, amortissement et frottement : C. Albinsson, J. Routledge, Chalmers 2013:47, https://odr.chalmers.se/server/api/core/bitstreams/da15e2f9-a56b-4a24-8901-edacbcdea924/content (lu) ; C. G. Watson, Aston 1970, https://publications.aston.ac.uk/id/eprint/21277/ (lu) ; S. Ibicek, Oxford Brookes 2012 (lu) ; J. T. Cameron, Penn State 2005 (lu) ; C. Kraft, KIT, https://publikationen.bibliothek.kit.edu/1000021173 (lu) ; R. Stretz, TU Darmstadt 2012 (lu) ; M. Guzek, P. Zdanowicz 2020 (lu) ; TTI 140-9 (lu) ; I. Besselink et al., 2023, https://research.tue.nl/p/file/document/351497023/978-3-031-66968-2_18.pdf (lu) ; G. R. Watts, TRRL LR597, 1973 (lu) ; Jensen et al., *MSSP* 223, 2025 (lu) ; AAFS 2008 C9 (lu) ; kktse, https://kktse.github.io/post/2021/02/19/rsx-suspension-longitudinal-antis (lu)
+- Reprise, pneus : https://github.com/Tencent/TAD_Sim, `C100_Continental_225_50R18.tir` (coefficients lus, le fichier n'est pas copié) ; https://github.com/jcmadsen/PacTire_Matlab (PAC2002 235/60R16, lu) ; J. Svendenius, Lund 2007 (lu) ; J. Klempau, TU Darmstadt 2004 (lu) ; DOT HS 811 154 et 809 747 (lus, archive.org) ; Jubel, WHZ (lu)
+- Reprise, freins : M. Gérard, thèse, TU Delft 2011 (lu) ; TRL PPR 227 (lu) ; Racelogic, *Brake Testing* (lu) ; FAT 265 (lu)
+- Reprise, direction et aides : M. Ljungberg, KTH, diva2:802587 (lu) ; G. Gil Gómez, KTH 2015, diva2:819660 (lu) ; R. Chevatco, KTH 2015, diva2:854670 (lu) ; Z. Han et al. 2014, doi 10.1155/2014/929164 (lu) ; Volkswagen, SSP 317 (lu) ; J. Xu, K. Yang, Y. Shao, G. Lu 2015, doi 10.1155/2015/494130 (lu) ; P. Bosetti, M. Da Lio, A. Saroldi 2014, doi 10.1007/s12544-013-0120-2 (lu) ; G. Markkula 2014 (lu) ; adam10603, Speed Dreams, TORCS, Rigs of Rods, CARLA, PhysX (code lu)
+- Reprise, évitement : ISO 3888-2:2002 et 2011 (lues) ; J. Tidlund, S. Angelis, KTH, TRITA-AVE 2013:64 (lu) ; Angelis et al., AVEC'14 (lu) ; J. Bilík, EVU 2023 (lu) ; J. Breuer, ESV 1998 (lu ; une autre piste que l'ISO)
+- Non lus : Milliken et Milliken ; Gillespie ; Dixon ; Reimpell ; Heißing et Ersoy ; Hucho ; Katz ; Rajamani ; *Bosch Automotive Handbook* ; ISO 3888-2:2025
 
 ### Validation (§ 7)
 
@@ -859,6 +956,10 @@ Rien n'a été trouvé pour l'herbe, un vibreur de circuit automobile ni un talo
 - T. Senda, M. Nakai, M. Yokoi, Y. Chiba, « Tire Squeal », *Bulletin of JSME* 27(231), 1984, doi:10.1299/jsme1958.27.2016 (lu)
 - H. Sakai, « Study on the Squeal Noise of Tires », *Nippon Gomu Kyokaishi* 67(2), 1994, doi:10.2324/gomu.67.151 (lu)
 - T. Li, « Influencing Parameters on Tire–Pavement Interaction Noise », *Designs* 2(4):38, 2018 (lu)
+- F. Stalter, F. Gauterin, « Influence of Circumferential Tread Pattern Stiffness on Tire Road Noise Generation under Driving Torque », Inter-Noise 2014 : https://www.acoustics.asn.au/conference_proceedings/INTERNOISE2014/papers/p155.pdf (lu)
+- M. Leupolz, F. Gauterin, « Vehicle Impact on Tire Road Noise and Validation of an Algorithm to Virtually Change Tires », *Applied Sciences* 12(17):8810, 2022 (lu)
+- RIVM, rapport 2019-0023, *Amendments for CNOSSOS-EU* (lu)
+- Vus cités : J. Ejsmont, « Tire/road noise and rolling resistance », Göteborg, 1990 ; Taryma, 1982, par Sandberg et Ejsmont, 2002 ; Grosch et Savkoor, par Senda et Sakai
 - P. R. Donavan et al., *Effective Low-Noise Rumble Strips*, NCHRP Research Report 1107, 2024, doi:10.17226/27861 (vu cité)
 - P. Kalathas et al., ODOT OR-RD-19-10, 2019 (lu)
 - M. Asano, M. Hirasawa, H. Aita, congrès AIPCR, Durban, 2003 (lu)
@@ -867,6 +968,6 @@ Rien n'a été trouvé pour l'herbe, un vibreur de circuit automobile ni un talo
 - B. R. Wyerman, G. Cerrato Jay, SAE 2007-01-2247 : https://www.bksv.com/media/doc/bn1827.pdf (lu)
 - L. Leipus, D. Butkus, T. Januševičius, *Baltic J. Road & Bridge Eng.* 5(3), 2010 (lu)
 - GM, bulletin 16-NA-101, 2016 : https://static.nhtsa.gov/odi/tsbs/2016/MC-10112832-9999.pdf (lu)
-- Brevet DuPont US 8 657 271 B2 (vu cité) ; brevet Yokohama US 7 672 772 B2 (vu cité)
+- Brevet DuPont US 8 657 271 B2 (vu cité) ; brevet Yokohama US 7 672 772 B2 (lu)
 - La Sonothèque, licences : https://lasonotheque.org/licences.html (lu)
 - Non lus : U. Sandberg, J. Ejsmont, *Tyre/Road Noise Reference Book*, 2002 ; A. Schallamach, *Wear* 17, 1971 ; NOISE-CON 2019, *Tire Braking/Cornering Noise Analysis*

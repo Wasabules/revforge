@@ -44,6 +44,13 @@ jobs:
         working-directory: web
       - run: npx playwright install --with-deps chromium firefox
         working-directory: web
+      # Une sortie audio factice : sans elle, Firefox n'ouvre jamais son `AudioContext` (Chromium, lui, s'en passe).
+      - run: |
+          sudo apt-get update && sudo apt-get install -y pulseaudio pulseaudio-utils
+          pulseaudio --start --exit-idle-time=-1
+          pactl load-module module-null-sink sink_name=muet
+          pactl set-default-sink muet
+          pactl info
       - run: npx playwright test
         working-directory: web
       # Les exemples de la bibliothèque, dont la piste d'essai : le dépôt servi tel quel, le paquet et three.js à leur place, muets.

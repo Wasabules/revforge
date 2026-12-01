@@ -21,15 +21,15 @@ export const WHEEL_LINK = Object.freeze({ tyre: 0, torque: 1 });
 /** Le levier d'une automatique ou d'une électrique. */
 export const SELECTOR = Object.freeze({ drive: 0, neutral: 1, reverse: 2 });
 /** Les sols : pour la physique du véhicule et pour les sons du châssis. */
-export const GROUND = Object.freeze({ asphalt: 0, rumbleStrip: 1, kerb: 2, grass: 3, gravel: 4, gravelTrap: 5 });
-export const GROUNDS = Object.freeze(['asphalt', 'rumbleStrip', 'kerb', 'grass', 'gravel', 'gravelTrap']);
+export const GROUND = Object.freeze({ asphalt: 0, rumbleStrip: 1, kerb: 2, grass: 3, gravel: 4, gravelTrap: 5, smoothFloor: 6 });
+export const GROUNDS = Object.freeze(['asphalt', 'rumbleStrip', 'kerb', 'grass', 'gravel', 'gravelTrap', 'smoothFloor']);
 /** Les carrosseries ; `car` : celle de la voiture. */
 export const BODY = Object.freeze({ car: -1, city: 0, compact: 1, coupe: 2, supercar: 3, van: 4, retro: 5 });
 /** Les pneus ; `body` : ceux du fichier JSON, sinon de la carrosserie. */
 export const TYRE = Object.freeze({ body: -1, touring: 0, summer: 1, sport: 2, semislick: 3 });
 /** Les aides du véhicule (`RevforgeVehicle.aids`), et ce qu'elles font (`output().aidsActive`). */
 export const AID = Object.freeze({ abs: 0x1, traction: 0x2, stability: 0x4, all: 0x7 });
-export const ABI_VERSION = 2;
+export const ABI_VERSION = 3;
 
 const STATUS = ['ok', 'argument', 'not_found', 'version', 'state', 'memory'];
 const MAX_FRAMES = 8192;
@@ -862,9 +862,13 @@ export class RevforgeVehicle {
   setSteeringAssist(enabled) {
     this.revforge.rf.revforge_vehicle_set_steering_assist(this.handle, enabled ? 1 : 0);
   }
-  /** L'angle de volant (rad) pour une commande de −1 à 1 (positive à gauche), une fois par pas de `dt` secondes. */
+  /** L'angle de volant (rad) pour une position de stick de −1 à 1 (positive à gauche), une fois par pas de `dt` secondes. */
   assistSteering(input, dt) {
     return this.revforge.rf.revforge_vehicle_assist_steering(this.handle, input, dt);
+  }
+  /** Le même pour des touches (−1 droite, 0, 1 gauche) : brève, elle corrige ; tenue, elle tourne de plus en plus, jusqu'à la limite. */
+  assistKeys(key, dt) {
+    return this.revforge.rf.revforge_vehicle_assist_keys(this.handle, key, dt);
   }
 
   /** Pose la caisse : `{ position, orientation: [w, x, y, z], velocity, angularVelocity }` (monde, au centre de gravité suspendu). */

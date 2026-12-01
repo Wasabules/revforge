@@ -19,6 +19,37 @@ double slipAt(double atNominal, double atDouble, double u) { return atNominal + 
 
 }  // namespace
 
+void setTyreShape(TmeasySpec& spec, TyreShape shape) {
+    const TmeasySpec tno;
+    spec.x[0] = tno.x[0];
+    spec.x[1] = tno.x[1];
+    spec.y[0] = tno.y[0];
+    spec.y[1] = tno.y[1];
+    for (int k = 0; k < 2; ++k) {
+        spec.trailRatio[k] = tno.trailRatio[k];
+        spec.trailZeroSlip[k] = tno.trailZeroSlip[k];
+        spec.trailEndSlip[k] = tno.trailEndSlip[k];
+    }
+    if (shape == TyreShape::HighProfile) {
+        // Les trois jeux ramenés à μ_x = 1,04 à F_N par la règle de Rill (éq. 3.111 : sommets et glissements multipliés, pentes gardées) :
+        // × 1 (TNO, 1,04), × 0,895 (PAC2002, 1,162 à 5,2 kN), × 0,92 (Chrono, 1,13). Glissement franc de Chrono et de TNO, inchangé.
+        spec.x[0] = {20.9, 0.126, 1.04, 0.50, 0.74};
+        spec.x[1] = {24.1, 0.126, 0.95, 0.50, 0.72};
+        spec.y[0] = {15.4, 0.156, 0.91, 0.97, 0.83 * 0.91};
+        spec.y[1] = {10.2, 0.213, 0.80, 1.07, 0.85 * 0.80};
+    } else if (shape == TyreShape::LowProfile) {
+        // Au freinage (1,234 et 1,106 ; en traction, 1,356 et 1,181), × 0,843 : le banc au-dessus de la route de 10 à 16 % (SAE 2026-26-0578).
+        // La chasse : 33 mm à 4,49 kN sur 0,156 m de contact ; elle s'annule au sommet.
+        spec.x[0] = {29.9, 0.098, 1.04, 0.50, 0.82 * 1.04};
+        spec.x[1] = {34.7, 0.063, 0.93, 0.50, 0.80 * 0.93};
+        spec.y[0] = {19.6, 0.0945, 0.953, 0.97, 0.83 * 0.953};
+        spec.y[1] = {13.4, 0.090, 0.746, 1.07, 0.85 * 0.746};
+        spec.trailRatio[0] = spec.trailRatio[1] = 0.21;
+        spec.trailZeroSlip[0] = 0.0945;
+        spec.trailZeroSlip[1] = 0.090;
+    }
+}
+
 double tyreGradeGrip(TyreGrade grade) {
     switch (grade) {
         // Été : rapport des décélérations d'une même voiture selon ses pneus (BMW 330i, sport auto 11/2020 ; Hyundai Kona, ADAC).
