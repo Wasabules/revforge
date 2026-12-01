@@ -71,8 +71,9 @@ constexpr float kCavityHz = 218.0f;
 constexpr float kCavityQ = 9.0f;
 constexpr float kBeltHz = 320.0f;
 constexpr float kBeltQ = 0.8f;
+constexpr float kCarcassShare = 0.7f;
 constexpr float kCavityShare = 0.5f;
-constexpr float kBeltShare = 1.3f;
+constexpr float kBeltShare = 1.5f;
 // Dehors, la caisse secouée rayonne comme un dipôle : p ≈ ρ·S·ka·(F/m)/(4π·r), une caisse de 4 m² vue de dessus, ka ≈ 0,8 à
 // 30 Hz, un quart de masse suspendue de 300 kg : de l'ordre de 0,001 Pa à 1 m par newton (calculé, ordre de grandeur).
 constexpr float kBodyRadiationPaPerN = 0.001f;
@@ -279,7 +280,7 @@ float ChassisSound::rollingForce() {
     carcassBand_.process(noise);
     cavityBand_.process(noise);
     beltBand_.process(noise);
-    const float out = structure_.now * (carcassBand_.bp * carcassBand_.k * carcassNorm_ + kCavityShare * cavityBand_.bp * cavityBand_.k * cavityNorm_ + kBeltShare * beltBand_.bp * beltBand_.k * beltNorm_);
+    const float out = structure_.now * (kCarcassShare * carcassBand_.bp * carcassBand_.k * carcassNorm_ + kCavityShare * cavityBand_.bp * cavityBand_.k * cavityNorm_ + kBeltShare * beltBand_.bp * beltBand_.k * beltNorm_);
     structure_.next();
     return out;
 }

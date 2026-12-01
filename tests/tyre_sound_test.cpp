@@ -354,7 +354,7 @@ TEST_CASE("le roulement suit la charge, le sol et la route qui change") {
     };
     const double moving = wobble(70.0f);
     MESSAGE("le niveau d'une roue bouge de " << moving << " dB (125 ms)");
-    CHECK(moving > 0.6);
+    CHECK(moving > 0.75);
     CHECK(moving < 2.0);
 }
 
@@ -575,9 +575,14 @@ TEST_CASE("un enrobé crie moins qu'un sol lisse, et chaque roue a sa note") {
     all.setDrive(d);
     std::array<float, kWheels> out{};
     float cabin = 0.0f;
-    for (int i = 0; i < kRate; ++i) all.sample(out, cabin);
-    for (int i = 0; i < kWheels; ++i) {
-        for (int j = i + 1; j < kWheels; ++j) CHECK(std::fabs(std::log(all.squealHz(i) / all.squealHz(j))) > 0.03f);
+    // La route les déplace toutes un peu, d'un mètre à l'autre : leur moyenne sur deux secondes.
+    std::array<double, kWheels> note{};
+    for (int i = 0; i < 2 * kRate; ++i) {
+        all.sample(out, cabin);
+        for (int k = 0; k < kWheels; ++k) note[static_cast<std::size_t>(k)] += static_cast<double>(all.squealHz(k));
+    }
+    for (std::size_t i = 0; i < note.size(); ++i) {
+        for (std::size_t j = i + 1; j < note.size(); ++j) CHECK(std::fabs(std::log(note[i] / note[j])) > 0.03);
     }
 }
 

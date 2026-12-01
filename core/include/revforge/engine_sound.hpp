@@ -116,7 +116,10 @@ public:
      * son propre générateur, à la charge de ses explosions. Inactif, ou sans cet appel, rien ne change au son.
      */
     void setStart(const StartDrive& drive);
-    /** Vitesse de la voiture et glissement des pneus : vent, roulement, crissement. */
+    /**
+     * Vitesse de la voiture et glissement des roues motrices (m/s, positif quand elles tournent plus vite que la route) : vent,
+     * roulement, et, près du sommet d'adhérence, le frottement et le cri de leurs pneus, à leur place (tyre_sound.hpp).
+     */
     void setRoad(float speedMs, float slipMs);
     /** La boîte et son état : ses dents sifflent et ses roues folles claquent. Sans cet appel, elle reste muette et ne coûte rien. */
     void setGearbox(const GearboxSpec& spec, const GearboxDrive& drive);
@@ -131,12 +134,12 @@ public:
     /** Les combustions qui ont cliqueté depuis le début. */
     std::uint32_t knocks() const;
     /**
-     * Les roues, à chaque pas de la physique (chassis_drive.hpp) : crissement, vibreurs, gravier, herbe, talonnement, chacun à
-     * sa roue (`Source::WheelFrontLeft`…), et ce que la caisse fait entendre dans l'habitacle. Le crissement de `setRoad` se tait
-     * alors : chaque roue crie pour elle-même. Sans cet appel, rien ne tourne et rien ne s'entend.
+     * Les roues, à chaque pas de la physique (chassis_drive.hpp) : roulement, frottement et cri des pneus, vibreurs, gravier, herbe,
+     * talonnement, chacun à sa roue (`Source::WheelFrontLeft`…), et ce que la caisse fait entendre dans l'habitacle. Le roulement et le
+     * cri de `setRoad` se taisent alors : chaque roue roule et crie pour elle-même. Sans cet appel, rien ne tourne et rien ne s'entend.
      */
     void setChassis(const ChassisDrive& drive);
-    /** Ce que le son a compris des roues, pour l'affichage et les essais : crissement (0 à 1) et sa note, cadence du relief, cailloux. */
+    /** Ce que le son a compris des roues, pour l'affichage et les essais : le cri dans le bruit du pneu (0 à 1) et sa note, cadence du relief, cailloux. */
     float chassisSquealShare(int wheel) const;
     float chassisSquealHz(int wheel) const;
     float chassisReliefHz(int wheel) const;

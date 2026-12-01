@@ -2224,13 +2224,11 @@ struct EngineSound::State {
         // Une roue qui se bloque roule moins que la route : jamais à l'envers.
         w.rollMs = km::max(speed + roadSlip, 0.0f);
         w.saturation = sliding ? km::min(saturation, 10.0f) : 0.0f;
-        float ringing = 0.0f;
-        for (int k = 0; k < kWheelSources; ++k) {
-            TyreSound& tyre = roadTyres[static_cast<std::size_t>(k)];
+        roadTyresOn = sliding;
+        for (TyreSound& tyre : roadTyres) {
             tyre.control(w, false);
-            ringing += tyre.squealShare();
+            roadTyresOn = roadTyresOn || !tyre.silent();
         }
-        roadTyresOn = sliding || ringing > 0.0f || !roadTyres[0].silent();
     }
 
     /** Vent et pneus : ils ne viennent pas du moteur, et n'ont pas son niveau. */

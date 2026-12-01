@@ -121,7 +121,7 @@ constexpr float kCryFrom = 0.04f;
 // Les modulations mesurées : la note bouge de 1,3 à 2,9 % (écart type), de 5 à 20 Hz, dont une part à chaque tour de roue.
 constexpr float kFmDepth = 0.02f;
 // Et la route qui change sous le pneu la déplace aussi, plus lentement (supposé).
-constexpr float kRoadFm = 0.012f;
+constexpr float kRoadFm = 0.02f;
 constexpr float kAmDepth = 0.22f;
 constexpr float kFlickerPerS = 25.0f;
 constexpr float kRotationAm = 0.25f;
@@ -130,7 +130,7 @@ constexpr float kModulationHz = 9.0f;
 constexpr float kModulationQ = 0.6f;
 // Adhérer une partie du cycle l'allonge : la note est plus basse quand le glissement est lent (supposé, de l'ordre des montées de 5 à
 // 15 % au début des prises de parking).
-constexpr float kStickPull = 0.14f;
+constexpr float kStickPull = 0.20f;
 constexpr float kStickMs = 1.0f;
 
 // ── La température ──
