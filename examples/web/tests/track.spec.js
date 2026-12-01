@@ -152,3 +152,19 @@ test('les textes sont en anglais par défaut, en français au choix, avec les m�
   await expect(page.locator('#preset option[value=city_14]')).toHaveText('Citadine 1.4');
   expect(await page.evaluate(() => localStorage.getItem('revforge.lang'))).toBe('fr');
 });
+
+test('le clavier : une touche tenue donne un virage ordinaire, le volant revient au centre une fois lâchée', async ({ page }) => {
+  const errors = watchErrors(page);
+  await openTrack(page);
+  await page.keyboard.down('ArrowUp');
+  await page.waitForFunction(() => window.__track.state().speedKmh > 35, null, { timeout: 60_000 });
+  await page.keyboard.down('ArrowLeft');
+  // La touche brute va aux aides : le volant braque à gauche, bien loin de la butée (un peu plus de 500°).
+  await page.waitForFunction(() => window.__track.state().steeringWheelRad > 0.3, null, { timeout: 20_000 });
+  const held = await page.evaluate(() => window.__track.state());
+  expect(held.steeringWheelRad).toBeLessThan(4);
+  await page.keyboard.up('ArrowLeft');
+  await page.waitForFunction(() => Math.abs(window.__track.state().steeringWheelRad) < 0.02, null, { timeout: 20_000 });
+  await page.keyboard.up('ArrowUp');
+  expect(errors).toEqual([]);
+});
