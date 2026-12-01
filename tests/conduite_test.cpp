@@ -135,23 +135,289 @@ std::string show(const FreeResponse& r) {
     return text;
 }
 
+/** L'amortissement d'avant, pour la contre-épreuve : ζ de 0,22 à 0,40, 2/3 et 3/2 sous 0,1 m/s, 1/3 et 3/4 au-delà, sans frottement ni géométrie de côté. */
+ChassisSpec formerChassis(const Powertrain& p) {
+    ChassisSpec c = chassisSpecOf(p);
+    double zeta = 0.25;
+    switch (p.car.body) {
+        case Body::Compact: zeta = 0.27; break;
+        case Body::Coupe: zeta = 0.32; break;
+        case Body::Supercar: zeta = 0.40; break;
+        case Body::Retro: zeta = 0.22; break;
+        case Body::City:
+        case Body::Van: break;
+    }
+    for (AxleSpec* a : {&c.front, &c.rear}) {
+        const double base = zeta * 2.0 * std::sqrt(a->springNPerM * a->springPreloadN / kG);
+        a->bumpDamping = base * 2.0 / 3.0;
+        a->reboundDamping = base * 1.5;
+        a->bumpDampingHigh = base / 3.0;
+        a->reboundDampingHigh = base * 0.75;
+        a->dampingKneeMs = 0.1;
+        a->frictionN = 0.0;
+        a->tyre.verticalNsPerM = 0.0;
+        a->brakeTan = a->driveTan = 0.0;
+    }
+    return c;
+}
+
 }  // namespace
 
-TEST_CASE("véhicule : les trois modes libres de la caisse s'amortissent") {
+TEST_CASE("véhicule : les trois modes libres de la caisse s'amortissent, et ceux d'avant rebondissaient") {
+    // Une Mercury Tracer lâchée en roulis, à l'arrêt, dépasse de 51 % (ζ 0,21, Cameron, Penn State 2005) et n'oscille presque plus en roulant
+    // (0,56 à 0,70) ; une Civic 2007 a ζ 0,69 à l'avant autour du mode de caisse (Bennett 2012) ; un contrôle technique tient pour usé un
+    // amortisseur qui laisse plus d'un rebond. Ici : en roulant, au plus 15 % de dépassement et un seul passage de l'autre côté ; à l'arrêt,
+    // au plus celui de la Tracer.
+    int formerFails = 0, cases = 0;
     for (std::size_t b = 0; b < 6; ++b) {
         const Powertrain p = bodyCar(kBodies[b]);
         const ChassisSpec c = chassisSpecOf(p);
+        const ChassisSpec former = formerChassis(p);
         for (double kmh : {0.0, 50.0}) {
             for (Mode mode : {Mode::Heave, Mode::Roll, Mode::Pitch}) {
                 const FreeResponse r = release(p, c, mode, kmh);
+                const FreeResponse old = release(p, former, mode, kmh);
                 const char* name = mode == Mode::Heave ? "pompage (mm)" : (mode == Mode::Roll ? "roulis (°)" : "tangage (°)");
-                MESSAGE(std::string(kBodyNames[b]) << ", " << kmh << " km/h, " << std::string(name) << " : départ " << r.start << ", puis " << show(r) << " ; dépassement " << r.overshoot() * 100.0 << " %, sous 10 % à "
-                                                   << r.settleS << " s");
-                CHECK(r.overshoot() < 0.3);
-                CHECK(r.swings(0.1) <= 1);
-                CHECK(r.settleS < 0.8);
+                MESSAGE(std::string(kBodyNames[b]) << ", " << kmh << " km/h, " << std::string(name) << " : départ " << r.start << ", puis " << show(r) << " (" << r.overshoot() * 100.0 << " %) ; avant : départ " << old.start << ", puis " << show(old)
+                                                   << " (" << old.overshoot() * 100.0 << " %)");
+                const double limit = kmh > 0.0 ? 0.15 : 0.51;
+                // À l'arrêt, la caisse serrée par le frottement bouge encore sur ses pneus, vers 4 Hz : de quelques centièmes de degré.
+                const double seen = kmh > 0.0 ? 0.1 : 0.2;
+                CHECK(r.overshoot() <= limit);
+                CHECK(r.swings(seen) <= 1);
+                ++cases;
+                if (old.overshoot() > limit || old.swings(seen) > 1) ++formerFails;
             }
         }
+    }
+    MESSAGE("contre-épreuve : l'amortissement d'avant échoue dans " << formerFails << " cas sur " << cases);
+    CHECK(formerFails >= 32);
+}
+
+TEST_CASE("véhicule : les amortisseurs du coupé suivent les courbes de la Volvo, et son roulis s'amortit comme elle") {
+    // Albinsson et Routledge, Chalmers 2013:47 : ζ moyen (détente et compression) des roues avant selon la vitesse de roue, fig. 14, et ζ de
+    // roulis selon la vitesse de roulis, fig. 22 (lus sur les figures).
+    const ChassisSpec c = chassisSpecOf(bodyCar(Body::Coupe));
+    const AxleSpec& a = c.front;
+    const double critical = 2.0 * std::sqrt(a.springNPerM * a.springPreloadN / kG);
+    auto mean = [](const AxleSpec& axle, double v) {
+        const double low = std::min(v, axle.dampingKneeMs), high = std::max(v - axle.dampingKneeMs, 0.0);
+        return 0.5 * ((axle.bumpDamping + axle.reboundDamping) * low + (axle.bumpDampingHigh + axle.reboundDampingHigh) * high) / v;
+    };
+    const double speeds[] = {0.135, 0.270, 0.405, 0.540, 1.078};
+    const double volvo[] = {0.71, 0.44, 0.33, 0.28, 0.21};
+    for (int i = 0; i < 5; ++i) {
+        const double zeta = mean(a, speeds[i]) / critical;
+        MESSAGE("à " << speeds[i] << " m/s : ζ " << zeta << " (Volvo " << volvo[i] << ")");
+        CHECK(std::fabs(zeta - volvo[i]) <= 0.15 * volvo[i]);
+    }
+    // Le roulis : deux amortisseurs par essieu, sur la raideur totale, l'inertie de la caisse autour de son axe de roulis.
+    const double axis = c.front.rollCenterM + (c.rear.rollCenterM - c.front.rollCenterM) * c.front.xM / c.wheelbaseM;
+    const double arm = c.sprungCgHeightM - axis;
+    const double inertia = c.inertia.x + c.sprungKg * arm * arm;
+    const double stiffness = c.sprungKg * kG * arm / (rollGradientDegPerG(c) * kDeg);
+    const double rates[] = {10.0, 30.0, 60.0, 115.0};
+    const double rolling[] = {0.78, 0.40, 0.29, 0.22};
+    for (int i = 0; i < 4; ++i) {
+        const double v = rates[i] * kDeg * c.front.halfTrackM;
+        const double damping = 2.0 * (mean(c.front, v) + mean(c.rear, v)) * c.front.halfTrackM * c.front.halfTrackM;
+        const double zeta = damping / (2.0 * std::sqrt(stiffness * inertia));
+        MESSAGE("roulis à " << rates[i] << " °/s : ζ " << zeta << " (Volvo " << rolling[i] << ")");
+        CHECK(std::fabs(zeta - rolling[i]) <= 0.4 * rolling[i]);
+    }
+}
+
+namespace {
+
+/** Ce que fait une voiture sur un profil en long : la hauteur de sa caisse après, ses accélérations, ses roues. */
+struct Ride {
+    std::vector<double> z;      // mm, écart à l'équilibre, depuis que l'essieu arrière a quitté l'obstacle
+    double seatG = 0.0;         // crête de l'accélération verticale au siège avant (g)
+    double airborne = 0.0;      // temps avec au moins une roue en l'air (s)
+    double travelMm = 0.0;      // plus forte compression
+    FreeResponse after;
+};
+
+template <typename Profile>
+Ride ride(const Powertrain& p, const ChassisSpec& c, double kmh, double lengthM, Profile&& profile) {
+    Vehicle car(p, c);
+    car.setAids(plainAids());
+    const double cell = 0.05;
+    const int nx = static_cast<int>(lengthM / cell) + 5, ny = 70;
+    HeightGround ground(nx, ny, cell, 10.0, -1.75);
+    for (int ix = 0; ix < nx; ++ix)
+        for (int iy = 0; iy < ny; ++iy) ground.setHeight(ix, iy, ix == 0 || ix == nx - 1 ? 0.0 : profile(ix * cell));
+    RigidState s;
+    s.position = {0.0, 0.0, car.rideHeightM()};
+    s.velocity = {kmh / 3.6, 0.0, 0.0};
+    car.place(s);
+    Ride out;
+    VehicleControls ctl;
+    double integral = 0.0;
+    const double front = 10.0 + lengthM;
+    for (int i = 0; i < 9000; ++i) {
+        const double e = kmh / 3.6 - speedOf(car);
+        integral = std::clamp(integral + e * 0.001, -5.0, 5.0);
+        ctl.throttle = std::clamp(0.4 * e + 0.15 * integral + 0.08, 0.0, 1.0);
+        const double pitchBefore = unrotate(car.state().orientation, car.state().angularVelocity).y;
+        car.stepAlone(0.001, ctl, ground);
+        const double x = car.state().position.x;
+        if (x < 7.0) continue;
+        // Le siège avant, à peu près au milieu de l'empattement avant (supposé) : l'accélération de la caisse et celle de son tangage.
+        const double pitchAccel = (unrotate(car.state().orientation, car.state().angularVelocity).y - pitchBefore) / 0.001;
+        if (x + c.rear.xM < front + 1.0) out.seatG = std::max(out.seatG, std::fabs(car.acceleration().z - pitchAccel * 0.3) / kG);
+        bool all = true;
+        for (const WheelState& w : car.output().wheels) {
+            all = all && w.contact;
+            out.travelMm = std::max(out.travelMm, w.travelM * 1000.0);
+        }
+        if (!all) out.airborne += 0.001;
+        if (x + c.rear.xM > front) out.z.push_back((car.state().position.z - car.rideHeightM()) * 1000.0);
+    }
+    out.after = analyse(out.z);
+    return out;
+}
+
+/** Le dos d'âne de Watts (TRRL LR597) : un arc de cercle de 3,66 m de long et 0,10 m de haut. */
+double wattsHump(double x) {
+    constexpr double half = 1.83, height = 0.10;
+    const double radius = (half * half + height * height) / (2.0 * height);
+    const double u = x - half - 0.1;
+    return std::fabs(u) < half ? std::sqrt(radius * radius - u * u) - (radius - height) : 0.0;
+}
+
+}  // namespace
+
+TEST_CASE("véhicule : après un dos d'âne ou une bosse, la caisse se calme en un rebond") {
+    // Le dos d'âne de Watts à 30 km/h : la caisse plonge derrière lui, remonte une fois, et c'est fini. Avant : quatre à six balancements.
+    int formerFails = 0;
+    for (std::size_t b = 0; b < 6; ++b) {
+        const Powertrain p = bodyCar(kBodies[b]);
+        const ChassisSpec c = chassisSpecOf(p);
+        const ChassisSpec former = formerChassis(p);
+        const Ride hump = ride(p, c, 30.0, 3.9, wattsHump);
+        const Ride was = ride(p, former, 30.0, 3.9, wattsHump);
+        // Une bosse courte : 6 cm de haut sur 0,5 m, à 50 km/h.
+        auto bump = [](double x) { return x > 0.1 && x < 0.6 ? 0.03 * (1.0 - portable::cos(2.0 * portable::kPi * (x - 0.1) / 0.5)) : 0.0; };
+        const Ride jolt = ride(p, c, 50.0, 0.7, bump);
+        auto last = [](const Ride& r) { return r.after.peaks.size() > 2 ? std::fabs(r.after.peaks[2]) : 0.0; };
+        MESSAGE(std::string(kBodyNames[b]) << " : dos d'âne " << show(hump.after) << " mm (avant : " << show(was.after) << "), bosse " << show(jolt.after) << " mm, roue en l'air " << jolt.airborne << " s");
+        // Au-delà du premier rebond, plus rien qui se voie : 6 mm.
+        CHECK(last(hump) < 6.0);
+        CHECK(last(jolt) < 6.0);
+        CHECK(hump.airborne == 0.0);
+        if (last(was) > 6.0) ++formerFails;
+    }
+    MESSAGE("contre-épreuve : l'amortissement d'avant échoue pour " << formerFails << " carrosseries sur 6");
+    CHECK(formerFails == 6);
+    // Watts, TRRL LR597 (1973) : une Mini Clubman sur ce dos d'âne, 0,58 g à 24 km/h et 0,93 g à 32 km/h sur les genoux du passager, sans perte de
+    // contact, caisse à +89 mm, roue avant à 51 mm ; Alppivuori et Laitakari 1981, 0,5 à 0,9 g crête à crête à 30 km/h (vu cité).
+    const Powertrain city = bodyCar(Body::City);
+    const ChassisSpec c = chassisSpecOf(city);
+    const Ride slow = ride(city, c, 24.0, 3.9, wattsHump), fast = ride(city, c, 32.0, 3.9, wattsHump);
+    MESSAGE("citadine sur le dos d'âne de Watts, au siège : " << slow.seatG << " g à 24 km/h, " << fast.seatG << " à 32 ; compression " << fast.travelMm << " mm");
+    CHECK(slow.seatG > 0.25);
+    CHECK(slow.seatG < 0.8);
+    CHECK(fast.seatG > slow.seatG);
+    CHECK(fast.seatG < 1.1);
+}
+
+TEST_CASE("véhicule : au freinage la caisse plonge comme une voiture, et se repose sans se balancer à l'arrêt") {
+    // VW Polo 2021 à l'IMU : 1,63 °/g au freinage, 2,53 à l'accélération (Jensen et al., MSSP 2025) ; sept voitures à 0,7-0,86 g, 2,4 à 3,4 °/g de
+    // crête (AAFS 2008, calculé). Avant : 5,0 °/g sur la citadine, et cinq balancements à l'arrêt.
+    int formerFails = 0;
+    for (std::size_t b = 0; b < 6; ++b) {
+        const Powertrain p = bodyCar(kBodies[b]);
+        auto stop = [&](const ChassisSpec& c, double* perG) {
+            Vehicle car(p, c);
+            car.setAids(plainAids());
+            FlatGround ground;
+            RigidState s;
+            s.position = {0.0, 0.0, car.rideHeightM()};
+            s.velocity = {60.0 / 3.6, 0.0, 0.0};
+            car.place(s);
+            VehicleControls ctl;
+            double dive = 0.0, decel = 0.0;
+            int n = 0;
+            double stoppedAt = -1.0;
+            std::vector<double> pitch;
+            for (int i = 0; i < 12000; ++i) {
+                const double t = i * 0.001;
+                ctl.brake = t > 1.0 ? 0.3 : 0.0;
+                car.stepAlone(0.001, ctl, ground);
+                if (t > 2.0 && t < 2.8) {
+                    dive += diveDeg(car);
+                    decel += -dot(car.acceleration(), rotate(car.state().orientation, {1.0, 0.0, 0.0})) / kG;
+                    ++n;
+                }
+                if (stoppedAt < 0.0 && t > 2.0 && speedOf(car) < 0.02) stoppedAt = t;
+                if (stoppedAt > 0.0 && t < stoppedAt + 4.0) pitch.push_back(diveDeg(car));
+            }
+            *perG = dive / decel;
+            FreeResponse r = analyse(pitch);
+            (void)n;
+            return r;
+        };
+        double perG = 0.0, formerPerG = 0.0;
+        const FreeResponse now = stop(chassisSpecOf(p), &perG);
+        const FreeResponse was = stop(formerChassis(p), &formerPerG);
+        auto swings = [](const FreeResponse& r) {
+            int count = 0;
+            for (double x : r.peaks) count += std::fabs(x) > 0.15 ? 1 : 0;
+            return count;
+        };
+        MESSAGE(std::string(kBodyNames[b]) << " : plongée " << perG << " °/g (avant " << formerPerG << ") ; à l'arrêt " << show(now) << "° (avant " << show(was) << ")");
+        CHECK(perG > 0.8);
+        CHECK(perG < 3.4);
+        CHECK(swings(now) <= 1);
+        if (swings(was) > 1) ++formerFails;
+    }
+    MESSAGE("contre-épreuve : l'amortissement d'avant se balance à l'arrêt sur " << formerFails << " carrosseries");
+    CHECK(formerFails >= 5);
+}
+
+TEST_CASE("véhicule : le frottement sec ne fige pas la voiture de travers et ne fait aucun bruit à l'arrêt") {
+    for (std::size_t b = 0; b < 6; ++b) {
+        const Powertrain p = bodyCar(kBodies[b]);
+        Vehicle car(p);
+        car.setAids(plainAids());
+        FlatGround ground;
+        RigidState s;
+        s.position = {0.0, 0.0, car.rideHeightM()};
+        s.velocity = {60.0 / 3.6, 0.0, 0.0};
+        car.place(s);
+        VehicleControls ctl;
+        double integral = 0.0;
+        auto run = [&](double seconds, double wheel, double brake, bool hold) {
+            for (int i = 0; i < static_cast<int>(seconds * 1000.0); ++i) {
+                const double e = 60.0 / 3.6 - speedOf(car);
+                integral = std::clamp(integral + e * 0.001, -5.0, 5.0);
+                ctl.throttle = hold ? std::clamp(0.4 * e + 0.15 * integral + 0.1, 0.0, 1.0) : 0.0;
+                ctl.steeringWheelRad = wheel;
+                ctl.brake = brake;
+                car.stepAlone(0.001, ctl, ground);
+            }
+        };
+        run(2.0, 0.0, 0.0, true);
+        run(3.0, 0.9, 0.0, true);
+        run(4.0, 0.0, 0.0, true);
+        const double rollAfter = rollDeg(car), diveAfter = diveDeg(car);
+        run(8.0, 0.0, 0.5, false);
+        run(3.0, 0.0, 0.0, false);
+        const double z0 = car.state().position.z;
+        double span = 0.0;
+        for (int i = 0; i < 3000; ++i) {
+            car.stepAlone(0.001, ctl, ground);
+            span = std::max(span, std::fabs(car.state().position.z - z0));
+        }
+        const double lift = (car.state().position.z - car.rideHeightM()) * 1000.0;
+        MESSAGE(std::string(kBodyNames[b]) << " : après un virage, roulis " << rollAfter << "°, assiette " << diveAfter << "° ; à l'arrêt, roulis " << rollDeg(car) << "°, assiette " << diveDeg(car) << "°, hauteur " << lift << " mm, mouvement " << span * 1e6 << " µm");
+        CHECK(std::fabs(rollAfter) < 0.2);
+        CHECK(std::fabs(diveAfter) < 0.4);
+        CHECK(std::fabs(rollDeg(car)) < 0.1);
+        CHECK(std::fabs(diveDeg(car)) < 0.4);
+        CHECK(std::fabs(lift) < 6.0);
+        CHECK(span < 1e-4);
     }
 }
 
