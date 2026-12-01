@@ -315,14 +315,14 @@ void DrivingModel::integrateWheels(double handbrake, const std::array<WheelInput
     guardStall();
 
     // Ce que lisent l'antipatinage, la logique de passage et le son : la roue motrice qui patine le plus, dans le sens de la marche,
-    // chacune face à son propre contact ; et le plus fort glissement des quatre, quel que soit son sens.
+    // chacune face à son propre contact ; et le plus fort glissement des quatre, dans le sens de la marche (négatif : elle se bloque).
     const double dir = static_cast<double>(travelSign());
     double drivenForce = 0.0;
     double slipMs = -1e300, slipRatio = -1e300, error = -1e300, road = 0.0;
     for (int i = 0; i < kWheels; ++i) {
         const std::size_t k = static_cast<std::size_t>(i);
         const double slip = driveline_.omega(i) * r - contact_[k];
-        road = std::max(road, std::fabs(slip));
+        if (std::fabs(slip) > std::fabs(road)) road = dir * slip;
         if (!drivenWheel(spec.drive, i)) continue;
         const double ahead = dir * slip;
         slipMs = std::max(slipMs, ahead);

@@ -380,7 +380,7 @@ public:
     double carSpeedMs() const { return carMs_; }
     /** La voiture roule en marche arrière : rapport de marche arrière, ou électrique en marche arrière. */
     bool reversing() const { return travelSign() < 0; }
-    /** Pour le son (`EngineSound::setRoad`) : la vitesse de la caisse, et le plus fort glissement des quatre roues (m/s). */
+    /** Pour le son (`EngineSound::setRoad`) : la vitesse de la caisse, et le plus fort glissement des quatre roues (m/s, signé). */
     double roadSpeedMs() const { return wheels_ ? std::fabs(carMs_) : speedMs_; }
     double roadSlipMs() const { return wheels_ ? roadSlipMs_ : wheelSlip(); }
 

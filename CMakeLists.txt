@@ -38,7 +38,7 @@ add_library(revforge_core STATIC
   core/src/starter_sound.cpp
   core/src/gearbox.cpp
   core/src/gearbox_sound.cpp
-  core/src/chassis_sound.cpp
+  core/src/chassis_sound.cpp core/src/tyre_sound.cpp
   core/src/chassis_bench.cpp
   core/src/driving_model.cpp
   core/src/driving_wheels.cpp
@@ -154,6 +154,9 @@ else()
   set_tests_properties(example_minimal PROPERTIES PASS_REGULAR_EXPRESSION "km/h in gear [1-9]")
   # Les essais de parité de la bibliothèque (tools/library_trials.cpp) : le véhicule et les roues d'un hôte par l'interface C seule ;
   # tools/check_library.mjs rejoue les mêmes dans le WebAssembly. Leurs empreintes, son puis états, sont tenues ici comme les golden_*.
+  # Les scènes d'écoute des pneus (tools/tyre_scenes.cpp) : des trajets conduits sur la vraie brique véhicule, pour écouter et mesurer.
+  add_executable(revforge-scenes tools/tyre_scenes.cpp)
+  target_link_libraries(revforge-scenes PRIVATE revforge_core)
   add_executable(revforge-trials tools/library_trials.cpp)
   target_link_libraries(revforge-trials PRIVATE revforge_core)
   function(library_trial name sound states)

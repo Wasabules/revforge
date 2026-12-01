@@ -202,6 +202,9 @@ struct CarAcoustics {
     EnginePlacement placement = EnginePlacement::Front;
     Insulation insulation = Insulation::Standard;
     bool windowsOpen = false;
+    /** Les essieux moteurs : où crient les pneus du modèle à une dimension, qui n'a qu'un glissement. */
+    bool frontDriven = true;
+    bool rearDriven = false;
     AirAcoustics air;
 
     bool operator==(const CarAcoustics&) const = default;

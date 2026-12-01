@@ -70,6 +70,7 @@ const SurfaceSpec& surfaceSpec(Ground ground) {
         case Ground::GravelTrap: return trap;
         case Ground::Asphalt:
         case Ground::RumbleStrip:
+        case Ground::SmoothFloor:
         case Ground::Kerb: break;
     }
     return road;
@@ -764,6 +765,14 @@ void Vehicle::substep(const VehicleControls& controls, const Vec3& gravity, cons
         t.unsprungKg = static_cast<float>(axle.unsprungKg);
         t.tyreNPerM = static_cast<float>(axle.tyre.verticalNPerM);
         t.springNPerM = static_cast<float>(axle.springNPerM);
+        // Le glissement combiné, rapporté à celui du sommet (s/s_M) : la part de l'aire de contact qui glisse, pour le bruit du pneu.
+        t.saturation = 0.0f;
+        if (wk.contact_ && wk.load > 0.0) {
+            const double ux = wk.tyre.sx / tmeasyPoints(axle.tyre, false, wk.load, wk.lambda).peakSlip;
+            const double uy = wk.tyre.sy / tmeasyPoints(axle.tyre, true, wk.load, wk.lambda).peakSlip;
+            const double u = std::sqrt(ux * ux + uy * uy);
+            t.saturation = static_cast<float>(u < 10.0 ? u : 10.0);
+        }
     }
     if (substeps_ < kMaxSubsteps) ++substeps_;
 }

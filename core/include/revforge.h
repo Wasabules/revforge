@@ -58,7 +58,7 @@ extern "C" {
  * `revforge_car_sound_setup`) change d'une façon qu'un programme compilé avant ne supporte pas. Une structure qui commence par
  * `size` grandit sans changer l'ABI : la bibliothèque n'écrit et ne lit que ce que l'appelant déclare.
  */
-#define REVFORGE_ABI_VERSION 2
+#define REVFORGE_ABI_VERSION 3
 
 /** `REVFORGE_VERSION` de la bibliothèque chargée : (majeur << 16) | (mineur << 8) | correctif. */
 REVFORGE_API uint32_t revforge_version(void);
@@ -188,7 +188,8 @@ REVFORGE_API const char* revforge_preset_description(int32_t index);
 #define REVFORGE_GROUND_GRASS 3
 #define REVFORGE_GROUND_GRAVEL 4       /* route en gravier */
 #define REVFORGE_GROUND_GRAVEL_TRAP 5  /* bac à graviers */
-#define REVFORGE_GROUNDS 6
+#define REVFORGE_GROUND_SMOOTH_FLOOR 6 /* sol lisse : béton peint ou lissé d'un parking */
+#define REVFORGE_GROUNDS 7
 
 /** Les commandes : contact coupé. */
 #define REVFORGE_CONTROL_IGNITION_OFF 0x1u

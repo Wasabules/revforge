@@ -7,6 +7,8 @@
 
 #include "acoustics.hpp"
 #include "chassis_sound.hpp"
+#include "revforge/tyre.hpp"
+#include "tyre_sound.hpp"
 #include "dsp.hpp"
 #include "exhaust_line.hpp"
 #include "gearbox_sound.hpp"
@@ -189,6 +191,10 @@ constexpr float kFlutterLowHz = 10.0f;
 constexpr float kFlutterSpanHz = 16.0f;
 
 constexpr float kRoadSpeedRef = 40.0f;
+// Les pneus du modèle à une dimension : la charge d'une roue motrice, et la part du glissement du sommet où ils commencent à s'entendre.
+constexpr float kRoadTyreN = 3500.0f;
+constexpr float kRoadTyreFrom = 0.6f;
+constexpr float kRoadTyreFull = 0.95f;
 
 // ── Niveaux absolus : ce que chaque source produit à 1 m, en pascals ──
 // Un cylindre rejette environ deux fois son volume en se vidant, sur la durée de la bouffée.
@@ -204,7 +210,6 @@ constexpr float kStarterPa = 3.0f;
 constexpr float kUnderfloorPa = 1.0f;
 constexpr float kTyrePa = 4.7f;
 constexpr float kWindPa = 1.8f;
-constexpr float kSquealPa = 6.0f;
 constexpr float kElectricPa = 0.4f;
 // La loi d'Anderton donne des dB(A) : on passe en pascals, puis on retire le gain du bruit de bloc par rapport à 1 Pa.
 constexpr float kBlockPa = 2e-5f * 8.0f;
@@ -330,10 +335,17 @@ struct EngineSound::State {
     float outputCoef = 0.0f;
     float outGain = 0.0f;
     float outGainStep = 0.0f;
-    float roadSpeed = 0.0f, roadSlip = 0.0f, roadLevel = 0.0f, squealLevel = 0.0f;
+    float roadSpeed = 0.0f, roadSlip = 0.0f, roadLevel = 0.0f;
     float tyreLevel = 0.0f, windLevel = 0.0f;
     std::uint32_t roadRng = 0x51A7E;
-    Svf windBand, tyreBand, squealBand, roadTone;
+    Svf windBand, tyreBand, roadTone;
+    // Les pneus du modèle à une dimension (`setRoad`) : la même synthèse que ceux du châssis (tyre_sound.hpp), sur les roues motrices,
+    // pour leur frottement et leur cri seulement ; le roulement reste celui de la route. Rien ne tourne tant qu'ils ne glissent pas.
+    std::array<TyreSound, kWheelSources> roadTyres{};
+    bool roadTyresOn = false;
+    float roadPeakSlip = 0.11f;
+    // Ce que le roulement de la route garde quand les roues sont données : chacune fait alors le sien.
+    float roadRolling = 1.0f;
     StarterSound starter;
     SuperchargerSound supercharger;
     bool superchargerDriven = false;
@@ -690,7 +702,10 @@ struct EngineSound::State {
         windBand.set(1500.0f, 0.5f, sr);
         roadTone.set(2200.0f, 0.707f, sr);
         tyreBand.set(900.0f, 0.7f, sr);
-        squealBand.set(1650.0f, 7.0f, sr);
+        for (int k = 0; k < kWheelSources; ++k) {
+            roadTyres[static_cast<std::size_t>(k)].init(sr, 0x9E3779B9u * static_cast<std::uint32_t>(k + 1), TyreSound::kWheelNote[static_cast<std::size_t>(k)]);
+        }
+        roadPeakSlip = static_cast<float>(tyrePeakSlip());
 
         // Moteur de départ tant qu'aucun n'a été choisi.
         EngineConfig start;
@@ -1374,13 +1389,15 @@ struct EngineSound::State {
         crankHush = 1.0f - 0.85f * starterLevel;
         const float carSpeed = km::coerceIn(roadSpeed / kRoadSpeedRef, 0.0f, 3.0f);
         roadLevel += (carSpeed - roadLevel) * smoothing(0.1f);
-        // Avec les sons du châssis, chaque roue crie pour elle-même : le crissement de la route, à une dimension, se tait.
-        const float squealSlip = chassisOn ? 0.0f : roadSlip;
-        squealLevel += (km::coerceIn((km::abs(squealSlip) - 2.5f) / 5.0f, 0.0f, 1.0f) - squealLevel) * smoothing(0.04f);
+        controlRoadTyres();
         const float at70 = roadLevel * kRoadSpeedRef / 19.44f;
         tyreLevel = kTyrePa * km::pow(at70, 1.7f);
-        // Et le roulement suit le sol sous les roues : l'herbe l'étouffe (supposé). Exactement 1 sur l'enrobé.
-        if (chassisOn) tyreLevel *= chassis.rollingShare();
+        // Avec les sons du châssis, chaque roue roule pour elle-même : celui de la route se tait, en un dixième de seconde.
+        if (chassisOn) {
+            roadRolling *= 1.0f - smoothing(0.03f);
+            if (roadRolling < 1e-4f) roadRolling = 0.0f;
+            tyreLevel *= roadRolling;
+        }
         windLevel = kWindPa * at70 * at70 * at70;
         hashLevel = (0.8f + 0.2f * km::sqrt(rpmFrac)) * (0.6f + 0.4f * load) * (a.diesel ? 3.0f : 2.0f);
         if (sohc) hashLevel *= kSohcHash;
@@ -2186,10 +2203,36 @@ struct EngineSound::State {
      */
     float underfloorSample() { return gearbox.sample(phase); }
 
+    /**
+     * Les pneus des roues motrices du modèle à une dimension : un seul glissement, en long, celui que dit le modèle. Le cri ne naît que
+     * près du sommet d'adhérence : sous 60 % de son glissement, ils ne frottent pas assez pour sortir du roulement, et rien ne tourne.
+     * Avec les sons du châssis, chaque roue crie pour elle-même : ceux-ci se taisent.
+     */
+    void controlRoadTyres() {
+        const float speed = km::abs(roadSpeed);
+        const float saturation = km::abs(roadSlip) / km::max(speed, static_cast<float>(kTyreLowSpeedMs)) / roadPeakSlip;
+        const bool sliding = !chassisOn && saturation > kRoadTyreFrom;
+        if (!sliding && !roadTyresOn) return;
+        ChassisWheel w;
+        const float share = km::coerceIn((saturation - kRoadTyreFrom) / (kRoadTyreFull - kRoadTyreFrom), 0.0f, 1.0f);
+        w.loadN = kRoadTyreN;
+        w.slipLongMs = sliding ? roadSlip * share * share * (3.0f - 2.0f * share) : 0.0f;
+        // Une roue qui se bloque roule moins que la route : jamais à l'envers.
+        w.rollMs = km::max(speed + roadSlip, 0.0f);
+        w.saturation = sliding ? km::min(saturation, 10.0f) : 0.0f;
+        float ringing = 0.0f;
+        for (int k = 0; k < kWheelSources; ++k) {
+            TyreSound& tyre = roadTyres[static_cast<std::size_t>(k)];
+            tyre.control(w, false);
+            ringing += tyre.squealShare();
+        }
+        roadTyresOn = sliding || ringing > 0.0f || !roadTyres[0].silent();
+    }
+
     /** Vent et pneus : ils ne viennent pas du moteur, et n'ont pas son niveau. */
     void surroundings() {
         stem(Source::Underfloor) += underfloorSample() * kUnderfloorPa * eventGain;
-        if (roadLevel > 1e-3f || squealLevel > 1e-3f) {
+        if (roadLevel > 1e-3f) {
             const float windDraw = roadRandom();
             windBand.process(windDraw);
             const float tyreDraw = roadRandom();
@@ -2198,13 +2241,14 @@ struct EngineSound::State {
             // Peu d'énergie vers le haut (CNOSSOS : 13 dB de moins à 4 kHz qu'à 1 kHz, 23 dB à 8 kHz). Trop riche en aigus,
             // ce bruit couvrait tout, comme une pluie, dès que la voiture roulait.
             roadTone.process(tyreBand.bp * tyreLevel + windBand.bp * windLevel);
-            float road = roadTone.lp;
-            if (squealLevel > 1e-3f) {
-                const float squealDraw = roadRandom();
-                squealBand.process(squealDraw);
-                road += squealBand.bp * squealLevel * kSquealPa;
+            stem(Source::Road) += roadTone.lp * eventGain;
+        }
+        if (roadTyresOn) {
+            float unused = 0.0f;
+            for (int k = 0; k < kWheelSources; ++k) {
+                if (!(k < 2 ? active.car.frontDriven : active.car.rearDriven)) continue;
+                stem(wheelSource(k)) += roadTyres[static_cast<std::size_t>(k)].sample(unused) * eventGain;
             }
-            stem(Source::Road) += road * eventGain;
         }
         // Les sons du châssis : chacun à sa roue, et ce que la caisse fait entendre dans l'habitacle. Sur le bus d'événements,
         // comme la route : ils se fondent avec elle quand le son change de moteur ou s'éteint.
