@@ -25,18 +25,24 @@ double approach(double from, double to, double maxStep) {
 double sideOf(int wheel) { return wheel % 2 == 0 ? 1.0 : -1.0; }
 
 // ── L'ABS, l'antipatinage par les freins, l'ESP (docs/vehicule.md, § 5) ──
-// L'ABS lâche la pression quand le glissement de Rill dépasse ce seuil au freinage, la tient, puis la remonte quand la roue est
-// revenue sous le second ; il vise le sommet du pneu (s_xM = 0,12) avec une hystérésis (supposé, l'étude ne donne pas de seuil).
-constexpr double kAbsRelease = 0.16;
-constexpr double kAbsReapply = 0.07;
+// L'ABS d'une roue, sur ce qu'il mesure : son glissement au freinage, λ = 1 − r·Ω/v, et son accélération. Il lâche quand la roue
+// décélère bien plus vite que la voiture en glissant déjà, ou quand elle glisse trop ; il tient dès qu'elle réaccélère franchement, puis
+// remonte d'un coup près de la pression qui l'avait fait lâcher, et lentement ensuite. Il ignore la charge et le contact.
+constexpr double kAbsSlipLow = 0.10;
+constexpr double kAbsSlipHigh = 0.16;
+constexpr double kAbsSlipBack = 0.10;
+constexpr double kAbsDecelMs2 = 20.0;
+constexpr double kAbsRecoverMs2 = 5.0;
+constexpr double kAbsAccelFilterS = 0.004;
 // Il ne travaille qu'au-dessus de cette vitesse (m/s) : en dessous, les roues peuvent se bloquer pour arrêter la voiture (supposé).
 constexpr double kAbsMinSpeedMs = 1.5;
-// Ses vitesses de pression, en part de la pression maximale (104 bar, chassis.hpp) par seconde. Baisse : 1500 bar/s, le gradient des
-// électrovannes du brevet EP 1 874 602 B1 (pas une mesure) ; remontée en escalier : environ 250 bar/s (supposé). Le maintien est
-// supposé. La pression qui bloque les roues sur le sec, 60 à 100 bar : TRL PPR 227 ; 2 à 15 cycles par seconde : BMW ST056.
+// Ses vitesses de pression, en part de la pression maximale (104 bar, chassis.hpp) par seconde.
 constexpr double kAbsDumpPerS = 1500.0 / 104.0;
-constexpr double kAbsRisePerS = 250.0 / 104.0;
-constexpr double kAbsHoldS = 0.01;
+constexpr double kAbsStepPerS = 600.0 / 104.0;
+constexpr double kAbsRampPerS = 80.0 / 104.0;
+constexpr double kAbsStepShare = 0.92;
+constexpr double kAbsHoldMaxS = 0.06;
+// La pression qui tombe dans l'ABS n'attend pas le contact : voir `updateBrakes`.
 // L'antipatinage par les freins : au-delà de ce glissement d'une roue motrice, il la freine (part de la pression par seconde).
 constexpr double kTcsSlip = 0.2;
 constexpr double kTcsRisePerS = 4.0;
@@ -253,38 +259,63 @@ void Vehicle::updateBrakes(const VehicleControls& controls, const std::array<dou
     pedalPressure_ = approach(pedalPressure_, demand, demand > pedalPressure_ ? rise : 2.0 * rise);
     handbrake_ = clamp(controls.handbrake, 0.0, 1.0);
     const bool abs = aids_.abs && b.abs;
+    const double radius = spec_.wheelRadiusM;
     out_.absActive = false;
     out_.tractionActive = false;
+    enum { Free = 0, Dump = 1, Hold = 2, Rebuild = 3 };
     for (int i = 0; i < kWheels; ++i) {
         Corner& c = corners_[static_cast<std::size_t>(i)];
         const bool contact = c.state.contact;
-        if (!abs || std::fabs(vx[static_cast<std::size_t>(i)]) < kAbsMinSpeedMs || !contact || pedalPressure_ <= 0.0) {
+        const double v = vx[static_cast<std::size_t>(i)];
+        const double omega = model_.drivelineState().omega(i);
+        // L'accélération de la roue dans le sens de la marche (m/s²), filtrée comme celle d'un capteur dentelé.
+        const double sense = v < 0.0 ? -1.0 : 1.0;
+        const double accel = sense * (omega - c.lastOmega) * radius / kStep;
+        c.lastOmega = omega;
+        c.wheelAccel += (accel - c.wheelAccel) * (kStep / (kAbsAccelFilterS + kStep));
+        if (!abs || std::fabs(v) < kAbsMinSpeedMs || pedalPressure_ <= 0.0) {
             c.pressure = pedalPressure_;
-            c.absPhase = 0;
-            c.lastOmega = model_.drivelineState().omega(i);
+            c.absPhase = Free;
             c.state.absActive = false;
         } else {
-            // Trois phases sur le glissement (BMW, Fundamentals of ABS : maintien, baisse, montée), à vitesse de pression finie : la
-            // pression baisse quand la roue glisse au-delà du sommet, est maintenue dès que la roue se remet à accélérer, puis remonte
-            // en escalier quand elle est revenue sous le second seuil.
-            const double s = sx[static_cast<std::size_t>(i)];
-            const double omega = model_.drivelineState().omega(i);
-            const bool recovering = std::fabs(omega) > std::fabs(c.lastOmega) + 1e-6;
-            if (s < -kAbsRelease && c.absPhase != -1 && !recovering) c.absPhase = -1;
-            else if (c.absPhase == -1 && recovering) c.absPhase = 1;
-            else if (c.absPhase == 1 && s > -kAbsReapply) c.absPhase = 2;
-            if (c.absPhase == -1) c.pressure = approach(c.pressure, 0.0, kAbsDumpPerS * kStep);
-            else if (c.absPhase >= 2) {
-                // Le maintien, compté en millisecondes dans la phase : puis la montée, vers la pédale.
-                ++c.absPhase;
-                if (static_cast<double>(c.absPhase - 2) * kStep >= kAbsHoldS) c.pressure = approach(c.pressure, pedalPressure_, kAbsRisePerS * kStep);
-            } else if (c.absPhase == 0) {
-                c.pressure = approach(c.pressure, pedalPressure_, rise);
+            const double slip = 1.0 - omega * radius / v;
+            int next = c.absPhase;
+            switch (c.absPhase) {
+                case Free:
+                case Rebuild:
+                    if ((slip > kAbsSlipLow && c.wheelAccel < -kAbsDecelMs2) || slip > kAbsSlipHigh) {
+                        next = Dump;
+                        c.absLock = c.pressure;
+                    }
+                    break;
+                case Dump:
+                    if (c.wheelAccel > kAbsRecoverMs2 || slip < kAbsSlipLow) next = Hold;
+                    break;
+                case Hold:
+                    // La roue revenue, ou qui n'accélère plus sans glisser trop : remonter ; elle replonge : relâcher.
+                    if (slip < kAbsSlipBack) next = Rebuild;
+                    else if (slip > kAbsSlipHigh && (c.wheelAccel < 0.0 || c.absTime > kAbsHoldMaxS)) next = Dump;
+                    else if (c.absTime > kAbsHoldMaxS) next = Rebuild;
+                    break;
             }
-
+            if (next != c.absPhase) {
+                c.absPhase = next;
+                c.absTime = 0.0;
+            }
+            c.absTime += kStep;
+            switch (c.absPhase) {
+                case Free: c.pressure = approach(c.pressure, pedalPressure_, rise); break;
+                case Dump: c.pressure = approach(c.pressure, 0.0, kAbsDumpPerS * kStep); break;
+                case Rebuild: {
+                    const double step = std::fmin(kAbsStepShare * c.absLock, pedalPressure_);
+                    if (c.pressure < step) c.pressure = approach(c.pressure, step, kAbsStepPerS * kStep);
+                    else c.pressure = approach(c.pressure, pedalPressure_, kAbsRampPerS * kStep);
+                    break;
+                }
+                default: break;
+            }
             if (c.pressure > pedalPressure_) c.pressure = pedalPressure_;
-            c.lastOmega = omega;
-            c.state.absActive = c.absPhase != 0;
+            c.state.absActive = c.absPhase != Free;
             out_.absActive = out_.absActive || c.state.absActive;
         }
         // L'antipatinage par les freins : la roue motrice qui patine est freinée, comme par un différentiel qui se bloque.
@@ -424,7 +455,6 @@ void Vehicle::substep(const VehicleControls& controls, const Vec3& gravity, cons
         const double height = plane.hit ? dot(centerWorld - plane.point, n) - wk.relief : 1e9;
         const double deflection = axle.tyre.radiusM - height;
         wk.contact_ = plane.hit && deflection > 0.0;
-        wk.load = wk.contact_ ? axle.tyre.verticalNPerM * deflection : 0.0;
         wk.n = n;
 
         // L'orientation de la roue : braquage autour de l'axe z de la caisse, puis carrossage autour de son cap.
@@ -449,6 +479,9 @@ void Vehicle::substep(const VehicleControls& controls, const Vec3& gravity, cons
         const Vec3 vCenter = body_.velocity + rotate(q, cross(w, wk.center) + Vec3{0.0, 0.0, c.zRate});
         const Vec3 vContact = vCenter + cross(rotate(q, w), contactWorld - centerWorld);
         const Vec3 rel = vContact - plane.velocity;
+        // La charge : le pneu, ressort et amortisseur verticaux, qui ne colle jamais au sol. L'amortissement voit la vitesse du centre de
+        // la roue face au plan, sans le relief fin.
+        wk.load = wk.contact_ ? std::fmax(axle.tyre.verticalNPerM * deflection - axle.tyre.verticalNsPerM * dot(vCenter - plane.velocity, n), 0.0) : 0.0;
         wk.vx = dot(rel, wk.ex);
         wk.vy = dot(rel, wk.ey);
         wk.lambda = axle.tyre.grip * surface.grip * plane.grip;
@@ -570,12 +603,13 @@ void Vehicle::substep(const VehicleControls& controls, const Vec3& gravity, cons
         if (travel > bumpFrom) stop = axle.springNPerM * e / kLn10 * (portable::exp(kLn10 * (travel - bumpFrom) / e) - 1.0);
         else if (travel < -reboundFrom) stop = -axle.springNPerM * e / kLn10 * (portable::exp(kLn10 * (-reboundFrom - travel) / e) - 1.0);
         stops[k] = stop;
-        suspension[k] = f + stop;
-        // Le report géométrique : la force latérale passe par le centre de roulis, la longitudinale par l'anti-plongée.
+        // Le frottement sec, de l'état de la fin du sous-pas précédent, comme le ressort.
+        suspension[k] = f + c.friction + stop;
+        // Le report géométrique : la force latérale passe par le centre de roulis ; la longitudinale, par le chemin du train vu de côté
+        // (travaux virtuels) : la force au centre de la roue par son chemin, le couple de frein, repris par le porte-moyeu, par sa rotation.
         const double y = sideOf(i) * axle.halfTrackM;
         double j = -tb.y * axle.rollCenterM / y;
-        const double anti = axle.antiPitch * spec_.cgHeightM / spec_.wheelbaseM;
-        j += (i < kRearLeft ? -anti : anti) * tb.x;
+        j += (i < kRearLeft ? -1.0 : 1.0) * (tb.x * axle.driveTan - line.brakeNm(i) / r * (axle.brakeTan - axle.driveTan));
         jack[k] = wk.contact_ ? j : 0.0;
     }
     // Les barres antiroulis : M = K·φ_essieu, φ = (c_g − c_d)/voie, ±M/voie sur chaque roue.
@@ -699,7 +733,12 @@ void Vehicle::substep(const VehicleControls& controls, const Vec3& gravity, cons
     }
     for (int i = 0; i < kWheels; ++i) {
         Corner& c = corners_[static_cast<std::size_t>(i)];
-        c.z += c.zRate * kStep;
+        const AxleSpec& axle = spec_.axle(i);
+        const double dz = c.zRate * kStep;
+        c.z += dz;
+        // Le frottement de Dahl, par Euler implicite : borné à F_c quel que soit le pas, un ressort raide tant qu'il n'a pas glissé.
+        const double slope = axle.frictionN / axle.frictionSlideM;
+        c.friction = axle.frictionN > 0.0 ? (c.friction + slope * dz) / (1.0 + std::fabs(dz) / axle.frictionSlideM) : 0.0;
     }
     accelBody_ = a;
     alphaBody_ = alpha;

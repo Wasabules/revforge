@@ -241,8 +241,13 @@ private:
         TyreCarcass carcass;
         double relief = 0.0;  // position sur le relief (m)
         double spin = 0.0;    // angle de rotation (rad)
+        double friction = 0.0;  // frottement sec de la suspension (N, à la roue, positif en compression)
         double pressure = 0.0;
-        int absPhase = 0;     // 0 libre, −1 baisse, 1 maintien, 2 et plus remontée (compte des millisecondes)
+        // L'ABS : sa phase, le temps passé dedans (s), la pression du dernier relâcher, et l'accélération filtrée de la roue (m/s²).
+        int absPhase = 0;
+        double absTime = 0.0;
+        double absLock = 1.0;
+        double wheelAccel = 0.0;
         double lastOmega = 0.0;
         double tcs = 0.0;     // pression de l'antipatinage par les freins
         double compliance = 0.0;  // braquage dû aux élasticités (rad)

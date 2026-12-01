@@ -65,8 +65,9 @@ struct TmeasySpec {
     double rolling4 = 0.0003;
     /** λ_μ du pneu : il multiplie s_M, F_M, s_S et F_S (Rill, éq. 3.111). 1 tourisme, 1,12 été, 1,18 sport, 1,30 semi-slick. */
     double grip = 1.0;
-    /** Raideur verticale (N/m) et rayon libre (m). */
+    /** Raideur verticale (N/m), amortissement vertical en roulant (N·s/m) et rayon libre (m). */
     double verticalNPerM = 200000.0;
+    double verticalNsPerM = 50.0;
     double radiusM = 0.3;
 };
 

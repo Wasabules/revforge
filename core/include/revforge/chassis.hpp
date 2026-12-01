@@ -38,8 +38,19 @@ struct AxleSpec {
     double antiRollNmPerRad = 0.0;
     /** Centre de roulis au-dessus du sol (m). */
     double rollCenterM = 0.1;
-    /** Anti-plongée (avant) ou anti-cabrage (arrière), en part : 0 par défaut (aucune source, docs/vehicule.md § 3). */
-    double antiPitch = 0.0;
+    /**
+     * Le frottement sec de la suspension (tige et joints de l'amortisseur, rotules, silentblocs), à la roue : sa borne (N), et le
+     * déplacement sur lequel il s'établit (m), celui de ses élastomères et de ses joints. Dahl : dF/dz = (F_c/z_c)·(1 − F/F_c·signe(ż)).
+     */
+    double frictionN = 100.0;
+    double frictionSlideM = 0.002;
+    /**
+     * La géométrie du train vue de côté : la tangente de l'angle du chemin du contact, roue bloquée sur le porte-moyeu (freinage, freins
+     * au moyeu), et de celui du centre de la roue (traction, différentiel porté par la caisse). À l'avant, l'anti-plongée au freinage et
+     * l'anti-cabrage en traction ; à l'arrière, l'anti-soulèvement au freinage et l'anti-affaissement en traction (`antiPitchShare`).
+     */
+    double brakeTan = 0.0;
+    double driveTan = 0.0;
     /** Débattements depuis l'équilibre (m), et l'engagement de la butée avant la fin de la compression (m). */
     double bumpTravelM = 0.09;
     double reboundTravelM = 0.10;
