@@ -47,7 +47,7 @@ struct AxleSpec {
     /**
      * La géométrie du train vue de côté : la tangente de l'angle du chemin du contact, roue bloquée sur le porte-moyeu (freinage, freins
      * au moyeu), et de celui du centre de la roue (traction, différentiel porté par la caisse). À l'avant, l'anti-plongée au freinage et
-     * l'anti-cabrage en traction ; à l'arrière, l'anti-soulèvement au freinage et l'anti-affaissement en traction (`antiPitchShare`).
+     * l'anti-cabrage en traction ; à l'arrière, l'anti-soulèvement au freinage et l'anti-affaissement en traction (`ChassisChoice`, en parts).
      */
     double brakeTan = 0.0;
     double driveTan = 0.0;
