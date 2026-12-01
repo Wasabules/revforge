@@ -63,15 +63,15 @@ constexpr float kBodyHighPassHz = 25.0f;
 // dans l'habitacle (Asano 2003, NCHRP 1107). De l'ordre des fonctions de transfert de caisse usuelles (de mémoire).
 constexpr float kBodyNtfPaPerN = 0.015f;
 // En roulant, la route secoue la roue : le bruit solidien, de 30 à 300 Hz (docs/vehicule.md, § 8). La carcasse et la roue sur elle (85 Hz),
-// l'air dans le pneu (c / 2π·r, 218 Hz), la ceinture (320 Hz). Calé sur les prises d'habitacle à vitesse tenue : 125 et 250 Hz de 8 à
-// 14 dB au-dessus de l'octave de 1 kHz.
+// l'air dans le pneu (c / 2π·r, 218 Hz), la ceinture (320 Hz). Calé sur dix prises d'habitacle à vitesse tenue (docs/modele.md) : le bruit
+// aérien y donne déjà 125 Hz, il manquait surtout de 250 à 500 Hz.
 constexpr float kCarcassHz = 85.0f;
 constexpr float kCarcassQ = 0.9f;
 constexpr float kCavityHz = 218.0f;
 constexpr float kCavityQ = 9.0f;
 constexpr float kBeltHz = 320.0f;
 constexpr float kBeltQ = 0.8f;
-constexpr float kCarcassShare = 0.7f;
+constexpr float kCarcassShare = 0.45f;
 constexpr float kCavityShare = 0.5f;
 constexpr float kBeltShare = 1.5f;
 // Dehors, la caisse secouée rayonne comme un dipôle : p ≈ ρ·S·ka·(F/m)/(4π·r), une caisse de 4 m² vue de dessus, ka ≈ 0,8 à

@@ -2938,10 +2938,10 @@ A first version had a squeal with a threshold in sliding speed, then a plateau, 
 | Cabin, against the 1 kHz octave (dB) | 63 | 125 | 250 | 500 | 2 k | 4 k |
 |---|---:|---:|---:|---:|---:|---:|
 | Ten recordings, 50 to 130 km/h | +2 to +27 | +9 to +20 | +8 to +22 | +1 to +12 | −3 to −16 | −15 to −26 |
-| Synthesis, electric car, 50 to 130 km/h | +15 to +18 | +16 to +18 | +11 to +15 | +2 to +8 | −3 to −4 | −12 to −13 |
+| Synthesis, electric car, 50 to 130 km/h | +17 to +18 | +18 to +20 | +10 to +15 | +2 to +8 | −3 to −4 | −12 to −13 |
 | Before | +4 to +6 | +8 | +6 to +8 | +4 | −4 to −5 | −15 to −17 |
 
-The cabin of a city car at a held speed gives 55.5 dB(A) at 50 km/h, 63 at 90, 69 at 130 (52, 61 and 67 before).
+The cabin of a city car at a held speed gives 55 dB(A) at 50 km/h, 63 at 90, 69 at 130 (52, 61 and 67 before). At 63 and 125 Hz it sits at the upper edge of the recordings: that is CNOSSOS's airborne noise through the walls; above 2 kHz it stays a little bright.
 
 **Rubbing.** The blocks that slide at the rear of the contact patch make a broad noise that rises with slip, well before any squeal: 0.28 Pa at 1 m at 1 m/s of sliding, nearly proportional to it, and to the square root of the load; its band follows v/λ, the texture that goes by (λ = 1.6 mm, assumed), from 750 Hz to 2.4 kHz. Fitted to a pass-by at 30 km/h under 3500 N of traction (Stalter and Gauterin, Inter-Noise 2014: +6 dB, "direct connection between the increasing slip zone and the emission of high-frequency noise"), and to Sakai: in the 700 Hz octave, from 0° to 4°, he measures +5 to +7 dB at 30 and 60 km/h; the synthesis gives +10 and +5. Ejsmont (1990, quoted by Li 2018) sees the noise rise from 0.5°. Under a wheel sliding at 0.25 m/s (0.2 to 0.3 g), it adds 0.1 dB to rolling at 90 km/h, 0.6 at 60, 4.8 at 30; at 0.7 m/s (0.5 to 0.6 g), 0.8, 3.0 and 11.5 dB.
 

@@ -327,7 +327,7 @@ int main(int argc, char** argv) {
 
     const int tick = 48;
     const double dt = static_cast<double>(tick) / rate;
-    double t = 0.0, steer = 0.0, hold = 0.0, throttle = 0.0;
+    double t = 0.0, steer = 0.0;
     double peakAy = 0.0, onsetAy = -1.0, onsetT = -1.0, onsetKmh = 0.0;
     bool cut = true;
     for (int done = 0; done < frames; done += tick) {
@@ -337,7 +337,7 @@ int main(int argc, char** argv) {
         if (limit) {
             driver.setSpeed(v0);
             ctl = driver.drive(*vehicle, state, dt);
-            // Le volant monte lentement : 0,55 fois ce que demande le braquage d'Ackermann d'un g, par seconde.
+            // Le volant monte lentement, d'autant moins vite que la voiture roule vite : la limite vient en une quinzaine de secondes.
             if (t > 2.0) steer += dt * (t < 19.0 ? 1.0 : -4.0) * (v0 > 30.0 ? 5.0 : (v0 > 20.0 ? 8.0 : (v0 > 12.0 ? 12.0 : 28.0))) * kPi / 180.0;
             steer = std::max(steer, 0.0);
             ctl.steeringWheelRad = steer;
@@ -396,8 +396,6 @@ int main(int argc, char** argv) {
                 ctl.steeringWheelRad = assist.apply(key, dt, *vehicle);
             }
         }
-        (void)hold;
-        (void)throttle;
         vehicle->stepAlone(dt, ctl, flat);
         t += dt;
         SoundDrive d = vehicle->soundDrive();

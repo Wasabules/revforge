@@ -22,7 +22,7 @@ constexpr float kQuiet = 1e-7f;
 // 1000 mm/s) : il crie à petite vitesse. Un vibreur est du béton peint, entre les deux (supposé). Herbe et gravier ne crient pas.
 // Le roulement d'un béton : +2,5 dB (CNOSSOS, béton brossé : +2,7 à 500 Hz, +2,5 à 1 kHz, +0,8 à 2 kHz). Un sol lisse n'a pas de
 // texture à frapper : −3 dB (supposé). L'herbe : −6 dB, sans aigus (supposé).
-constexpr TyreGround kGrounds_[kGrounds] = {
+constexpr TyreGround kTyreGrounds[kGrounds] = {
     {1.0f, 0.0f, 1.0f, 160.0f, 0.65f, 1.8f, 1.0f},      // enrobé
     {1.0f, 0.0f, 1.0f, 160.0f, 0.65f, 1.8f, 1.0f},      // bandes rugueuses : de l'enrobé entre les rainures
     {1.33f, 0.0f, 0.8f, 420.0f, 0.40f, 1.0f, 0.6f},     // vibreur
@@ -185,7 +185,7 @@ bool ringing(const dsp::Svf& f) { return km::abs(f.ic1) + km::abs(f.ic2) >= kQui
 
 const TyreGround& tyreGroundOf(Ground ground) {
     const int i = static_cast<int>(ground);
-    return kGrounds_[i >= 0 && i < kGrounds ? i : 0];
+    return kTyreGrounds[i >= 0 && i < kGrounds ? i : 0];
 }
 
 float TyreSound::fundamentalHz(float treadMm, float blockMm) {

@@ -2963,10 +2963,10 @@ Une première version avait un cri à seuil en vitesse de glissement, puis un pa
 | Habitacle, face à l'octave de 1 kHz (dB) | 63 | 125 | 250 | 500 | 2 k | 4 k |
 |---|---:|---:|---:|---:|---:|---:|
 | Dix prises, de 50 à 130 km/h | +2 à +27 | +9 à +20 | +8 à +22 | +1 à +12 | −3 à −16 | −15 à −26 |
-| Synthèse, électrique, 50 à 130 km/h | +15 à +18 | +16 à +18 | +11 à +15 | +2 à +8 | −3 à −4 | −12 à −13 |
+| Synthèse, électrique, 50 à 130 km/h | +17 à +18 | +18 à +20 | +10 à +15 | +2 à +8 | −3 à −4 | −12 à −13 |
 | Avant | +4 à +6 | +8 | +6 à +8 | +4 | −4 à −5 | −15 à −17 |
 
-L'habitacle d'une citadine à vitesse tenue donne 55,5 dB(A) à 50 km/h, 63 à 90, 69 à 130 (52, 61 et 67 avant).
+L'habitacle d'une citadine à vitesse tenue donne 55 dB(A) à 50 km/h, 63 à 90, 69 à 130 (52, 61 et 67 avant). À 63 et 125 Hz, il est au bord haut des prises : c'est le bruit aérien de CNOSSOS à travers les parois ; au-dessus de 2 kHz, il reste un peu clair.
 
 **Le frottement.** Les pains qui glissent à l'arrière de l'aire de contact font un bruit large qui monte avec la dérive, bien avant tout cri : 0,28 Pa à 1 m à 1 m/s de glissement, presque proportionnel à lui, et à la racine de la charge ; sa bande suit v/λ, la texture qui défile (λ = 1,6 mm, supposé), de 750 Hz à 2,4 kHz. Calé sur un passage à 30 km/h sous 3500 N de traction (Stalter et Gauterin, Inter-Noise 2014 : +6 dB, « lien direct entre la zone de glissement et l'émission d'aigus »), et sur Sakai : dans l'octave de 700 Hz, de 0° à 4°, il mesure +5 à +7 dB à 30 et 60 km/h ; la synthèse donne +10 et +5. Ejsmont (1990, cité par Li 2018) voit le bruit monter dès 0,5°. Sous une roue à 0,25 m/s de glissement (0,2 à 0,3 g), il ajoute 0,1 dB au roulement à 90 km/h, 0,6 à 60, 4,8 à 30 ; à 0,7 m/s (0,5 à 0,6 g), 0,8, 3,0 et 11,5 dB.
 

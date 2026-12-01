@@ -198,6 +198,8 @@ constexpr float kRoadTyreFrom = 0.6f;
 constexpr float kRoadTyreFull = 0.95f;
 constexpr float kRoadTyreFromMs = 0.8f;
 constexpr float kRoadTyreFullMs = 1.2f;
+// Leurs rampes durent un contrôle : le même ici que dans tyre_sound.hpp.
+static_assert(kControlSamples == TyreSound::kControlSamples);
 
 // ── Niveaux absolus : ce que chaque source produit à 1 m, en pascals ──
 // Un cylindre rejette environ deux fois son volume en se vidant, sur la durée de la bouffée.
