@@ -317,6 +317,7 @@ struct EngineSound::State {
     bool driveCrank = false;
     float chargeFill = 0.0f;
     std::uint32_t popCount = 0;
+    float popLast = 0.0f;
 
     // ── Écoute et route ──
     Listener listener = Listener::Outside;
@@ -1638,6 +1639,7 @@ struct EngineSound::State {
         popDecay = km::exp(-1.0f / ((spec.popDecayS * (0.7f + 0.6f * draw)) * sr));
         popHeat = km::min(popHeat + 0.5f, 1.0f);
         ++popCount;
+        popLast = popEnv;
         popCooldown = kPopMinGapS;
     }
 
@@ -1657,6 +1659,7 @@ struct EngineSound::State {
         popAttack = 0.0f;
         popDecay = km::exp(-1.0f / ((spec.popDecayS * (0.7f + 0.6f * draw)) * sr));
         ++popCount;
+        popLast = popEnv;
         popCooldown = kPopMinGapS;
     }
 
@@ -1673,6 +1676,7 @@ struct EngineSound::State {
         popAttack = 0.0f;
         popDecay = km::exp(-1.0f / ((spec.popDecayS * (0.7f + 0.6f * draw)) * sr));
         ++popCount;
+        popLast = popEnv;
         popCooldown = kPopMinGapS;
     }
 
@@ -2498,6 +2502,7 @@ float EngineSound::levelDbA() const { return s_->meter.db(); }
 float EngineSound::limiterGain() const { return s_->limiterGain; }
 
 std::uint32_t EngineSound::pops() const { return s_->popCount; }
+float EngineSound::lastPopForce() const { return s_->popLast; }
 
 float EngineSound::misfireShare() const {
     return s_->twoStrokeEvents == 0 ? 0.0f : static_cast<float>(s_->misfireCount) / static_cast<float>(s_->twoStrokeEvents);

@@ -166,14 +166,16 @@ else()
   # Boîte sur les roues d'un hôte : les cinq essais, dont aucun ne passe par le modèle interne, changent de son et d'états (04db9c8c 99853184,
   # 7e46aa89 64ca076d, 49d43f6c 8b4afb0d, ee6a3d90 3eec354a, 832e6f52 ce2fa92a avant).
   # Suspension au son : le son de trois d'entre eux (la force de l'amortisseur et du frottement sec), les états restent.
-  library_trial(alone_city_cabin ae4d930d ba87b4c8)
-  library_trial(alone_supercar_noaids f6763453 26485519)
-  library_trial(host60_hot_hatch 05538986 6c056137)
+  # Défauts vus en jeu : les cinq. La borne du pneu à l'arrêt (véhicule seul, hôte), et l'embrayage qui s'ouvre plus tôt quand le freinage
+  # bloque les roues sans ABS (`dragged`, driving_wheels.cpp : les roues d'un hôte, la supercar sans aides).
+  library_trial(alone_city_cabin d57fb362 c002dd56)
+  library_trial(alone_supercar_noaids 4116f70a 25b1e339)
+  library_trial(host60_hot_hatch 826b0927 19d48446)
   # Pneu de TNO : 7f5415df b28e2bb9 -> 3a98b594 33b85ecc. Les roues de l'hôte sont sur le pneu de Revforge (tyre.hpp).
-  library_trial(wheels_tyre_city 38e091e0 6f457967)
+  library_trial(wheels_tyre_city 38a41dbd 05920fba)
   # Pneu de TNO : 7f5ca3b2 415ea4bd -> e9d37d72 1f354562. Les pneus sont ceux de l'hôte, mais les freins de Revforge se dimensionnent
   # sur l'adhérence de son pneu (`drivelineSpecOf`, −0,7 %).
-  library_trial(wheels_torque_hot_hatch f18c7d54 f0baa536)
+  library_trial(wheels_torque_hot_hatch 28eea3a0 ff022ab5)
   # La reprise de la CLI : elle passait la troisième pendant que l'embrayage patinait encore au départ, et le moteur calait
   # (« Tip-in from 0 rpm ») avec --advance 6. Elle lit maintenant la vitesse de la voiture : le moteur tient ses 1500 tr/min.
   add_test(NAME tipin_advance COMMAND revforge-render --out none --preset hot_hatch_na --scenario tipin --rpm 1500 --advance 6)
@@ -537,7 +539,8 @@ else()
   # Boîte sur les roues d'un hôte : 8a44c1f2 -> 2a8a9bba. les rétrogradages du freinage accordent le moteur au lieu de le lancer plusieurs
   # centaines de tours trop haut. Niveau −1,04 dB.
   # Suspension au son : 2a8a9bba -> d8b1d6d9. de même. Niveau 0,00 dB.
-  golden(vehicle_brake_city d8b1d6d9 --preset city_14 --scenario brake)
+  # Défauts vus en jeu : d8b1d6d9 -> 8418533a. à l'arrêt, la borne du pneu est celle du vecteur (tmeasy.cpp). Niveau 0,00 dB.
+  golden(vehicle_brake_city 8418533a --preset city_14 --scenario brake)
   add_test(NAME vehicle_brake_distance COMMAND revforge-render --out none --preset city_14 --scenario brake)
   set_tests_properties(vehicle_brake_distance PROPERTIES PASS_REGULAR_EXPRESSION "Braking from 100 km/h: 39\\.[0-9][0-9] m in 2\\.9[0-9] s")
   # `--fuel` se lit à sa valeur : petrol ou diesel, le carburant ; 0 ou 1, l'affichage de la consommation. Un diesel n'a pas d'étincelle.

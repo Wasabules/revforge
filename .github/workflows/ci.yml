@@ -46,13 +46,18 @@ jobs:
         working-directory: web
       # Une sortie audio factice : sans elle, Firefox n'ouvre jamais son `AudioContext` (Chromium, lui, s'en passe).
       - run: |
-          sudo apt-get update && sudo apt-get install -y pulseaudio pulseaudio-utils
+          sudo apt-get update && sudo apt-get install -y pulseaudio pulseaudio-utils xvfb xauth
           pulseaudio --start --exit-idle-time=-1
           pactl load-module module-null-sink sink_name=muet
           pactl set-default-sink muet
           pactl info
-      - run: npx playwright test
+      # Firefox dans une fenêtre, sur un écran virtuel : sans carte graphique et sans fenêtre, il n'a pas de WebGL (la vue 3D, la piste).
+      - run: xvfb-run -a -s "-screen 0 1920x1200x24" npx playwright test
         working-directory: web
+        env:
+          REVFORGE_FIREFOX_WINDOW: '1'
       # Les exemples de la bibliothèque, dont la piste d'essai : le dépôt servi tel quel, le paquet et three.js à leur place, muets.
-      - run: npx playwright test -c ../examples/web/playwright.config.mjs
+      - run: xvfb-run -a -s "-screen 0 1920x1200x24" npx playwright test -c ../examples/web/playwright.config.mjs
         working-directory: web
+        env:
+          REVFORGE_FIREFOX_WINDOW: '1'

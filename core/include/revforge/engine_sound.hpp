@@ -168,6 +168,8 @@ public:
     float limiterGain() const;
     /** Nombre de détonations depuis le début : pour faire jaillir une flamme à l'écran. */
     std::uint32_t pops() const;
+    /** La force de la dernière, telle que le son la joue (0 à 1 à peu près ; 0 avant la première). */
+    float lastPopForce() const;
     /** Deux temps : la part des explosions manquées depuis le début (0 sur un quatre-temps), et leur nombre. */
     float misfireShare() const;
     std::uint32_t twoStrokeEvents() const;

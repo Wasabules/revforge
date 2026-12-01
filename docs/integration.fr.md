@@ -119,9 +119,13 @@ de démarreur. Ce qui n'est pas donné, le son le déduit du régime : la pressi
 sifflement de la boîte suit ses arbres, reconstitués du régime, du rapport et de la vitesse ; son couple, de la charge.
 
 Règles : `revforge_sound_render*` depuis le fil audio seulement ; tout le reste d'un `revforge_sound` depuis un seul autre fil
-(celui du jeu), à tout moment, même pendant un rendu : cela prend effet au suivant. `revforge_sound_level_dba` et
+(celui du jeu), à tout moment, même pendant un rendu : cela prend effet au suivant. `revforge_sound_level_dba`, `revforge_sound_pops` et
 `revforge_sound_set_volume` marchent de partout. `revforge_sound_render` n'alloue rien et ne prend aucun verrou (vérifié par un
 essai). Le son d'une voiture (`revforge_car_sound`) vit dans le fil de sa voiture et refuse les `push`.
+
+**Les flammes.** Les détonations au lever de pied naissent dans le son, pas dans la physique : `revforge_sound_pops` en rend le nombre
+depuis le début et la force de la dernière, à lire après un rendu (`pops` d'une voix, `onpop` d'un `RevforgeNode`). Sans rendu, il n'y en a
+pas ; les sorties d'échappement sont les sources `REVFORGE_SOURCE_EXHAUST_A` et `_B` (`revforge_sound_source_position`).
 
 ## Le groupe motopropulseur sur les roues d'un hôte
 

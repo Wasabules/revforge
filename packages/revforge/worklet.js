@@ -52,6 +52,7 @@ class RevforgeProcessor extends AudioWorkletProcessor {
     this.spentFrames = 0;
     this.worstMs = 0;
     this.untilState = 0;
+    this.pops = 0;
     this.port.onmessage = ({ data }) => this.command(data);
     this.port.postMessage({ type: 'ready' });
   }
@@ -166,6 +167,11 @@ class RevforgeProcessor extends AudioWorkletProcessor {
     if (this.measure) this.account(Date.now() - started, frames);
     output[0].set(new Float32Array(rf.memory.buffer, this.left, frames));
     output[1]?.set(new Float32Array(rf.memory.buffer, this.right, frames));
+    const pops = rf.revforge_sound_pops(this.voice, this.scratch) >>> 0;
+    if (pops !== this.pops) {
+      this.pops = pops;
+      this.port.postMessage({ type: 'pop', count: pops, force: new DataView(rf.memory.buffer).getFloat32(this.scratch, true) });
+    }
     if (this.mode === 'car') {
       this.untilState -= frames;
       if (this.untilState <= 0) {

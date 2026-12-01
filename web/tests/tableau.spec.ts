@@ -278,8 +278,8 @@ test.describe('les jauges lisent la simulation', () => {
     expect(await shown(page, 'gauge-manifold-value')).toBeLessThan(-0.3);
     await page.keyboard.down('Space');
     await expect.poll(() => shown(page, 'gauge-manifold-value'), { timeout: 10_000 }).toBeGreaterThan(0.5);
-    const gauge = await shown(page, 'gauge-manifold-value');
-    expect(Math.abs(gauge - (await gasModel(page)).plenum)).toBeLessThan(0.3);
+    // Deux lectures l'une après l'autre, la pression montant encore : l'écart se lit une fois posée.
+    await expect.poll(async () => Math.abs((await shown(page, 'gauge-manifold-value')) - (await gasModel(page)).plenum), { timeout: 10_000 }).toBeLessThan(0.3);
     // L'échelle et le repère viennent de la pression réglée.
     await expect(page.getByTestId('gauge-manifold')).toHaveAttribute('aria-valuemax', '1.5');
     await expect(page.getByTestId('gauge-manifold-mark')).toHaveCount(1);

@@ -118,9 +118,13 @@ the boost makes the turbo whistle and blow-off. The gearbox whine follows its sh
 speed; its torque from the load.
 
 Rules: `revforge_sound_render*` from the audio thread only; everything else on a `revforge_sound` from one other thread (the
-game's), at any time, even during a render: it takes effect at the next one. `revforge_sound_level_dba` and
+game's), at any time, even during a render: it takes effect at the next one. `revforge_sound_level_dba`, `revforge_sound_pops` and
 `revforge_sound_set_volume` work from anywhere. `revforge_sound_render` does not allocate and takes no lock (checked by a test).
 The sound of a car (`revforge_car_sound`) lives in its car's thread and refuses `push`.
+
+**Flames.** Overrun pops are born in the sound, not in the physics: `revforge_sound_pops` returns how many there have been and the force
+of the last one, to be read after a render (`pops` on a voice, `onpop` on a `RevforgeNode`). Without a render there are none; the exhaust
+outlets are the sources `REVFORGE_SOURCE_EXHAUST_A` and `_B` (`revforge_sound_source_position`).
 
 ## The powertrain on a host's wheels
 

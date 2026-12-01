@@ -21,7 +21,8 @@ export default {
   use: { baseURL: `http://127.0.0.1:${PORT}/` },
   projects: [
     { name: 'chromium', use: { browserName: 'chromium', viewport: { width: 1280, height: 800 }, launchOptions: { args: ['--autoplay-policy=no-user-gesture-required', '--mute-audio', '--enable-unsafe-swiftshader'] } } },
-    { name: 'firefox', use: { browserName: 'firefox', viewport: { width: 1280, height: 800 }, launchOptions: { firefoxUserPrefs: { 'media.volume_scale': '0.0', 'media.autoplay.default': 0 } } } },
+    // Une fenêtre sur un écran virtuel en CI, comme pour le site (web/playwright.config.ts) : sans elle, pas de WebGL sans carte graphique.
+    { name: 'firefox', use: { browserName: 'firefox', headless: process.env.REVFORGE_FIREFOX_WINDOW !== '1', viewport: { width: 1280, height: 800 }, launchOptions: { firefoxUserPrefs: { 'media.volume_scale': '0.0', 'media.autoplay.default': 0 } } } },
   ],
   webServer: {
     command: `python3 -m http.server ${PORT} --bind 127.0.0.1 --directory "${root}"`,

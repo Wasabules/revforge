@@ -9,6 +9,9 @@ namespace revforge {
 
 namespace {
 
+// Sous cette vitesse (roue et contact, m/s), le pneu est à l'arrêt : sa borne est celle du vecteur (supposé ; un marcheur va six fois plus vite).
+constexpr double kStillMs = 0.25;
+
 double clamp(double v, double low, double high) { return v < low ? low : (v > high ? high : v); }
 double sign(double v) { return v < 0.0 ? -1.0 : 1.0; }
 
@@ -208,6 +211,33 @@ TyreSubstep tyreSubstep(const TmeasySpec& spec, const TyreCarcass& carcass, cons
     const double rateY = (-fy * vy - transport * cy * carcass.y) / (vStar * dy + fy);
     out.nextY = carcass.y + dt * rateY;
     out.forceY = cy * out.nextY + dy * rateY;
+
+    // À l'arrêt ou presque (roue et contact), la vitesse du contact n'est plus un glissement : la carcasse qui se balance la donne toute,
+    // le contact collé au sol. Sa direction change à chaque balancement, et borner chaque composante par celle du régime établi lâchait
+    // alors la force qui retient la voiture : en travers d'une pente, freins serrés, elle se balançait sans fin et descendait de 7 mm/s.
+    // La borne est celle du vecteur, dans la direction de la carcasse : l'ellipse des sommets, ou ce qu'en garde le régime établi au-delà.
+    if (spec.standstill && std::fabs(w) < kStillMs && in.vx * in.vx + in.vy * in.vy < kStillMs * kStillMs) {
+        double share = 1.0;
+        if (out.steady.sliding && out.steady.peakN > 0.0) {
+            share = std::sqrt(out.steady.fx * out.steady.fx + out.steady.fy * out.steady.fy) / out.steady.peakN;
+            if (share > 1.0) share = 1.0;
+        }
+        const double boundX = share * out.steady.peakX + 1e-9;
+        const double boundY = share * out.steady.peakY + 1e-9;
+        const double ux = out.forceX / boundX;
+        const double uy = out.forceY / boundY;
+        const double demand = std::sqrt(ux * ux + uy * uy);
+        if (demand > 1.0) {
+            out.forceY /= demand;
+            out.nextY = out.forceY / cy;
+        }
+        const double part = out.forceY / boundY;
+        out.limitX = boundX * std::sqrt(part * part < 1.0 ? 1.0 - part * part : 0.0) + 1e-9;
+        const double effective = fy > 0.0 ? out.forceY / fy : 0.0;
+        out.trailM = tmeasyTrailM(spec, in.loadN, effective, in.lambda);
+        out.alignNm = -out.trailM * out.forceY;
+        return out;
+    }
 
     // La borne de la variante d'arrêt.
     double limitY = 0.0;

@@ -745,8 +745,11 @@ private:
     double pressingS_ = 0.0;
     double kickHoldS_ = 0.0;
     bool matching_ = false;
-    // Les freins tiennent les roues motrices sous ce qui ferait caler le moteur : l'embrayage piloté reste ouvert.
+    // Les freins, ou un choc, tiennent les roues motrices sous ce qui ferait caler le moteur : l'embrayage piloté reste ouvert.
     bool wheelsHeld_ = false;
+    // La pente du régime (rad/s²), filtrée, et le régime vu au sous-pas d'avant : un choc qui tire le moteur vers le calage.
+    double engineRate_ = 0.0;
+    double omegaSeen_ = 0.0;
     double feltResistanceN_ = 0.0;
     double drivenGripN_ = 0.0;
     double roadSlipMs_ = 0.0;
