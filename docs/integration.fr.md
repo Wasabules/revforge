@@ -259,7 +259,8 @@ d'autres revêtements par-dessus (`revforge_terrain_add_patch`, la dernière l'e
 dont un hôte peut se servir pour les siens. Les essais de validation et la piste d'essai font rouler ce châssis.
 
 **Le son d'un véhicule.** Un véhicule n'a pas de son à lui : après chaque pas, `revforge_sound_push_vehicle(son, v)` depuis le même
-fil passe l'état du moteur, de la boîte et des quatre roues (crissement, vibreurs, gravier, herbe, talonnement), et la configuration
+fil passe l'état du moteur, de la boîte et des quatre roues (roulement, frottement et cri des pneus, vibreurs, gravier, herbe,
+talonnement), et la configuration
 quand elle a changé ou vient d'un autre véhicule ; ou les octets, `revforge_vehicle_sound_frame` et `revforge_vehicle_sound_setup`
 (quand `revforge_vehicle_generation` change), pour un son dans un autre module. La pose d'écoute est dans le repère acoustique de la
 voiture (au sol, au milieu de sa longueur) : depuis le repère de la caisse, ajouter `m.acoustic_offset`. Une caméra du monde :
@@ -318,8 +319,8 @@ distance), la directivité et l'occultation.
 | `INTAKE` | la prise d'air |
 | `BAY` | le bloc, la distribution, l'injection, le turbo, à travers le capot |
 | `UNDERFLOOR` | la ligne sous le plancher, la boîte |
-| `ROAD` | les pneus et le vent |
-| `WHEEL_FRONT_LEFT`, `WHEEL_FRONT_RIGHT`, `WHEEL_REAR_LEFT`, `WHEEL_REAR_RIGHT` | chaque roue : crissement, vibreurs, gravier, herbe, talonnement. Muettes tant qu'un modèle de véhicule ne donne pas ses roues : la brique véhicule (`revforge_sound_push_vehicle`, ou ses octets), ou `EngineSound::setChassis` en C++ (transporté par `SoundDrive::hasChassis` ; voir « Les sons du châssis » dans docs/modele.md) |
+| `ROAD` | les pneus et le vent ; avec un véhicule, le vent seul : ses pneus roulent à leurs roues |
+| `WHEEL_FRONT_LEFT`, `WHEEL_FRONT_RIGHT`, `WHEEL_REAR_LEFT`, `WHEEL_REAR_RIGHT` | chaque roue : roulement, frottement et cri du pneu, vibreurs, gravier, herbe, talonnement. Muettes tant qu'un modèle de véhicule ne donne pas ses roues, sauf le cri des roues motrices qui patinent (`wheel_slip_ms`, positif quand elles tournent plus vite que la route) : la brique véhicule (`revforge_sound_push_vehicle`, ou ses octets), ou `EngineSound::setChassis` en C++ (transporté par `SoundDrive::hasChassis` ; voir « Les sons du châssis » dans docs/modele.md) |
 
 Niveaux mesurés à 1 m (efficaces sur une seconde, au point mort) : au ralenti, de 0,02 à 0,5 Pa (60 à 87 dB) ; à pleine charge
 au rupteur, de 0,8 à 4 Pa (92 à 107 dB) sur les lignes d'origine et sportives, jusqu'à 60 Pa (129 dB) sur un V10 en ligne
@@ -375,8 +376,9 @@ touche.
 l'herbe ; un skidpad de 45,72 m de rayon (300 pieds de diamètre) balisé de plots ; un slalom de dix plots tous les 18 m ; une zone
 de freinage avec sa ligne et des repères tous les 10 m ; une voie des revêtements avec un vibreur, du gravier, de l'herbe, des
 bandes rugueuses, une bosse de 9 cm sur la carte de hauteurs (pour le talonnement) et un bac à graviers au bout. Chaque revêtement
-est un `Ground` de Revforge : la physique en tire l'adhérence, la résistance au roulement et le relief, le son ses crissements, ses
-chocs, ses cailloux et son herbe.
+est un `Ground` de Revforge : la physique en tire l'adhérence, la résistance au roulement et le relief, le son le bruit de ses
+pneus, ses chocs, ses cailloux et son herbe. Le sol lisse d'un parking (`REVFORGE_GROUND_SMOOTH_FLOOR`) adhère comme l'enrobé et y crie à
+bien plus petite vitesse.
 
 **La voiture** : une caisse simple aux dimensions de sa carrosserie (`BodySpec`, par le montage) ; quatre roues placées par les
 sorties de la brique (centre avec le débattement, braquage, rotation à la vraie vitesse ; un disque flou prend le relais des rayons

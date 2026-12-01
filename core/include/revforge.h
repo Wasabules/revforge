@@ -362,7 +362,7 @@ typedef struct revforge_sound_input {
     int32_t gear;         /* 0 point mort, -1 marche arrière, 1 à n : la boîte siffle ; hors bornes, elle se tait */
     float clutch;         /* 1 embrayé, 0 débrayé */
     float speed_ms;       /* vitesse de la voiture : vent, roulement */
-    float wheel_slip_ms;  /* glissement des pneus : crissement */
+    float wheel_slip_ms;  /* glissement des pneus moteurs, positif quand ils tournent plus vite que la route : leur cri */
 } revforge_sound_input;
 
 REVFORGE_API int32_t revforge_sound_set_input(revforge_sound* sound, const revforge_sound_input* input);

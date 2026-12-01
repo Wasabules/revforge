@@ -255,7 +255,8 @@ top (`revforge_terrain_add_patch`, the last one wins). `revforge_terrain_probe` 
 own rays. The validation tests and the test track drive this chassis.
 
 **The sound of a vehicle.** A vehicle has no sound of its own: after each step, `revforge_sound_push_vehicle(sound, v)` from the
-same thread passes the state of the engine, the gearbox and the four wheels (squeal, kerbs, gravel, grass, bottoming), and the
+same thread passes the state of the engine, the gearbox and the four wheels (rolling, rubbing and squeal of the tyres, kerbs, gravel,
+grass, bottoming), and the
 configuration when it changed or comes from another vehicle; or the bytes, `revforge_vehicle_sound_frame` and
 `revforge_vehicle_sound_setup` (when `revforge_vehicle_generation` changes), for a sound in another module. The listening pose is
 in the car's acoustic frame (on the ground, at mid-length): from the body frame, add `m.acoustic_offset`. A world camera:
@@ -314,8 +315,8 @@ directivity and occlusion.
 | `INTAKE` | the air intake |
 | `BAY` | the block, valvetrain, injection, turbo, through the bonnet |
 | `UNDERFLOOR` | the line under the floor, the gearbox |
-| `ROAD` | tyres and wind |
-| `WHEEL_FRONT_LEFT`, `WHEEL_FRONT_RIGHT`, `WHEEL_REAR_LEFT`, `WHEEL_REAR_RIGHT` | each wheel: squeal, kerbs, gravel, grass, bottoming. Silent until a vehicle model gives its wheels: the vehicle brick (`revforge_sound_push_vehicle`, or its bytes), or `EngineSound::setChassis` in C++ (carried by `SoundDrive::hasChassis`; see "The sounds of the chassis" in docs/model.md) |
+| `ROAD` | tyres and wind; with a vehicle, the wind alone: its tyres roll at their wheels |
+| `WHEEL_FRONT_LEFT`, `WHEEL_FRONT_RIGHT`, `WHEEL_REAR_LEFT`, `WHEEL_REAR_RIGHT` | each wheel: rolling, rubbing and squeal of the tyre, kerbs, gravel, grass, bottoming. Silent until a vehicle model gives its wheels, except the squeal of driven wheels that spin (`wheel_slip_ms`, positive when they turn faster than the road): the vehicle brick (`revforge_sound_push_vehicle`, or its bytes), or `EngineSound::setChassis` in C++ (carried by `SoundDrive::hasChassis`; see "The sounds of the chassis" in docs/model.md) |
 
 Measured levels at 1 m (RMS over one second, in neutral): idle 0.02 to 0.5 Pa (60 to 87 dB); full load at the limiter 0.8 to
 4 Pa (92 to 107 dB) on stock and sporty exhausts, up to 60 Pa (129 dB) on a straight-piped V10, with pop peaks of several
@@ -368,7 +369,8 @@ licence, joined): no CDN at run time.
 grass; a skidpad of 45.72 m radius (300 ft diameter) marked by cones; a slalom of ten cones 18 m apart; a braking zone with its
 line and markers every 10 m; a surfaces lane with a kerb, gravel, grass, rumble strips, a 9 cm bump on the height map (for
 bottoming) and a gravel trap at the end. Each surface is a Revforge `Ground`: the physics takes its grip, rolling resistance and
-relief from it, the sound its squeal, impacts, stones and grass.
+relief from it, the sound the noise of its tyres, its impacts, stones and grass. The smooth floor of a car park
+(`REVFORGE_GROUND_SMOOTH_FLOOR`) grips like asphalt and squeals at much lower speed.
 
 **The car**: a simple body with the dimensions of its body style (`BodySpec`, from the mount); four wheels placed by the brick's
 outputs (centre with travel, steer, spin at the true speed; a blur disc takes over from the spokes above a few turns per frame);
