@@ -42,6 +42,7 @@ export const fr: Record<MessageKey, string> = {
 
   'error.load': 'Impossible de charger le moteur : {error}',
   'error.start': 'Démarrage impossible : {error}',
+  'error.noAudio': "Le son ne démarre pas : aucune sortie audio ne répond. Branchez ou activez un casque ou des enceintes, puis réessayez.",
   'error.engine': 'Erreur du moteur',
   'error.notLoaded': 'Moteur non chargé',
   'error.wasm': 'revforge.wasm : {status}',

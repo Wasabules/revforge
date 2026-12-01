@@ -607,3 +607,25 @@ test("l'export part de la position choisie", async ({ page }) => {
   const cabin = await rmsOf();
   expect(Math.abs(20 * Math.log10(cabin / behind))).toBeGreaterThan(0.1);
 });
+
+test('sans sortie audio, la page le dit et rend le bouton, au lieu de rester sur « Démarrage… »', async ({ page }) => {
+  // Firefox sans sortie audio : `resume` ne finit jamais, sans erreur. Le remettre en état suffit à démarrer au clic suivant.
+  await page.addInitScript(() => {
+    const resume = AudioContext.prototype.resume;
+    (window as any).__silent = true;
+    AudioContext.prototype.resume = function () {
+      return (window as any).__silent ? new Promise(() => {}) : resume.call(this);
+    };
+  });
+  await page.goto('./');
+  const start = page.getByTestId('start');
+  await expect(start).toHaveText('Démarrer le moteur');
+  await start.click();
+  await expect(start).toHaveText('Démarrage…');
+  await expect(page.getByRole('alert')).toContainText('aucune sortie audio', { timeout: 12000 });
+  await expect(start).toHaveText('Démarrer le moteur');
+  await page.evaluate(() => ((window as any).__silent = false));
+  await start.click();
+  await expect(start).toHaveText('Couper le contact', { timeout: 10000 });
+  await expect(page.getByRole('alert')).toHaveCount(0);
+});

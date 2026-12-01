@@ -17,6 +17,21 @@ export const KW_TO_HP = 1.35962;
  */
 export const SIMULATION_RATE = 48000;
 
+/** Ce que le son met au plus à partir : une enceinte sans fil qui se réveille prend quelques secondes. */
+const AUDIO_START_MS = 8000;
+
+/** Le son n'est pas parti : sans sortie audio, Firefox ne rend jamais la main (`resume` reste en attente, sans erreur). */
+export class NoAudioOutput extends Error {}
+
+/** Une étape du départ du son, ou `NoAudioOutput` si elle ne finit pas à temps. */
+function audioStep<T>(step: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new NoAudioOutput()), AUDIO_START_MS);
+  });
+  return Promise.race([step, late]).finally(() => clearTimeout(timer));
+}
+
 function audioContextAt(rate: number): AudioContext {
   try {
     return new AudioContext({ latencyHint: 'interactive', sampleRate: rate });
@@ -670,6 +685,7 @@ export class Engine {
   /** À appeler depuis un geste de l'utilisateur : les navigateurs l'imposent pour le son. */
   async start(config: EngineConfig, mode: ModeValue, volume: number): Promise<void> {
     clearTimeout(this.suspendTimer);
+    const fresh = !this.context;
     if (!this.context) {
       const context = audioContextAt(SIMULATION_RATE);
       await context.audioWorklet.addModule(`${import.meta.env.BASE_URL}worklet.js`);
@@ -684,7 +700,7 @@ export class Engine {
       analyser.smoothingTimeConstant = 0.72;
       node.connect(analyser);
       analyser.connect(context.destination);
-      await new Promise<void>((resolve, reject) => {
+      await audioStep(new Promise<void>((resolve, reject) => {
         node.port.onmessage = ({ data }) => {
           if (data.type === 'ready') {
             node.port.onmessage = ({ data: message }) => this.onMessage(message);
@@ -693,12 +709,24 @@ export class Engine {
             reject(new Error(data.message));
           }
         };
+      })).catch((error) => {
+        void context.close();
+        throw error;
       });
       this.context = context;
       this.node = node;
       this.analyser = analyser;
     }
-    await this.context.resume();
+    try {
+      await audioStep(this.context.resume());
+    } catch (error) {
+      // Un contexte qui n'a jamais joué ne jouera pas plus au prochain essai : il repart d'un neuf.
+      if (fresh) {
+        void this.context.close();
+        this.context = this.node = this.analyser = null;
+      }
+      throw error;
+    }
     // Le moteur est resté coupé, son suspendu : le réseau rattrape ce temps avant tout le reste, puis on redémarre de là.
     if (this.rest) this.send({ type: 'soak', seconds: (performance.now() - this.rest.since) / 1000 });
     this.rest = null;
