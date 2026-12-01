@@ -54,8 +54,10 @@ public:
     void init(float sampleRate, std::uint32_t salt, float note);
     /** L'état de la roue, à chaque contrôle (32 échantillons). `rolling` : le roulement est à lui (faux : la route le fait). */
     void control(const ChassisWheel& in, bool rolling);
-    /** Un échantillon : la pression à 1 m (Pa). `force` : ce que la route fait passer au moyeu en roulant (N), à ajouter. */
-    float sample(float& force);
+    /** Un échantillon : la pression à 1 m (Pa). */
+    float sample();
+    /** Ce que la route fait passer au moyeu en roulant (N, efficace) : la caisse l'entend (chassis_sound.cpp). */
+    float structureN() const { return structureN_; }
 
     /** Plus rien à rendre : ni frottement, ni cri. */
     bool silent() const { return rollingIdle_ && slide_.idle() && squealIdle_; }
@@ -125,10 +127,7 @@ private:
     float rollingPa_ = 0.0f;
     bool rollingIdle_ = true;
 
-    // Ce que la route fait passer au moyeu.
-    dsp::Svf carcassBand_, cavityBand_, beltBand_;
-    Ramp structureGain_;
-    float carcassNorm_ = 1.0f, cavityNorm_ = 1.0f, beltNorm_ = 1.0f;
+    float structureN_ = 0.0f;
 
     // Le frottement.
     dsp::Svf slideBand_, slideTop_;

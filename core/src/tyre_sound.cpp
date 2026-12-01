@@ -23,8 +23,8 @@ constexpr float kQuiet = 1e-7f;
 // Le roulement d'un béton : +2,5 dB (CNOSSOS, béton brossé : +2,7 à 500 Hz, +2,5 à 1 kHz, +0,8 à 2 kHz). Un sol lisse n'a pas de
 // texture à frapper : −3 dB (supposé). L'herbe : −6 dB, sans aigus (supposé).
 constexpr TyreGround kGrounds_[kGrounds] = {
-    {1.0f, 0.0f, 1.0f, 170.0f, 0.65f, 1.8f, 1.0f},      // enrobé
-    {1.0f, 0.0f, 1.0f, 170.0f, 0.65f, 1.8f, 1.0f},      // bandes rugueuses : de l'enrobé entre les rainures
+    {1.0f, 0.0f, 1.0f, 160.0f, 0.65f, 1.8f, 1.0f},      // enrobé
+    {1.0f, 0.0f, 1.0f, 160.0f, 0.65f, 1.8f, 1.0f},      // bandes rugueuses : de l'enrobé entre les rainures
     {1.33f, 0.0f, 0.8f, 420.0f, 0.40f, 1.0f, 0.6f},     // vibreur
     {0.5f, 900.0f, 0.0f, 0.0f, 0.70f, 1.6f, 1.0f},      // herbe
     {1.0f, 0.0f, 0.0f, 0.0f, 0.70f, 1.6f, 1.0f},        // gravier
@@ -60,22 +60,16 @@ constexpr float kLongM = 14.0f;
 constexpr float kShortDb = 1.4f;
 constexpr float kLongDb = 1.6f;
 
-// ── Ce que la route fait passer au moyeu ──
-// Le bruit solidien de route, de 30 à 300 Hz (docs/vehicule.md, § 8) : la carcasse et la roue sur elle (85 Hz), l'air dans le pneu
-// (c / 2π·r), la ceinture (320 Hz). Calé sur les prises d'habitacle à vitesse tenue : 125 et 250 Hz à +11 dB de l'octave de 1 kHz.
-constexpr float kCarcassHz = 85.0f;
-constexpr float kBeltHz = 320.0f;
-constexpr float kCavityQ = 9.0f;
+// Ce que la route fait passer au moyeu à 25 m/s (N, efficace) : la caisse en fait le bruit solidien (chassis_sound.cpp).
 constexpr float kStructureN = 3.2f;
-constexpr float kCavityShare = 0.5f;
-constexpr float kBeltShare = 1.3f;
 
 // ── Le frottement ──
-// 0,45 Pa à 1 m à 1 m/s de glissement : Senda, 88 à 90 dB à 1,2 m d'un tambour à 1 m/s, cri naissant compris ; Sakai, +5 à +7 dB dans
-// l'octave de 700 Hz entre 0° et 4° (docs/modele.md). Il monte presque comme la vitesse de glissement, puis s'aplatit.
-constexpr float kSlidePa = 0.42f;
+// 0,28 Pa à 1 m à 1 m/s de glissement. Calé sur un passage à 30 km/h sous 3500 N de traction (Stalter et Gauterin 2014 : +6 dB, +3 à
+// +5 dB à 1500 N, jusqu'à +10 dB près du pneu, surtout au-dessus de 1,5 kHz) et sur Sakai (+5 à +7 dB dans l'octave de 700 Hz entre 0° et
+// 4°) ; Senda en donne plus (82 à 85 dB à 1,2 m d'un tambour à 0,5 m/s). Il monte presque comme la vitesse de glissement, puis s'aplatit.
+constexpr float kSlidePa = 0.28f;
 constexpr float kSlideExponent = 0.85f;
-constexpr float kSlideFlatMs = 10.0f;
+constexpr float kSlideFlatMs = 16.0f;
 constexpr float kSlideQ = 0.45f;
 constexpr float kSlideTopHz = 4200.0f;
 // Sous quelques centimètres par seconde, les pains adhèrent : rien ne frotte.
@@ -93,14 +87,15 @@ constexpr double kRubberDensity = 1050.0;
 // La largeur d'un pain, en travers et en long : une nervure est plus longue que large, donc un peu plus raide en long (supposé).
 constexpr float kRibMm = 25.0f;
 constexpr float kRibLengthMm = 60.0f;
+constexpr float kRefPressurePa = 1.5e5f;
 // Ce que la gomme amortit d'elle-même (1/s ; petit face au reste, comme nC/N chez Senda).
 constexpr float kOwnLoss = 10.0f;
 // La saturation : le taux de croissance qui donne une amplitude de 1 (1/s).
 constexpr float kSaturation = 260.0f;
 // Le niveau d'un cri franc à 1 m : 1,2 à 1,7 Pa à 1,1 à 1,75 m/s (Sakai, 107 dB(A) à 27 cm ; Senda, 97 dB à 1,2 m), puis il suit la
 // vitesse du pain, qui ne dépasse pas celle du glissement, et s'aplatit (au-delà de 2 m/s : supposé).
-constexpr float kSquealTopPa = 4.2f;
-constexpr float kSquealFlatMs = 2.6f;
+constexpr float kSquealTopPa = 3.2f;
+constexpr float kSquealFlatMs = 1.7f;
 // La charge : plus de pains, mais Senda ne voit pas le niveau en dépendre ; faible (supposé).
 constexpr float kSquealLoadExponent = 0.25f;
 constexpr float kSquealFullLoadN = 800.0f;
@@ -115,7 +110,11 @@ constexpr std::array<float, TyreSound::kVoices> kVoiceLevel{0.80f, 0.45f, 0.40f}
 constexpr std::array<float, TyreSound::kVoices> kVoiceGrowth{0.0f, -25.0f, -45.0f};
 // Le bruit qui entretient la vibration sous le seuil (1/s), et la part de la cadence de renouvellement des pains qui brouille la phase.
 constexpr float kForcing = 0.4f;
-constexpr float kSmear = 0.22f;
+// Plus loin du seuil que cela (1/s), il n'y a rien à entretenir : le bruit coloré serait 30 dB sous le frottement.
+constexpr float kFarPerS = -200.0f;
+constexpr float kSmear = 0.24f;
+// La texture qui défile sous un pain qui glisse le dérange aussi : une cadence v/ℓ, ℓ la taille de ce que voit un pain (m, supposé).
+constexpr float kTextureM = 0.06f;
 constexpr float kRenewal = 0.05f;
 // Sous ce carré d'amplitude, ce n'est que le bruit coloré du frottement : pas un cri (pour l'affichage et les essais).
 constexpr float kCryFrom = 0.04f;
@@ -124,7 +123,7 @@ constexpr float kFmDepth = 0.02f;
 // Et la route qui change sous le pneu la déplace aussi, plus lentement (supposé).
 constexpr float kRoadFm = 0.012f;
 constexpr float kAmDepth = 0.22f;
-constexpr float kFlickerPerS = 38.0f;
+constexpr float kFlickerPerS = 25.0f;
 constexpr float kRotationAm = 0.25f;
 constexpr float kRotationFm = 0.01f;
 constexpr float kModulationHz = 9.0f;
@@ -239,12 +238,6 @@ void TyreSound::init(float sampleRate, std::uint32_t salt, float note) {
     roadTop_.set(kRoadTopHz, 0.707f, sampleRate);
     dull_.set(900.0f, 0.707f, sampleRate);
     dullHz_ = 900.0f;
-    carcassBand_.set(kCarcassHz, 0.9f, sampleRate);
-    carcassNorm_ = 1.0f / bandNoiseStd(kCarcassHz, 0.9f, sampleRate);
-    cavityBand_.set(218.0f, kCavityQ, sampleRate);
-    cavityNorm_ = 1.0f / bandNoiseStd(218.0f, kCavityQ, sampleRate);
-    beltBand_.set(kBeltHz, 0.8f, sampleRate);
-    beltNorm_ = 1.0f / bandNoiseStd(kBeltHz, 0.8f, sampleRate);
     slideHz_ = kSlideLowHz;
     slideBand_.set(slideHz_, kSlideQ, sampleRate);
     slideNorm_ = 1.0f / bandNoiseStd(slideHz_, kSlideQ, sampleRate);
@@ -305,9 +298,9 @@ void TyreSound::control(const ChassisWheel& in, bool rolling) {
     dullMix_.aim(ground.dullHz > 0.0f ? 1.0f : 0.0f, n);
     // Par le moyeu : la force suit la vitesse (la pente d'une route, dont le spectre est en 1/n², fait une vitesse blanche en √v), et
     // la résonance de l'air du pneu sa taille.
-    structureGain_.aim(rolls ? kStructureN * rough * ground.rolling * creeping * roll / 25.0f : 0.0f, n);
+    structureN_ = rolls ? kStructureN * rough * ground.rolling * creeping * roll / 25.0f : 0.0f;
     // Immobile : des zéros exacts, une fois le passe-bas de l'herbe vidé.
-    rollingIdle_ = !rolls && patternGain_.idle() && structureGain_.idle() && !ringing(dull_) && !ringing(roadTop_);
+    rollingIdle_ = !rolls && patternGain_.idle() && !ringing(dull_) && !ringing(roadTop_);
     for (const Ramp& g : bandGain_) rollingIdle_ = rollingIdle_ && g.idle();
     if (rollingIdle_) {
         settle(dull_);
@@ -351,11 +344,14 @@ void TyreSound::control(const ChassisWheel& in, bool rolling) {
     float strongest = 0.0f;
     for (const Voice& v : voices_) strongest = km::max(strongest, v.re * v.re + v.im * v.im);
     // Rien à entretenir : le pneu ne frotte pas, ou son taux de croissance est trop loin du seuil pour que son bruit coloré s'entende.
-    squealIdle_ = strongest < 1e-9f && (slidePa <= 0.0f || growth_ < -700.0f || ground.squealGain <= 0.0f);
+    const bool far = slidePa <= 0.0f || growth_ < kFarPerS;
+    squealIdle_ = strongest < 1e-7f && far;
     const float along = slideNow > 1e-6f ? in.slipLongMs * in.slipLongMs / (slideNow * slideNow) : 0.0f;
     const float modulus = 1.0f - kModulusPerK * (heatK_ - kReferenceK);
     const float stick = 1.0f - kStickPull / (1.0f + slideMs_ / kStickMs);
-    const float block = fundamentalHz(in.treadMm, kRibMm) * (1.0f - along) + fundamentalHz(in.treadMm, kRibLengthMm) * along;
+    // Un pain écrasé est plus court, donc plus aigu : la pression d'une épaule est à peu près le double de la moyenne (supposé).
+    const float squeezed = 1.0f + 2.0f * (in.loadN / km::max(patch * kHeatWidthM, 0.005f) - kRefPressurePa) / static_cast<float>(kRubberModulusPa);
+    const float block = (fundamentalHz(in.treadMm, kRibMm) * (1.0f - along) + fundamentalHz(in.treadMm, kRibLengthMm) * along) * squeezed;
     const float wander = 1.0f + kRoadFm * road / kShortDb * ground.roughness;
     squealHz_ = km::min(block * note_ * km::sqrt(km::max(modulus, 0.3f)) * stick * wander, 0.45f * sr_);
     if (squealIdle_) {
@@ -383,8 +379,8 @@ void TyreSound::control(const ChassisWheel& in, bool rolling) {
         const float cry = top * km::sqrt(strongest);
         squealNow_ = strongest > kCryFrom ? cry / km::sqrt(cry * cry + rollingPa_ * rollingPa_ + slidePa * slidePa + 1e-12f) : 0.0f;
         // Le bruit qui entretient la vibration, et la phase que brouillent les pains qui se renouvellent dans la zone qui glisse.
-        const float renewing = km::min(roll / km::max(sliding_ * patch, 0.02f), 900.0f);
-        add_ = km::sqrt((kForcing * ground.roughness + kRenewal * renewing * strongest) * dt_) * 0.70710678f * kNoiseRms;
+        const float renewing = km::min(roll / km::max(sliding_ * patch, 0.02f) + slideMs_ / kTextureM * ground.roughness, 900.0f);
+        add_ = far ? 0.0f : km::sqrt((kForcing * ground.roughness + kRenewal * renewing * strongest) * dt_) * 0.70710678f * kNoiseRms;
         smear_ = km::sqrt(2.0f * kSmear * (renewing * (0.35f + 0.65f * ground.roughness)) * dt_) * kNoiseRms;
     }
     rotationRate_ = in.rollMs / (2.0f * kPi * km::max(in.radiusM, 0.1f)) * dt_;
@@ -406,9 +402,11 @@ float TyreSound::roadSample() {
     roadTop_.process(out);
     out = roadTop_.lp;
     // L'herbe : sans aigus.
-    dull_.process(out);
-    out += (dull_.lp - out) * dullMix_.now;
-    dullMix_.next();
+    if (!dullMix_.idle()) {
+        dull_.process(out);
+        out += (dull_.lp - out) * dullMix_.now;
+        dullMix_.next();
+    }
     return out;
 }
 
@@ -464,17 +462,9 @@ float TyreSound::squealSample() {
     return out;
 }
 
-float TyreSound::sample(float& force) {
+float TyreSound::sample() {
     float out = 0.0f;
-    if (!rollingIdle_) {
-        out += roadSample();
-        const float noise = roadNoise_.next();
-        carcassBand_.process(noise);
-        cavityBand_.process(noise);
-        beltBand_.process(noise);
-        force += structureGain_.now * (carcassBand_.bp * carcassBand_.k * carcassNorm_ + kCavityShare * cavityBand_.bp * cavityBand_.k * cavityNorm_ + kBeltShare * beltBand_.bp * beltBand_.k * beltNorm_);
-        structureGain_.next();
-    }
+    if (!rollingIdle_) out += roadSample();
     if (!slide_.idle()) {
         slideBand_.process(squealNoise_.next());
         slideTop_.process(slideBand_.bp * slideBand_.k);

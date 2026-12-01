@@ -191,10 +191,13 @@ constexpr float kFlutterLowHz = 10.0f;
 constexpr float kFlutterSpanHz = 16.0f;
 
 constexpr float kRoadSpeedRef = 40.0f;
-// Les pneus du modèle à une dimension : la charge d'une roue motrice, et la part du glissement du sommet où ils commencent à s'entendre.
+// Les pneus du modèle à une dimension : la charge d'une roue motrice, et d'où à où ils se mettent à s'entendre, en part du glissement
+// du sommet d'adhérence et en vitesse de glissement (m/s). En dessous, ce qu'ils frottent se perd dans le roulement.
 constexpr float kRoadTyreN = 3500.0f;
 constexpr float kRoadTyreFrom = 0.6f;
 constexpr float kRoadTyreFull = 0.95f;
+constexpr float kRoadTyreFromMs = 0.8f;
+constexpr float kRoadTyreFullMs = 1.2f;
 
 // ── Niveaux absolus : ce que chaque source produit à 1 m, en pascals ──
 // Un cylindre rejette environ deux fois son volume en se vidant, sur la durée de la bouffée.
@@ -2205,16 +2208,17 @@ struct EngineSound::State {
 
     /**
      * Les pneus des roues motrices du modèle à une dimension : un seul glissement, en long, celui que dit le modèle. Le cri ne naît que
-     * près du sommet d'adhérence : sous 60 % de son glissement, ils ne frottent pas assez pour sortir du roulement, et rien ne tourne.
+     * près du sommet d'adhérence : sous 60 % de son glissement, ou sous 0,8 m/s (là où la pente du frottement ne fait pas encore crier), rien ne tourne.
      * Avec les sons du châssis, chaque roue crie pour elle-même : ceux-ci se taisent.
      */
     void controlRoadTyres() {
         const float speed = km::abs(roadSpeed);
         const float saturation = km::abs(roadSlip) / km::max(speed, static_cast<float>(kTyreLowSpeedMs)) / roadPeakSlip;
-        const bool sliding = !chassisOn && saturation > kRoadTyreFrom;
+        const bool sliding = !chassisOn && saturation > kRoadTyreFrom && km::abs(roadSlip) > kRoadTyreFromMs;
         if (!sliding && !roadTyresOn) return;
         ChassisWheel w;
-        const float share = km::coerceIn((saturation - kRoadTyreFrom) / (kRoadTyreFull - kRoadTyreFrom), 0.0f, 1.0f);
+        const float share = km::min(km::coerceIn((saturation - kRoadTyreFrom) / (kRoadTyreFull - kRoadTyreFrom), 0.0f, 1.0f),
+                                    km::coerceIn((km::abs(roadSlip) - kRoadTyreFromMs) / (kRoadTyreFullMs - kRoadTyreFromMs), 0.0f, 1.0f));
         w.loadN = kRoadTyreN;
         w.slipLongMs = sliding ? roadSlip * share * share * (3.0f - 2.0f * share) : 0.0f;
         // Une roue qui se bloque roule moins que la route : jamais à l'envers.
@@ -2244,10 +2248,9 @@ struct EngineSound::State {
             stem(Source::Road) += roadTone.lp * eventGain;
         }
         if (roadTyresOn) {
-            float unused = 0.0f;
             for (int k = 0; k < kWheelSources; ++k) {
                 if (!(k < 2 ? active.car.frontDriven : active.car.rearDriven)) continue;
-                stem(wheelSource(k)) += roadTyres[static_cast<std::size_t>(k)].sample(unused) * eventGain;
+                stem(wheelSource(k)) += roadTyres[static_cast<std::size_t>(k)].sample() * eventGain;
             }
         }
         // Les sons du châssis : chacun à sa roue, et ce que la caisse fait entendre dans l'habitacle. Sur le bus d'événements,

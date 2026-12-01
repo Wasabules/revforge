@@ -109,6 +109,7 @@ private:
     float gravelSample(Wheel& w, float& inside);
     float grassSample(Wheel& w);
     float body(float force);
+    float rollingForce();
 
     float sr_;
     float dt_;
@@ -119,6 +120,11 @@ private:
     std::uint32_t stones_ = 0;
     // Normalisations des bruits filtrés : un bruit uniforme passé dans un passe-bande d'état, ramené à un écart type de 1.
     float grassNorm_ = 1.0f;
+    // Ce que la route fait passer des quatre roues à la caisse en roulant.
+    Ramp structure_;
+    dsp::Svf carcassBand_, cavityBand_, beltBand_;
+    float carcassNorm_ = 1.0f, cavityNorm_ = 1.0f, beltNorm_ = 1.0f;
+    dsp::Noise structureNoise_{0x3C6EF372u};
     // La caisse : quelques modes de 30 à 300 Hz, après un passe-haut qui retire le mouvement lent des suspensions.
     dsp::Svf bodyHigh_, bodyHigher_;
     std::array<dsp::Svf, kBodyModes> bodyModes_{};

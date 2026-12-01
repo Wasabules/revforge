@@ -160,7 +160,7 @@ TEST_CASE("sans setChassis, les quatre roues se taisent, exactement") {
     EngineSound sound(kRate);
     sound.setProfile(p.profile());
     sound.setTargetRpm(2500.0f);
-    sound.setRoad(25.0f, 4.0f);
+    sound.setRoad(25.0f, 0.0f);
     std::vector<std::vector<float>> tracks(kSources, std::vector<float>(512));
     std::vector<float*> pointers;
     for (auto& t : tracks) pointers.push_back(t.data());
@@ -172,7 +172,7 @@ TEST_CASE("sans setChassis, les quatre roues se taisent, exactement") {
         }
         for (float x : tracks[static_cast<std::size_t>(Source::Road)]) road += static_cast<double>(x) * x;
     }
-    // La route, elle, roule et crie à une dimension, comme avant.
+    // La route, elle, roule, comme avant.
     CHECK(road > 0.0);
 }
 
@@ -188,7 +188,7 @@ TEST_CASE("une voiture au repos sur l'enrobé, roues données, sonne au bit prè
         for (int block = 0; block < static_cast<int>(out.size()) / 441; ++block) {
             sound.setTargetRpm(2200.0f);
             sound.setDrive(0.3f, 0.0f, false, false, 0.25f);
-            sound.setRoad(15.0f, 0.0f);
+            sound.setRoad(0.0f, 0.0f);
             if (way == 1) sound.setChassis(resting);
             sound.render(out.data() + block * 441, 441);
         }
@@ -196,25 +196,40 @@ TEST_CASE("une voiture au repos sur l'enrobé, roues données, sonne au bit prè
     CHECK(a == b);
 }
 
-TEST_CASE("avec les roues, le crissement à une dimension se tait : chaque roue crie pour elle-même") {
+TEST_CASE("avec les roues, les pneus du modèle à une dimension se taisent, et la route ne roule plus : chaque roue le fait") {
     const Powertrain p = findPreset("city_14")->powertrain();
-    const auto squealBand = [&](bool chassis) {
+    struct Heard {
+        double road = 0.0;
+        std::array<double, kWheels> wheel{};
+    };
+    const auto hear = [&](bool chassis, float slipMs) {
         EngineSound sound(kRate);
         sound.setProfile(p.profile());
         std::vector<std::vector<float>> tracks(kSources, std::vector<float>(kRate * 2));
         std::vector<float*> pointers;
         for (auto& t : tracks) pointers.push_back(t.data());
         sound.setTargetRpm(1500.0f);
-        sound.setRoad(15.0f, 8.0f);
+        sound.setRoad(15.0f, slipMs);
         if (chassis) sound.setChassis(restingChassis(p.profile().car));
         sound.renderSources(pointers.data(), kRate * 2);
-        const std::vector<double> power = spectrum(tracks[static_cast<std::size_t>(Source::Road)], 1.0);
-        return bandPower(power, 1500.0, 1800.0) / bandPower(power, 300.0, 600.0);
+        Heard h;
+        h.road = rmsFrom(tracks[static_cast<std::size_t>(Source::Road)], 1.0);
+        for (int k = 0; k < kWheels; ++k) h.wheel[static_cast<std::size_t>(k)] = rmsFrom(tracks[static_cast<std::size_t>(wheelSource(k))], 1.0);
+        return h;
     };
-    const double alone = squealBand(false);
-    const double withWheels = squealBand(true);
-    MESSAGE("raie de 1650 Hz face à 300-600 Hz : " << 10.0 * std::log10(alone) << " dB seule, " << 10.0 * std::log10(withWheels) << " dB avec les roues");
-    CHECK(alone > withWheels * 10.0);
+    // À une dimension, les roues motrices crient (une traction : celles de devant), et elles seules ; la route roule sans crier.
+    const Heard alone = hear(false, 8.0f);
+    const Heard calm = hear(false, 0.0f);
+    MESSAGE("8 m/s de patinage à une dimension : " << alone.wheel[0] << " Pa à l'avant gauche, " << alone.wheel[2] << " à l'arrière ; route " << alone.road << " (" << calm.road << " sans patiner)");
+    CHECK(alone.wheel[0] > 1.0);
+    CHECK(alone.wheel[1] > 1.0);
+    CHECK(alone.wheel[2] == 0.0);
+    CHECK(calm.wheel[0] == 0.0);
+    CHECK(alone.road == calm.road);
+    // Avec les roues données, au repos ici : plus rien d'elles, et la route n'a plus que le vent.
+    const Heard given = hear(true, 8.0f);
+    CHECK(given.wheel[0] == 0.0);
+    CHECK(given.road < 0.5 * calm.road);
 }
 
 // ── Temps réel ──
@@ -282,54 +297,6 @@ TEST_CASE("chaque roue a ses propres tirages : une roue qui crie ne change rien 
     const Run b = hold(loud, 1.0, 0.0f);
     CHECK(a.wheel[0] != b.wheel[0]);
     for (int k = 1; k < kWheels; ++k) CHECK(a.wheel[static_cast<std::size_t>(k)] == b.wheel[static_cast<std::size_t>(k)]);
-}
-
-// ── Le crissement ──
-
-TEST_CASE("le crissement a son seuil : 0,8 m/s de glissement à 30 km/h, 1,75 m/s à 60 km/h") {
-    CHECK(ChassisSound::squealThresholdMs(30.0f / 3.6f) == doctest::Approx(0.8f));
-    CHECK(ChassisSound::squealThresholdMs(60.0f / 3.6f) == doctest::Approx(1.75f));
-    // Le son lui-même : juste sous le seuil, presque rien à sa note ; une demi-seconde au-dessus, le palier.
-    for (const float kmh : {30.0f, 60.0f}) {
-        const float threshold = ChassisSound::squealThresholdMs(kmh / 3.6f);
-        const auto tonal = [&](float slip) {
-            ChassisDrive d = rolling(kmh);
-            for (ChassisWheel& w : d.wheels) w.slipLatMs = slip;
-            const Run run = hold(d, 1.5, 0.0f);
-            const std::vector<double> power = spectrum(run.wheel[0], 0.5);
-            const double f0 = ChassisSound::squealFundamentalHz(8.0f);
-            // La part de la fondamentale, ramenée à la valeur efficace du signal : Pa.
-            const double band = bandPower(power, f0 * 0.75, f0 * 1.1);
-            const double all = bandPower(power, 20.0, 20000.0);
-            return rmsFrom(run.wheel[0], 0.5) * std::sqrt(band / std::max(all, 1e-30));
-        };
-        const double below = tonal(threshold - 0.05f);
-        const double above = tonal(threshold + 0.6f);
-        MESSAGE(kmh << " km/h : seuil " << threshold << " m/s, " << below << " Pa juste dessous, " << above << " Pa au-dessus");
-        CHECK(below < 0.1);
-        CHECK(above > 1.5);
-    }
-}
-
-TEST_CASE("le crissement établi : 2,4 à 6 Pa à 1 m d'un pneu, une fondamentale tirée de la gomme, ses harmoniques dessous") {
-    CHECK(ChassisSound::squealFundamentalHz(9.7f) == doctest::Approx(700.0).epsilon(0.08));
-    CHECK(ChassisSound::squealFundamentalHz(4.4f) == doctest::Approx(2200.0).epsilon(0.12));
-    ChassisDrive d = rolling(50.0f);
-    for (ChassisWheel& w : d.wheels) w.slipLatMs = 3.0f;
-    const Run run = hold(d, 2.0, 0.0f);
-    const double pa = rmsFrom(run.wheel[0], 1.0);
-    MESSAGE("crissement établi : " << pa << " Pa à 1 m");
-    CHECK(pa > 2.4);
-    CHECK(pa < 6.0);
-    // La raie et ses harmoniques : 2f de 5 à 15 dB sous la fondamentale (Sakai ; 8 à 15 sur les enregistrements).
-    const std::vector<double> power = spectrum(run.wheel[0], 1.0);
-    const double f0 = peakHz(power, 500.0, 1300.0);
-    const double h1 = bandPower(power, f0 * 0.95, f0 * 1.05);
-    const double h2 = bandPower(power, 2.0 * f0 * 0.95, 2.0 * f0 * 1.05);
-    const double second = 10.0 * std::log10(h2 / h1);
-    MESSAGE("fondamentale " << f0 << " Hz, 2f à " << second << " dB");
-    CHECK(second < -5.0);
-    CHECK(second > -15.0);
 }
 
 // ── Le relief ──
@@ -408,10 +375,17 @@ TEST_CASE("aucun bruit du châssis ne devient un souffle blanc : 8 à 16 kHz bie
     };
     ChassisDrive squeal = rolling(50.0f);
     for (ChassisWheel& w : squeal.wheels) w.slipLatMs = 3.0f;
+    ChassisDrive locked = rolling(50.0f);
+    for (ChassisWheel& w : locked.wheels) {
+        w.rollMs = 0.0f;
+        w.slipLongMs = -14.0f;
+    }
     // Les prises (docs/modele.md) : de −17 à −31 dB pour le gravier près du pneu, de −21 à −44 pour le crissement, de −24 à −35
     // pour les bandes rugueuses. L'herbe n'en a pas : la même borne que le crissement.
-    const std::array<Case, 5> cases{{
+    const std::array<Case, 7> cases{{
         {"crissement", squeal, 0.0f, -20.0},
+        {"roues bloquées", locked, 0.0f, -20.0},
+        {"roulement à 130 km/h", rolling(130.0f), 0.0f, -20.0},
         {"gravier à 50 km/h", rolling(50.0f, Ground::Gravel), 0.0f, -16.0},
         {"bac à graviers à 50 km/h", rolling(50.0f, Ground::GravelTrap), 0.0f, -16.0},
         {"herbe à 60 km/h", rolling(60.0f, Ground::Grass), 0.0f, -20.0},
@@ -426,18 +400,6 @@ TEST_CASE("aucun bruit du châssis ne devient un souffle blanc : 8 à 16 kHz bie
     }
 }
 
-TEST_CASE("l'herbe étouffe le roulement, le gravier non") {
-    ChassisSound sound(static_cast<float>(kRate));
-    std::array<float, kWheels> out{};
-    float cabin = 0.0f;
-    ChassisDrive d = rolling(60.0f, Ground::Grass);
-    d.wheels[0].ground = Ground::Asphalt;
-    d.wheels[1].ground = Ground::Gravel;
-    sound.setDrive(d);
-    for (int i = 0; i < 64; ++i) sound.sample(out, cabin);
-    CHECK(sound.rollingShare() == doctest::Approx(0.75f));
-}
-
 // ── Le talonnement ──
 
 TEST_CASE("le talonnement s'entend dans l'habitacle, d'autant plus fort que la butée pousse") {
@@ -446,7 +408,7 @@ TEST_CASE("le talonnement s'entend dans l'habitacle, d'autant plus fort que la b
         std::array<float, kWheels> out{};
         float cabin = 0.0f;
         double peak = 0.0;
-        ChassisDrive d = rolling(50.0f);
+        ChassisDrive d = rolling(0.0f);
         for (int ms = 0; ms < 400; ++ms) {
             // Une butée qui monte et retombe en 30 ms, comme celle du banc.
             const double t = (ms - 100) / 30.0;

@@ -62,6 +62,17 @@ constexpr float kBodyHighPassHz = 25.0f;
 // La pression à la tête pour un newton entrant par une suspension, sur les modes : calée sur les bandes rugueuses, 73 à 85 dB(A)
 // dans l'habitacle (Asano 2003, NCHRP 1107). De l'ordre des fonctions de transfert de caisse usuelles (de mémoire).
 constexpr float kBodyNtfPaPerN = 0.015f;
+// En roulant, la route secoue la roue : le bruit solidien, de 30 à 300 Hz (docs/vehicule.md, § 8). La carcasse et la roue sur elle (85 Hz),
+// l'air dans le pneu (c / 2π·r, 218 Hz), la ceinture (320 Hz). Calé sur les prises d'habitacle à vitesse tenue : 125 et 250 Hz de 8 à
+// 14 dB au-dessus de l'octave de 1 kHz.
+constexpr float kCarcassHz = 85.0f;
+constexpr float kCarcassQ = 0.9f;
+constexpr float kCavityHz = 218.0f;
+constexpr float kCavityQ = 9.0f;
+constexpr float kBeltHz = 320.0f;
+constexpr float kBeltQ = 0.8f;
+constexpr float kCavityShare = 0.5f;
+constexpr float kBeltShare = 1.3f;
 // Dehors, la caisse secouée rayonne comme un dipôle : p ≈ ρ·S·ka·(F/m)/(4π·r), une caisse de 4 m² vue de dessus, ka ≈ 0,8 à
 // 30 Hz, un quart de masse suspendue de 300 kg : de l'ordre de 0,001 Pa à 1 m par newton (calculé, ordre de grandeur).
 constexpr float kBodyRadiationPaPerN = 0.001f;
@@ -183,6 +194,12 @@ ChassisDrive restingChassis(const CarAcoustics& car, float loadN) {
 
 ChassisSound::ChassisSound(float sampleRate) : sr_(sampleRate), dt_(1.0f / sampleRate) {
     grassNorm_ = 1.0f / bandNoiseStd(kGrassHz, kGrassQ, sampleRate);
+    carcassBand_.set(kCarcassHz, kCarcassQ, sampleRate);
+    cavityBand_.set(kCavityHz, kCavityQ, sampleRate);
+    beltBand_.set(kBeltHz, kBeltQ, sampleRate);
+    carcassNorm_ = 1.0f / bandNoiseStd(kCarcassHz, kCarcassQ, sampleRate);
+    cavityNorm_ = 1.0f / bandNoiseStd(kCavityHz, kCavityQ, sampleRate);
+    beltNorm_ = 1.0f / bandNoiseStd(kBeltHz, kBeltQ, sampleRate);
     for (int k = 0; k < kWheels; ++k) {
         Wheel& w = wheels_[static_cast<std::size_t>(k)];
         // Un générateur par son et par roue : rien ne dépend de ce que font les autres.
@@ -247,7 +264,24 @@ float ChassisSound::reliefHz(int wheel) const {
 }
 
 void ChassisSound::control() {
-    for (Wheel& w : wheels_) controlWheel(w);
+    float structure = 0.0f;
+    for (Wheel& w : wheels_) {
+        controlWheel(w);
+        structure += w.tyre.structureN() * w.tyre.structureN();
+    }
+    // Les quatre roues ne secouent pas la caisse ensemble : leurs puissances s'ajoutent, dans un seul bruit.
+    structure_.aim(km::sqrt(structure), static_cast<float>(kControlSamples));
+}
+
+float ChassisSound::rollingForce() {
+    if (structure_.idle()) return 0.0f;
+    const float noise = structureNoise_.next();
+    carcassBand_.process(noise);
+    cavityBand_.process(noise);
+    beltBand_.process(noise);
+    const float out = structure_.now * (carcassBand_.bp * carcassBand_.k * carcassNorm_ + kCavityShare * cavityBand_.bp * cavityBand_.k * cavityNorm_ + kBeltShare * beltBand_.bp * beltBand_.k * beltNorm_);
+    structure_.next();
+    return out;
 }
 
 void ChassisSound::controlWheel(Wheel& w) {
@@ -470,12 +504,12 @@ void ChassisSound::sample(std::array<float, kWheels>& out, float& cabin) {
         controlLeft_ = kControlSamples;
     }
     --controlLeft_;
-    float force = 0.0f;
+    float force = rollingForce();
     float stonesInside = 0.0f;
     for (int k = 0; k < kWheels; ++k) {
         Wheel& w = wheels_[static_cast<std::size_t>(k)];
         float wheelForce = 0.0f;
-        float y = w.tyre.sample(wheelForce);
+        float y = w.tyre.sample();
         y += reliefSample(w, wheelForce);
         y += gravelSample(w, stonesInside);
         y += grassSample(w);
