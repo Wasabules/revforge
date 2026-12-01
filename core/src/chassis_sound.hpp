@@ -65,10 +65,9 @@ private:
         ChassisWheel in;
         // Roulement, frottement et cri.
         TyreSound tyre;
-        // Les repères reçus : position sur le relief et débattement, et le son rendu depuis le dernier.
+        // Les repères reçus : position sur le relief, et le son rendu depuis le dernier.
         bool known = false;
         double reliefDatum = 0.0, reliefPrev = 0.0;
-        float travelDatum = 0.0f, travelPrev = 0.0f;
         int since = 0;               // échantillons rendus depuis le dernier repère
         int window = 0;              // échantillons entre les deux derniers repères séparés par du son
         bool fresh = false;
@@ -79,7 +78,6 @@ private:
         double reliefAt = 0.0;
         float reliefSpeed = 0.0f;    // vitesse le long du relief (m/s), mesurée entre deux repères
         float reliefVel = 0.0f;      // m par échantillon
-        float travelVel = 0.0f;      // vitesse de débattement (m/s), mesurée de même
         float hubX = 0.0f, hubV = 0.0f;  // la masse non suspendue, depuis sa position de repos (m, m/s)
         float envelopeM = 0.12f;
         float treadPrev = 0.0f;      // le relief vu par un pain de gomme, à l'échantillon précédent

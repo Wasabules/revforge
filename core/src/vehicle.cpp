@@ -49,6 +49,8 @@ constexpr double kAbsRampGrowS = 0.03;
 constexpr double kAbsStepShare = 0.90;
 constexpr double kAbsHoldMaxS = 0.06;
 // L'antipatinage par les freins : au-delà de ce glissement d'une roue motrice, il la freine (part de la pression par seconde).
+// La vitesse de débattement où l'amortisseur travaille, pour le son d'un relief : en moyenne sur quelques battements de la roue (supposé).
+constexpr double kDamperSpeedS = 0.05;
 constexpr double kTcsSlip = 0.2;
 constexpr double kTcsRisePerS = 4.0;
 constexpr double kTcsDropPerS = 8.0;
@@ -62,6 +64,11 @@ constexpr double kEspShare = 0.10;      // part de la consigne tolérée
 constexpr double kEspGain = 2.5;        // pression par rad/s d'écart
 constexpr double kEspSideslip = 5.0 * kPi / 180.0;
 constexpr double kEspMinSpeedMs = 5.0;
+
+/** L'amortisseur bilinéaire, à la roue (N), à cette vitesse (m/s, positive) : sa pente des basses vitesses, puis l'autre. */
+double damperForce(double rate, double low, double high, double knee) {
+    return rate <= knee ? low * rate : low * knee + high * (rate - knee);
+}
 
 }  // namespace
 
@@ -628,8 +635,9 @@ void Vehicle::substep(const VehicleControls& controls, const Vec3& gravity, cons
         const double travel = c.z - zStatic_[i];
         const double rate = c.zRate;
         double f = axle.springPreloadN + axle.springNPerM * travel;
-        if (rate >= 0.0) f += rate <= axle.dampingKneeMs ? axle.bumpDamping * rate : axle.bumpDamping * axle.dampingKneeMs + axle.bumpDampingHigh * (rate - axle.dampingKneeMs);
-        else f -= -rate <= axle.dampingKneeMs ? axle.reboundDamping * -rate : axle.reboundDamping * axle.dampingKneeMs + axle.reboundDampingHigh * (-rate - axle.dampingKneeMs);
+        const double damper = rate >= 0.0 ? damperForce(rate, axle.bumpDamping, axle.bumpDampingHigh, axle.dampingKneeMs)
+                                          : -damperForce(-rate, axle.reboundDamping, axle.reboundDampingHigh, axle.dampingKneeMs);
+        f += damper;
         // Les butées : nulles avant l'engagement, puis une raideur qui part de celle du ressort et décuple sur la longueur
         // d'engagement, k·10^(x/e), et continue ainsi au-delà (supposé, d'après la forme du brevet DuPont US 8 657 271).
         const double e = axle.bumpStopEngageM > 0.0 ? axle.bumpStopEngageM : 0.02;
@@ -641,6 +649,7 @@ void Vehicle::substep(const VehicleControls& controls, const Vec3& gravity, cons
         stops[k] = stop;
         // Le frottement sec, de l'état de la fin du sous-pas précédent, comme le ressort.
         suspension[k] = f + c.friction + stop;
+        c.damperN = damper + c.friction;
         // Le report géométrique : la force latérale passe par le centre de roulis ; la longitudinale, par le chemin du train vu de côté
         // (travaux virtuels) : la force au centre de la roue par son chemin, le couple de frein, repris par le porte-moyeu, par sa rotation.
         const double y = sideOf(i) * axle.halfTrackM;
@@ -840,8 +849,18 @@ void Vehicle::substep(const VehicleControls& controls, const Vec3& gravity, cons
         t.ground = planes_[k].hit ? planes_[k].surface : Ground::Asphalt;
         t.reliefM = c.relief;
         t.bumpStopN = static_cast<float>(stops[k] > 0.0 ? stops[k] : 0.0);
-        t.travelM = static_cast<float>(s.travelM);
-        t.damperNsPerM = static_cast<float>(c.zRate >= 0.0 ? axle.bumpDamping : axle.reboundDamping);
+        // Ce que l'amortisseur et le frottement sec donnent à la caisse, en moyenne depuis le début du pas : un hôte lent ne perd pas
+        // une bosse entre deux pas.
+        if (substeps_ == 0) c.damperSum = c.damperSteps = 0.0;
+        c.damperSum += c.damperN;
+        c.damperSteps += 1.0;
+        t.damperN = static_cast<float>(c.damperSum / c.damperSteps);
+        // Sur un relief, la roue du son bat autour de zéro : l'amortisseur y vaut sa sécante à la vitesse où il travaille, en moyenne
+        // de la compression et de la détente. Sa pente des basses vitesses le disait deux fois trop ferme sur un vibreur.
+        c.rateMean += (std::fabs(c.zRate) - c.rateMean) * kStep / kDamperSpeedS;
+        const double at = c.rateMean > 1e-3 ? c.rateMean : 1e-3;
+        t.damperNsPerM = static_cast<float>(0.5 * (damperForce(at, axle.bumpDamping, axle.bumpDampingHigh, axle.dampingKneeMs) +
+                                                   damperForce(at, axle.reboundDamping, axle.reboundDampingHigh, axle.dampingKneeMs)) / at);
         t.unsprungKg = static_cast<float>(axle.unsprungKg);
         t.tyreNPerM = static_cast<float>(axle.tyre.verticalNPerM);
         t.springNPerM = static_cast<float>(axle.springNPerM);

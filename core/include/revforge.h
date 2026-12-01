@@ -672,7 +672,7 @@ REVFORGE_API void revforge_vehicle_set_steering_assist(revforge_vehicle* vehicle
 REVFORGE_API double revforge_vehicle_assist_steering(revforge_vehicle* vehicle, double input, double dt);
 REVFORGE_API double revforge_vehicle_assist_keys(revforge_vehicle* vehicle, double key, double dt);
 
-/** Pose la caisse à cet état, suspensions à l'équilibre, roues roulant à sa vitesse, pneus détendus : il peut apparaître en roulant. */
+/** Pose la caisse à cet état, suspensions à l'équilibre, roues et moteur embrayé à sa vitesse, pneus détendus : elle peut apparaître en roulant, et se remettre en place. */
 REVFORGE_API int32_t revforge_vehicle_place(revforge_vehicle* vehicle, const revforge_body_state* body);
 /** Un pas de l'hôte, avant son propre pas physique : il applique ensuite `force` et `torque` dans ce même pas. */
 REVFORGE_API int32_t revforge_vehicle_step(revforge_vehicle* vehicle, const revforge_vehicle_input* input);

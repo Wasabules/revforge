@@ -165,9 +165,10 @@ else()
   endfunction()
   # Boîte sur les roues d'un hôte : les cinq essais, dont aucun ne passe par le modèle interne, changent de son et d'états (04db9c8c 99853184,
   # 7e46aa89 64ca076d, 49d43f6c 8b4afb0d, ee6a3d90 3eec354a, 832e6f52 ce2fa92a avant).
-  library_trial(alone_city_cabin cfb7d609 ba87b4c8)
-  library_trial(alone_supercar_noaids 13cc1c1a 26485519)
-  library_trial(host60_hot_hatch 1e0cfd21 6c056137)
+  # Suspension au son : le son de trois d'entre eux (la force de l'amortisseur et du frottement sec), les états restent.
+  library_trial(alone_city_cabin ae4d930d ba87b4c8)
+  library_trial(alone_supercar_noaids f6763453 26485519)
+  library_trial(host60_hot_hatch 05538986 6c056137)
   # Pneu de TNO : 7f5415df b28e2bb9 -> 3a98b594 33b85ecc. Les roues de l'hôte sont sur le pneu de Revforge (tyre.hpp).
   library_trial(wheels_tyre_city 38e091e0 6f457967)
   # Pneu de TNO : 7f5ca3b2 415ea4bd -> e9d37d72 1f354562. Les pneus sont ceux de l'hôte, mais les freins de Revforge se dimensionnent
@@ -472,11 +473,14 @@ else()
   # Pneu de TNO : 0be15b61 -> 541d12a3. les sons du châssis ne bougent pas ; le moteur qui suit le banc (`DrivingModel`) tourne sur ce pneu. Niveau 0,00 dB.
   golden(chassis_lockup 5ce6f9a3 --preset city_14 --scenario chassis --bench lockup)
   # Pneu de TNO : 83c41c3f -> 2df5ec91. les sons du châssis ne bougent pas ; le moteur qui suit le banc (`DrivingModel`) tourne sur ce pneu. Niveau +0,01 dB.
-  golden(chassis_kerb_60 629d6763 --preset city_14 --scenario chassis --bench kerb)
+  # Suspension au son : 629d6763 -> 95a27b6f. la force de l'amortisseur du banc, sa détente et sa compression à part, au lieu d'une pente moyenne sur la vitesse de débattement. Niveau 0,00 dB.
+  golden(chassis_kerb_60 95a27b6f --preset city_14 --scenario chassis --bench kerb)
   # Pneu de TNO : 562b767b -> bf41915a. les sons du châssis ne bougent pas ; le moteur qui suit le banc (`DrivingModel`) tourne sur ce pneu. Niveau +0,05 dB.
-  golden(chassis_kerb_120 2360f4ca --preset city_14 --scenario chassis --bench kerb --kmh 120)
+  # Suspension au son : 2360f4ca -> b570126c. de même. Niveau 0,00 dB.
+  golden(chassis_kerb_120 b570126c --preset city_14 --scenario chassis --bench kerb --kmh 120)
   # Pneu de TNO : 90b2e8c1 -> 74fdfbf4. les sons du châssis ne bougent pas ; le moteur qui suit le banc (`DrivingModel`) tourne sur ce pneu. Niveau 0,00 dB.
-  golden(chassis_rumble_cabin 393531e7 --preset city_14 --scenario chassis --bench rumble --listener cabin)
+  # Suspension au son : 393531e7 -> 6078d198. de même. Niveau +0,01 dB.
+  golden(chassis_rumble_cabin 6078d198 --preset city_14 --scenario chassis --bench rumble --listener cabin)
   # Pneu de TNO : 2b17e6a0 -> c16b653e. les sons du châssis ne bougent pas ; le moteur qui suit le banc (`DrivingModel`) tourne sur ce pneu. Niveau −0,02 dB.
   golden(chassis_gravel_trap 6f599766 --preset city_14 --scenario chassis --bench gravel_trap)
   # Pneu de TNO : b9fee5c2 -> fb1dafb6. les sons du châssis ne bougent pas ; le moteur qui suit le banc (`DrivingModel`) tourne sur ce pneu. Niveau −0,01 dB.
@@ -484,7 +488,8 @@ else()
   # Pneu de TNO : 234c97f6 -> bcc521df. les sons du châssis ne bougent pas ; le moteur qui suit le banc (`DrivingModel`) tourne sur ce pneu. Niveau +0,03 dB.
   golden(chassis_grass 68892fd7 --preset city_14 --scenario chassis --bench grass)
   # Pneu de TNO : c6e5f81e -> df3c2980. les sons du châssis ne bougent pas ; le moteur qui suit le banc (`DrivingModel`) tourne sur ce pneu. Niveau −0,01 dB.
-  golden(chassis_bottoming_cabin c68be442 --preset city_14 --scenario chassis --bench bottoming --listener cabin)
+  # Suspension au son : c68be442 -> 03d8ea1e. de même. Niveau +1,24 dB.
+  golden(chassis_bottoming_cabin 03d8ea1e --preset city_14 --scenario chassis --bench bottoming --listener cabin)
   # Le 0 à 100 de l'hôte, face au modèle interne au même départ : à comparer plus tard avec le WASM.
   add_test(NAME host_zero_to_100 COMMAND revforge-render --out none --preset hot_hatch_turbo --scenario host --center-diff locked --seconds 9)
   set_tests_properties(host_zero_to_100 PROPERTIES PASS_REGULAR_EXPRESSION "Host 0-100 km/h: 6\\.8[0-9][0-9] s \\(host step 1/60 s\\); internal model: 6\\.8[0-9][0-9] s")
@@ -492,14 +497,18 @@ else()
   # modèle de la brique, et les sons du châssis ses roues réelles. Nouvelles empreintes, rien d'autre ne bouge ; de quoi comparer,
   # plus tard, le natif et le WASM.
   # Boîte sur les roues d'un hôte : 6003f9fe -> 302ecdfb. le rapport engagé en roulant l'est moteur accordé. Niveau −0,05 dB.
-  golden(vehicle_skidpad_city 302ecdfb --preset city_14 --scenario skidpad --seconds 10)
+  # Suspension au son : 302ecdfb -> 6326d3e2. la caisse reçoit la force de la suspension, loi dégressive et frottement sec compris, au lieu de la pente des basses vitesses. Niveau 0,00 dB.
+  golden(vehicle_skidpad_city 6326d3e2 --preset city_14 --scenario skidpad --seconds 10)
   # Boîte sur les roues d'un hôte : 8f2dd00b -> 7beccfbc. de même. Niveau +0,11 dB.
-  golden(vehicle_slalom_host 7beccfbc --preset hot_hatch_turbo --scenario slalom --host on)
+  # Suspension au son : 7beccfbc -> 53825d9d. de même. Niveau −0,58 dB.
+  golden(vehicle_slalom_host 53825d9d --preset hot_hatch_turbo --scenario slalom --host on)
   # Boîte sur les roues d'un hôte : 267297a7 -> f86d29e0. de même. Niveau −0,15 dB.
-  golden(vehicle_step_semislick f86d29e0 --preset flat_six --scenario step-steer --tyre semislick)
+  # Suspension au son : f86d29e0 -> f42ab8a6. de même. Niveau 0,00 dB.
+  golden(vehicle_step_semislick f42ab8a6 --preset flat_six --scenario step-steer --tyre semislick)
   # Boîte sur les roues d'un hôte : 8a44c1f2 -> 2a8a9bba. les rétrogradages du freinage accordent le moteur au lieu de le lancer plusieurs
   # centaines de tours trop haut. Niveau −1,04 dB.
-  golden(vehicle_brake_city 2a8a9bba --preset city_14 --scenario brake)
+  # Suspension au son : 2a8a9bba -> d8b1d6d9. de même. Niveau 0,00 dB.
+  golden(vehicle_brake_city d8b1d6d9 --preset city_14 --scenario brake)
   add_test(NAME vehicle_brake_distance COMMAND revforge-render --out none --preset city_14 --scenario brake)
   set_tests_properties(vehicle_brake_distance PROPERTIES PASS_REGULAR_EXPRESSION "Braking from 100 km/h: 39\\.[0-9][0-9] m in 2\\.9[0-9] s")
   # `--fuel` se lit à sa valeur : petrol ou diesel, le carburant ; 0 ou 1, l'affichage de la consommation. Un diesel n'a pas d'étincelle.

@@ -234,24 +234,20 @@ void ChassisSound::setDrive(const ChassisDrive& drive) {
     for (int k = 0; k < kWheels; ++k) {
         Wheel& w = wheels_[static_cast<std::size_t>(k)];
         const ChassisWheel& in = drive.wheels[static_cast<std::size_t>(k)];
-        // Un repère n'est qu'un point de passage : les vitesses (le long du relief, de débattement) se mesurent entre deux repères
+        // Un repère n'est qu'un point de passage : la vitesse le long du relief se mesure entre deux repères
         // séparés par du son rendu. Plusieurs reçus d'un coup (un bloc de son plus long que le pas de la physique) n'en font qu'un,
         // le dernier.
         if (!w.known) {
             w.reliefDatum = w.reliefPrev = w.reliefAt = in.reliefM;
-            w.travelDatum = w.travelPrev = in.travelM;
             w.known = true;
         } else if (w.since > 0) {
             w.reliefPrev = w.reliefDatum;
-            w.travelPrev = w.travelDatum;
             w.window = w.since;
             w.since = 0;
             w.reliefDatum = in.reliefM;
-            w.travelDatum = in.travelM;
             w.fresh = true;
         } else {
             w.reliefDatum = in.reliefM;
-            w.travelDatum = in.travelM;
             w.fresh = w.window > 0;
         }
         w.in = in;
@@ -294,7 +290,7 @@ void ChassisSound::controlWheel(Wheel& w) {
     const float sliding = km::sqrt(in.slipLongMs * in.slipLongMs + in.slipLatMs * in.slipLatMs);
     w.tyre.control(in, true);
 
-    // ── Le relief et le débattement ──
+    // ── Le relief ──
     // Un relief commence et finit sur un pas : on n'y entre pas d'une marche, quelle que soit la phase où l'on arrive. Le relief
     // quitté reste celui qu'on entend s'effacer.
     const Relief& underfoot = reliefOf(in.ground);
@@ -311,7 +307,6 @@ void ChassisSound::controlWheel(Wheel& w) {
     if (w.fresh) {
         const float window = static_cast<float>(w.window) * dt_;
         w.reliefSpeed = static_cast<float>(w.reliefDatum - w.reliefPrev) / window;
-        w.travelVel = (w.travelDatum - w.travelPrev) / window;
         w.fresh = false;
     }
     // Là où le repère serait maintenant, à la vitesse mesurée ; la position suivie le rejoint en 20 ms, sans saut. Trop loin
@@ -328,7 +323,7 @@ void ChassisSound::controlWheel(Wheel& w) {
     w.slapGain = kSlapPaPerMs * km::sqrt(km::coerceIn(in.loadN / kReferenceLoadN, 0.0f, 2.0f));
 
     // ── La caisse : l'amortisseur sur une bosse (sauf sur un relief, que le son refait lui-même), et la butée ──
-    w.damper.aim(relief.shape == ReliefShape::Flat ? in.damperNsPerM * w.travelVel : 0.0f, n);
+    w.damper.aim(relief.shape == ReliefShape::Flat ? in.damperN : 0.0f, n);
     w.bump.aim(in.bumpStopN, n);
 
     // ── Le gravier ──

@@ -252,7 +252,7 @@ TEST_CASE("le rendu n'alloue jamais de mémoire, sons du châssis compris") {
     for (int i = 0; i < 60; ++i) {
         for (ChassisWheel& w : d.wheels) w.reliefM += 20.0 * 1024.0 / kRate;
         d.wheels[3].bumpStopN = i % 10 == 5 ? 3000.0f : 0.0f;
-        d.wheels[3].travelM = i % 10 == 5 ? 0.08f : 0.0f;
+        d.wheels[3].damperN = i % 10 == 5 ? 900.0f : 0.0f;
         // La place d'une roue change : sa géométrie se refait sans allouer.
         d.wheels[0].at.y = i % 20 < 10 ? 0.65f : 0.7f;
         sound.setChassis(d);

@@ -457,6 +457,96 @@ TEST_CASE("véhicule : une bosse fait battre la roue vers 12 Hz, et la butée re
     CHECK(maxTravel < car.spec().front.bumpTravelM + 0.02);
 }
 
+TEST_CASE("véhicule : le son reçoit la force de l'amortisseur, sa loi dégressive comprise, et non une pente des basses vitesses") {
+    const Powertrain p = preset("hot_hatch_turbo");
+    Vehicle car(p);
+    HeightGround bump(600, 40, 0.05, -10.0, -1.0, Ground::Asphalt);
+    for (int ix = 0; ix < 600; ++ix) {
+        const double x = -10.0 + ix * 0.05;
+        for (int iy = 0; iy < 40; ++iy) bump.setHeight(ix, iy, x > 3.0 && x < 3.6 ? 0.04 * (1.0 - std::fabs(x - 3.3) / 0.3) : 0.0);
+    }
+    RigidState s;
+    s.position = {0.0, 0.0, car.rideHeightM()};
+    s.velocity = {40.0 / 3.6, 0.0, 0.0};
+    car.place(s);
+    const AxleSpec& axle = car.spec().front;
+    double fastest = 0.0, atFastest = 0.0, farthest = 0.0;
+    for (int i = 0; i < 900; ++i) {
+        // La force du sous-pas part de la vitesse de débattement qu'il trouve : celle que rend le sous-pas d'avant.
+        const double rate = car.output().wheels[kFrontLeft].travelMs;
+        car.stepAlone(0.001, VehicleControls{}, bump);
+        const double force = car.substepWheel(0, kFrontLeft).damperN;
+        const double v = std::fabs(rate);
+        const double low = rate >= 0.0 ? axle.bumpDamping : axle.reboundDamping, high = rate >= 0.0 ? axle.bumpDampingHigh : axle.reboundDampingHigh;
+        const double law = v <= axle.dampingKneeMs ? low * v : low * axle.dampingKneeMs + high * (v - axle.dampingKneeMs);
+        // À ce que le frottement sec y ajoute près.
+        farthest = std::max(farthest, std::fabs(force - (rate >= 0.0 ? law : -law)));
+        if (v > fastest) {
+            fastest = v;
+            atFastest = std::fabs(force) / (low * v);
+        }
+    }
+    MESSAGE("bosse de 4 cm à 40 km/h : la suspension atteint " << fastest << " m/s, où la force vaut " << atFastest * 100.0 << " % de la pente des basses vitesses ; écart à la loi " << farthest << " N (frottement " << axle.frictionN << ")");
+    CHECK(fastest > 2.0 * axle.dampingKneeMs);
+    CHECK(atFastest < 0.85);
+    CHECK(farthest <= axle.frictionN + 1.0);
+    // Sur un vibreur à 20 km/h, où la roue bat fort, l'amortisseur du son est sa sécante, pas sa pente des basses vitesses ; à 90 km/h, elle
+    // bat à peine et il y est resté.
+    FlatGround kerb(0.0, Ground::Kerb);
+    const double slope = 0.5 * (axle.bumpDamping + axle.reboundDamping);
+    const auto onKerb = [&](double kmh) {
+        s.velocity = {kmh / 3.6, 0.0, 0.0};
+        car.place(s);
+        for (int i = 0; i < 1000; ++i) car.stepAlone(0.001, VehicleControls{}, kerb);
+        return static_cast<double>(car.substepWheel(0, kFrontLeft).damperNsPerM);
+    };
+    const double slow = onKerb(20.0), fast = onKerb(90.0);
+    MESSAGE("vibreur : amortisseur du son " << slow << " N·s/m à 20 km/h, " << fast << " à 90 ; pente des basses vitesses " << slope);
+    CHECK(slow < 0.7 * slope);
+    CHECK(slow > 0.5 * (axle.bumpDampingHigh + axle.reboundDampingHigh));
+    CHECK(fast == doctest::Approx(slope).epsilon(0.01));
+}
+
+TEST_CASE("véhicule : une voiture remise en place ne reçoit d'à-coup ni de sa transmission, ni de sa suspension") {
+    // Un jeu remet la voiture en place, l'accélérateur souvent enfoncé : ce qui tient aux roues prend leur vitesse. Resté à la sienne, il
+    // faisait glisser les roues de 1 à 25 m/s, calait le diesel, et sonnait comme un choc de 85 à 93 dB(A) dans l'habitacle.
+    for (const char* id : {"city_14", "hot_hatch_turbo", "electric", "diesel_four", "retro_coupe"}) {
+        const Powertrain p = preset(id);
+        for (const double foot : {0.0, 1.0}) {
+            for (const double kmh : {0.0, 110.0}) {
+                Vehicle car(p);
+                FlatGround ground;
+                RigidState s;
+                s.position = {0.0, 0.0, car.rideHeightM()};
+                car.place(s);
+                VehicleControls ctl;
+                ctl.throttle = 1.0;
+                for (int i = 0; i < 15000 && car.state().velocity.x * 3.6 < 80.0; ++i) car.stepAlone(0.001, ctl, ground);
+                REQUIRE(car.state().velocity.x * 3.6 >= 80.0);
+                // Une seconde pied levé : la voiture qu'on remet en place n'est pas en train de bondir.
+                ctl.throttle = 0.0;
+                for (int i = 0; i < 1000; ++i) car.stepAlone(0.001, ctl, ground);
+                s.position = {0.0, 0.0, car.rideHeightM()};
+                s.velocity = {kmh / 3.6, 0.0, 0.0};
+                ctl.throttle = foot;
+                car.place(s);
+                double slip = 0.0, knock = 0.0;
+                for (int i = 0; i < 150; ++i) {
+                    car.stepAlone(0.001, ctl, ground);
+                    for (int w = 0; w < kWheels; ++w) {
+                        slip = std::max(slip, std::fabs(car.output().wheels[static_cast<std::size_t>(w)].slipSpeedX));
+                        knock = std::max(knock, std::fabs(static_cast<double>(car.substepWheel(0, w).damperN)));
+                    }
+                }
+                MESSAGE(std::string(id) << ", pied " << foot << ", remise à " << kmh << " km/h : glissement " << slip << " m/s, suspension " << knock << " N, moteur " << car.model().rpm() << " tr/min");
+                CHECK(slip < 1.5);
+                CHECK(knock < 700.0);
+                if (!p.electric) CHECK(car.model().rpm() > 400.0);
+            }
+        }
+    }
+}
+
 // ═══ Les essais du contrat (§ 7, « Les tests du contrat ») ═══
 
 namespace {
@@ -662,7 +752,7 @@ TEST_CASE("véhicule : skidpad de 45,72 m, ESP coupé (essais 1 à 7)") {
     // Les pneus bas (compacte, coupé, supercar) sont à ±7 % de la mesure ; les pneus hauts (citadine, fourgon) restent 6 à 10 % dessous, la
     // roue avant intérieure d'une traction patinant sur son différentiel libre (docs/modele.md, « La validation »). L'écart est borné ici,
     // et l'ordre des pneus tenu. Le fourgon est à 13 % : sa meilleure seconde était celle d'une montée de la boîte pendant que cette roue
-    // patinait, qui lui rendait son adhérence le temps d'ouvrir l'embrayage. La boîte ne monte plus alors ; il tient 0,68 g, comme avant.
+    // patinait, qui lui rendait son adhérence le temps d'ouvrir l'embrayage. La boîte ne monte plus alors ; il tient 0,69 g.
     double previous = 0.0;
     for (const Case& c : cases) {
         const Powertrain p = bodyCar(c.body);
@@ -1277,7 +1367,7 @@ TEST_CASE("véhicule : le son reçoit l'état de chaque roue, sur le vibreur com
     s.velocity = {20.0, 0.0, 0.0};
     car.place(s);
     VehicleControls ctl;
-    double reliefMin = 0.0, travelSpan = 0.0, travelMin = 1.0, travelMax = -1.0;
+    double reliefMin = 0.0, travelSpan = 0.0, travelMin = 1.0, travelMax = -1.0, knock = 0.0;
     int kerbSubsteps = 0;
     for (int i = 0; i < 120; ++i) {
         car.stepAlone(1.0 / 60.0, ctl, ground);
@@ -1288,15 +1378,19 @@ TEST_CASE("véhicule : le son reçoit l'état de chaque roue, sur le vibreur com
             if (w.ground == Ground::Kerb) {
                 ++kerbSubsteps;
                 reliefMin = std::min(reliefMin, static_cast<double>(reliefHeightM(reliefOf(w.ground), w.reliefM)));
-                travelMin = std::min(travelMin, static_cast<double>(w.travelM));
-                travelMax = std::max(travelMax, static_cast<double>(w.travelM));
+                knock = std::max(knock, std::fabs(static_cast<double>(w.damperN)));
             }
+        }
+        if (car.output().wheels[kFrontLeft].surface == Ground::Kerb) {
+            travelMin = std::min(travelMin, car.output().wheels[kFrontLeft].travelM);
+            travelMax = std::max(travelMax, car.output().wheels[kFrontLeft].travelM);
         }
     }
     travelSpan = travelMax - travelMin;
     const SoundDrive d = car.soundDrive();
-    MESSAGE("vibreur : " << kerbSubsteps << " sous-pas, creux de " << -reliefMin * 1000.0 << " mm, la roue bat sur " << travelSpan * 1000.0 << " mm");
+    MESSAGE("vibreur : " << kerbSubsteps << " sous-pas, creux de " << -reliefMin * 1000.0 << " mm, la roue bat sur " << travelSpan * 1000.0 << " mm, l'amortisseur et son frottement donnent jusqu'à " << knock << " N");
     CHECK(kerbSubsteps > 1000);
+    CHECK(knock > 100.0);
     CHECK(reliefMin < -0.010);
     CHECK(travelSpan > 0.003);
     CHECK(d.hasChassis);

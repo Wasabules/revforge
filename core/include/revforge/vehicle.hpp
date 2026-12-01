@@ -248,6 +248,12 @@ private:
         double relief = 0.0;  // position sur le relief (m)
         double spin = 0.0;    // angle de rotation (rad)
         double friction = 0.0;  // frottement sec de la suspension (N, à la roue, positif en compression)
+        // Pour les sons : amortisseur et frottement au dernier sous-pas, leur somme depuis le début du pas (N) et son nombre de
+        // sous-pas, et la vitesse moyenne de débattement (m/s).
+        double damperN = 0.0;
+        double damperSum = 0.0;
+        double damperSteps = 0.0;
+        double rateMean = 0.0;
         double pressure = 0.0;
         // L'ABS : sa phase, le temps passé dedans (s), la pression du dernier relâcher, et l'accélération filtrée de la roue (m/s²).
         int absPhase = 0;

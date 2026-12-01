@@ -140,7 +140,7 @@ void ChassisBench::corner(int k, double groundM, double extraLoadN) {
     c.body += c.bodyV * kDt;
     c.bumpN = bump;
     c.tyreN = carried + tyre;
-    c.travel = compression;
+    c.damperN = damper;
 }
 
 void ChassisBench::step() {
@@ -238,7 +238,7 @@ void ChassisBench::step() {
         const Corner& c = corners_[static_cast<std::size_t>(k)];
         w.loadN = static_cast<float>(c.tyreN > 0.0 ? c.tyreN : 0.0);
         w.reliefM = at;
-        w.travelM = static_cast<float>(c.travel);
+        w.damperN = static_cast<float>(c.damperN);
         w.bumpStopN = static_cast<float>(c.bumpN);
         // Dans le bac, seules les roues qui y sont glissent un peu ; roues bloquées, toutes glissent à la vitesse de la voiture.
         const double own = kind_ == ChassisBenchKind::GravelTrap && w.ground != Ground::GravelTrap ? 0.0 : slipLong;

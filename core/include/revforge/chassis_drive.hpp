@@ -61,9 +61,13 @@ struct ChassisWheel {
     double reliefM = 0.0;
     /** La force de la butée de compression sur la caisse (N) : 0 tant qu'elle ne touche pas. */
     float bumpStopN = 0.0f;
-    /** Le débattement de la suspension (m, compression positive), mesuré depuis n'importe quelle position fixe. */
-    float travelM = 0.0f;
-    /** L'amortisseur, vu à la roue (N·s/m) : sa force sur la caisse suit la vitesse de débattement. */
+    /**
+     * La force de l'amortisseur et du frottement sec de la suspension sur la caisse (N, compression positive), en moyenne sur le pas :
+     * ce qu'une bosse y fait entrer. Une force, pas une position : la loi de l'amortisseur est celle de l'hôte, et une voiture qu'on
+     * remet en place ne fait pas une bosse.
+     */
+    float damperN = 0.0f;
+    /** L'amortisseur, vu à la roue (N·s/m), à la vitesse où il travaille : pour la roue que le son fait suivre au relief. */
     float damperNsPerM = 1600.0f;
     /**
      * Le coin, pour la roue que le son fait suivre au relief à la fréquence audio : masse non suspendue (kg), raideur verticale

@@ -372,7 +372,11 @@ public:
      * de leurs freins. Les roues doivent être branchées (`attachWheels`) ; la copie de la caisse est celle de la brique.
      */
     void substepWheels(const WheelControls& controls, const WheelSubstep& ground);
-    /** Roues branchées : pose leur vitesse de rotation (rad/s, signée), pour une voiture qui apparaît en roulant. Le moteur reste tel quel. */
+    /**
+     * Roues branchées : pose leur vitesse de rotation (rad/s, signée), pour une voiture qui apparaît, ou qu'on remet en place.
+     * Ce qui leur est lié sans glisser (le rotor d'une électrique, un moteur embrayé) prend leur vitesse ; à un régime qu'il ne tient pas,
+     * l'embrayage s'ouvre. Le reste du moteur reste tel quel.
+     */
     void setWheelOmegas(const std::array<double, kWheels>& omega);
     const std::array<WheelOutput, kWheels>& wheelOutputs() const { return wheelOut_; }
     const BodyOutput& bodyOutput() const { return bodyOut_; }

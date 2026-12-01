@@ -2381,7 +2381,7 @@ F = D·sin(C·atan(φ)),   φ = B·κ − E·(B·κ − atan(B·κ)),   D = μ·
 κ = (ωr − v) / max(v, 1 m/s)        (SAE J670)
 ```
 
-N is the driven axle's load, load transfer included, as before. κ is taken between −1 and 1. The four coefficients are those of **a single tyre, from a single fit**: TNO's MF 6.1 example, a 205/60R15 at its nominal load of 4 kN (ExternData's `sample.tir`, BSD licence, read; its comment says "225/50R17", but its dimensions say 205/60R15, and the same set circulates as `TASS_car205_60R15.tir`). It is also the shape of the vehicle brick's tyre ("Vehicle dynamics"):
+N is the driven axle's load, load transfer included, as before. κ is taken between −1 and 1. The four coefficients are those of **a single tyre, from a single fit**: TNO's MF 6.1 example, a 205/60R15 at its nominal load of 4 kN (ExternData's `sample.tir`, BSD licence, read; its comment says "225/50R17", but its dimensions say 205/60R15, and the same set circulates as `TASS_car205_60R15.tir`). It is also the shape of the vehicle brick's eighties tyre, the other bodies having other shapes ("Vehicle dynamics"):
 
 | | Value | In the file | Before |
 |---|---|---|---|
@@ -3001,13 +3001,14 @@ Per wheel, at every physics step (`ChassisWheel`, in the order of `driveline.hpp
 | `ground` | `Ground` | asphalt, rumble strips, kerb, grass, gravel, gravel trap, smooth floor (painted or polished concrete of a car park) |
 | `reliefM` | m | where the contact is along the relief, advancing as the wheel rolls |
 | `bumpStopN` | N | the bump stop bottoming out |
-| `travelM`, `damperNsPerM` | m, N·s/m | the damper's knock over a bump (off relief) |
+| `damperN` | N | the force of the damper and of dry friction on the body, averaged over the step: what a bump sends in (off relief) |
+| `damperNsPerM` | N·s/m | the damper at the speed it works at, for the wheel the sound makes follow the relief |
 | `unsprungKg`, `tyreNPerM`, `springNPerM` | kg, N/m | the wheel the sound makes follow the relief, and the length of the contact patch (defaults: the compact of § 3 of the study) |
 | `treadMm` | mm | the tread rubber thickness: the pitch of the squeal |
 
 and the car's speed (`ChassisDrive::speedMs`, for display: the sound reads that of each wheel). The relief belongs to the ground (`reliefOf`): one table, for the physics that moves the wheel and for the sound. `restingChassis` places the wheels of a car at rest.
 
-**Cadence.** States arrive every millisecond or at the host's step; everything is synthesized at the audio rate and smoothed by 32-sample ramps. Speeds (along the relief, of suspension travel) are measured between two marks separated by rendered sound: several received at once, when a block of sound lasts longer than a physics step, count as one. The tracked position catches up with the last mark in 20 ms, without jumps. `SoundDrive` carries them (`hasChassis`, applied after everything else); `blendSoundDrive` blends continuous quantities, the position on the relief included, and switches the ground: nothing accumulates, impacts being born of the position or of a draw.
+**Cadence.** States arrive every millisecond or at the host's step; everything is synthesized at the audio rate and smoothed by 32-sample ramps. The speed along the relief is measured between two marks separated by rendered sound: several received at once, when a block of sound lasts longer than a physics step, count as one. The tracked position catches up with the last mark in 20 ms, without jumps. `SoundDrive` carries them (`hasChassis`, applied after everything else); `blendSoundDrive` blends continuous quantities, the position on the relief included, and switches the ground: nothing accumulates, impacts being born of the position or of a draw.
 
 **Sources.** Four more, one per wheel, after the road: the first six keep their index (`rf_source_*`, `REVFORGE_SOURCE_*`). Like the road, the body does not mask them, and they enter the cabin through the floor and the wheel arches (the road group of `CabinPath`). What the body shakes enters directly at the head (`CabinPath::process`, `chassis`), like the engine mounts. Each sound draws from its own generator, one per sound and per wheel: a squealing wheel changes nothing for the others, and nothing shifts the engine's draws. The four extra delay lines take 256 KB at 48 kHz; the site's module still fits in its 4 MB (`check_wasm.mjs`).
 
@@ -3116,7 +3117,9 @@ In the cabin, impacts stand out more than in the Honda recording: the crackle pa
 
 ### Bottoming out
 
-The bump stop force and the damper's knock over a bump go through the same body modes as the relief: a dull thump in the cabin, proportional to the force (a test checks it), faint outside. **No source**: the frequency and level of a real bottoming; no recording was found. On the bench (8 cm at 50 km/h, bump stop at 2.8 kN front and 2.1 kN rear), from 53 to 71 dB(A) in the cabin, LAF.
+The bump stop force and the damper's knock over a bump go through the same body modes as the relief: a dull thump in the cabin, proportional to the force (a test checks it), faint outside. **No source**: the frequency and level of a real bottoming; no recording was found. On the bench (8 cm at 50 km/h, bump stop at 2.8 kN front and 2.1 kN rear), from 53 to 74 dB(A) in the cabin, LAF.
+
+**The damper gives a force, not a position.** The sound used to receive the travel, take a speed from it, and multiply it by the low-speed slope. But the brick's damper is digressive (beyond 0.13 m/s its slope drops): over a 4 cm bump at 40 km/h, where the suspension reaches 2.1 m/s, the real force is 31 % of what that slope gave. And a car put back in place jumps in travel without any bump: 93 dB(A) in the cabin, for nothing. It now receives `damperN`, the force the physics applies, dry friction included, averaged over the host's step; on a relief, where the wheel is rebuilt at the audio rate, the damper is its secant at the wheel's mean speed (over 50 ms, assumed), which only differs below 35 km/h on a kerb.
 
 ### The test bench
 
@@ -3233,7 +3236,7 @@ The ground is the chassis sounds' (`Ground`, chassis_drive.hpp): one table, and 
 
 The driveline receives from each wheel, every millisecond, the TMeasy tyre's force and its slope. `DrivingModel::substepWheels(controls, WheelSubstep)` makes one substep of the engine, the clutch, the gearbox and their logic, like `stepWheels`, but with, for each wheel: the speed of its contact, the torque its tyre opposes to it (F_x·r), its slope (r²·dF_x/dw, never negative), its bound (the standstill variant), and what its brakes and its rolling resistance can give. `Driveline` integrates the wheel implicitly against this slope, with the differentials, exactly as with the Pacejka tyre or the host's tyres; `reactionSaturated` says whether the reaction stayed at its bound (the tyre slides). The brick reads back the force actually received (`reactionUsedNm`) for the body: nothing is lost between the wheel and the body.
 
-`WheelLink::Tyre` and `Torque`, and their tests, are intact: the new path passes a null pointer everywhere else. Two things are added to the path of a host's wheels, with no effect on step 2: `setWheelOmegas` (a car set down while rolling), and the robot which, wheels attached and the car already moving, engages the gear its speed can hold instead of first; from a standstill it is still first, and the `golden_host_*` fingerprints do not move.
+`WheelLink::Tyre` and `Torque`, and their tests, are intact: the new path passes a null pointer everywhere else. Two things are added to the path of a host's wheels, with no effect on step 2: `setWheelOmegas` (a car set down while rolling, or put back in place: an electric car's rotor and an engine in gear take the speed of the wheels; at a speed the engine cannot hold, the clutch opens and an automatic starts again from neutral), and the robot which, wheels attached and the car already moving, engages the gear its speed can hold instead of first; from a standstill it is still first. Without the former, a car put back at rest with the throttle down spun its wheels by 14 to 26 m/s, and the diesel stalled.
 
 ### The suspension
 
@@ -3462,7 +3465,7 @@ At the front seat, the city car takes 0.35 g at 24 km/h and 0.69 at 32; Watts me
 
 ### The sound of the wheels
 
-The chassis sounds ("The sounds of the chassis", above) hear the brick's real wheels. At each 1 ms substep (`substepCount`, `substepWheel`) it fills one `ChassisWheel` per wheel (chassis_drive.hpp): the contact in the car's acoustic frame (on the ground, at the middle of its length), the load, the slip velocities in the contact patch, longitudinal (r·Ω − v_x) and lateral (−v_y), the peripheral speed r·Ω, the loaded radius, the ground and the wheel's place on its relief (the distance rolled), the compression bump-stop force, the travel, the damper in its current regime, the unsprung mass and the tyre and spring rates, and the combined slip over that of the peak (s/s_M, TMeasy, at this load and grip); the tread depth keeps the sounds' default (8 mm, assumed). `Vehicle::soundDrive` puts them in `SoundDrive` (`hasChassis`, `chassis`, at the last substep, with `ChassisDrive::speedMs`), alongside what the model returns: `EngineSound::apply` makes them heard, in the command-line scenarios too. At 60 km/h, rubbing adds 6 dB(A) to rolling between 0 and 0.73 g, and the squeal, born at 0.76 g, 7 more at the limit (behind the car); listening remains to be done.
+The chassis sounds ("The sounds of the chassis", above) hear the brick's real wheels. At each 1 ms substep (`substepCount`, `substepWheel`) it fills one `ChassisWheel` per wheel (chassis_drive.hpp): the contact in the car's acoustic frame (on the ground, at the middle of its length), the load, the slip velocities in the contact patch, longitudinal (r·Ω − v_x) and lateral (−v_y), the peripheral speed r·Ω, the loaded radius, the ground and the wheel's place on its relief (the distance rolled), the compression bump-stop force, that of the damper and of dry friction (averaged since the start of the step), the damper at the speed it works at, the unsprung mass and the tyre and spring rates, and the combined slip over that of the peak (s/s_M, TMeasy, at this load and grip); the tread depth keeps the sounds' default (8 mm, assumed). `Vehicle::soundDrive` puts them in `SoundDrive` (`hasChassis`, `chassis`, at the last substep, with `ChassisDrive::speedMs`), alongside what the model returns: `EngineSound::apply` makes them heard, in the command-line scenarios too. At 60 km/h, rubbing adds 6 dB(A) to rolling between 0 and 0.73 g, and the squeal, born at 0.76 g, 7 more at the limit (behind the car); listening remains to be done.
 
 ### The command line
 

@@ -236,6 +236,27 @@ void DrivingModel::setWheelOmegas(const std::array<double, kWheels>& omega) {
     }
     carMs_ = 0.25 * sum;
     syncWheelFrame();
+    // Ce qui tient aux roues les suit. Resté à son ancienne vitesse, il rendait son élan aux roues au sous-pas suivant : un à-coup de
+    // transmission, et des pneus qui glissaient de plusieurs mètres par seconde, pour une voiture qu'on a seulement remise en place.
+    if (powertrain_.electric) {
+        omega_ = inputOmega_ = std::max(wheelOmega_ * ratio(1), 0.0);
+    } else if (meshed_ && gear_ != 0) {
+        inputOmega_ = std::max(wheelOmega_ * ratio(gear_), 0.0);
+        twist_ = 0.0;
+        if (locked_ && toRpm(inputOmega_) >= idle_ && toRpm(inputOmega_) <= redline_) {
+            omega_ = inputOmega_;
+        } else if (locked_) {
+            // Un régime que ce moteur ne tient pas : l'embrayage s'ouvre, et une boîte automatique reprend du point mort, d'où elle
+            // engage le rapport de la nouvelle vitesse.
+            locked_ = false;
+            clutch_ = 0.0;
+            if (!manual_ && step_ == ShiftStep::None) {
+                gear_ = 0;
+                pendingGear_ = 0;
+                meshed_ = false;
+            }
+        }
+    }
 }
 
 void DrivingModel::wheelSubstep(const WheelControls& controls, const std::array<WheelInput, kWheels>& wheels, const WheelSubstep* external) {

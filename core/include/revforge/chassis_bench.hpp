@@ -59,7 +59,7 @@ private:
         double reliefM = 0.0;
         double bumpN = 0.0;
         double tyreN = 0.0;
-        double travel = 0.0;             // compression, positive
+        double damperN = 0.0;            // force de l'amortisseur, compression positive
     };
 
     void corner(int k, double groundM, double extraLoadN);
