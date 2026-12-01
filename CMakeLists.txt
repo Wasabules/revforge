@@ -38,7 +38,7 @@ add_library(revforge_core STATIC
   core/src/starter_sound.cpp
   core/src/gearbox.cpp
   core/src/gearbox_sound.cpp
-  core/src/chassis_sound.cpp
+  core/src/chassis_sound.cpp core/src/tyre_sound.cpp
   core/src/chassis_bench.cpp
   core/src/driving_model.cpp
   core/src/driving_wheels.cpp
@@ -140,7 +140,7 @@ else()
   target_link_libraries(revforge-render PRIVATE revforge_core)
 
   enable_testing()
-  add_executable(revforge_tests tests/main.cpp tests/engine_sound_test.cpp tests/engine_config_test.cpp tests/driving_model_test.cpp tests/powertrain_test.cpp tests/gearbox_test.cpp tests/acoustics_test.cpp tests/starter_test.cpp tests/shift_modes_test.cpp tests/turbo_test.cpp tests/consumption_test.cpp tests/retro_body_test.cpp tests/air_filter_test.cpp tests/turbo_pipe_test.cpp tests/anti_lag_test.cpp tests/valvetrain_test.cpp tests/supercharger_test.cpp tests/carburetor_test.cpp tests/rotary_test.cpp tests/jonctions_test.cpp tests/architecture_test.cpp tests/atmosphere_test.cpp tests/thermal_test.cpp tests/combustion_test.cpp tests/ecu_test.cpp tests/injection_test.cpp tests/cam_test.cpp tests/valve_float_test.cpp tests/boost_control_test.cpp tests/twin_turbo_test.cpp tests/charge_air_test.cpp tests/two_stroke_test.cpp tests/tyre_test.cpp tests/cold_start_test.cpp tests/depart_test.cpp tests/demarreur_test.cpp tests/roues_test.cpp tests/chassis_sound_test.cpp tests/preset_reader_test.cpp tests/library_test.cpp tests/tmeasy_test.cpp tests/vehicule_test.cpp tests/conduite_test.cpp)
+  add_executable(revforge_tests tests/main.cpp tests/engine_sound_test.cpp tests/engine_config_test.cpp tests/driving_model_test.cpp tests/powertrain_test.cpp tests/gearbox_test.cpp tests/acoustics_test.cpp tests/starter_test.cpp tests/shift_modes_test.cpp tests/turbo_test.cpp tests/consumption_test.cpp tests/retro_body_test.cpp tests/air_filter_test.cpp tests/turbo_pipe_test.cpp tests/anti_lag_test.cpp tests/valvetrain_test.cpp tests/supercharger_test.cpp tests/carburetor_test.cpp tests/rotary_test.cpp tests/jonctions_test.cpp tests/architecture_test.cpp tests/atmosphere_test.cpp tests/thermal_test.cpp tests/combustion_test.cpp tests/ecu_test.cpp tests/injection_test.cpp tests/cam_test.cpp tests/valve_float_test.cpp tests/boost_control_test.cpp tests/twin_turbo_test.cpp tests/charge_air_test.cpp tests/two_stroke_test.cpp tests/tyre_test.cpp tests/cold_start_test.cpp tests/depart_test.cpp tests/demarreur_test.cpp tests/roues_test.cpp tests/chassis_sound_test.cpp tests/preset_reader_test.cpp tests/library_test.cpp tests/tmeasy_test.cpp tests/vehicule_test.cpp tests/conduite_test.cpp tests/tyre_sound_test.cpp)
   target_include_directories(revforge_tests PRIVATE tests/vendor core/src)
   target_link_libraries(revforge_tests PRIVATE revforge_core)
   target_compile_definitions(revforge_tests PRIVATE REVFORGE_PRESETS_JSON="${CMAKE_CURRENT_SOURCE_DIR}/presets/presets.json")
@@ -154,17 +154,20 @@ else()
   set_tests_properties(example_minimal PROPERTIES PASS_REGULAR_EXPRESSION "km/h in gear [1-9]")
   # Les essais de parité de la bibliothèque (tools/library_trials.cpp) : le véhicule et les roues d'un hôte par l'interface C seule ;
   # tools/check_library.mjs rejoue les mêmes dans le WebAssembly. Leurs empreintes, son puis états, sont tenues ici comme les golden_*.
+  # Les scènes d'écoute des pneus (tools/tyre_scenes.cpp) : des trajets conduits sur la vraie brique véhicule, pour écouter et mesurer.
+  add_executable(revforge-scenes tools/tyre_scenes.cpp)
+  target_link_libraries(revforge-scenes PRIVATE revforge_core)
   add_executable(revforge-trials tools/library_trials.cpp)
   target_link_libraries(revforge-trials PRIVATE revforge_core)
   function(library_trial name sound states)
     add_test(NAME library_${name} COMMAND revforge-trials ${name})
     set_tests_properties(library_${name} PROPERTIES PASS_REGULAR_EXPRESSION "^${name} ${sound} ${states} ")
   endfunction()
-  library_trial(alone_city_cabin 5df8eafb 99853184)
-  library_trial(alone_supercar_noaids 461b3101 64ca076d)
-  library_trial(host60_hot_hatch 7787e09f 8b4afb0d)
-  library_trial(wheels_tyre_city 7f5415df b28e2bb9)
-  library_trial(wheels_torque_hot_hatch 7f5ca3b2 415ea4bd)
+  library_trial(alone_city_cabin 9f7212c4 38e6b819)
+  library_trial(alone_supercar_noaids db276ba5 29736898)
+  library_trial(host60_hot_hatch 82e89c38 0f3043d7)
+  library_trial(wheels_tyre_city dd6805e0 8359400d)
+  library_trial(wheels_torque_hot_hatch 5844cab0 280c1852)
   # La reprise de la CLI : elle passait la troisième pendant que l'embrayage patinait encore au départ, et le moteur calait
   # (« Tip-in from 0 rpm ») avec --advance 6. Elle lit maintenant la vitesse de la voiture : le moteur tient ses 1500 tr/min.
   add_test(NAME tipin_advance COMMAND revforge-render --out none --preset hot_hatch_na --scenario tipin --rpm 1500 --advance 6)
@@ -192,9 +195,19 @@ else()
   # chaud, ancien air-air (dimensionnement du compresseur compris) et ancien banc, 67 empreintes sur 77 retrouvent celles de
   # `feat/fin-conduite` au bit près ; les dix autres sont les deux départs à froid, les sept du cycle de Woschni et
   # twin_sequential_electronic, qui n'existe pas sur cette branche.
+  # Pneus (tyre_sound.cpp) : 36 empreintes changent, toutes voulues, et les cinq essais de la bibliothèque. Les causes :
+  # - 21 du modèle à une dimension (launch_v8, lap_v10, lap_diesel, lap_twin_rotor, lap_twin_rotor_stroke, drive_country_sport,
+  #   drive_motorway_normal, drive_mountain_sport, drive_drag_track, drive_track_track, drive_hill_start_eco, drive_towing_normal,
+  #   lap_retro, carb_single, compression_rotary, ecu_launch_control, ecu_traction, cam_two_step_launch, cam_phased_lap,
+  #   charge_water_cooler, charge_nitrous) et les deux des roues d'un hôte (host_city, host_w16_torsen) : leurs roues motrices patinent
+  #   au-delà de 2,5 m/s, et le cri, un bruit à 1650 Hz sur la route, passe par la synthèse des pneus, à leur place. Toutes celles où
+  #   il se faisait entendre, et elles seules : sous 60 % du glissement du sommet, ou 0,8 m/s, rien ne change au bit près ;
+  # - les neuf du banc du châssis et les quatre de la brique véhicule : chaque roue roule, frotte et crie pour elle-même ;
+  # - les essais de la bibliothèque : le son, et l'état des deux essais des roues d'un hôte par le niveau entendu (`level_dba`), qui en
+  #   fait partie ; la physique ne change nulle part.
   golden(steady_city 05db5790 --preset city_14 --scenario steady --rpm 5000)
   # Finitions : 078d8bf0 -> 96e24864. thermique et air : réseau thermique branché moteur chaud ; conduite : pneu à sommet : sans antipatinage, la propulsion de 7 L patine au-delà du sommet en première et en deuxième. Niveau −0,18 dB face à l'intégration.
-  golden(launch_v8 96e24864 --cylinders 8 --layout cross_plane --cc 7000 --bore 99 --redline 6000 --exhaust sport --body coupe --mass 1700 --rim 19 --drive rear --scenario launch)
+  golden(launch_v8 98b9e130 --cylinders 8 --layout cross_plane --cc 7000 --bore 99 --redline 6000 --exhaust sport --body coupe --mass 1700 --rim 19 --drive rear --scenario launch)
   # Finitions : c25701f7 -> ad114b42. thermique et air : réseau thermique branché moteur chaud. Niveau −0,04 dB face à l'intégration.
   golden(start_v8 ad114b42 --preset v8_cross_plane --scenario start)
   # Finitions : e34a6e54 -> 2ad91c64. thermique et air : réseau thermique branché moteur chaud. Niveau +0,11 dB face à l'intégration.
@@ -202,11 +215,11 @@ else()
   # Finitions : ff222b09 -> e77380a6. thermique et air : réseau thermique branché moteur chaud. Niveau −0,38 dB face à l'intégration.
   golden(blips_straight e77380a6 --cylinders 4 --cc 2000 --bore 86 --redline 7200 --pops strong --exhaust straight --scenario blips)
   # Finitions : 00779fce -> 6679c29f. thermique et air : réseau thermique branché moteur chaud ; conduite : pneu à sommet. Niveau −0,04 dB face à l'intégration.
-  golden(lap_v10 6679c29f --preset v10_open --scenario lap)
+  golden(lap_v10 60b95ad8 --preset v10_open --scenario lap)
   # Finitions : 555e6153 -> 415306c4. thermique et air : réseau thermique branché moteur chaud, air-air ε-NTU ; conduite : pneu à sommet. Niveau −0,05 dB face à l'intégration.
   golden(lap_boxer_turbo 415306c4 --preset boxer_four_turbo --scenario lap)
   # Finitions : 524d49e4 -> 601e91a3. thermique et air : réseau thermique branché moteur chaud, air-air ε-NTU ; conduite : pneu à sommet. Niveau −0,24 dB face à l'intégration.
-  golden(lap_diesel 601e91a3 --preset diesel_four --scenario lap)
+  golden(lap_diesel c9f0ca1c --preset diesel_four --scenario lap)
   # Finitions : 9542ce3b -> 5cfa8cab. conduite : pneu à sommet. Niveau +0,12 dB face à l'intégration.
   golden(lap_electric 5cfa8cab --preset electric --scenario lap)
   # `--stroke` ne fait que calculer `--cc` : mêmes empreintes que la cylindrée écrite en entier, quel que soit l'ordre.
@@ -217,31 +230,31 @@ else()
   golden(stroke_preset_bore 7f3a02ce --preset v10_open --stroke 95 --bore 70 --cylinders 4 --scenario steady --seconds 1)
   # Le rotatif : son calage, ses rangs, et le débit de deux fois sa cylindrée.
   # Finitions : 5174c427 -> 58c5aec9. thermique et air : réseau thermique branché moteur chaud ; conduite : pneu à sommet. Niveau +0,43 dB face à l'intégration.
-  golden(lap_twin_rotor 58c5aec9 --preset twin_rotor_13 --scenario lap --seconds 20)
+  golden(lap_twin_rotor 1f0446c5 --preset twin_rotor_13 --scenario lap --seconds 20)
   # Un rotatif n'a pas de course : l'option ne change rien, même empreinte que sans elle.
   # Finitions : 5174c427 -> 58c5aec9. thermique et air : réseau thermique branché moteur chaud ; conduite : pneu à sommet. Niveau +0,43 dB face à l'intégration.
-  golden(lap_twin_rotor_stroke 58c5aec9 --preset twin_rotor_13 --scenario lap --seconds 20 --stroke 95)
+  golden(lap_twin_rotor_stroke 1f0446c5 --preset twin_rotor_13 --scenario lap --seconds 20 --stroke 95)
   golden(steady_three_rotor_turbo a454f216 --layout rotary --cylinders 3 --cc 1962 --redline 8000 --exhaust sport --aspiration turbo --boost 0.8 --scenario steady --rpm 5000)
   # Les trajets et les modes de boîte : un moteur sans turbo, sur 40 s.
   # Finitions : 40a3403c -> 83ac0e71. thermique et air : réseau thermique branché moteur chaud ; conduite : pneu à sommet, et la logique de passage ne monte plus, roues patinant, un rapport que la vitesse de la voiture ne tient pas. Niveau −0,12 dB face à l'intégration.
   golden(drive_stop_go_eco 83ac0e71 --preset inline_six --scenario lap --seconds 40 --drive-scenario stop_go --shift-mode eco)
   # Finitions : 3bd2f6e2 -> c6d42df5. thermique et air : réseau thermique branché moteur chaud ; conduite : pneu à sommet, et la logique de passage ne monte plus, roues patinant, un rapport que la vitesse de la voiture ne tient pas. Niveau +0,24 dB face à l'intégration.
-  golden(drive_country_sport c6d42df5 --preset inline_six --scenario lap --seconds 40 --drive-scenario country --shift-mode sport)
+  golden(drive_country_sport 157d1af6 --preset inline_six --scenario lap --seconds 40 --drive-scenario country --shift-mode sport)
   # Finitions : 9b590593 -> e6083cce. thermique et air : réseau thermique branché moteur chaud ; conduite : pneu à sommet, et la logique de passage ne monte plus, roues patinant, un rapport que la vitesse de la voiture ne tient pas. Niveau +0,13 dB face à l'intégration.
-  golden(drive_motorway_normal e6083cce --preset inline_six --scenario lap --seconds 40 --drive-scenario motorway --shift-mode normal)
+  golden(drive_motorway_normal ca196096 --preset inline_six --scenario lap --seconds 40 --drive-scenario motorway --shift-mode normal)
   # Finitions : b582784f -> 2dce7e13. thermique et air : réseau thermique branché moteur chaud ; conduite : pneu à sommet, et la logique de passage ne monte plus, roues patinant, un rapport que la vitesse de la voiture ne tient pas. Niveau +0,24 dB face à l'intégration.
-  golden(drive_mountain_sport 2dce7e13 --preset inline_six --scenario lap --seconds 40 --drive-scenario mountain --shift-mode sport)
+  golden(drive_mountain_sport 0758775b --preset inline_six --scenario lap --seconds 40 --drive-scenario mountain --shift-mode sport)
   # Finitions : c3666b07 -> 2c73066f. thermique et air : réseau thermique branché moteur chaud ; conduite : pneu à sommet, et la logique de passage ne monte plus, roues patinant, un rapport que la vitesse de la voiture ne tient pas. Niveau −0,09 dB face à l'intégration.
-  golden(drive_drag_track 2c73066f --preset inline_six --scenario lap --seconds 40 --drive-scenario drag --shift-mode track)
+  golden(drive_drag_track bf64aa32 --preset inline_six --scenario lap --seconds 40 --drive-scenario drag --shift-mode track)
   # Finitions : 35997d21 -> 4a1f10e1. thermique et air : réseau thermique branché moteur chaud ; conduite : pneu à sommet, et la logique de passage ne monte plus, roues patinant, un rapport que la vitesse de la voiture ne tient pas. Niveau −0,10 dB face à l'intégration.
-  golden(drive_track_track 4a1f10e1 --preset inline_six --scenario lap --seconds 40 --drive-scenario track --shift-mode track)
+  golden(drive_track_track 155c505c --preset inline_six --scenario lap --seconds 40 --drive-scenario track --shift-mode track)
   # Finitions : 67cec9e3 -> e2e77d19. thermique et air : réseau thermique branché moteur chaud ; conduite : pneu à sommet, et la logique de passage ne monte plus, roues patinant, un rapport que la vitesse de la voiture ne tient pas. Niveau −0,41 dB face à l'intégration.
-  golden(drive_hill_start_eco e2e77d19 --preset inline_six --scenario lap --seconds 40 --drive-scenario hill_start --shift-mode eco)
+  golden(drive_hill_start_eco 02756d61 --preset inline_six --scenario lap --seconds 40 --drive-scenario hill_start --shift-mode eco)
   # Finitions : f7acef8f -> 02ed74fb. thermique et air : réseau thermique branché moteur chaud ; conduite : pneu à sommet, et la logique de passage ne monte plus, roues patinant, un rapport que la vitesse de la voiture ne tient pas. Niveau −0,05 dB face à l'intégration.
-  golden(drive_towing_normal 02ed74fb --preset inline_six --scenario lap --seconds 40 --drive-scenario towing --shift-mode normal)
+  golden(drive_towing_normal a1b67560 --preset inline_six --scenario lap --seconds 40 --drive-scenario towing --shift-mode normal)
   # La carrosserie des années 80, sur un moteur aux réglages neutres : sa ligne, son plan et sa caisse.
   # Finitions : fe72a187 -> 076aa0ed. thermique et air : réseau thermique branché moteur chaud ; conduite : pneu à sommet. Niveau −0,16 dB face à l'intégration.
-  golden(lap_retro 076aa0ed --cylinders 6 --cc 2500 --bore 84 --redline 6400 --exhaust stock --body retro --mass 1150 --rim 14 --drive rear --insulation light --scenario lap)
+  golden(lap_retro d2440698 --cylinders 6 --cc 2500 --bore 84 --redline 6400 --exhaust stock --body retro --mass 1150 --rim 14 --drive rear --insulation light --scenario lap)
   # Finitions : a0889b48 -> aaef18f2. thermique et air : réseau thermique branché moteur chaud, air-air ε-NTU ; conduite : pneu à sommet. Niveau −0,22 dB face à l'intégration.
   golden(turbo_pipe_long aaef18f2 --preset hot_hatch_turbo --scenario turbo --turbo-pipe 2500)
   # Finitions : 3898802e -> dbb43fb3. thermique et air : réseau thermique branché moteur chaud, air-air ε-NTU ; conduite : pneu à sommet. Niveau −0,09 dB face à l'intégration.
@@ -249,7 +262,7 @@ else()
   # Finitions : 463a064f -> 11d4d98e. thermique et air : réseau thermique branché moteur chaud. Niveau +0,05 dB face à l'intégration.
   golden(carb_multi 11d4d98e --preset carb_twin_cam --scenario blips)
   # Finitions : 4d1f365e -> a72cb163. thermique et air : réseau thermique branché moteur chaud ; conduite : pneu à sommet. Niveau −0,10 dB face à l'intégration.
-  golden(carb_single a72cb163 --preset hot_hatch_na --carb single --scenario launch --seconds 10)
+  golden(carb_single 66d5152c --preset hot_hatch_na --carb single --scenario launch --seconds 10)
   # Les architectures : un VR6 (une culasse), un W16 et un V14 en deux lignes (culasses, intervalles inégaux), un W12 au démarreur.
   golden(steady_vr6 dc6c1925 --preset vr6_golf --scenario steady --rpm 4000 --seconds 2)
   golden(steady_w16 ff905d02 --cylinders 16 --layout w --cc 7993 --bore 86 --redline 6400 --exhaust sport --routing dual --scenario steady --rpm 4000 --seconds 2)
@@ -307,7 +320,7 @@ else()
   # Finitions : a48c481b -> 74995596. thermique et air : réseau thermique branché moteur chaud, air-air ε-NTU. Niveau −0,13 dB face à l'intégration.
   golden(compression_diesel_start 74995596 --preset diesel_four --compression 15 --scenario start)
   # Finitions : f21ca74c -> 3df8973b. régulation : le cycle du cliquetis perd sa chaleur aux parois (Woschni), et la carte d'origine en est recalculée ; thermique et air : réseau thermique branché moteur chaud, carte du cliquetis à l'eau réelle ; conduite : pneu à sommet. Niveau +0,09 dB face à l'intégration.
-  golden(compression_rotary 3df8973b --preset twin_rotor_13 --compression 11 --scenario lap --seconds 10)
+  golden(compression_rotary 2bd07fac --preset twin_rotor_13 --compression 11 --scenario lap --seconds 10)
   # Le calculateur, actif : la coupure d'allumage et ses détonations, le rupteur progressif avec une carte réglée, le
   # launch control au frein (le 0-100 s'écrit avant l'empreinte), le passage à fond, l'antipatinage.
   # Finitions : 2af90e2c -> d4162846. thermique et air : réseau thermique branché moteur chaud. Niveau −0,10 dB face à l'intégration.
@@ -316,11 +329,11 @@ else()
   # Finitions : 6b783b4b -> 2d0b1ae4. régulation : le meilleur couple est le sommet du cycle aux pertes aux parois : +6° y coûtent, et les 15° du rupteur progressif 7,0 % (Ayala) ; thermique et air : réseau thermique branché moteur chaud, carte du cliquetis à l'eau réelle. Niveau −0,05 dB face à l'intégration.
   golden(ecu_soft_map 2d0b1ae4 --cylinders 4 --cc 2000 --bore 86 --redline 7200 --exhaust sport --limiter soft --advance 6 --lambda 0.95 --scenario blips)
   # Finitions : 7fd42b07 -> 4af3a60d. régulation : les 25° de retard du launch control coûtent 15,9 % de couple (Ayala) au lieu de 13,5 % ; thermique et air : réseau thermique branché moteur chaud, air-air ε-NTU ; conduite : pneu à sommet, et le robot du départ ne serre plus que le couple annoncé par le moteur. Niveau 0,00 dB face à l'intégration.
-  golden(ecu_launch_control 4af3a60d --preset hot_hatch_turbo --launch 4500 --scenario launch_control)
+  golden(ecu_launch_control 765c090b --preset hot_hatch_turbo --launch 4500 --scenario launch_control)
   # Finitions : 7d3dc773 -> be544e4d. thermique et air : réseau thermique branché moteur chaud, air-air ε-NTU ; conduite : pneu à sommet. Niveau +0,02 dB face à l'intégration.
   golden(ecu_flat_shift be544e4d --preset hot_hatch_turbo --flat-shift 1 --scenario launch --seconds 12)
   # Finitions : 0bc683ee -> f87f7ea5. régulation : l'antipatinage retire son couple par l'inverse de la corrélation d'Ayala ; thermique et air : réseau thermique branché moteur chaud ; conduite : pneu à sommet, l'antipatinage vise un glissement κ (le sommet en sport) avec des gains placés sur la transmission. Niveau +0,04 dB face à l'intégration.
-  golden(ecu_traction f87f7ea5 --cylinders 8 --layout cross_plane --cc 7000 --bore 99 --redline 6000 --exhaust sport --body coupe --mass 1700 --rim 19 --drive rear --traction sport --scenario launch --seconds 10)
+  golden(ecu_traction ddbbc118 --cylinders 8 --layout cross_plane --cc 7000 --bore 99 --redline 6000 --exhaust sport --body coupe --mass 1700 --rim 19 --drive rear --traction sport --scenario launch --seconds 10)
   # L'injection : le tic d'une injection directe (sous le capot, au ralenti), la rampe commune, la recirculation et le filtre.
   # Intégration : 19ac1ec5 -> 038cacdf. La chaleur latente vient du carburant (350 kJ/kg, combustion), et la carte du cliquetis lit le refroidissement de l'injection directe.
   # Finitions : 038cacdf -> 808814ba. thermique et air : réseau thermique branché moteur chaud, carte du cliquetis à l'eau réelle. Niveau −0,14 dB face à l'intégration.
@@ -338,9 +351,9 @@ else()
   # Finitions : 84564533 -> 6693b901. thermique et air : réseau thermique branché moteur chaud, carte du cliquetis à l'eau réelle. Niveau +0,33 dB face à l'intégration.
   golden(cam_race_idle 6693b901 --preset hot_hatch_na --scenario idle --seconds 6 --cam-duration 300 --cam-lift 13 --lsa 104)
   # Finitions : 8f78b11d -> 11622649. régulation : le cycle du cliquetis perd sa chaleur aux parois (Woschni) : la marge la plus faible passe de −2,8 à −2,3° ; thermique et air : réseau thermique branché moteur chaud, carte du cliquetis à l'eau réelle ; conduite : pneu à sommet. Niveau −0,19 dB face à l'intégration.
-  golden(cam_two_step_launch 11622649 --preset hot_hatch_na --vvt two_step --scenario launch --seconds 10)
+  golden(cam_two_step_launch 25f0e4c0 --preset hot_hatch_na --vvt two_step --scenario launch --seconds 10)
   # Finitions : 6b59c2ee -> 48d0daf2. thermique et air : réseau thermique branché moteur chaud, carte du cliquetis à l'eau réelle ; conduite : pneu à sommet. Niveau +0,01 dB face à l'intégration.
-  golden(cam_phased_lap 48d0daf2 --preset hot_hatch_na --vvt phased --scenario lap --seconds 20)
+  golden(cam_phased_lap bb9db49a --preset hot_hatch_na --vvt phased --scenario lap --seconds 20)
   # Les culbuteurs : le choc des poussoirs au ralenti sous le capot, puis un tour avec des ressorts raides. L'affolement :
   # le son seul, tenu au-delà (8140 tr/min sur ce moteur), là où aucun rupteur ne l'arrête.
   golden(ohv_idle_bay 8a51c3c3 --preset v8_cross_plane --cam ohv --scenario steady --rpm 900 --listener bay --seconds 2)
@@ -368,11 +381,11 @@ else()
   # Finitions : 34de3f5e -> fa3b9772. régulation : le cycle du cliquetis perd sa chaleur aux parois (Woschni) ; thermique et air : réseau thermique branché moteur chaud, carte du cliquetis à l'eau réelle, l'air-air ε-NTU de série, sur lequel restent dimensionnés la boîte, l'embrayage et la carte d'origine du cliquetis ; conduite : pneu à sommet. Niveau −0,02 dB face à l'intégration.
   golden(charge_none_turbo fa3b9772 --preset hot_hatch_turbo --intercooler none --scenario turbo)
   # Finitions : efc2c12e -> fc147f6a. thermique et air : réseau thermique branché moteur chaud, carte du cliquetis à l'eau réelle, l'air-air ε-NTU de série, sur lequel restent dimensionnés la boîte, l'embrayage, la carte d'origine du cliquetis et le compresseur ; conduite : pneu à sommet. Niveau −0,52 dB face à l'intégration.
-  golden(charge_water_cooler fc147f6a --preset v8_supercharged --intercooler water --scenario launch --seconds 10)
+  golden(charge_water_cooler 5eace7b6 --preset v8_supercharged --intercooler water --scenario launch --seconds 10)
   # Finitions : 59ac8a9c -> 4e855775. thermique et air : réseau thermique branché moteur chaud, carte du cliquetis à l'eau réelle, air-air ε-NTU ; conduite : pneu à sommet. Niveau +0,01 dB face à l'intégration.
   golden(charge_water_injection 4e855775 --preset hot_hatch_turbo --water 1 --scenario launch --seconds 10)
   # Finitions : bedbec6d -> 965ba0ce. thermique et air : réseau thermique branché moteur chaud, carte du cliquetis à l'eau réelle ; conduite : pneu à sommet. Niveau −0,17 dB face à l'intégration.
-  golden(charge_nitrous 965ba0ce --preset hot_hatch_na --nitrous 75 --scenario launch --seconds 10)
+  golden(charge_nitrous 6ebb1967 --preset hot_hatch_na --nitrous 75 --scenario launch --seconds 10)
   # Le deux-temps : son cycle intégré, ses lumières, ses ratés (à leur propre générateur), puis sa chambre de détente.
   # Finitions : 6d847fab -> 0af7a40d. thermique et air : réseau thermique branché moteur chaud ; conduite : pneu à sommet. Niveau 0,00 dB face à l'intégration.
   golden(lap_two_stroke 0af7a40d --preset two_stroke_triple --scenario lap --seconds 20)
@@ -384,30 +397,30 @@ else()
   golden(steady_two_stroke_twin 38e43381 --cylinders 2 --cc 595 --bore 72 --redline 4500 --cycle two_stroke --carb single --scenario steady --rpm 900 --seconds 3)
   # Les roues d'un hôte (driving_wheels.cpp, driveline.cpp) : la caisse à une dimension à 60 Hz, quatre roues, leurs différentiels.
   # La traction et son différentiel libre ; l'intégrale de 16 cylindres, son central Torsen. Nouvelles, sans rien changer aux autres.
-  golden(host_city 4d029895 --preset city_14 --scenario host --seconds 8)
-  golden(host_w16_torsen 773e8cb6 --preset w16_hypercar --scenario host --center-diff torsen --seconds 6)
-  # Les sons du châssis (chassis_sound.cpp), sur leur banc (chassis_bench.cpp) : nouvelles, sans rien changer aux autres.
-  # Crissement en virage et roues bloquées, vibreur à 60 et 120 km/h, bandes rugueuses, gravier et bac, herbe, talonnement ;
+  golden(host_city 73106c19 --preset city_14 --scenario host --seconds 8)
+  golden(host_w16_torsen 319d94fd --preset w16_hypercar --scenario host --center-diff torsen --seconds 6)
+  # Les sons du châssis (chassis_sound.cpp, tyre_sound.cpp), sur leur banc (chassis_bench.cpp).
+  # Cri en virage et roues bloquées, vibreur à 60 et 120 km/h, bandes rugueuses, gravier et bac, herbe, talonnement ;
   # trois d'entre elles dans l'habitacle, où passe la caisse.
-  golden(chassis_turn 2004bcf4 --preset city_14 --scenario chassis --bench turn)
-  golden(chassis_lockup 0be15b61 --preset city_14 --scenario chassis --bench lockup)
-  golden(chassis_kerb_60 83c41c3f --preset city_14 --scenario chassis --bench kerb)
-  golden(chassis_kerb_120 562b767b --preset city_14 --scenario chassis --bench kerb --kmh 120)
-  golden(chassis_rumble_cabin 90b2e8c1 --preset city_14 --scenario chassis --bench rumble --listener cabin)
-  golden(chassis_gravel_trap 2b17e6a0 --preset city_14 --scenario chassis --bench gravel_trap)
-  golden(chassis_gravel_road_cabin b9fee5c2 --preset city_14 --scenario chassis --bench gravel_road --listener cabin)
-  golden(chassis_grass 234c97f6 --preset city_14 --scenario chassis --bench grass)
-  golden(chassis_bottoming_cabin c6e5f81e --preset city_14 --scenario chassis --bench bottoming --listener cabin)
+  golden(chassis_turn ee87a013 --preset city_14 --scenario chassis --bench turn)
+  golden(chassis_lockup e3445c4a --preset city_14 --scenario chassis --bench lockup)
+  golden(chassis_kerb_60 1a3f3e91 --preset city_14 --scenario chassis --bench kerb)
+  golden(chassis_kerb_120 09ced8ef --preset city_14 --scenario chassis --bench kerb --kmh 120)
+  golden(chassis_rumble_cabin 2d1ee35d --preset city_14 --scenario chassis --bench rumble --listener cabin)
+  golden(chassis_gravel_trap e55bef5f --preset city_14 --scenario chassis --bench gravel_trap)
+  golden(chassis_gravel_road_cabin 1079de9a --preset city_14 --scenario chassis --bench gravel_road --listener cabin)
+  golden(chassis_grass 621ffb54 --preset city_14 --scenario chassis --bench grass)
+  golden(chassis_bottoming_cabin 5c305622 --preset city_14 --scenario chassis --bench bottoming --listener cabin)
   # Le 0 à 100 de l'hôte, face au modèle interne au même départ : à comparer plus tard avec le WASM.
   add_test(NAME host_zero_to_100 COMMAND revforge-render --out none --preset hot_hatch_turbo --scenario host --center-diff locked --seconds 9)
   set_tests_properties(host_zero_to_100 PROPERTIES PASS_REGULAR_EXPRESSION "Host 0-100 km/h: 6\\.8[0-9][0-9] s \\(host step 1/60 s\\); internal model: 6\\.8[0-9][0-9] s")
   # La brique véhicule (étape 3, vehicle.hpp) : ses essais sur le châssis de référence et sous l'hôte de test, le son suivant le
   # modèle de la brique, et les sons du châssis ses roues réelles. Nouvelles empreintes, rien d'autre ne bouge ; de quoi comparer,
   # plus tard, le natif et le WASM.
-  golden(vehicle_skidpad_city e8403fcd --preset city_14 --scenario skidpad --seconds 10)
-  golden(vehicle_slalom_host ef6932d0 --preset hot_hatch_turbo --scenario slalom --host on)
-  golden(vehicle_step_semislick 73ff7b56 --preset flat_six --scenario step-steer --tyre semislick)
-  golden(vehicle_brake_city ec178df3 --preset city_14 --scenario brake)
+  golden(vehicle_skidpad_city b074f316 --preset city_14 --scenario skidpad --seconds 10)
+  golden(vehicle_slalom_host 6bac9f36 --preset hot_hatch_turbo --scenario slalom --host on)
+  golden(vehicle_step_semislick d9615ef6 --preset flat_six --scenario step-steer --tyre semislick)
+  golden(vehicle_brake_city 1e376d76 --preset city_14 --scenario brake)
   add_test(NAME vehicle_brake_distance COMMAND revforge-render --out none --preset city_14 --scenario brake)
   set_tests_properties(vehicle_brake_distance PROPERTIES PASS_REGULAR_EXPRESSION "Braking from 100 km/h: 39\\.[0-9][0-9] m in 3\\.0[0-9] s")
   # `--fuel` se lit à sa valeur : petrol ou diesel, le carburant ; 0 ou 1, l'affichage de la consommation. Un diesel n'a pas d'étincelle.

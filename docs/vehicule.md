@@ -633,7 +633,7 @@ Chaque test se contre-éprouve, comme le veut le projet : retirer la relaxation 
 
 ## 8. Les sons du châssis
 
-Aujourd'hui, Revforge fait un crissement : un bruit passé dans un passe-bande à 1650 Hz, Q = 7, dont le niveau monte quand le glissement longitudinal dépasse 2,5 m/s, jusqu'à 6 Pa à 1 m (`engine_sound.cpp`) ; et un bruit de roulement en 34·lg v (CNOSSOS). Le futur modèle aura, par roue, s_x, α, la vitesse de glissement dans l'aire de contact, la charge, la vitesse, le revêtement et le débattement.
+Quand cette étude a été écrite, Revforge faisait un crissement : un bruit passé dans un passe-bande à 1650 Hz, Q = 7, dont le niveau monte quand le glissement longitudinal dépasse 2,5 m/s, jusqu'à 6 Pa à 1 m (`engine_sound.cpp`) ; et un bruit de roulement en 34·lg v (CNOSSOS). Le modèle a maintenant, par roue, s_x, α, la vitesse de glissement dans l'aire de contact, la charge, la vitesse, le revêtement et le débattement.
 
 **La cadence.** Le châssis tourne à 1 kHz ; un crissement à 700 Hz, ses harmoniques, les chocs d'un gravier jusqu'à 16 kHz n'y tiennent pas. Ces sons se synthétisent à la fréquence audio, à partir des états à 1 ms interpolés : vitesse de glissement, charge, position de la roue sur le relief. La règle de `CLAUDE.md` vaut ici : un nouveau bruit a sa place sur la voiture, `stem(Source::…)`, en pascals à 1 m, à un seul endroit (les roues : `Source::Road` aujourd'hui, une source par roue ou par essieu demain).
 
@@ -658,6 +658,25 @@ Aujourd'hui, Revforge fait un crissement : un bruit passé dans un passe-bande �
 **Le niveau.** Au-delà du seuil, il monte presque verticalement, en 0,5 m/s de glissement ou 2 à 3° de dérive, jusqu'à 108-110 dB(A) à 27 cm (Sakai, fig. 9 et 10, lu). Sur tambour, il passe de 78-85 dB de fond à 100-108 dB à 1,2 m (Senda, fig. 6, lu), soit 2 à 5 Pa efficaces à 1,2 m, sans dépendre de la charge.
 
 **Recommandé.** Par roue, une vibration de fondamentale f = 5600/t (t ≈ 8 mm pour un pneu neuf : 700 Hz), avec 2f et 3f 5 à 10 dB dessous, battante (un léger bruit de fréquence, pas une raie pure), qui démarre quand la vitesse de glissement totale dans l'aire de contact dépasse un seuil de 0,8 m/s à 30 km/h montant à 1,75 m/s à 60 km/h, et monte en 0,5 m/s jusqu'à 2,4 à 6 Pa à 1 m (calculé, en 1/r). Le passe-bande actuel à 1650 Hz est celui d'un pneu usé, ou d'un harmonique ; son seuil de 2,5 m/s en long est plus haut que tout ce qui est publié en travers. **L'écoute tranche**, comme pour tout son du projet ; les spectres ne valident rien seuls.
+
+**Ce que l'écoute a dit.** Cette recommandation, codée telle quelle, a été rejetée : « les pneus font le même bruit tout le temps et crissent au moindre virage ». Trois choses y étaient fausses, ou lues trop vite.
+
+- **Le seuil en vitesse de glissement n'est pas un seuil de route.** Sakai et Senda mesurent jusqu'à 60 km/h, sur une toile abrasive et un tambour garni. Tenu constant au-delà, il tombe à 2,8° de dérive à 130 km/h : 55 à 63 % de la limite, là où aucune voiture ne crie. Senda dit pourtant, pour une vraie voiture, que le cri vient « quand les quatre pneus commencent à déraper ». Ses seuils (1,1 à 1,75 m/s) montent avec la vitesse, et Sakai lit les siens aussi en part d'adhérence : à 60 km/h et 5 kN, le cri naît à F_y/F_z = 0,80 pour plus de 1,0 atteint, à 30 km/h à 1,08 pour 1,14 ; à 6 kN, plus tôt qu'à 3 kN. Une seule cause explique les deux séries : un pain ne vibre que le temps qu'il passe dans la zone qui glisse, et emporte sa vibration en sortant (`docs/modele.md`, « Le bruit des pneus », qui retrouve les huit seuils à 7 % près).
+- **Le niveau n'est pas un palier.** Les courbes de Sakai et de Senda s'arrêtent à 7° et à 1,8 m/s, en pleine montée : rien n'y dit qu'elles s'aplatissent. Senda donne 97 à 98 dB à 1,2 m au seuil et peu au-delà (1,7 Pa à 1 m) ; les 100 à 108 dB notés plus haut dépassent ce que montre sa figure 6.
+- **Avant le cri, il y a du bruit.** Dans l'octave de 700 Hz, Sakai voit +5 à +7 dB entre 0 et 4° ; Senda, de 76 à 90 dB au total entre 0,25 et 1 m/s à 30 km/h. Et le frottement monte aussi en traction : +6 dB au passage à 30 km/h sous 3500 N, +3 à +5 dB à 1500 N, jusqu'à +10 dB près du pneu, au-dessus de 1,5 kHz (Stalter et Gauterin, 2014) ; 4,15 dB de 1250 à 1550 Hz et 12,35 de 2500 à 3400 Hz à 2500 N (Grollius et Gauterin, cités par Leupolz et Gauterin, 2022).
+
+Autres données lues pour la seconde version :
+
+| Grandeur | Valeur | Source |
+|---|---|---|
+| Vraie voiture (4,5 à 9,8 m/s, braquages de 43 à 9°) : accélération latérale au cri | 0,54 à 0,61 g, quand les quatre pneus dérapent (calculé sur le braquage et la vitesse) | Senda, tableaux 2 et 4 (lu) |
+| Deux pneus sur banc plat à 60 km/h | l'un crie de 3 à 6° de dérive, l'autre pas jusqu'à 10° | brevet Yokohama US 7 672 772 B2 (lu) |
+| Température du pneu de 22 à 50 °C | le cri vient à F_y/F_z 10 % plus bas | Sakai, fig. 15 (lu) |
+| Sculpture usée de 7 à 2 mm | le cri vient **plus tard**, à un F_y/F_z plus haut | Sakai, § 4.8 (lu) |
+| Dérive au-delà de 0,5° | le bruit et la résistance au roulement montent nettement ; en virage, autant partout jusqu'à 1 kHz, jusqu'à +10 dB de 5 à 8 kHz | Ejsmont 1990 ; Li 2018 (vus cités) |
+| Charge doublée, gonflage inchangé | +0,7 à +1,5 dB(A) | Taryma 1982, cité par Sandberg et Ejsmont 2002 (vu cité) |
+| Roulement par octave | A_R 83,1 ; 89,2 ; 87,7 ; 93,1 ; 100,1 ; 96,7 ; 86,8 ; 76,2 ; B_R 30,0 ; 41,5 ; 38,9 ; 25,7 ; 32,5 ; 37,2 ; 39,0 ; 40,0 (63 Hz à 8 kHz, catégorie 1, 70 km/h) | RIVM 2019-0023, § 16.29.2 (lu) |
+| Béton brossé face à la référence | +8,2 ; −0,4 ; +2,8 ; +2,7 ; +2,5 ; +0,8 ; −0,3 ; −0,1 dB (63 Hz à 8 kHz) | idem, tableau F-4 (lu) |
 
 ### Les vibreurs et les bandes rugueuses
 
@@ -785,7 +804,7 @@ Le tableau complet est au § 7 (essai, carrosserie, valeur visée, tolérance, s
 
 ### Les enregistrements téléchargés
 
-26 enregistrements réels, dans `/tmp/claude-1000/-home-geoffrey-revforge/1dafc5fa-5cb6-4c35-8a82-011eec64bb53/scratchpad/references-chassis/`, **hors du dépôt** : aucun son enregistré n'est livré, ils servent de référence d'écoute et d'analyse. Les fichiers de Freesound sont les aperçus « hq » (MP3 de 160 à 190 kb/s, 44,1 ou 48 kHz) : l'original demande un compte. Page d'un son : `https://freesound.org/s/<numéro>/`. « Pic » : la raie dominante de la seconde la plus forte, calculée, pas écoutée. Tous vérifiés par `ffprobe`.
+55 enregistrements réels, gardés **hors du dépôt** : aucun son enregistré n'est livré, ils servent de référence d'écoute et d'analyse. Les fichiers de Freesound sont les aperçus « hq » (MP3 de 160 à 190 kb/s, 44,1 ou 48 kHz) : l'original demande un compte. Page d'un son : `https://freesound.org/s/<numéro>/`. « Pic » : la raie dominante de la seconde la plus forte, calculée, pas écoutée. Tous vérifiés par `ffprobe`.
 
 | Fichier | Page | Licence, auteur | Durée | Ce qu'on y entend |
 |---|---|---|---|---|
@@ -803,6 +822,33 @@ Le tableau complet est au § 7 (essai, carrosserie, valeur visée, tolérance, s
 | `crissement_parking_ext_fs185735_ccby4.mp3` | freesound.org/s/185735 | CC BY 4.0, enric592 | 2,8 s | sortie de parking, sol de parking, réverbérant ; pic ≈ 1,02 kHz |
 | `crissement_parking-couvert_micro-fenetre_fs148464_cc0.mp3` | freesound.org/s/148464 | CC0, conleec | 3 min 40 | Chevrolet Malibu 2007 dans un parking couvert, micro par la fenêtre ; crissements occasionnels, grincements de suspension |
 | `derive_donut_circuit_ext_fs662820_ccby4.mp3` | freesound.org/s/662820 | CC BY 4.0, OroborosNZ | 21,9 s | donut de 1080° sur circuit, près du micro ; le moteur domine |
+| `crissement_acceleration-virages_chrysler-lhs_ext_fs71737_cc0.mp3` | freesound.org/s/71737 | CC0, audible-edge | 11,1 s | même voiture, accélération puis virages serrés : bouffées de cri de 0,3 s, note en U de 1,3 à 1,0 kHz |
+| `crissement_tours-du-micro_chrysler-lhs_ext_fs71739_cc0.mp3` | freesound.org/s/71739 | CC0, audible-edge | 16,5 s | même voiture qui tourne autour du micro : cri tenu 11 s, **deux raies** (750 et 1050 Hz) et leurs doubles, qui ondulent de 8 % |
+| `frein-a-main-2_volvo740_ext_fs76805_cc0.mp3`, `frein-a-main-3_…_fs76806_cc0.mp3` | freesound.org/s/76805, 76806 | CC0, audible-edge | 7,5 et 9,3 s | Volvo 740, frein à main, deux autres prises |
+| `frein-a-main_nissan-maxima_ext_fs71741_cc0.mp3` | freesound.org/s/71741 | CC0, audible-edge | 10,4 s | Nissan Maxima, frein à main : 1400 → 1230 Hz |
+| `derapage-virage_petite-voiture_70m_ext_fs780196_ccby4.mp3` | freesound.org/s/780196 | CC BY 4.0, klankbeeld | 26,0 s | petite voiture qui dérape en virage, la nuit, à 70 m : 1,8 kHz pendant 1,3 s |
+| `derapage_parking_ext_fs178889_cc0.mp3` | freesound.org/s/178889 | CC0, martian | 7,2 s | dérapages dans un parking : raies larges qui glissent lentement |
+| `crissement_parking-souterrain_ext_fs444767_cc0.mp3` | freesound.org/s/444767 | CC0, edfuentesg | 57,3 s | manœuvres lentes en parking souterrain, cris brefs à 2 kHz |
+| `crissement_freinage_ext_fs850041_cc0.mp3` | freesound.org/s/850041 | CC0, JeffPearson | 34,5 s | cris continus, note qui ondule de 600 à 1100 Hz (basse qualité) |
+| `derive_lointaine_ext_fs752837_cc0.mp3` | freesound.org/s/752837 | CC0, LukaCafuka | 11,6 s | voiture en dérive au loin |
+| `freinage_route_court_ext_fs446480_cc0.mp3` | freesound.org/s/446480 | CC0, UsuarioLeal | 2,4 s | freinage sur route |
+| `patinage_depart_ext_fs271337_cc0.mp3` | freesound.org/s/271337 | CC0, therisingorder | 3,2 s | départ qui patine : 1,3 kHz, raie large |
+| `patinage_depart_ford-mustang_int_fs454688_ccby4.mp3` | freesound.org/s/454688 | CC BY 4.0, YleArkisto (1990) | 31,5 s | le départ de la Mustang, **dans** la voiture |
+| `roulement_pneus_sans-moteur_ext_fs188507_cc0.mp3` | freesound.org/s/188507 | CC0, petruchio_ru | 61,2 s | **sans cri** : pneus d'été, moteur coupé |
+| `roulement_50kmh_yaris-electrique_int_fs477825_ccby4.mp3` | freesound.org/s/477825 | CC BY 4.0, klankbeeld | 160 s | **sans cri** : Yaris hybride, surtout électrique, 50 km/h, enrobé |
+| `roulement_90kmh_yaris_int_fs612011_ccby4.mp3` | freesound.org/s/612011 | CC BY 4.0, klankbeeld | 100 s | **sans cri** : la même à 90 km/h tenus |
+| `roulement_autoroute-130_fiat-punto_int_fs94305_ccby4.mp3` | freesound.org/s/94305 | CC BY 4.0, aUREa | 169 s | **sans cri** : Fiat Punto vers 130 km/h |
+| `roulement_skoda-roomster_autoroute-130_int_fs520999_cc0.mp3` | freesound.org/s/520999 | CC0, blaukreuz | 282 s | **sans cri** : départ, insertion, 130 km/h |
+| `roulement_vw-tiguan_int_fs237374_cc0.mp3` | freesound.org/s/237374 | CC0, squareal | 86,2 s | **sans cri** : VW Tiguan, trajet |
+| `roulement_rapide_passat_tete_int_fs89950_ccby3.mp3`, `…_micro-plancher_…_fs89951_ccby3.mp3` | freesound.org/s/89950, 89951 | CC BY 3.0, Loffy | 13,7 et 11,1 s | **sans cri** : VW Passat diesel 2007, vite, à hauteur de tête et près du plancher |
+| `roulement_route-desert_fenetre-fermee_int_fs685074_cc0.mp3` | freesound.org/s/685074 | CC0, felix.blume | 159 s | **sans cri** : route droite, fenêtres fermées |
+| `roulement_suzuki-alto_int_fs591079_cc0.mp3` | freesound.org/s/591079 | CC0, orlandorizo | 88,9 s | **sans cri** : Suzuki Alto, enrobé, bosses et plaques |
+| `roulement_autoroute_int_fs817389_cc0.mp3` | freesound.org/s/817389 | CC0, ViveleVent | 44,2 s | **sans cri** : autoroute, bruit des pneus |
+| `roulement_route-panneaux_int_fs207795_cc0.mp3` | freesound.org/s/207795 | CC0, ondrosik | 99,3 s | **sans cri** : dalles recouvertes d'enrobé |
+| `trajet_petite-essence_ronds-points_int_fs808203_cc0.mp3` | freesound.org/s/808203 | CC0, IanGW | 362 s | **sans cri** : 1.0 essence de 2009, du supermarché à la maison, ronds-points compris |
+| `passage_40kmh_ext_fs505374_ccby4.mp3` | freesound.org/s/505374 | CC BY 4.0, klankbeeld | 18,5 s | **sans cri** : passage à 40 km/h |
+| `passage_rapide_4fois_ext_fs180324_cc0.mp3` | freesound.org/s/180324 | CC0, martian | 115 s | **sans cri** : quatre passages rapides |
+| `passage_rond-point_ext_fs710418_cc0.mp3` | freesound.org/s/710418 | CC0, llhospit | 5,2 s | **sans cri** : une voiture près d'un rond-point |
 | `bandes-rugueuses_sortie-autoroute_fs62652_cc0.mp3` | freesound.org/s/62652 | CC0, bsumusictech (2008) | 16,6 s | sortie d'autoroute sur bandes rugueuses, sans doute dans l'habitacle ; raie à 98 Hz et ses harmoniques : 108 km/h au pas de 0,305 m (calculé) |
 | `bandes-rugueuses_transversales_int_fs104634_cc0.mp3` | freesound.org/s/104634 | CC0, cognito perceptu (2010) | 31,4 s | berline sur bandes transversales avant un stop, en décélérant (raies de 35 à 45 Hz), puis cigales |
 | `bandes-rugueuses_passage_ext_fs176215_cc0.mp3` | freesound.org/s/176215 | CC0, sengjinn | 13,3 s | voiture qui passe sur des bandes, dehors ; raie ≈ 226 Hz |
@@ -816,7 +862,7 @@ Le tableau complet est au § 7 (essai, carrosserie, valeur visée, tolérance, s
 | `gravier_roulage-lent_ext_fs577501_cc0.mp3` | freesound.org/s/577501 | CC0, TRP (2012) | 3 min 40 | roues au pas sur une route en gravier, prise rapprochée |
 | `gravier_piste_landcruiser_micro-fenetre_fs668552_cc0.mp3` | freesound.org/s/668552 | CC0, felix.blume | 11 min 19 | Land Cruiser sur piste (gravier, boue, flaques), micro par la fenêtre ; moteur et vent présents |
 
-Écartés car fabriqués : deux bouillottes traînées sur du carrelage (Freesound 614627, 650934), un bruitage de studio (La Sonothèque s0500), une « simulation » (816212), un clavier (426021), une « imitation » (690197), une prise fortement débruitée (538213). Bons, mais sous licence non commerciale, donc non téléchargés : deux BMW M en dérive (827226, CC BY-NC 4.0), crissements dans un parking souterrain de Bilbao (253594, CC BY-NC 3.0), marches arrière sur gravier et sur terre (366701, 181129), départ sur gravier (786142). La licence des effets sonores de la BBC (RemArc) n'a pas été explorée.
+Écartés car fabriqués : deux bouillottes traînées sur du carrelage (Freesound 614627, 650934), un bruitage de studio (La Sonothèque s0500), une « simulation » (816212), un clavier (426021), une « imitation » (690197), une prise fortement débruitée (538213). Bons, mais sous licence non commerciale, donc non téléchargés : deux BMW M en dérive (827226, CC BY-NC 4.0), crissements dans un parking souterrain de Bilbao (253594, CC BY-NC 3.0), marches arrière sur gravier et sur terre (366701, 181129), départ sur gravier (786142). La licence des effets sonores de la BBC (RemArc) n'a pas été explorée. Pour la seconde version du bruit des pneus, aucun son généré n'a servi de référence : les prises suffisaient.
 
 Rien n'a été trouvé pour l'herbe, un vibreur de circuit automobile ni un talonnement.
 
@@ -904,6 +950,10 @@ Rien n'a été trouvé pour l'herbe, un vibreur de circuit automobile ni un talo
 - T. Senda, M. Nakai, M. Yokoi, Y. Chiba, « Tire Squeal », *Bulletin of JSME* 27(231), 1984, doi:10.1299/jsme1958.27.2016 (lu)
 - H. Sakai, « Study on the Squeal Noise of Tires », *Nippon Gomu Kyokaishi* 67(2), 1994, doi:10.2324/gomu.67.151 (lu)
 - T. Li, « Influencing Parameters on Tire–Pavement Interaction Noise », *Designs* 2(4):38, 2018 (lu)
+- F. Stalter, F. Gauterin, « Influence of Circumferential Tread Pattern Stiffness on Tire Road Noise Generation under Driving Torque », Inter-Noise 2014 : https://www.acoustics.asn.au/conference_proceedings/INTERNOISE2014/papers/p155.pdf (lu)
+- M. Leupolz, F. Gauterin, « Vehicle Impact on Tire Road Noise and Validation of an Algorithm to Virtually Change Tires », *Applied Sciences* 12(17):8810, 2022 (lu)
+- RIVM, rapport 2019-0023, *Amendments for CNOSSOS-EU* (lu)
+- Vus cités : J. Ejsmont, « Tire/road noise and rolling resistance », Göteborg, 1990 ; Taryma, 1982, par Sandberg et Ejsmont, 2002 ; Grosch et Savkoor, par Senda et Sakai
 - P. R. Donavan et al., *Effective Low-Noise Rumble Strips*, NCHRP Research Report 1107, 2024, doi:10.17226/27861 (vu cité)
 - P. Kalathas et al., ODOT OR-RD-19-10, 2019 (lu)
 - M. Asano, M. Hirasawa, H. Aita, congrès AIPCR, Durban, 2003 (lu)
@@ -912,6 +962,6 @@ Rien n'a été trouvé pour l'herbe, un vibreur de circuit automobile ni un talo
 - B. R. Wyerman, G. Cerrato Jay, SAE 2007-01-2247 : https://www.bksv.com/media/doc/bn1827.pdf (lu)
 - L. Leipus, D. Butkus, T. Januševičius, *Baltic J. Road & Bridge Eng.* 5(3), 2010 (lu)
 - GM, bulletin 16-NA-101, 2016 : https://static.nhtsa.gov/odi/tsbs/2016/MC-10112832-9999.pdf (lu)
-- Brevet DuPont US 8 657 271 B2 (vu cité) ; brevet Yokohama US 7 672 772 B2 (vu cité)
+- Brevet DuPont US 8 657 271 B2 (vu cité) ; brevet Yokohama US 7 672 772 B2 (lu)
 - La Sonothèque, licences : https://lasonotheque.org/licences.html (lu)
 - Non lus : U. Sandberg, J. Ejsmont, *Tyre/Road Noise Reference Book*, 2002 ; A. Schallamach, *Wear* 17, 1971 ; NOISE-CON 2019, *Tire Braking/Cornering Noise Analysis*

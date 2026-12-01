@@ -261,6 +261,8 @@ CarAcoustics carAcousticsOf(const CarConfig& car, const EngineProfile& profile) 
     a.placement = placement;
     a.insulation = car.insulation;
     a.windowsOpen = car.windowsOpen;
+    a.frontDriven = car.drive != Drive::Rear;
+    a.rearDriven = car.drive != Drive::Front;
 
     const float rearEnd = -body.lengthM / 2.0f;
     const float rearAxle = rearEnd + body.rearAxleM;

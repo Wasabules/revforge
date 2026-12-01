@@ -97,6 +97,8 @@ ChassisDrive mixChassis(const ChassisDrive& a, const ChassisDrive& b, float t) {
         w.reliefM = p.reliefM + (q.reliefM - p.reliefM) * static_cast<double>(t);
         w.bumpStopN = mix(p.bumpStopN, q.bumpStopN, t);
         w.travelM = mix(p.travelM, q.travelM, t);
+        // Une part inconnue (négative) ne se mêle pas à une part connue.
+        if (p.saturation >= 0.0f && q.saturation >= 0.0f) w.saturation = mix(p.saturation, q.saturation, t);
     }
     return out;
 }

@@ -20,44 +20,8 @@ constexpr Relief kReliefs[kGrounds] = {
     {ReliefShape::Flat, 0.0f, 0.0f, 0.0f},        // herbe
     {ReliefShape::Flat, 0.0f, 0.0f, 0.0f},        // gravier
     {ReliefShape::Flat, 0.0f, 0.0f, 0.0f},        // bac à graviers
+    {ReliefShape::Flat, 0.0f, 0.0f, 0.0f},        // sol lisse
 };
-
-// ── Le crissement (docs/modele.md, « Les sons du châssis ») ──
-// Un pain de gomme en cisaillement (Senda et al., 1984, éq. 1) : module de la gomme, masse volumique, largeur du pain (supposée).
-constexpr double kRubberModulusPa = 5.88e6;
-constexpr double kRubberDensity = 1050.0;
-constexpr double kBlockWidthMm = 25.0;
-// Le seuil, en vitesse de glissement dans l'aire de contact : 0,8 m/s à 30 km/h, 1,75 m/s à 60 km/h (Sakai 1994, Senda 1984).
-constexpr float kThresholdLowMs = 0.8f;
-constexpr float kThresholdHighMs = 1.75f;
-constexpr float kThresholdLowSpeed = 30.0f / 3.6f;
-constexpr float kThresholdHighSpeed = 60.0f / 3.6f;
-// Au-delà, il monte presque verticalement : en 0,5 m/s jusqu'au palier (Sakai, fig. 9 et 10).
-constexpr float kSquealRiseMs = 0.5f;
-// Sous ce poids, la bande ne presse plus assez pour vibrer (supposé) ; une roue en l'air ne crie pas.
-constexpr float kSquealFullLoadN = 800.0f;
-// Les harmoniques, médianes de onze enregistrements (docs/modele.md) : 2f à −10 dB, 3f à −15, 4f à −19.
-constexpr std::array<float, 4> kHarmonicLevel{1.0f, 0.316f, 0.178f, 0.112f};
-// Les modulations mesurées sur six passages propres : la fondamentale bouge de 1,3 à 2,9 % (écart type), de 5 à 20 Hz ; le niveau
-// de 0,3 à 0,47. Une part revient à chaque tour de roue (les perles à 8,6 Hz d'un patinage sur place).
-constexpr float kFmDepth = 0.018f;
-constexpr float kAmDepth = 0.3f;
-constexpr float kRotationAm = 0.25f;
-constexpr float kRotationFm = 0.01f;
-constexpr float kModulationHz = 9.0f;
-constexpr float kModulationQ = 0.6f;
-// La note descend pendant le glissement : de 10 à 20 % en 0,3 à 2 s sur les enregistrements. Cause supposée : la gomme
-// s'échauffe et son module baisse (Senda prête déjà à l'échauffement la montée du seuil avec la vitesse).
-constexpr float kHeatGlide = 0.15f;
-constexpr float kHeatRiseS = 0.8f;
-constexpr float kHeatFallS = 4.0f;
-// Le frottement large qui accompagne le glissement : au plus −4 dB sous les raies, mesuré comme une borne haute (le reste de la
-// voiture est dans ces prises). Avant le seuil, il ne dépasse pas le fond du banc de Senda (78 à 85 dB à 1,2 m) : 0,2 Pa à 1 m.
-constexpr float kSlideShare = 0.6f;
-constexpr float kSlidePrePa = 0.2f;
-constexpr float kSlideHz = 1800.0f;
-constexpr float kSlideQ = 0.5f;
-constexpr float kSlideTopHz = 4000.0f;
 
 // ── Le relief ──
 // L'aire de contact : la charge sur la pression de gonflage et la largeur de bande (2,2 bar, 0,2 m), et la ceinture qui ponte
@@ -98,6 +62,18 @@ constexpr float kBodyHighPassHz = 25.0f;
 // La pression à la tête pour un newton entrant par une suspension, sur les modes : calée sur les bandes rugueuses, 73 à 85 dB(A)
 // dans l'habitacle (Asano 2003, NCHRP 1107). De l'ordre des fonctions de transfert de caisse usuelles (de mémoire).
 constexpr float kBodyNtfPaPerN = 0.015f;
+// En roulant, la route secoue la roue : le bruit solidien, de 30 à 300 Hz (docs/vehicule.md, § 8). La carcasse et la roue sur elle (85 Hz),
+// l'air dans le pneu (c / 2π·r, 218 Hz), la ceinture (320 Hz). Calé sur dix prises d'habitacle à vitesse tenue (docs/modele.md) : le bruit
+// aérien y donne déjà 125 Hz, il manquait surtout de 250 à 500 Hz.
+constexpr float kCarcassHz = 85.0f;
+constexpr float kCarcassQ = 0.9f;
+constexpr float kCavityHz = 218.0f;
+constexpr float kCavityQ = 9.0f;
+constexpr float kBeltHz = 320.0f;
+constexpr float kBeltQ = 0.8f;
+constexpr float kCarcassShare = 0.45f;
+constexpr float kCavityShare = 0.5f;
+constexpr float kBeltShare = 1.5f;
 // Dehors, la caisse secouée rayonne comme un dipôle : p ≈ ρ·S·ka·(F/m)/(4π·r), une caisse de 4 m² vue de dessus, ka ≈ 0,8 à
 // 30 Hz, un quart de masse suspendue de 300 kg : de l'ordre de 0,001 Pa à 1 m par newton (calculé, ordre de grandeur).
 constexpr float kBodyRadiationPaPerN = 0.001f;
@@ -142,7 +118,6 @@ constexpr float kGrassHz = 700.0f;
 constexpr float kGrassQ = 0.6f;
 constexpr float kGrassTopHz = 2500.0f;
 constexpr float kGrassRefMs = 20.0f;
-constexpr float kGrassRolling = 0.5f;
 
 constexpr float kQuiet = 1e-7f;
 
@@ -193,8 +168,6 @@ float reliefMean(const Relief& r) {
     return 0.0f;
 }
 
-bool hardGround(Ground g) { return g == Ground::Asphalt || g == Ground::RumbleStrip || g == Ground::Kerb; }
-
 }  // namespace
 
 const Relief& reliefOf(Ground ground) {
@@ -220,37 +193,24 @@ ChassisDrive restingChassis(const CarAcoustics& car, float loadN) {
     return d;
 }
 
-float ChassisSound::squealThresholdMs(float carMs) {
-    const float t = km::coerceIn((km::abs(carMs) - kThresholdLowSpeed) / (kThresholdHighSpeed - kThresholdLowSpeed), 0.0f, 1.0f);
-    return kThresholdLowMs + (kThresholdHighMs - kThresholdLowMs) * t;
-}
-
-float ChassisSound::squealFundamentalHz(float treadMm) {
-    // L'épaisseur qui vibre : la gomme moins 2 mm (Senda).
-    const double t = static_cast<double>(km::max(treadMm - 2.0f, 1.0f)) / 1000.0;
-    const double b = kBlockWidthMm / 1000.0;
-    return static_cast<float>(std::sqrt(kRubberModulusPa / (kRubberDensity * t * t * (4.5 + 4.0 * t * t / (b * b)))) / (2.0 * km::kPi));
-}
-
 ChassisSound::ChassisSound(float sampleRate) : sr_(sampleRate), dt_(1.0f / sampleRate) {
-    const float controlRate = sampleRate / static_cast<float>(kControlSamples);
-    fmNorm_ = 1.0f / bandNoiseStd(kModulationHz, kModulationQ, controlRate);
-    slideNorm_ = 1.0f / bandNoiseStd(kSlideHz, kSlideQ, sampleRate);
     grassNorm_ = 1.0f / bandNoiseStd(kGrassHz, kGrassQ, sampleRate);
+    carcassBand_.set(kCarcassHz, kCarcassQ, sampleRate);
+    cavityBand_.set(kCavityHz, kCavityQ, sampleRate);
+    beltBand_.set(kBeltHz, kBeltQ, sampleRate);
+    carcassNorm_ = 1.0f / bandNoiseStd(kCarcassHz, kCarcassQ, sampleRate);
+    cavityNorm_ = 1.0f / bandNoiseStd(kCavityHz, kCavityQ, sampleRate);
+    beltNorm_ = 1.0f / bandNoiseStd(kBeltHz, kBeltQ, sampleRate);
     for (int k = 0; k < kWheels; ++k) {
         Wheel& w = wheels_[static_cast<std::size_t>(k)];
         // Un générateur par son et par roue : rien ne dépend de ce que font les autres.
         const std::uint32_t salt = 0x9E3779B9u * static_cast<std::uint32_t>(k + 1);
-        w.squealNoise.state = 0x2545F491u ^ salt;
+        w.tyre.init(sampleRate, salt, TyreSound::kWheelNote[static_cast<std::size_t>(k)]);
         w.reliefNoise.state = 0x6C8E9CF5u ^ salt;
         w.gravelNoise.state = 0x1D872B41u ^ salt;
         w.grassNoise.state = 0x5851F42Du ^ salt;
-        w.fmBand.set(kModulationHz, kModulationQ, controlRate);
-        w.amBand.set(kModulationHz, kModulationQ, controlRate);
-        w.slideBand.set(kSlideHz, kSlideQ, sampleRate);
         // Un bruit large ne doit pas finir en souffle blanc (CLAUDE.md, `kNoiseTopHz`) : chacun perd ses aigus au-dessus de sa
         // bande, comme sur les prises (8 à 16 kHz de 17 à 44 dB sous 500 à 2000 Hz).
-        w.slideTop.set(kSlideTopHz, 0.707f, sampleRate);
         w.slapTop.set(kSlapTopHz, 0.707f, sampleRate);
         w.clickTop.set(kClickTopHz, 0.707f, sampleRate);
         w.grassTop.set(kGrassTopHz, 0.707f, sampleRate);
@@ -262,9 +222,6 @@ ChassisSound::ChassisSound(float sampleRate) : sr_(sampleRate), dt_(1.0f / sampl
         w.pingBand.set(kPingHz, kPingQ, sampleRate);
         w.hollowBand.set(kHollowHz, kHollowQ, sampleRate);
         w.grassBand.set(kGrassHz, kGrassQ, sampleRate);
-        // Des phases propres à chaque roue, fixes : la forme d'onde reste la même, les roues ne chantent pas à l'unisson.
-        for (int h = 0; h < kHarmonics; ++h) w.harmonicPhase[static_cast<std::size_t>(h)] = 0.5f * (w.squealNoise.next() + 1.0f);
-        w.harmonicPhase[0] = 0.0f;
     }
     bodyHigh_.set(kBodyHighPassHz, 0.707f, sampleRate);
     bodyHigher_.set(kBodyHighPassHz, 0.707f, sampleRate);
@@ -308,12 +265,24 @@ float ChassisSound::reliefHz(int wheel) const {
 }
 
 void ChassisSound::control() {
-    float rolling = 0.0f;
+    float structure = 0.0f;
     for (Wheel& w : wheels_) {
         controlWheel(w);
-        rolling += w.in.ground == Ground::Grass ? kGrassRolling : 1.0f;
+        structure += w.tyre.structureN() * w.tyre.structureN();
     }
-    rollingShare_ = rolling * 0.25f;
+    // Les quatre roues ne secouent pas la caisse ensemble : leurs puissances s'ajoutent, dans un seul bruit.
+    structure_.aim(km::sqrt(structure), static_cast<float>(kControlSamples));
+}
+
+float ChassisSound::rollingForce() {
+    if (structure_.idle()) return 0.0f;
+    const float noise = structureNoise_.next();
+    carcassBand_.process(noise);
+    cavityBand_.process(noise);
+    beltBand_.process(noise);
+    const float out = structure_.now * (kCarcassShare * carcassBand_.bp * carcassBand_.k * carcassNorm_ + kCavityShare * cavityBand_.bp * cavityBand_.k * cavityNorm_ + kBeltShare * beltBand_.bp * beltBand_.k * beltNorm_);
+    structure_.next();
+    return out;
 }
 
 void ChassisSound::controlWheel(Wheel& w) {
@@ -321,32 +290,9 @@ void ChassisSound::controlWheel(Wheel& w) {
     const float dt = static_cast<float>(kControlSamples) * dt_;
     const float n = static_cast<float>(kControlSamples);
 
-    // ── Le crissement ──
+    // ── Le pneu : roulement, frottement, cri ──
     const float sliding = km::sqrt(in.slipLongMs * in.slipLongMs + in.slipLatMs * in.slipLatMs);
-    const float threshold = squealThresholdMs(drive_.speedMs);
-    const float pressed = km::coerceIn(in.loadN / kSquealFullLoadN, 0.0f, 1.0f);
-    const float hard = hardGround(in.ground) ? 1.0f : 0.0f;
-    const float squeal = smoothstep((sliding - threshold) / kSquealRiseMs) * pressed * hard;
-    const float slide = smoothstep((sliding - 0.6f * threshold) / (0.4f * threshold + kSquealRiseMs)) * pressed * hard;
-    w.squealNow = squeal;
-    w.squeal.aim(kSquealPa * squeal, n);
-    w.slide.aim(kSlidePrePa * slide + kSlideShare * kSquealPa * squeal, n);
-    // La gomme s'échauffe en glissant, et sa note descend ; elle refroidit plus lentement.
-    w.heat += (squeal - w.heat) * (1.0f - km::exp(-dt / (squeal > w.heat ? kHeatRiseS : kHeatFallS)));
-    w.squealHz = km::min(squealFundamentalHz(in.treadMm) * (1.0f - kHeatGlide * w.heat), 0.45f * sr_);
-    if (w.squeal.idle() && w.slide.idle()) {
-        // Muet : la note se pose sans rampe, et les modulations ne tirent rien.
-        w.pitch = Ramp{w.squealHz, 0.0f, w.squealHz};
-        w.fm = Ramp{};
-        w.am = Ramp{};
-    } else {
-        w.pitch.aim(w.squealHz, n);
-        w.fmBand.process(w.squealNoise.next());
-        w.amBand.process(w.squealNoise.next());
-        w.fm.aim(w.fmBand.bp * w.fmBand.k * fmNorm_ * kFmDepth, n);
-        w.am.aim(w.amBand.bp * w.amBand.k * fmNorm_ * kAmDepth, n);
-    }
-    w.rotationRate = in.rollMs / (kTwoPi * km::max(in.radiusM, 0.1f)) * dt_;
+    w.tyre.control(in, true);
 
     // ── Le relief et le débattement ──
     // Un relief commence et finit sur un pas : on n'y entre pas d'une marche, quelle que soit la phase où l'on arrive. Le relief
@@ -408,41 +354,6 @@ void ChassisSound::controlWheel(Wheel& w) {
 
     // ── L'herbe ──
     w.grass.aim(in.ground == Ground::Grass && in.loadN > 50.0f ? kGrassPa * km::min(rolling + 0.5f * sliding, 40.0f) / kGrassRefMs : 0.0f, n);
-}
-
-float ChassisSound::squealSample(Wheel& w) {
-    if (w.squeal.idle() && w.slide.idle()) return 0.0f;
-    w.rotation += static_cast<double>(w.rotationRate);
-    w.rotation -= std::floor(w.rotation);
-    const float turn = static_cast<float>(w.rotation);
-    // Ce qui revient à chaque tour : seulement si la roue tourne (une roue bloquée n'en a pas).
-    const float spinning = km::coerceIn(km::abs(w.rotationRate) * sr_ / 2.0f, 0.0f, 1.0f);
-    const float fm = w.fm.now + kRotationFm * spinning * dsp::sinTurns(turn);
-    const float am = km::max(1.0f + w.am.now + kRotationAm * spinning * dsp::sinTurns(turn + 0.25f), 0.0f);
-    w.squealPhase += static_cast<double>(w.pitch.now * (1.0f + fm) * dt_);
-    w.squealPhase -= std::floor(w.squealPhase);
-    const float phase = static_cast<float>(w.squealPhase);
-    float wave = 0.0f;
-    float power = 0.0f;
-    for (int h = 0; h < kHarmonics; ++h) {
-        const float order = static_cast<float>(h + 1);
-        if (w.pitch.now * order > 0.45f * sr_) break;
-        const float level = kHarmonicLevel[static_cast<std::size_t>(h)];
-        const float turns = order * phase + w.harmonicPhase[static_cast<std::size_t>(h)];
-        wave += level * dsp::sinTurns(turns - km::floor(turns));
-        power += level * level;
-    }
-    // Ramené à une valeur efficace de 1 : le niveau est celui de la raie et de ses harmoniques ensemble.
-    wave *= km::sqrt(2.0f / km::max(power, 1e-6f));
-    w.slideBand.process(w.squealNoise.next());
-    w.slideTop.process(w.slideBand.bp * w.slideBand.k * slideNorm_);
-    const float out = w.squeal.now * am * wave + w.slide.now * w.slideTop.lp;
-    w.squeal.next();
-    w.slide.next();
-    w.pitch.next();
-    w.fm.next();
-    w.am.next();
-    return out;
 }
 
 float ChassisSound::reliefSample(Wheel& w, float& bodyForce) {
@@ -594,12 +505,12 @@ void ChassisSound::sample(std::array<float, kWheels>& out, float& cabin) {
         controlLeft_ = kControlSamples;
     }
     --controlLeft_;
-    float force = 0.0f;
+    float force = rollingForce();
     float stonesInside = 0.0f;
     for (int k = 0; k < kWheels; ++k) {
         Wheel& w = wheels_[static_cast<std::size_t>(k)];
         float wheelForce = 0.0f;
-        float y = squealSample(w);
+        float y = w.tyre.sample();
         y += reliefSample(w, wheelForce);
         y += gravelSample(w, stonesInside);
         y += grassSample(w);

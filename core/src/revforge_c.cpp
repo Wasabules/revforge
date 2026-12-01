@@ -96,7 +96,7 @@ static_assert(REVFORGE_WHEEL_LINK_TYRE == static_cast<int>(WheelLink::Tyre) && R
 static_assert(REVFORGE_GROUNDS == kGrounds && REVFORGE_GROUND_ASPHALT == static_cast<int>(Ground::Asphalt) &&
               REVFORGE_GROUND_RUMBLE_STRIP == static_cast<int>(Ground::RumbleStrip) && REVFORGE_GROUND_KERB == static_cast<int>(Ground::Kerb) &&
               REVFORGE_GROUND_GRASS == static_cast<int>(Ground::Grass) && REVFORGE_GROUND_GRAVEL == static_cast<int>(Ground::Gravel) &&
-              REVFORGE_GROUND_GRAVEL_TRAP == static_cast<int>(Ground::GravelTrap));
+              REVFORGE_GROUND_GRAVEL_TRAP == static_cast<int>(Ground::GravelTrap) && REVFORGE_GROUND_SMOOTH_FLOOR == static_cast<int>(Ground::SmoothFloor));
 static_assert(REVFORGE_BODY_CITY == static_cast<int>(Body::City) && REVFORGE_BODY_COMPACT == static_cast<int>(Body::Compact) &&
               REVFORGE_BODY_COUPE == static_cast<int>(Body::Coupe) && REVFORGE_BODY_SUPERCAR == static_cast<int>(Body::Supercar) &&
               REVFORGE_BODY_VAN == static_cast<int>(Body::Van) && REVFORGE_BODY_RETRO == static_cast<int>(Body::Retro));

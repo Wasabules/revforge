@@ -144,9 +144,9 @@ struct Point3 {
  * (powertrain.cpp), son niveau dans le mélange d'EngineSound. Tout le reste en découle : distance,
  * sol, masquage, oreilles, habitacle, dB(A).
  *
- * Les quatre roues viennent après la route : les sons du châssis (crissement, vibreur, gravier, talonnement), chacun à sa
+ * Les quatre roues viennent après la route : le bruit des pneus et les sons du châssis (vibreur, gravier, talonnement), chacun à sa
  * roue, dans l'ordre de driveline.hpp. Elles restent muettes, et ne coûtent rien, tant que `EngineSound::setChassis` n'a pas
- * été appelé. Le site lit les six premières par leur indice (`rf_source_*`) : on n'en insère pas avant elles.
+ * été appelé et que les roues motrices du modèle à une dimension ne patinent pas. Le site lit les six premières par leur indice (`rf_source_*`) : on n'en insère pas avant elles.
  */
 enum class Source { ExhaustA, ExhaustB, Intake, Bay, Underfloor, Road, WheelFrontLeft, WheelFrontRight, WheelRearLeft, WheelRearRight, Count };
 /** La source de la roue `wheel` (0 à 3, ordre de driveline.hpp). */
@@ -202,6 +202,9 @@ struct CarAcoustics {
     EnginePlacement placement = EnginePlacement::Front;
     Insulation insulation = Insulation::Standard;
     bool windowsOpen = false;
+    /** Les essieux moteurs : où crient les pneus du modèle à une dimension, qui n'a qu'un glissement. */
+    bool frontDriven = true;
+    bool rearDriven = false;
     AirAcoustics air;
 
     bool operator==(const CarAcoustics&) const = default;
