@@ -67,6 +67,9 @@ constexpr double kReleaseShare = 0.35;
 constexpr double kReleaseGiveUpS = 0.45;
 // Les crabots tombent tant que l'écart leur laisse le temps de trouver leur place (rad/s à l'arbre primaire).
 constexpr double kDogWindowRad = 170.0;
+// ... sauf quand le calculateur accorde le moteur (les roues d'un hôte) : la boîte attend ses crabots, un temps (supposés).
+constexpr double kDogMatchRad = 15.0;
+constexpr double kDogMatchS = 0.35;
 // Une boîte en surcharge s'use d'autant plus vite que le couple dépasse ce qu'elle admet (règle de Miner).
 constexpr double kWearRefS = 30.0;
 // Les arbres de roue et le pneu, en série (Nm/rad et Nm·s/rad, vus à la roue).
@@ -790,7 +793,10 @@ void DrivingModel::autoGear(bool wantsToMove) {
         // vitesse tient. Partie de l'arrêt, c'est toujours la première, comme dans le modèle interne.
         int first = 1;
         if (wheels_) {
-            while (first < gearing_.gears && rpmInGear(first) > upshiftRpm() * 0.8) ++first;
+            // Le milieu de l'hystérésis : ni sous le plancher du rapport pris, ni au-dessus du point de montée. Aux palettes, le
+            // point de montée est le rupteur : c'est le mode normal qui choisit.
+            const ShiftMode mode = activeMode() == ShiftMode::Paddles ? ShiftMode::Normal : activeMode();
+            while (first < gearing_.gears && rpmInGear(first) > heldUpshift(shiftMap_, mode, first, demand_) * 0.5 * (1.0 + 1.0 / shiftHysteresis(shiftMap_, first))) ++first;
         }
         beginShift(first);
     } else if (gear_ > 0 && !wantsToMove && speedKmh() < kNeutralBelowKmh) {
@@ -799,8 +805,9 @@ void DrivingModel::autoGear(bool wantsToMove) {
         pendingGear_ = 0;
         meshed_ = false;
         locked_ = false;
-    } else if (activeMode() != ShiftMode::Normal || grade_ != 0.0 || gradeTarget_ != 0.0 || trailerKg_ > 0.0) {
-        // Les autres modes, et le mode normal dès que la route n'est plus plate : il faut alors regarder ce que la route demande.
+    } else if (wheels_ || activeMode() != ShiftMode::Normal || grade_ != 0.0 || gradeTarget_ != 0.0 || trailerKg_ > 0.0) {
+        // Les autres modes, et le mode normal dès que la route n'est plus plate : il faut alors regarder ce que la route demande. La
+        // route d'un hôte, elle, n'est jamais connue d'avance.
         chooseGear();
     } else if (gear_ >= 1 && gear_ < gearing_.gears && throttle_ > 0.05 && rpmNow > upshiftRpm() && settled()) {
         // Pied levé, on ne monte pas un rapport : on se prépare à ralentir.
@@ -836,6 +843,16 @@ void DrivingModel::chooseGear() {
     view.braking = brake_ > 0.02;
     view.cornering = cornerRadius_ > 0.0;
     view.descending = grade_ < -0.02;
+    if (wheels_) {
+        // Les roues d'un hôte : la vitesse de la voiture, pas celle de roues qui patinent ou se bloquent ; le pied, que les passages
+        // ne lèvent pas ; ce que les pneus peuvent transmettre maintenant ; et la route, telle que la voiture la sent.
+        view.hostWheels = true;
+        view.afterDownshift = downshifting_;
+        view.roadRpm = rpmInGear(gear_);
+        view.throttle = foot_;
+        view.tractionN = drivenGripN_;
+        view.resistanceN = std::max(view.resistanceN, feltResistanceN_);
+    }
     const int decision = decideShift(shiftMap_, activeMode(), view);
     if (decision != 0) beginShift(gear_ + decision);
 }
@@ -845,9 +862,12 @@ void DrivingModel::updateDemand() {
     const ShiftTraits& traits = shiftTraits(activeMode());
     // Reprendre le pied après un passage n'est pas une demande de plus.
     const bool free = step_ == ShiftStep::None && sinceShift_ > 0.4;
-    const double rate = free ? std::max(throttle_ - lastThrottle_, 0.0) / kStep : 0.0;
-    lastThrottle_ = throttle_;
-    const double asked = clamp(throttle_ + traits.pedalRateSec * rate, 0.0, 1.0);
+    // Les roues d'un hôte : le pied, pas le papillon, que les passages lèvent et que le rev-match ouvre ; un coup de gaz au
+    // rétrogradage n'est pas une demande.
+    const double pressed = wheels_ ? foot_ : throttle_;
+    const double rate = free ? std::max(pressed - lastThrottle_, 0.0) / kStep : 0.0;
+    lastThrottle_ = pressed;
+    const double asked = clamp(pressed + traits.pedalRateSec * rate, 0.0, 1.0);
     const double memory = traits.demandDecaySec > 0.0 ? demand_ - kStep / traits.demandDecaySec : 0.0;
     demand_ = std::max(asked, memory);
     // Le rapport qu'on vient de descendre au freinage, ou qu'on tient dans le virage, reste pour la sortie.
@@ -939,6 +959,8 @@ void DrivingModel::beginShift(int next) {
     downshifting_ = next < gear_ && next > 0;
     pendingGear_ = next;
     fromNeutral_ = !meshed_;
+    // Les roues d'un hôte : un rétrogradage, ou un rapport engagé en roulant, accorde d'abord le moteur (driving_wheels.cpp).
+    matching_ = wheels_ && assisted() && next > 0 && (downshifting_ || (fromNeutral_ && rpmInGear(next) > idle_));
     flatUpshift_ = flatShift_ && !powerShift() && !fromNeutral_ && gear_ > 0 && next > gear_ && throttle_ > kFlatPedal;
     // Passer la première à l'arrêt n'est pas un changement de rapport : le suivant n'a pas à attendre.
     if (!fromNeutral_) sinceShift_ = 0.0;
@@ -949,10 +971,15 @@ void DrivingModel::beginShift(int next) {
         // Le rapport suivant est déjà engagé de l'autre côté : le couple passe d'un embrayage à l'autre.
         step_ = ShiftStep::Handover;
         stepLeft_ = (gearing_.box.kind == GearboxKind::Converter ? 0.45 : 0.3) * shiftTraits(activeMode()).pace;
+        stepHeld_ = 0.0;
         gear_ = next;
         inputOmega_ = wheelOmega_ * ratio(gear_);
         locked_ = false;
         twist_ = 0.0;
+        // Les roues d'un hôte : l'embrayage qui arrive n'est pas celui qui part. Il commence à ce qu'il peut passer, ouvert s'il
+        // attend le moteur ; un convertisseur ouvre son pontage. Fermés d'avance, ils vidaient le volant dans les roues en une
+        // centième de seconde.
+        if (wheels_) clutch_ = gearing_.box.kind == GearboxKind::DualClutch ? std::min(clutch_, biteShare()) : 0.0;
         return;
     }
     if (powerShift()) {
@@ -1049,7 +1076,7 @@ void DrivingModel::advanceShift() {
         case ShiftStep::Sync: {
             // Le baladeur reste bloqué tant que le cône n'a pas égalisé les vitesses (Socin et Walters).
             const bool cones = box.coneTorqueNm > 0.0 && pendingGear_ > 0;
-            const double window = cones ? kSyncToleranceRad : (pendingGear_ < 0 ? kSyncToleranceRad * 4.0 : kDogWindowRad);
+            const double window = cones ? kSyncToleranceRad : (pendingGear_ < 0 ? kSyncToleranceRad * 4.0 : (matching_ ? kDogMatchRad : kDogWindowRad));
             coneSlip_ = cones ? gap : 0.0;
             const double patience = cones ? kBlockedPatienceS : 0.0;
             if (gap <= window) {
@@ -1064,7 +1091,7 @@ void DrivingModel::advanceShift() {
             } else if (!cones) {
                 // Pas de cône : on attend que le moteur soit tombé, et les crabots ratissent en attendant.
                 grinding_ = gap;
-                if (stepHeld_ > 0.05 && assisted()) {
+                if (stepHeld_ > (matching_ ? kDogMatchS : 0.05) && assisted()) {
                     grinding_ = 0.0;
                     enterStep(ShiftStep::Engage);
                 } else if (stepHeld_ > kGrindGiveUpS) {
@@ -1082,13 +1109,13 @@ void DrivingModel::advanceShift() {
             }
             break;
         case ShiftStep::Reclutch:
-            if (stepLeft_ <= 0.0) step_ = ShiftStep::None;
+            if (stepLeft_ <= 0.0 && mayBite()) step_ = ShiftStep::None;
             break;
         case ShiftStep::Handover: {
             // Montée : l'embrayage qui arrive prend tout le couple, et le calculateur retient le moteur le temps qu'il tombe.
             // Descente : il attend que le moteur soit monté.
             const bool closed = locked_ || std::fabs(omega_ - inputOmega_) < toOmega(40.0);
-            if (closed || stepLeft_ <= 0.0) {
+            if (closed || (stepLeft_ <= 0.0 && mayBite())) {
                 step_ = ShiftStep::None;
                 torqueScale_ = 1.0;
             } else {
@@ -1129,6 +1156,10 @@ void DrivingModel::updateClutch(bool wantsToMove) {
         const double gapRpm = rpmInGear(gear_) - toRpm(omega_);
         wanted = downshifting_ && gapRpm > 150.0 ? 0.12 : 1.0;
         rate = 16.0 / shiftTraits(activeMode()).pace;
+        if (wheels_) {
+            wanted = std::min(1.0, biteShare());
+            if (wanted > clutch_) rate = biteRate(rate);
+        }
     } else if (step_ != ShiftStep::None && assisted() && (kind != GearboxKind::Sequential || fromNeutral_)) {
         // Il se referme en douceur : le moteur rejoint le nouveau rapport sans à-coup.
         // En première à l'arrêt, il attend qu'on accélère pour se refermer.
@@ -1136,6 +1167,10 @@ void DrivingModel::updateClutch(bool wantsToMove) {
         const bool waitingInFirst = std::abs(gear_) == 1 && speedMs_ < 1.0;
         wanted = (step_ != ShiftStep::Reclutch || waitingInFirst) ? 0.0 : 0.3;
         rate = 1.0 / std::max(quarter, 0.04);
+        if (wheels_) {
+            wanted = std::min(wanted, biteShare());
+            if (wanted > clutch_) rate = biteRate(rate);
+        }
     } else if (step_ == ShiftStep::None && meshed_ && gear_ != 0 && !locked_) {
         if (gear_ == 1 && speedKmh() < 25.0) {
             // Démarrage : l'embrayage patine autour d'un régime qui suit l'accélérateur.
@@ -1168,6 +1203,7 @@ void DrivingModel::updateClutch(bool wantsToMove) {
             // Une fois les vitesses presque égales, l'embrayage peut transmettre tout le couple.
             const double gap = std::fabs(toRpm(omega_) - toRpm(wheelOmega_ * ratio(gear_)));
             wanted = 0.3 + 0.7 * (1.0 - clamp(gap / 400.0, 0.0, 1.0));
+            if (wheels_) wanted = std::min(wanted, biteShare());
             // Sous charge, il doit transmettre plus que le moteur ne produit, sinon il patine sans fin.
             if (torque_ > 0.0) wanted = std::max(wanted, std::min(1.0, 1.3 * torque_ / clutchCapacity_));
             rate = 6.0;

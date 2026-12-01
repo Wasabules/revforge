@@ -49,6 +49,7 @@ struct ShiftMap {
     double peakPowerRpm = 5500.0;
     double radius = 0.28;
     double efficiency = 0.9;
+    double peakSlip = 0.1;  // `tyrePeakSlip`, cherché une fois : la décision se prend à chaque milliseconde
     int gears = 5;
     std::array<double, kMaxGears> overall{};
     // À pleine charge, le régime où le rapport suivant tire autant aux roues : monter plus tard fait perdre du temps.
@@ -67,6 +68,17 @@ ShiftMap buildShiftMap(const Powertrain& powertrain, const Gearing& gearing);
 double upshiftPoint(const ShiftMap& map, ShiftMode mode, int gear, double demand);
 /** Sous ce régime, on rétrograde quoi qu'il arrive : le moteur ne tire plus assez. */
 double downshiftFloor(const ShiftMap& map, ShiftMode mode);
+/**
+ * Les roues d'un hôte (`ShiftView::hostWheels`) : ce que le rapport suivant doit tenir. Les points ci-dessus ne regardent qu'un rapport
+ * à la fois : sur un écart plus large que celui du point de montée au plancher (1,65 en normal, pour 1,7 à 2,3 de première en seconde),
+ * la montée retombe sous le plancher, qui redescend aussitôt. `shiftHysteresis` est l'écart que l'aller et le retour gardent entre
+ * eux, un tiers de celui des rapports ; `heldFloor`, le régime sous lequel on quitte ce rapport : le plancher du mode, abaissé, s'il
+ * le faut, là où le rapport inférieur ne remonterait pas sous le même pied, jamais sous le plancher d'`Eco` ; `heldUpshift`, le
+ * point de montée, relevé si le rapport suivant ne retombait pas au-dessus de ce plancher, hystérésis comprise.
+ */
+double shiftHysteresis(const ShiftMap& map, int gear);
+double heldFloor(const ShiftMap& map, ShiftMode mode, int gear, double demand);
+double heldUpshift(const ShiftMap& map, ShiftMode mode, int gear, double demand);
 /** Au freinage, on rétrograde dès que le rapport inférieur laisse le moteur sous ce régime : 0, jamais. */
 double brakingCeiling(const ShiftMap& map, ShiftMode mode, bool descending);
 
@@ -87,6 +99,10 @@ struct ShiftView {
     bool braking = false;
     bool cornering = false;    // le scénario dit qu'on est en virage
     bool descending = false;
+    // Les roues d'un hôte (driving_wheels.cpp) : on ne fait rien qu'on déferait aussitôt (`heldFloor`, `heldUpshift`), et on ne
+    // monte pas pendant que les roues patinent. `roadRpm` y est le régime de la voiture, pas celui de ses roues.
+    bool hostWheels = false;
+    bool afterDownshift = false;  // roues d'un hôte : le dernier passage descendait
 };
 
 /** La décision : +1, -1 ou 0. Fonction pure : la mécanique du passage reste dans `DrivingModel`. */

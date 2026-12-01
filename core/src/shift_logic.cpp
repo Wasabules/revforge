@@ -17,6 +17,9 @@ constexpr double kProtectShare = 0.998;
 constexpr double kKickdownMargin = 0.88;
 constexpr double kLandingMargin = 1.02;
 constexpr double kMinAfterShiftS = 0.4;
+// Les roues d'un hôte : l'aller et le retour d'un passage s'écartent d'un tiers de l'écart des deux rapports (supposé) : 24 % de vitesse
+// de première en seconde, 8 % sur les derniers rapports, l'ordre de grandeur des cartes de passage de série.
+constexpr double kHysteresisShare = 1.0 / 3.0;
 // Le rapport inférieur n'apporte quelque chose que s'il tire vraiment plus aux roues.
 constexpr double kKickdownGain = 1.02;
 // Roues qui patinent : le rapport suivant doit retomber au moins à ce multiple du ralenti, à la vitesse de la voiture (supposé).
@@ -85,6 +88,7 @@ ShiftMap buildShiftMap(const Powertrain& p, const Gearing& gearing) {
     m.peakPowerRpm = peak.peakPowerRpm;
     m.radius = wheelRadiusM(p.car);
     m.efficiency = gearing.box.meshEfficiency;
+    m.peakSlip = tyrePeakSlip();
     m.gears = gearing.gears;
     m.overall = gearing.overall;
     for (int i = 0; i < ShiftMap::kPoints; ++i) {
@@ -161,6 +165,20 @@ double brakingCeiling(const ShiftMap& m, ShiftMode mode, bool descending) {
     return 0.0;
 }
 
+double shiftHysteresis(const ShiftMap& m, int gear) { return 1.0 + (m.stepAt(gear) - 1.0) * kHysteresisShare; }
+
+double heldUpshift(const ShiftMap& m, ShiftMode mode, int gear, double demand) {
+    const double lowest = downshiftFloor(m, ShiftMode::Eco);
+    return std::max(upshiftPoint(m, mode, gear, demand), lowest * shiftHysteresis(m, gear) * m.stepAt(gear));
+}
+
+double heldFloor(const ShiftMap& m, ShiftMode mode, int gear, double demand) {
+    const double floor = downshiftFloor(m, mode);
+    if (gear < 2) return floor;
+    // Redescendre ne vaut que si, redescendu, le même pied ne remonterait pas : l'hystérésis sous le point de montée d'en dessous.
+    return std::min(floor, heldUpshift(m, mode, gear - 1, demand) / (m.stepAt(gear - 1) * shiftHysteresis(m, gear - 1)));
+}
+
 int decideShift(const ShiftMap& m, ShiftMode mode, const ShiftView& v) {
     if (v.gear < 1) return 0;
     const ShiftTraits& traits = shiftTraits(mode);
@@ -169,20 +187,27 @@ int decideShift(const ShiftMap& m, ShiftMode mode, const ShiftView& v) {
     const double rpmAbove = v.roadRpm / m.stepAt(v.gear);
     const double rpmBelow = canDown ? v.roadRpm * m.stepAt(v.gear - 1) : 0.0;
     const bool gapOver = v.sinceShift > traits.gapSec;
-    const double floor = downshiftFloor(m, mode);
+    const double floor = v.hostWheels ? heldFloor(m, mode, v.gear, v.demand) : downshiftFloor(m, mode);
 
     // Les pneus sont à leur limite, passé le sommet de leur courbe (tyre.hpp) : plus de couple n'y ajouterait rien, et un
     // rapport de moins ne ferait que patiner.
-    const bool traction = v.slipRatio > tyrePeakSlip();
+    const bool traction = v.slipRatio > m.peakSlip;
     // Les roues patinent : le régime ne dit plus la vitesse de la voiture. Le rapport suivant doit retomber au-dessus du
     // ralenti à la vitesse de la voiture elle-même, comme le lit une boîte aux roues non motrices (ABS) : sinon, monté à
     // l'allure d'un piéton, il calerait. Le rupteur, lui, protège le moteur en attendant.
     const bool stallingAbove = traction && canUp &&
                                v.speedKmh / 3.6 / m.radius * 60.0 / (2.0 * kPi) * m.overall[static_cast<std::size_t>(v.gear)] < m.idle * kStallLanding;
+    // Les roues d'un hôte : on ne monte pas tant qu'elles patinent. Le rupteur borne leur vitesse, la voiture les rattrape, et la montée
+    // attend ce moment-là ; montée avant, elle viendrait d'un régime que la voiture n'a pas.
+    const bool spinning = v.hostWheels && traction;
+    // En normal, le modèle interne espace deux montées de `gapSec`, quitte à toucher le rupteur (« la logique d'origine ») : les roues
+    // d'un hôte font de même, pour que son 0 à 100 soit celui du modèle interne ; mais un rapport qu'on vient de descendre se quitte.
+    const bool spaced = v.hostWheels && mode == ShiftMode::Normal && !v.afterDownshift;
     // Protéger le moteur vient avant tout le reste, même en virage, même au frein.
-    if (canUp && v.rpm >= m.redline * kProtectShare && v.sinceShift > kMinAfterShiftS && v.coupled && !stallingAbove) return 1;
+    if (canUp && v.rpm >= m.redline * kProtectShare && v.sinceShift > kMinAfterShiftS && v.coupled && !stallingAbove && !spinning && !spaced) return 1;
     // Bas dans les tours mais la voiture accélère franchement : le moteur n'a pas besoin d'aide.
-    if (canDown && v.coupled && v.roadRpm < floor && v.sinceShift > kMinAfterShiftS && !traction && v.accelMs2 < kPullingMs2) return -1;
+    // (Les roues d'un hôte : son régime est celui de la voiture, et l'embrayage n'a pas à coller ; freiné fort, le robot l'a ouvert.)
+    if (canDown && (v.coupled || v.hostWheels) && v.roadRpm < floor && v.sinceShift > kMinAfterShiftS && !traction && v.accelMs2 < kPullingMs2) return -1;
     if (mode == ShiftMode::Paddles) return 0;
 
     if (v.braking) {
@@ -192,8 +217,13 @@ int decideShift(const ShiftMap& m, ShiftMode mode, const ShiftView& v) {
     }
 
     // Rétrograder pour accélérer : si le pied le demande, si le moteur reste sous le point de remontée, et si les roues y gagnent.
-    const bool kickReady = gapOver && (v.sinceShift > kKickLockS || v.accelMs2 < kBoggedMs2);
-    if (canDown && !traction && v.throttle >= traits.kickdownPedal && kickReady && rpmBelow < upshiftPoint(m, mode, v.gear - 1, v.demand) * kKickdownMargin) {
+    // Après un rétrogradage, il n'y a pas de retour à craindre : sur les roues d'un hôte, le pied au plancher descend les rapports de suite.
+    const bool again = v.hostWheels && v.afterDownshift && v.sinceShift > kMinAfterShiftS;
+    const bool kickReady = again || (gapOver && (v.sinceShift > kKickLockS || v.accelMs2 < kBoggedMs2));
+    // Les roues d'un hôte : le rapport descendu doit servir, à deux fois l'hystérésis sous son point de montée.
+    const double held = canDown && v.hostWheels ? shiftHysteresis(m, v.gear - 1) : 1.0;
+    const double kickMargin = v.hostWheels ? std::min(kKickdownMargin, 1.0 / (held * held)) : kKickdownMargin;
+    if (canDown && !traction && v.throttle >= traits.kickdownPedal && kickReady && rpmBelow < upshiftPoint(m, mode, v.gear - 1, v.demand) * kickMargin) {
         // Ce qui compte est ce qui passe au sol : au-delà de ce que les pneus transmettent, un rapport de moins ne ferait que patiner.
         const double toWheels = m.efficiency / m.radius;
         const double here = std::min(m.torqueAt(v.roadRpm) * m.overall[static_cast<std::size_t>(v.gear - 1)] * toWheels, v.tractionN);
@@ -214,8 +244,9 @@ int decideShift(const ShiftMap& m, ShiftMode mode, const ShiftView& v) {
         }
     }
 
-    if (!canUp || !gapOver || rpmAbove < floor * kLandingMargin) return 0;
-    if (stallingAbove) return 0;
+    if (!canUp || !gapOver) return 0;
+    if (rpmAbove < (v.hostWheels ? heldFloor(m, mode, v.gear + 1, v.demand) * shiftHysteresis(m, v.gear) : floor * kLandingMargin)) return 0;
+    if (stallingAbove || spinning) return 0;
     // Le rapport suivant doit tenir la route, même si la vitesse fléchit un peu : c'est ce qui évite d'hésiter dans une côte,
     // surtout sous un turbo, dont le couple s'effondre avec le régime.
     const double pull = m.torqueAt(rpmAbove * 0.9) * m.overall[static_cast<std::size_t>(v.gear)] * m.efficiency / m.radius;
@@ -224,7 +255,7 @@ int decideShift(const ShiftMap& m, ShiftMode mode, const ShiftView& v) {
     const bool holding = v.cornering && (mode == ShiftMode::Sport || mode == ShiftMode::Track);
     if (holding) return 0;
     if (v.throttle > 0.05) {
-        return v.coupled && v.rpm > upshiftPoint(m, mode, v.gear, v.demand) ? 1 : 0;
+        return v.coupled && v.rpm > (v.hostWheels ? heldUpshift(m, mode, v.gear, v.demand) : upshiftPoint(m, mode, v.gear, v.demand)) ? 1 : 0;
     }
     // Pied levé, l'éco monte quand même : la voiture court plus loin sur son élan, sans frein moteur.
     if (mode == ShiftMode::Eco && v.speedKmh > 25.0 && v.coupled && v.rpm > upshiftPoint(m, mode, v.gear, 0.0)) return 1;
