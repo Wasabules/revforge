@@ -862,9 +862,13 @@ export class RevforgeVehicle {
   setSteeringAssist(enabled) {
     this.revforge.rf.revforge_vehicle_set_steering_assist(this.handle, enabled ? 1 : 0);
   }
-  /** L'angle de volant (rad) pour une commande de −1 à 1 (positive à gauche), une fois par pas de `dt` secondes. */
+  /** L'angle de volant (rad) pour une position de stick de −1 à 1 (positive à gauche), une fois par pas de `dt` secondes. */
   assistSteering(input, dt) {
     return this.revforge.rf.revforge_vehicle_assist_steering(this.handle, input, dt);
+  }
+  /** Le même pour des touches (−1 droite, 0, 1 gauche) : tenue, un virage ordinaire ; la limite si l'on insiste. */
+  assistKeys(key, dt) {
+    return this.revforge.rf.revforge_vehicle_assist_keys(this.handle, key, dt);
   }
 
   /** Pose la caisse : `{ position, orientation: [w, x, y, z], velocity, angularVelocity }` (monde, au centre de gravité suspendu). */

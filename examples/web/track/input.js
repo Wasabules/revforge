@@ -1,6 +1,6 @@
 // Les commandes de la piste d'essai : le clavier (pédales et volant qui se dosent, comme dans l'exemple minimal) et la manette, par
-// l'API Gamepad (gâchettes progressives, stick). Elles rendent une commande de volant de −1 à 1, que les aides de la manette de la
-// brique (`assistSteering`) changent en angle de volant ; rien de la physique n'est ici.
+// l'API Gamepad (gâchettes progressives, stick). Elles rendent une position de stick de −1 à 1 ou une touche, que les aides de la brique
+// (`assistSteering`, `assistKeys`) changent en angle de volant ; rien de la physique n'est ici.
 
 const KEYS = {
   throttle: ['ArrowUp', 'KeyW'],
@@ -26,6 +26,9 @@ export class Controls {
     this.brake = 0;
     this.handbrake = 0;
     this.steer = 0;
+    /** La touche de direction (−1, 0 ou 1), et si c'est elle qui commande (le clavier), pour les aides de la brique. */
+    this.key = 0;
+    this.keyed = false;
     this.padButtons = [];
     this.gamepad = null;
     this.usingPad = false;
@@ -85,6 +88,8 @@ export class Controls {
       this.brake = s.brake ?? 0;
       this.handbrake = s.handbrake ?? 0;
       this.steer = s.steer ?? 0;
+      this.key = s.key ?? 0;
+      this.keyed = s.key !== undefined;
       return this;
     }
     if (pad && this.usingPad) {
@@ -93,14 +98,18 @@ export class Controls {
       this.brake = pad.brake;
       this.handbrake = pad.handbrake;
       this.steer = pad.steer;
+      this.keyed = false;
       return this;
     }
-    // Le clavier : les pédales montent en un cinquième de seconde ; le volant va vers sa butée en 0,4 s et revient plus vite.
+    // Le clavier : les pédales montent en un cinquième de seconde ; la touche de direction va telle quelle aux aides de la brique
+    // (`assistKeys`), qui en font un virage selon le temps qu'elle est tenue ; aides coupées, le volant va vers sa butée en 0,4 s.
     this.throttle = toward(this.throttle, this.down('throttle') ? 1 : 0, 5, 8, dt);
     this.brake = toward(this.brake, this.down('brake') ? 1 : 0, 5, 8, dt);
     this.handbrake = this.down('handbrake') ? 1 : 0;
     const target = (this.down('left') ? 1 : 0) - (this.down('right') ? 1 : 0);
     this.steer = toward(this.steer, target, 2.5, 4, dt);
+    this.key = target;
+    this.keyed = true;
     return this;
   }
 }

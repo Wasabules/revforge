@@ -78,7 +78,7 @@ async function main() {
   const terrain = revforge.createHeightTerrain({ ...heightMap(), surface: 'grass' });
   for (const p of patches()) terrain.addPatch(p.x0, p.x1, p.y0, p.y1, p.ground);
 
-  const settings = { preset: 'hot_hatch_turbo', body: 'car', tyre: 'body', manual: false, reverse: false, zone: 'start', volume: 0.7, physics: false };
+  const settings = { preset: 'hot_hatch_turbo', body: 'car', tyre: 'body', manual: false, reverse: false, assist: true, zone: 'start', volume: 0.7, physics: false };
   const vehicle = revforge.createVehicle({ preset: settings.preset });
 
   // ── La scène ──
@@ -192,7 +192,10 @@ async function main() {
   });
   const aids = () => ({ abs: $('aid-abs').checked, traction: $('aid-tcs').checked, stability: $('aid-esp').checked });
   for (const id of ['aid-abs', 'aid-tcs', 'aid-esp']) $(id).addEventListener('change', () => (vehicle.aids = aids()));
-  $('aid-steer').addEventListener('change', (e) => vehicle.setSteeringAssist(e.target.checked));
+  $('aid-steer').addEventListener('change', (e) => {
+    settings.assist = e.target.checked;
+    vehicle.setSteeringAssist(settings.assist);
+  });
   $('zone').addEventListener('change', (e) => {
     settings.zone = e.target.value;
     place(settings.zone);
@@ -241,8 +244,8 @@ async function main() {
 
   function stepPhysics() {
     previous = { position: out.body.position, orientation: out.body.orientation };
-    // Les aides de la manette de la brique : la commande −1 à 1 devient un angle de volant (coupées : droit au bout de course).
-    commands.steeringWheelRad = vehicle.assistSteering(controls.steer, STEP);
+    // Les aides de la brique : le stick ou les touches deviennent un angle de volant (coupées : droit au bout de course).
+    commands.steeringWheelRad = controls.keyed && settings.assist ? vehicle.assistKeys(controls.key, STEP) : vehicle.assistSteering(controls.steer, STEP);
     commands.throttle = controls.throttle;
     commands.brake = controls.brake;
     commands.handbrake = controls.handbrake;

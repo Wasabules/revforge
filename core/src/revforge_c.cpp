@@ -1197,6 +1197,11 @@ double revforge_vehicle_assist_steering(revforge_vehicle* vehicle, double input,
     return vehicle->assist.apply(input, dt, *vehicle->vehicle);
 }
 
+double revforge_vehicle_assist_keys(revforge_vehicle* vehicle, double key, double dt) {
+    if (vehicle == nullptr || !(dt >= 0.0)) return 0.0;
+    return vehicle->assist.applyKeys(key, dt, *vehicle->vehicle);
+}
+
 int32_t revforge_vehicle_place(revforge_vehicle* vehicle, const revforge_body_state* body) {
     if (vehicle == nullptr || body == nullptr) return REVFORGE_ERROR_ARGUMENT;
     vehicle->vehicle->place(rigidOf(*body));
