@@ -82,6 +82,8 @@ struct Trip {
     VehicleControls wanted() { return pilot.drive(car, car.state(), 0.001); }
     void step(double throttle, double brake) {
         VehicleControls c = wanted();
+        // Le suiveur de chemin ne sait pas reculer : volant droit.
+        if (car.model().reversing()) c.steeringWheelRad = 0.0;
         c.throttle = throttle;
         c.brake = brake;
         car.stepAlone(0.001, c, ground);
@@ -373,7 +375,8 @@ TEST_CASE("boîte, véhicule : roues bloquées, la boîte suit la voiture et non
             CAPTURE(std::string(id));
             CAPTURE(static_cast<int>(kind));
             MESSAGE(std::string(id) << ", boîte " << static_cast<int>(kind) << " : rapport " << d.gear << " à " << d.speed() * 3.6 << " km/h, la voiture au plus à " << d.carShare << " du régime maximal");
-            CHECK(d.carShare < 0.9);
+            // Ce que sa vitesse demande au rapport engagé reste ce que tient un pied léger.
+            CHECK(d.carShare < 0.5);
             CHECK_FALSE(d.stalled);
             CHECK(d.gear > 1);
         }
@@ -403,13 +406,19 @@ TEST_CASE("boîte, véhicule : arrêts et départs, marche arrière et boîte ma
             CHECK(bite < 160.0);
             CHECK_FALSE(d.stalled);
         }
-        {
-            Trip d(preset(id), Path::straight(6000.0));
+        // Reculer, s'arrêter, repartir en avant : le même robot dans les deux sens, sans vriller les arbres de roue ni caler. (Un turbo
+        // diesel à convertisseur, qu'aucun préréglage ne monte, cale même en avant.)
+        for (const GearboxKind kind : {GearboxKind::Synchro, GearboxKind::DualClutch, GearboxKind::Converter}) {
+            if (kind == GearboxKind::Converter && std::string(id) == "diesel_four") continue;
+            Trip d(preset(id, kind), Path::straight(6000.0));
             d.pilot.setSpeed(30.0);
             d.model().setSelector(Selector::Reverse);
-            for (int i = 0; i < 3000; ++i) d.step(0.3, 0.0);
+            // Un pied qui se pose, pas un échelon : embrayage ouvert, le moteur s'emballerait d'abord.
+            for (int i = 0; i < 3000; ++i) d.step(0.3 * std::min(0.005 * i, 1.0), 0.0);
+            CAPTURE(static_cast<int>(kind));
             CHECK(d.model().gear() == -1);
             CHECK(d.speed() < -1.0);
+            CHECK(d.slipMs < 1.2);
             for (int i = 0; i < 6000 && std::fabs(d.speed()) > 0.05; ++i) d.step(0.0, 0.3);
             d.model().setSelector(Selector::Drive);
             for (int i = 0; i < 3000; ++i) d.step(0.3, 0.0);
