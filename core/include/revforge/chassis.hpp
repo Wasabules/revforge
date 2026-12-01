@@ -33,7 +33,7 @@ struct AxleSpec {
     double reboundDamping = 1500.0;
     double bumpDampingHigh = 350.0;
     double reboundDampingHigh = 780.0;
-    double dampingKneeMs = 0.1;
+    double dampingKneeMs = 0.13;
     /** Barre antiroulis de l'essieu (N·m/rad, au roulis de l'essieu). */
     double antiRollNmPerRad = 0.0;
     /** Centre de roulis au-dessus du sol (m). */
@@ -43,7 +43,7 @@ struct AxleSpec {
      * déplacement sur lequel il s'établit (m), celui de ses élastomères et de ses joints. Dahl : dF/dz = (F_c/z_c)·(1 − F/F_c·signe(ż)).
      */
     double frictionN = 100.0;
-    double frictionSlideM = 0.002;
+    double frictionSlideM = 0.0005;
     /**
      * La géométrie du train vue de côté : la tangente de l'angle du chemin du contact, roue bloquée sur le porte-moyeu (freinage, freins
      * au moyeu), et de celui du centre de la roue (traction, différentiel porté par la caisse). À l'avant, l'anti-plongée au freinage et
@@ -162,7 +162,12 @@ struct ChassisChoice {
     double trackM = 1.43;
     double rideHzFront = 1.15;
     double rideHzRear = 1.30;
-    double damping = 0.25;
+    /**
+     * L'amortisseur, rapporté au critique de la caisse sur son ressort, 2·√(K·m) : ζ moyen (détente et compression) sous le coude, et la
+     * part de cette pente qui reste au-delà.
+     */
+    double damping = 0.45;
+    double dampingHighShare = 0.30;
     double rollShareFront = 0.65;
     double rollGradientDegPerG = 6.0;
     double rollCenterFrontM = 0.08;
@@ -180,6 +185,7 @@ struct ChassisChoice {
     double tyreLoadFront = 4000.0;
     double tyreLoadRear = 4000.0;
     TyreGrade grade = TyreGrade::Touring;
+    TyreShape tyreShape = TyreShape::HighProfile;
     double steeringRatio = 14.0;
     double maxRoadAngleDeg = 36.0;
     double ackermann = 0.6;
@@ -195,13 +201,18 @@ struct ChassisChoice {
      * définition usuelle, à la répartition de freinage de la voiture) ; et celle de la traction : anti-cabrage à l'avant, anti-affaissement
      * à l'arrière, si l'essieu est moteur.
      */
-    double antiDive = 0.2;
-    double antiLift = 0.4;
-    double antiLiftDrive = 0.0;
-    double antiSquat = 0.2;
+    double antiDive = 0.22;
+    double antiLift = 0.59;
+    double antiLiftDrive = 0.09;
+    double antiSquat = 0.25;
     /** Le frottement sec de chaque coin, à la roue (N). */
-    double frictionFrontN = 100.0;
-    double frictionRearN = 100.0;
+    double frictionFrontN = 130.0;
+    double frictionRearN = 75.0;
+    /** Carrossage et pince statiques, par roue (°) : négatif, le haut vers l'intérieur ; positive, l'avant vers l'intérieur. */
+    double camberFrontDeg = -0.6;
+    double camberRearDeg = -1.4;
+    double toeFrontDeg = 0.08;
+    double toeRearDeg = 0.04;
     /** L'architecture des trains, d'où viennent leurs K&C (`axleKinematics`). */
     Suspension frontSuspension = Suspension::MacPherson;
     Suspension rearSuspension = Suspension::TwistBeam;

@@ -40,13 +40,14 @@ void axleKinematics(AxleSpec& a, Suspension kind, bool front) {
             a.rollCamber = kind == Suspension::MacPherson ? 0.85 : 0.80;
             if (front) {
                 // Élasticité de la direction volant tenu : 0,33 à 0,49 °/100 N·m par roue (Hyundai X2, K&C Michelin, Chen 1997) ; 0,40
-                // à 1,6 sur des voitures de série (vu cité). Braquage sous effort latéral : 0,02 à 0,09 °/kN sur quatre petites tractions
-                // à MacPherson au banc ABD (Kawata et al. 2023 ; Ogawa et Kawata 2026). Braquage au roulis : 4 °/m de débattement en
-                // ouverture (Milliken, exemple du manuel MMM ; 3,4 à 9,7 °/m sur la X2), soit 0,05 °/°. Chasse au sol : 15 à 20 mm
-                // (Jacobson, Vehicle Dynamics Compendium, Chalmers 2017).
-                a.alignSteer = 0.4 * per100Nm;
+                // à 1,6 sur des voitures de série (vu cité) ; 0,6, entre les deux (supposé). Braquage sous effort latéral : 0,02 à 0,09 °/kN sur quatre petites tractions
+                // à MacPherson au banc ABD (Kawata et al. 2023 ; Ogawa et Kawata 2026). Braquage au roulis : 3,4 à 9,7 °/m de débattement en
+                // ouverture sur la X2, 6,5 en moyenne, soit 0,082 °/° (4 °/m dans l'exemple du manuel MMM de Milliken). Chasse au sol : 15 à
+                // 20 mm (Jacobson, Vehicle Dynamics Compendium, Chalmers 2017). Ensemble, 1,8 °/g de sous-virage : Vilela et Barbosa (2011) en
+                // attribuent 1,95 à 2,24 aux élasticités de deux voitures mesurées à 3,85 et 4,03 °/g.
+                a.alignSteer = 0.6 * per100Nm;
                 a.lateralSteer = 0.05 * perKn;
-                a.rollSteer = 0.05;
+                a.rollSteer = 0.082;
                 a.casterTrailM = 0.018;
             } else {
                 // Un double triangle à l'arrière : comme un multibras.
@@ -84,6 +85,21 @@ void axleKinematics(AxleSpec& a, Suspension kind, bool front) {
 }
 
 ChassisChoice chassisChoiceOf(Body body) {
+    // L'amortissement hydraulique, en part du critique de la caisse, sous le coude puis au-delà. Volvo au châssis « standard dynamic »,
+    // courbes fournisseur : ζ moyen 0,70 à 0,13 m/s, à l'avant comme à l'arrière, puis une pente de 0,18 à 0,20 fois celle d'avant (Albinsson
+    // et Routledge, Chalmers 2013:47, fig. 12 et 14) : le coupé. Honda Civic 2007 : 0,69 à l'avant au mode de caisse, frottement compris, soit
+    // 0,4 à 0,45 d'hydraulique une fois retirés ses 145 N (Bennett, Oxford Brookes 2012 ; calculé), 0,43 à l'avant et 0,5 à l'arrière sur toute
+    // la bande : la compacte, 0,50. Mini Cooper, 0,55 et 0,34 (Ibicek 2012). VAZ-2110, 0,33 à 0,31 m/s (tarage d'usine, vu cité) : la
+    // citadine et le fourgon, 0,45, moins cassés. Hillman Minx 1968, 0,34 d'hydraulique, sans coude franc (Watson, Aston 1970) : le coupé
+    // des années 80, 0,40. Porsche 964 RS, 0,55 à 0,5 m/s, presque deux fois la Volvo (vu cité, une voiture de piste) : la supercar, 0,80
+    // (supposé, entre les deux).
+    // Le frottement sec, par roue : MacPherson avant 135 à 222 N (Civic, Isuzu D-Max 158, Minx 222, berlines américaines 133 à 245), essieu
+    // de torsion 70 à 90 N (Civic), essieu rigide 18 à 111 N, une tige d'amortisseur seule 35 à 50 N (Stretz, TU Darmstadt 2012) ; aucun
+    // chiffre de double triangle ni de fourgon (supposés).
+    // Vue de côté : Acura RSX, 16 % d'anti-plongée, 59 % d'anti-soulèvement, 9 % d'anti-cabrage en traction (plans mesurés) ; voitures de
+    // tourisme, 14 à 48 % et 40 à 120 % (Heißing et Ersoy, vu cité) ; Dodge Viper, 32, 23 et 30 % (vu cité).
+    // Carrossage et pince : Golf −0,5°/−1,33° et 10′ par essieu, Fiesta −0,7°/−1,5°, BMW M3 E46 −1,0°/−1,75°, Porsche 991 0°/−1,5°, Corvette
+    // −0,7°/−0,8° ; un essieu rigide n'en a pas ; le fourgon, supposé.
     // Les trains : MacPherson à l'avant ; à l'arrière, essieu de torsion pour la citadine, la compacte et le fourgon, multibras pour le
     // coupé et la supercar (double triangle à l'avant), essieu rigide pour le coupé des années 80 (supposé, par classe).
     // Les indices de charge des tailles supposées par l'étude sont ceux de leurs montes courantes (de mémoire, supposés) : 185/65R15
@@ -92,10 +108,17 @@ ChassisChoice chassisChoiceOf(Body body) {
     ChassisChoice c;
     switch (body) {
         case Body::Compact:
+            c.tyreShape = TyreShape::LowProfile;
             c.trackM = 1.55;
             c.rideHzFront = 1.25;
             c.rideHzRear = 1.40;
-            c.damping = 0.27;
+            c.damping = 0.50;
+            c.dampingHighShare = 0.25;
+            c.frictionFrontN = 145.0;
+            c.frictionRearN = 80.0;
+            c.camberFrontDeg = -0.5;
+            c.camberRearDeg = -1.33;
+            c.toeRearDeg = 0.08;
             c.rollShareFront = 0.63;
             c.rollGradientDegPerG = 5.0;
             c.rollCenterFrontM = 0.08;
@@ -115,10 +138,21 @@ ChassisChoice chassisChoiceOf(Body body) {
             c.liftRear = 0.12;
             break;
         case Body::Coupe:
+            c.tyreShape = TyreShape::LowProfile;
             c.trackM = 1.60;
             c.rideHzFront = 1.45;
             c.rideHzRear = 1.60;
-            c.damping = 0.32;
+            c.damping = 0.70;
+            c.dampingHighShare = 0.20;
+            c.frictionFrontN = 140.0;
+            c.frictionRearN = 80.0;
+            c.antiDive = 0.25;
+            c.antiLift = 0.45;
+            c.antiLiftDrive = 0.0;
+            c.antiSquat = 0.30;
+            c.camberFrontDeg = -1.0;
+            c.camberRearDeg = -1.75;
+            c.toeRearDeg = 0.10;
             c.rollShareFront = 0.57;
             c.rollGradientDegPerG = 3.5;
             c.rollCenterFrontM = 0.06;
@@ -142,10 +176,21 @@ ChassisChoice chassisChoiceOf(Body body) {
             c.rearSuspension = Suspension::MultiLink;
             break;
         case Body::Supercar:
+            c.tyreShape = TyreShape::LowProfile;
             c.trackM = 1.70;
             c.rideHzFront = 1.70;
             c.rideHzRear = 1.85;
-            c.damping = 0.40;
+            c.damping = 0.80;
+            c.dampingHighShare = 0.20;
+            c.frictionFrontN = 90.0;
+            c.frictionRearN = 90.0;
+            c.antiDive = 0.32;
+            c.antiLift = 0.23;
+            c.antiLiftDrive = 0.0;
+            c.antiSquat = 0.30;
+            c.camberFrontDeg = -0.7;
+            c.camberRearDeg = -1.5;
+            c.toeRearDeg = 0.08;
             c.rollShareFront = 0.48;
             c.rollGradientDegPerG = 2.0;
             c.rollCenterFrontM = 0.05;
@@ -177,7 +222,11 @@ ChassisChoice chassisChoiceOf(Body body) {
             c.trackM = 1.65;
             c.rideHzFront = 1.10;
             c.rideHzRear = 1.30;
-            c.damping = 0.25;
+            c.damping = 0.45;
+            c.frictionFrontN = 200.0;
+            c.frictionRearN = 120.0;
+            c.camberFrontDeg = -0.5;
+            c.camberRearDeg = -1.0;
             c.rollShareFront = 0.62;
             c.rollGradientDegPerG = 7.0;
             c.rollCenterFrontM = 0.10;
@@ -199,10 +248,20 @@ ChassisChoice chassisChoiceOf(Body body) {
             c.liftRear = 0.10;
             break;
         case Body::Retro:
+            c.tyreShape = TyreShape::Tno;
             c.trackM = 1.40;
             c.rideHzFront = 1.10;
             c.rideHzRear = 1.25;
-            c.damping = 0.22;
+            c.damping = 0.40;
+            c.dampingHighShare = 0.50;
+            c.frictionFrontN = 180.0;
+            c.frictionRearN = 100.0;
+            c.antiDive = 0.15;
+            c.antiLift = 0.40;
+            c.antiLiftDrive = 0.0;
+            c.camberFrontDeg = 0.0;
+            c.camberRearDeg = 0.0;
+            c.toeRearDeg = 0.0;
             c.rollShareFront = 0.58;
             c.rollGradientDegPerG = 5.5;
             c.rollCenterFrontM = 0.10;
@@ -289,18 +348,19 @@ ChassisSpec chassisSpecOf(const Powertrain& p, const ChassisChoice& c) {
         const double cornerMass = axle.springPreloadN / kGravity;
         const double omega = 2.0 * portable::kPi * axle.rideHz;
         axle.springNPerM = omega * omega * cornerMass;
-        // L'amortisseur : ζ de la pente de base, 2/3 en compression et 3/2 en détente, puis 1/3 et 3/4 au-delà du coude (OptimumG).
+        // L'amortisseur : la détente et la compression de même moyenne, dans un rapport de 1,9 à l'avant et 2,7 à l'arrière (Volvo).
         const double base = c.damping * 2.0 * std::sqrt(axle.springNPerM * cornerMass);
-        axle.bumpDamping = base * 2.0 / 3.0;
-        axle.reboundDamping = base * 1.5;
-        axle.bumpDampingHigh = base / 3.0;
-        axle.reboundDampingHigh = base * 0.75;
-        axle.dampingKneeMs = 0.1;
+        const double ratio = front ? 1.9 : 2.7;
+        axle.bumpDamping = base * 2.0 / (1.0 + ratio);
+        axle.reboundDamping = base * 2.0 * ratio / (1.0 + ratio);
+        axle.bumpDampingHigh = axle.bumpDamping * c.dampingHighShare;
+        axle.reboundDampingHigh = axle.reboundDamping * c.dampingHighShare;
         axle.rollCenterM = front ? c.rollCenterFrontM : c.rollCenterRearM;
         axle.bumpTravelM = c.bumpTravelM;
         axle.reboundTravelM = c.reboundTravelM;
         axle.bumpStopEngageM = c.bumpStopEngageM;
         axle.tyre = TmeasySpec{};
+        setTyreShape(axle.tyre, c.tyreShape);
         axle.tyre.nominalLoadN = front ? c.tyreLoadFront : c.tyreLoadRear;
         axle.tyre.verticalNPerM = front ? c.tyreVerticalFront : c.tyreVerticalRear;
         axle.tyre.grip = grip;
@@ -309,6 +369,8 @@ ChassisSpec chassisSpecOf(const Powertrain& p, const ChassisChoice& c) {
         axle.brakeMaxNm = 0.5 * (front ? c.brakeFrontShare : 1.0 - c.brakeFrontShare) * brakeTotal;
         axle.liftArea = front ? c.liftFront : c.liftRear;
         axle.frictionN = front ? c.frictionFrontN : c.frictionRearN;
+        axle.staticCamber = (front ? c.camberFrontDeg : c.camberRearDeg) * kDeg;
+        axle.staticToe = (front ? c.toeFrontDeg : c.toeRearDeg) * kDeg;
         // Les chemins vus de côté que donnent ces parts : tan θ = part·h/(L·part de l'essieu dans le freinage), et part·h/L en traction.
         const double perG = s.cgHeightM / L;
         axle.brakeTan = front ? c.antiDive * perG / c.brakeFrontShare : c.antiLift * perG / (1.0 - c.brakeFrontShare);

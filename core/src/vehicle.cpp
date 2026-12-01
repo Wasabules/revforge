@@ -27,23 +27,27 @@ double sideOf(int wheel) { return wheel % 2 == 0 ? 1.0 : -1.0; }
 // ── L'ABS, l'antipatinage par les freins, l'ESP (docs/vehicule.md, § 5) ──
 // L'ABS d'une roue, sur ce qu'il mesure : son glissement au freinage, λ = 1 − r·Ω/v, et son accélération. Il lâche quand la roue
 // décélère bien plus vite que la voiture en glissant déjà, ou quand elle glisse trop ; il tient dès qu'elle réaccélère franchement, puis
-// remonte d'un coup près de la pression qui l'avait fait lâcher, et lentement ensuite. Il ignore la charge et le contact.
-constexpr double kAbsSlipLow = 0.10;
-constexpr double kAbsSlipHigh = 0.16;
+// remonte d'un coup près de la pression qui l'avait fait lâcher, et lentement ensuite, de plus en plus vite tant que rien ne glisse. Il
+// ignore la charge et le contact : une roue en l'air se défend comme les autres. Les seuils d'accélération, les vitesses de pression et
+// leur allure sont ceux de l'ABS de Bosch relevé sur une BMW Série 5 (Gérard, thèse, TU Delft 2011, § 4.6 : −40, +20 et +50 m/s² ; −275,
+// +275, puis +15 bar/s, estimés) ; la baisse à 500 bar/s est celle du frein hydraulique de son banc, et de son algorithme à cinq phases ;
+// les seuils de glissement encadrent le sommet du pneu (λ = 0,10 à 0,14 selon le pneu, supposés).
+constexpr double kAbsSlipLow = 0.09;
+constexpr double kAbsSlipHigh = 0.17;
 constexpr double kAbsSlipBack = 0.10;
-constexpr double kAbsDecelMs2 = 20.0;
-constexpr double kAbsRecoverMs2 = 5.0;
+constexpr double kAbsDecelMs2 = 40.0;
+constexpr double kAbsRecoverMs2 = 20.0;
 constexpr double kAbsAccelFilterS = 0.004;
 // Il ne travaille qu'au-dessus de cette vitesse (m/s) : en dessous, les roues peuvent se bloquer pour arrêter la voiture (supposé).
 constexpr double kAbsMinSpeedMs = 1.5;
-// Ses vitesses de pression, en part de la pression maximale (104 bar, chassis.hpp) par seconde.
-constexpr double kAbsDumpPerS = 1500.0 / 104.0;
-constexpr double kAbsStepPerS = 600.0 / 104.0;
-constexpr double kAbsRampPerS = 50.0 / 104.0;
-constexpr double kAbsRampGrowS = 0.10;
-constexpr double kAbsStepShare = 0.88;
+// En part de la pression maximale (104 bar, chassis.hpp) par seconde. La montée lente part de 15 bar/s et croît avec le temps passé sans
+// que rien ne glisse (supposé : sans cela, un report de charge qui s'établit laisserait la roue sous-freinée une demi-seconde).
+constexpr double kAbsDumpPerS = 500.0 / 104.0;
+constexpr double kAbsStepPerS = 275.0 / 104.0;
+constexpr double kAbsRampPerS = 15.0 / 104.0;
+constexpr double kAbsRampGrowS = 0.03;
+constexpr double kAbsStepShare = 0.90;
 constexpr double kAbsHoldMaxS = 0.06;
-// La pression qui tombe dans l'ABS n'attend pas le contact : voir `updateBrakes`.
 // L'antipatinage par les freins : au-delà de ce glissement d'une roue motrice, il la freine (part de la pression par seconde).
 constexpr double kTcsSlip = 0.2;
 constexpr double kTcsRisePerS = 4.0;

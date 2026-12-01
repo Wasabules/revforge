@@ -67,9 +67,20 @@ struct TmeasySpec {
     double grip = 1.0;
     /** Raideur verticale (N/m), amortissement vertical en roulant (N·s/m) et rayon libre (m). */
     double verticalNPerM = 200000.0;
-    double verticalNsPerM = 50.0;
+    double verticalNsPerM = 100.0;
     double radiusM = 0.3;
 };
+
+/**
+ * La forme d'un pneu : ses raideurs, ses sommets et leur dépendance à la charge, au même niveau d'adhérence en long (μ_x = 1,04 à F_N, celui
+ * des pneus toutes saisons sur route ; λ_μ le multiplie ensuite). Les jeux publics, réduits à leur propre F_N (la règle de l'indice) :
+ *  - `Tno`, le 205/60R15 de l'étude, le plus ancien ;
+ *  - `HighProfile`, la moyenne de trois jeux de 60 à 80 de rapport d'aspect : TNO 205/60R15, MSC PAC2002 235/60R16, Chrono « 70 » ;
+ *  - `LowProfile`, 50 et moins : le Continental UC6 225/50R18 (MF 6.2, 2020), seul pneu récent dont les coefficients soient publics.
+ * Voir « Le pneu : TMeasy » dans docs/modele.md.
+ */
+enum class TyreShape { Tno, HighProfile, LowProfile };
+void setTyreShape(TmeasySpec& spec, TyreShape shape);
 
 /** Le niveau d'adhérence selon le pneu (§ 2) : λ_μ. */
 enum class TyreGrade { Touring, Summer, Sport, SemiSlick };
