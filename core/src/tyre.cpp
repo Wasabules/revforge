@@ -13,13 +13,21 @@ namespace {
 
 double curved(double x) { return x - kTyreCurvature * (x - portable::atan(x)); }
 
+/** Le glissement ramené au domaine de l'ajustement : au-delà, la force est celle du bord. */
+double ranged(double slipRatio) {
+    return slipRatio > kTyreSlipRange ? kTyreSlipRange : (slipRatio < -kTyreSlipRange ? -kTyreSlipRange : slipRatio);
+}
+
 }  // namespace
 
 double tyreStiffnessFactor() { return kTyreSlipStiffness / (kTyreShape * kTyreGrip); }
 
-double tyreGripShare(double slipRatio) { return portable::sin(kTyreShape * portable::atan(curved(tyreStiffnessFactor() * slipRatio))); }
+double tyreGripShare(double slipRatio) {
+    return portable::sin(kTyreShape * portable::atan(curved(tyreStiffnessFactor() * ranged(slipRatio))));
+}
 
 double tyreGripSlope(double slipRatio) {
+    if (slipRatio > kTyreSlipRange || slipRatio < -kTyreSlipRange) return 0.0;
     const double b = tyreStiffnessFactor();
     const double x = b * slipRatio;
     const double phi = curved(x);

@@ -140,7 +140,7 @@ Le modèle à brosse est la théorie de référence (chasse de L/6 à faible dé
 
 ### Recommandation : TMeasy, avec la dynamique du premier ordre de Rill
 
-1. **Chaque paramètre est une grandeur mesurable** : pente à l'origine, glissement et force du sommet, glissement et force en glissement franc, à deux charges. C'est déjà la démarche du pneu actuel, qui tire B, C et E de trois caractéristiques publiées.
+1. **Chaque paramètre est une grandeur mesurable** : pente à l'origine, glissement et force du sommet, glissement et force en glissement franc, à deux charges. C'était déjà la démarche de `tyre.hpp`, qui tirait alors B, C et E de trois caractéristiques publiées.
 2. **Glissement combiné, sensibilité à la charge et carrossage** viennent sans paramètre de plus.
 3. **Un revêtement** se fait en multipliant s_M, F_M, s_S et F_S par μ_revêtement/μ_référence, sans toucher la pente à l'origine (Rill, éq. 3.111 : « the initial inclination will remain unchanged », lu). Chrono fait exactement cela.
 4. **La basse vitesse** sort de la physique. Le pneu a une raideur et un amortissement de carcasse, c_x, d_x, c_y, d_y : sa force s'établit sur une longueur de relaxation qui en découle (r_x = r·|Ω|·τ_x, τ_x = d_x/c_x + f/(v*·c_x)), et qui suit la charge et le glissement comme les mesures. Rill (§ 4.2, lu) : le couple roue-pneu devient un oscillateur de 13 à 18 Hz, sans raideur en 1/v ; la vitesse de référence v_N devient indifférente, « any value of v_N < 1 m/s will be possible ; v_N = 0,01 m/s was chosen here ». À 1 kHz, ω·h ≈ 0,1 : le mode est résolu. Pour l'arrêt complet, Rill retire v_N de la vitesse de transport et borne √(F_x² + F_y²) par F_M : « existing tire forces will be maintained now ». La voiture tient en pente, sans le pneu collant de PhysX ni le plancher de 1 m/s de `tyre.hpp`.
@@ -256,12 +256,14 @@ Recommandé : la forme de Pauwelussen avec f_R1 = 0,0015 et f_R4 = 0,0003 (milie
 
 ### Ce que devient `tyre.hpp`
 
-1. **K/N = 21,5 est confirmé** : 21,51 (Pacejka 2002, vu cité), 21,69 (TNO, lu), 22,3 (fichier générique de Chrono). D'autres sources donnent 30 (Rill, Bakker). Il lui manque sa dépendance à la charge.
-2. **μ = 1,05 est un μ de tourisme**, cohérent avec TNO (1,04), Bakker (1,06), Rill (1,10). Il lui manque sa sensibilité à la charge, qui compte dès que les roues d'un essieu sont séparées (étape 2).
-3. **C = 1,5 tient**, mais pas sa source. Le rapport bloqué/sommet de 0,76 est dans la fourchette publiée (0,65 Bakker, 0,66 Pacejka 2002, 0,71 TNO et Chrono, jusqu'à 0,97 chez Rill). En revanche, le tableau de Bosch que cite `docs/modele.md` (« béton sec, 0,85 au sommet, 0,65 roue bloquée ») range peut-être ses lignes par état de la route : 0,85 serait le sec et 0,65 le mouillé, tous deux au sommet (de mémoire, à relire). La citation doit être relue, ou remplacée par TNO ou Bakker.
-4. **E = −0,45 n'a aucun appui** : tous les ajustements en F_x lus ont E > 0 (0,11 TNO, 0,34 Pacejka 2002, 0,43 à 0,78 Bakker). Avec K/N = 21,5, ils placent le sommet à 12-15 %, pas à 11 %. Un sommet à 10-11 % va avec K/N ≈ 30.
-5. **Le plancher de 1 m/s disparaît**, remplacé par v_N = 0,01 m/s et les deux déformations de carcasse par roue. L'intégration implicite de la roue (`TyreContact::perWheelMs`) peut rester, par prudence : TMeasy donne sa pente analytique.
-6. **Les cibles s'expriment en s_x** : l'antipatinage (κ* = 0,110 en sport) vise s_xM ; le passage de rapport « au-delà du sommet » aussi. Le tableau des 0 à 100 km/h de `docs/modele.md` bougera, et les empreintes où la voiture roule avec lui.
+`tyre.hpp` reste le pneu du modèle interne et des roues d'un hôte (`WheelLink::Tyre`). Il a depuis pris les quatre coefficients F_x de l'exemple de TNO, celui de la brique ; les faits, vérifiés une seconde fois à la source, et ce que cela change sont dans « La loi du pneu » de `docs/modele.md`.
+
+1. **K/N = 21,5 était confirmé** : 21,51 (Pacejka 2002, vu cité), 21,69 (TNO, lu), 22,3 (fichier générique de Chrono). D'autres sources donnent 30 (Rill, Bakker, Weber). C'est maintenant 21,687 (PKX1). Il lui manque sa dépendance à la charge.
+2. **μ = 1,05 était un μ de tourisme**, cohérent avec TNO (1,04), Bakker (1,06), Rill (1,10). C'est maintenant 1,0422 (PDX1). Il lui manque sa sensibilité à la charge, qui compte dès que les roues d'un essieu sont séparées (étape 2).
+3. **C = 1,5 tenait, mais pas sa source.** Le rapport bloqué/sommet de 0,76 était dans la fourchette publiée (0,65 Bakker, 0,66 Pacejka 2002, 0,71 TNO et Chrono, 0,80 Weber, 0,83 à 0,94 Wong, 0,97 Rill). Mais le tableau de Bosch qu'il citait est rangé par état de la route : 0,85 est le sec et 0,65 le mouillé (0,2 mm d'eau), tous deux des adhérences μ_HF, au sommet (vu cité, par deux extraits concordants : les colonnes chez Reif, Springer, 2014 ; les valeurs dans un autre volume de Bosch). C'est maintenant 1,579 (PCX1), et 0,71 en glissement franc.
+4. **E = −0,45 n'avait pas d'appui avec cette raideur**, et cette étude allait trop loin en écrivant que tous les ajustements ont E > 0 : ceux qu'elle avait lus, oui (0,11 TNO, 0,34 Pacejka 2002, 0,43 à 0,78 Bakker), mais un Hankook 205/65R15 (−0,46, Cabrera et al., 2018), un 245/60R16 (−0,18, IIT Madras) et un Continental 225/50R18 (−2,0 à 4 kN) ont E < 0. Ce qui ne tient pas est l'assemblage : à K/N ≈ 21, les ajustements placent le sommet à 12-16 %, pas à 11 % ; un sommet à 8-11 % va avec K/N de 27 à 38. C'est maintenant 0,111 (PEX1), et un sommet à 12,2 %.
+5. **Le plancher de 1 m/s** disparaît dans la brique, remplacé par v_N = 0,01 m/s et les deux déformations de carcasse par roue. Il reste dans `tyre.hpp`, où il est le VXLOW du fichier. L'intégration implicite de la roue (`TyreContact::perWheelMs`) reste aussi. Le domaine de l'ajustement (|κ| ≤ 1) y borne la force, comme le glissement franc de TMeasy.
+6. **Les cibles** de la brique s'expriment en s_x ; celles du modèle interne restent en κ (κ* = 0,122 en sport, 0,066 en complet), et le passage de rapport « au-delà du sommet » aussi.
 
 ### Les formes de pneu (repris)
 
@@ -897,6 +899,10 @@ Rien n'a été trouvé pour l'herbe, un vibreur de circuit automobile ni un talo
 - FIA, annexe O, 2021 et 2023 : https://www.fia.com/sites/default/files/appendix_o_2023_published_31.08.2023.pdf (lu)
 - Edy, *Pacejka '94 parameters explained* : https://www.edy.es/dev/docs/pacejka-94-parameters-explained-a-comprehensive-guide/ (lu) ; Vehicle Physics Pro, *Tires* : https://vehiclephysics.com/blocks/tires/ (lu)
 - A. Sethumadhavan et al., SAE 2026-26-0578 (résumé vu cité)
+- J. A. Cabrera et al., « A Procedure for Determining Tire-Road Friction Characteristics Using a Modification of the Magic Formula Based on Experimental Results », *Sensors* 18(3):896, 2018, tableau 2 : https://pmc.ncbi.nlm.nih.gov/articles/PMC5876603/ (lu)
+- I. Weber, *Verbesserungspotenzial von Stabilisierungssystemen im Pkw durch eine Reibwertsensorik*, thèse, TU Darmstadt, 2005, tableau 2.2 : https://www.fzd.tu-darmstadt.de/media/fachgebiet_fzd/previous_design/publikationen_3/2005/2005_weber_dissertation.pdf (lu)
+- Fichiers `.tir` lus sur GitHub : `C100_Continental_225_50R18.tir`, `TASS_car205_60R15.tir` et `pac2002_235_60R16.tir` (Tencent/TAD_Sim), `KT_MF_Tool_245_60_R16.tir` (mathworks/Vehicle-Dynamics-14DOF-Simscape-Multibody), `mf_185_80R14.tir` et `335_65R22_5_G275MSA_95psi.tir` (projectchrono/chrono) ; MFeval 4.0, `Solver.m` (mathworks/Simscape-Vehicle-Templates)
+- Bosch, tableau des coefficients μ_HF (*Kraftfahrtechnisches Taschenbuch*), repris par K. Reif, *Brakes, Brake Control and Driver Assistance Systems*, Springer, 2014, doi:10.1007/978-3-658-03978-3 (vu cité)
 - Non lus : H. B. Pacejka, *Tyre and Vehicle Dynamics*, 2006 et 2012 ; G. Rill, *Road Vehicle Dynamics*, CRC, 2011 ; Hirschberg, Rill et Weinfurter, *VSD* 38(2), 2002, et 45 S1, 2007 ; Besselink, Schmeitz et Pacejka, *VSD* 48 S1, 2010 ; Fiala 1954 ; Dugoff, Fancher et Segel, SAE 700377 ; P. van der Jagt, thèse, TU Eindhoven, 2000 (via Rill)
 
 ### Suspension, direction, freins, aérodynamique, inerties (§ 3 à § 6)

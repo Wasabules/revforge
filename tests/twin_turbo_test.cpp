@@ -431,7 +431,10 @@ TEST_CASE("sur une essence, sans soupape, les aubes ne gagnent qu'en haut") {
 }
 
 TEST_CASE("le modèle à deux turbos ne dépend pas de la durée des pas demandés") {
-    const Powertrain p = six(TurboLayout::TwinSequential);
+    // Quatre roues motrices, qui tiennent : sur la propulsion, elles passent le sommet du pneu au départ, puis tiennent le moteur au
+    // rupteur, dont le rebond amplifie l'écart d'un pas (un quart de tr/min au premier appel de la pédale) jusqu'à 0,2 % sur l'arbre.
+    Powertrain p = six(TurboLayout::TwinSequential);
+    p.car.drive = Drive::All;
     DrivingModel coarse(p);
     DrivingModel fine(p);
     for (DrivingModel* m : {&coarse, &fine}) {
