@@ -17,35 +17,51 @@ namespace revforge {
  */
 struct SteeringAssistSpec {
     bool enabled = true;
-    /** Zone morte et gamma du stick : 12 % et 140 % (AC Advanced Gamepad Assist, adam10603 sur GitHub). */
-    double deadzone = 0.12;
-    double gamma = 1.4;
-    /** Le temps que met la commande du stick pour aller de rien à la limite (s). */
-    double stickRiseS = 0.35;
     /**
-     * Le virage ordinaire, celui d'une touche tenue : l'accélération latérale (m/s²) qu'un conducteur ordinaire ne dépasse guère, à
-     * basse vitesse, et la vitesse (m/s) où elle tombe de moitié.
+     * Le virage ordinaire, celui d'une touche tenue : l'accélération latérale (m/s²) que 85 % des conducteurs ne dépassent pas, selon la
+     * vitesse V en km/h (Xu, Yang, Shao et Lu 2015, douze routes : 6,2217·e^(−0,0134·V)), sous un plafond (celui des virages
+     * d'intersection et de SHRP2, où 0,4 g est rare) et au-dessus d'un plancher (supposé : à 130 km/h, la loi laisserait 0,11 g).
      */
-    double ordinaryMs2 = 4.0;
-    double ordinaryHalfSpeedMs = 60.0;
+    double ordinaryMs2 = 6.2217;
+    double ordinaryPerKmh = 0.0134;
+    double ordinaryMostMs2 = 3.5;
+    double ordinaryLeastMs2 = 1.5;
     /** La part de l'adhérence latérale de l'essieu avant que demande le stick à fond, ou une touche tenue longtemps. */
     double limitShare = 0.95;
     /**
-     * Le clavier : le temps pour atteindre le virage ordinaire (s), le temps où une touche tenue s'y tient (s), puis celui pour aller de
-     * là à la limite (s) ; et le temps pour revenir tout droit une fois la touche lâchée (s).
+     * Le clavier. Le temps pour atteindre le virage ordinaire (s), le même à toute vitesse, comme la durée d'un coup de volant (Markkula
+     * 2014) ; le temps où une touche tenue s'y tient (s), puis la vitesse à laquelle l'insistance va vers la limite (m/s³) : supposés,
+     * aucun jeu lu n'a ce palier. Le retour une fois la touche lâchée (s), et de combien le sens inverse est plus vif (Assetto Corsa,
+     * 2,5/1,8).
      */
-    double keyRiseS = 0.7;
+    double keyRiseS = 0.9;
     double keyHoldS = 1.0;
-    double keyPushS = 2.0;
-    double keyReturnS = 0.4;
-    /** Vitesse de braquage maximale du volant (°/s) à l'arrêt, et la vitesse (m/s) où elle est divisée par deux. */
-    double wheelRateDegPerS = 720.0;
+    double keyPushMs3 = 2.5;
+    double keyReturnS = 0.5;
+    double keyOpposite = 1.4;
+    /**
+     * Le stick : zone morte (Assetto Corsa Advanced Gamepad Assist, adam10603 : 12 %), puis deux pentes : jusqu'à `stickOrdinary` de sa
+     * course, le virage ordinaire ; au-delà, la limite (supposé : un seul gamma donnerait 2,1 à 50 km/h et 3,4 à 90). Le temps pour
+     * aller de rien à la limite (s).
+     */
+    double deadzone = 0.12;
+    double stickOrdinary = 0.7;
+    double stickRiseS = 0.45;
+    /**
+     * Vitesse de braquage maximale du volant (°/s) à l'arrêt, et la vitesse (m/s) où elle est divisée par deux (Breuer et la NHTSA : un
+     * conducteur pressé fait 500 à 1000 °/s) ; toute la vitesse quand l'arrière glisse (BeamNG).
+     */
+    double wheelRateDegPerS = 800.0;
     double rateHalfSpeedMs = 25.0;
-    /** Le braquage borné par la dérive des roues avant : leur sommet, fois cette part. Faux : la commande seule décide. */
+    /** Le braquage borné par la dérive des roues avant : leur sommet, fois cette part (AGA : 0,95). Faux : la commande seule décide. */
     bool limitToPeak = true;
     double peakShare = 0.95;
-    /** La part du dérapage de l'arrière que l'aide contre-braque, au-delà de sa dérive d'un virage à la limite. 0 : pas d'aide. */
-    double counterSteer = 0.8;
+    /**
+     * La part du dérapage de l'arrière que l'aide contre-braque, au-delà de sa dérive d'un virage à la limite (Vehicle Physics Pro : 0,8 à
+     * 0,9 au clavier, 0,4 à 0,6 en analogique). 0 : pas d'aide.
+     */
+    double counterSteerKeys = 0.85;
+    double counterSteerStick = 0.5;
 };
 
 class SteeringAssist {
@@ -83,7 +99,7 @@ private:
     Road read(const Vehicle& vehicle, double dt);
     /** Le braquage moyen des roues avant (rad) qui donne cette accélération latérale en régime établi. */
     double roadAngle(const Vehicle& vehicle, const Road& road, double demandMs2) const;
-    double steer(const Vehicle& vehicle, const Road& road, double dt);
+    double steer(const Vehicle& vehicle, const Road& road, double counterSteer, double dt);
 
     SteeringAssistSpec spec_;
     double angle_ = 0.0;

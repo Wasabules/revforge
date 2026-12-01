@@ -315,8 +315,29 @@ StepResponse stepSteer(const Powertrain& p, const ChassisSpec& c, double speedMs
     return r;
 }
 
+/**
+ * Sans ABS, l'essayeur freine au seuil : il enfonce la pédale, relâche d'un quart dès qu'il sent une roue bloquer (un temps de réaction
+ * plus tard), tient tant qu'elle glisse, puis reprend lentement. Le temps de réaction et les vitesses de pied sont supposés.
+ */
+struct ThresholdFoot {
+    double pedal = 0.0;
+    double sinceLock = 0.0;
+    double sinceFree = 1.0;
+    double step(const VehicleOutput& out, double speed) {
+        bool locked = false;
+        for (const WheelState& w : out.wheels) locked = locked || (w.contact && speed > 2.0 && w.slipRatio < -0.35);
+        sinceLock = locked ? sinceLock + 0.001 : 0.0;
+        sinceFree = locked ? 0.0 : sinceFree + 0.001;
+        constexpr double reaction = 0.15;
+        if (sinceLock > reaction) pedal -= 3.0 * 0.001;
+        else if (!locked && sinceFree > reaction) pedal += (pedal < 0.45 ? 5.0 : 0.15) * 0.001;
+        pedal = std::clamp(pedal, 0.0, 1.0);
+        return pedal;
+    }
+};
+
 /** Le freinage de 100 à 0 km/h (m) : pédale au fond dès 100 km/h, la pression montant à sa vitesse, compté du frein actionné. */
-double brakingDistance(const Powertrain& p, const ChassisSpec& c, bool abs, double* absHz = nullptr) {
+double brakingDistance(const Powertrain& p, const ChassisSpec& c, bool abs, double* absHz = nullptr, bool threshold = false) {
     Bench b(p, c);
     b.car.setAids(noAids(abs));
     b.roll(100.0 / 3.6);
@@ -326,7 +347,9 @@ double brakingDistance(const Powertrain& p, const ChassisSpec& c, bool abs, doub
     int cycles = 0;
     bool wasDumping = false;
     double absTime = 0.0, last = 0.0;
+    ThresholdFoot foot;
     while (b.speed() > 0.01 && b.t < 20.0) {
+        if (threshold) ctl.brake = foot.step(b.car.output(), b.speed());
         b.step(ctl);
         // Les cycles de l'ABS sur la roue avant gauche : chaque fois que la pression se remet à baisser.
         const WheelState& w = b.car.output().wheels[kFrontLeft];
@@ -900,7 +923,7 @@ TEST_CASE("véhicule : freinage de 100 à 0 km/h (essais 22 à 28)") {
         const Powertrain base = bodyCar(c.body);
         const Powertrain p = bodyCar(c.body, base.car.massKg + c.extraKg);
         double hz = 0.0;
-        const double d = brakingDistance(p, chassisSpecOf(p, c.grade), c.abs, &hz);
+        const double d = brakingDistance(p, chassisSpecOf(p, c.grade), c.abs, &hz, !c.abs);
         MESSAGE("essai " << c.test << " : " << d << " m (visé " << c.target << " ± " << c.tolerance << " ; " << std::string(c.source) << "), ABS " << hz << " cycles/s");
         // Plus long que la mesure, de 13 à 18 % (docs/modele.md) : le niveau du pneu TNO, l'ABS qui atteint 94 % d'un arrêt idéal, et
         // la caisse qui plonge sans anti-plongée (0 % faute de source). L'écart est borné ici.

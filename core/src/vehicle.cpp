@@ -39,9 +39,9 @@ constexpr double kAbsMinSpeedMs = 1.5;
 // Ses vitesses de pression, en part de la pression maximale (104 bar, chassis.hpp) par seconde.
 constexpr double kAbsDumpPerS = 1500.0 / 104.0;
 constexpr double kAbsStepPerS = 600.0 / 104.0;
-constexpr double kAbsRampPerS = 80.0 / 104.0;
-constexpr double kAbsRampGrowS = 0.06;
-constexpr double kAbsStepShare = 0.92;
+constexpr double kAbsRampPerS = 50.0 / 104.0;
+constexpr double kAbsRampGrowS = 0.10;
+constexpr double kAbsStepShare = 0.88;
 constexpr double kAbsHoldMaxS = 0.06;
 // La pression qui tombe dans l'ABS n'attend pas le contact : voir `updateBrakes`.
 // L'antipatinage par les freins : au-delà de ce glissement d'une roue motrice, il la freine (part de la pression par seconde).
