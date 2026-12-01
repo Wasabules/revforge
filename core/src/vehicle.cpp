@@ -40,6 +40,7 @@ constexpr double kAbsMinSpeedMs = 1.5;
 constexpr double kAbsDumpPerS = 1500.0 / 104.0;
 constexpr double kAbsStepPerS = 600.0 / 104.0;
 constexpr double kAbsRampPerS = 80.0 / 104.0;
+constexpr double kAbsRampGrowS = 0.06;
 constexpr double kAbsStepShare = 0.92;
 constexpr double kAbsHoldMaxS = 0.06;
 // La pression qui tombe dans l'ABS n'attend pas le contact : voir `updateBrakes`.
@@ -154,6 +155,19 @@ void Vehicle::configure() {
         }
     }
     place(RigidState{{0.0, 0.0, spec_.sprungCgHeightM}, Quat{}, {}, {}});
+}
+
+double driverTorqueNm(const SteeringSpec& s, double wheelNm, double speedMs) {
+    // Le conducteur et l'assistance équilibrent la route : T + g·(T − T₀)² = |couple|, une équation du second degré en T − T₀.
+    const double road = std::fabs(wheelNm);
+    if (!s.assist || road <= s.assistFreeNm) return wheelNm;
+    const double u = clamp(std::fabs(speedMs) / s.assistSpeedMs, 0.0, 1.0);
+    // Le gain décroît d'un facteur constant par unité de vitesse, en part de la plage : géométrique.
+    const double gain = s.assistGainStill * portable::pow(s.assistGainMoving / s.assistGainStill, u);
+    const double excess = road - s.assistFreeNm;
+    const double over = (std::sqrt(1.0 + 4.0 * gain * excess) - 1.0) / (2.0 * gain);
+    const double driver = std::fmax(s.assistFreeNm + over, road - s.assistMaxNm);
+    return wheelNm < 0.0 ? -driver : driver;
 }
 
 Vec3 Vehicle::cornerBody(int wheel) const {
@@ -309,7 +323,7 @@ void Vehicle::updateBrakes(const VehicleControls& controls, const std::array<dou
                 case Rebuild: {
                     const double step = std::fmin(kAbsStepShare * c.absLock, pedalPressure_);
                     if (c.pressure < step) c.pressure = approach(c.pressure, step, kAbsStepPerS * kStep);
-                    else c.pressure = approach(c.pressure, pedalPressure_, kAbsRampPerS * kStep);
+                    else c.pressure = approach(c.pressure, pedalPressure_, kAbsRampPerS * (1.0 + c.absTime / kAbsRampGrowS) * kStep);
                     break;
                 }
                 default: break;
@@ -717,8 +731,7 @@ void Vehicle::substep(const VehicleControls& controls, const Vec3& gravity, cons
         if (i < kRearLeft) rack += c.kingpinNm;
     }
     const SteeringSpec& st = spec_.steering;
-    const double assist = st.assistStill + (st.assistMoving - st.assistStill) * clamp(v / st.assistSpeedMs, 0.0, 1.0);
-    steerTorque_ += rack / st.ratio * (1.0 - assist);
+    steerTorque_ += driverTorqueNm(st, rack / st.ratio, v);
 
     // ── Intégration : Euler semi-implicite, les vitesses puis les positions ──
     for (int i = 0; i < kWheels; ++i) corners_[static_cast<std::size_t>(i)].zRate += zAccel[static_cast<std::size_t>(i)] * kStep;

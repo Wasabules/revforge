@@ -173,6 +173,12 @@ public:
     virtual GroundContact probe(const Vec3& origin, const Vec3& direction, double reach) const = 0;
 };
 
+/**
+ * Le couple que sent le conducteur (N·m, au volant) quand la route en renvoie `wheelNm` au volant sans assistance, à cette vitesse :
+ * ce qui reste une fois l'assistance déduite (`SteeringSpec`).
+ */
+double driverTorqueNm(const SteeringSpec& steering, double wheelNm, double speedMs);
+
 class Vehicle {
 public:
     /** Plus de sous-pas qu'un pas de l'hôte n'en fait gardés pour le son : 1/16 s au plus. */

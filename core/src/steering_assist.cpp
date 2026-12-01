@@ -105,6 +105,7 @@ SteeringAssist::Road SteeringAssist::read(const Vehicle& vehicle, double dt) {
 double SteeringAssist::roadAngle(const Vehicle& vehicle, const Road& road, double demandMs2) const {
     const ChassisSpec& c = vehicle.spec();
     const double a = std::fabs(demandMs2);
+    if (a < 1e-6) return 0.0;
     const double v2 = std::fmax(road.speed * road.speed, 1.0);
     double angle = portable::atan(c.wheelbaseM * a / v2);
     // La dérive que demande cette accélération à chaque essieu, et ce que les élasticités du train reprennent.

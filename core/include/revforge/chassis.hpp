@@ -93,10 +93,17 @@ struct SteeringSpec {
     double maxRoadAngle = 0.628;
     /** Part de l'épure d'Ackermann (0 : direction parallèle, 1 : Ackermann complet). */
     double ackermann = 0.6;
-    /** Assistance : part du couple qu'elle fournit à l'arrêt, et au-delà de `assistSpeedMs` (supposé, d'après le Ford Explorer). */
-    double assistStill = 0.95;
-    double assistMoving = 0.85;
-    double assistSpeedMs = 60.0 / 3.6;
+    /**
+     * L'assistance électrique : le couple qu'elle ajoute à celui du conducteur, A(T) = g(v)·(|T| − T₀)² au-delà d'une zone où elle
+     * n'aide pas (`assistFreeNm`), borné à `assistMaxNm` (au volant). Le gain décroît de l'arrêt à `assistSpeedMs`, où il n'en reste que
+     * `assistGainMoving`. `assist` faux : une direction manuelle.
+     */
+    bool assist = true;
+    double assistFreeNm = 1.0;
+    double assistGainStill = 4.0;
+    double assistGainMoving = 0.25;
+    double assistSpeedMs = 100.0 / 3.6;
+    double assistMaxNm = 60.0;
 };
 
 /** Les freins (docs/vehicule.md, § 5). */

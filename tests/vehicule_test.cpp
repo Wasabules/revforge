@@ -1107,8 +1107,7 @@ TEST_CASE("véhicule : le couple au volant autour du centre, à 100 km/h") {
         return slope(ay, torque);
     };
     const double assisted = gradient(c);
-    c.steering.assistStill = 0.0;
-    c.steering.assistMoving = 0.0;
+    c.steering.assist = false;
     const double manual = gradient(c);
     MESSAGE("couple au volant : " << assisted << " N·m/g assisté, " << manual << " N·m/g sans assistance (7 à 33 publiés ; 20,7 sans assistance sur la X2)");
     // Sans assistance, le couple rejoint la direction manuelle mesurée ; assisté à 85 %, il tombe sous les voitures de série : leur
