@@ -11,47 +11,191 @@ namespace revforge {
 namespace {
 
 constexpr double kDeg = portable::kPi / 180.0;
+constexpr double kGravity = 9.81;
+/** Sous cette vitesse (m/s), la dérive ne veut plus rien dire : les bornes qui la lisent s'effacent de 4 à 2 m/s. */
+constexpr double kSlipFadeLowMs = 2.0;
+constexpr double kSlipFadeHighMs = 4.0;
+/** L'adhérence du sol, lue sur les roues avant, suit en ce temps (s). */
+constexpr double kGripFollowS = 0.15;
+
 double clamp(double v, double low, double high) { return v < low ? low : (v > high ? high : v); }
+double approach(double from, double to, double step) {
+    const double delta = to - from;
+    return std::fabs(delta) <= step ? to : from + (delta > 0.0 ? step : -step);
+}
+
+/** La force latérale d'un essieu (N) à cette dérive : ses deux pneus, inégalement chargés de ±`transferN`, au sol `grip`. */
+double axleForce(const AxleSpec& axle, double slip, double transferN, double grip) {
+    double sum = 0.0;
+    for (double side : {-1.0, 1.0}) {
+        const double load = axle.staticLoadN + side * transferN;
+        if (load <= 0.0) continue;
+        const TmeasyPoints p = tmeasyPoints(axle.tyre, true, load, axle.tyre.grip * grip);
+        sum += tmeasyGeneralized(slip, p.slope, p.peakSlip, p.peak, p.slideSlip, p.slide);
+    }
+    return sum;
+}
+
+/** Le report de charge de chaque essieu (N par roue) à cette accélération latérale : le roulis par les raideurs, le reste par les bras. */
+void loadTransfer(const ChassisSpec& c, double ms2, double* front, double* rear) {
+    const double axis = c.front.rollCenterM + (c.rear.rollCenterM - c.front.rollCenterM) * c.front.xM / c.wheelbaseM;
+    const double moment = c.sprungKg * ms2 * (c.sprungCgHeightM - axis);
+    const double stiffness[2] = {2.0 * c.front.springNPerM * c.front.halfTrackM * c.front.halfTrackM + c.front.antiRollNmPerRad,
+                                 2.0 * c.rear.springNPerM * c.rear.halfTrackM * c.rear.halfTrackM + c.rear.antiRollNmPerRad};
+    double* out[2] = {front, rear};
+    for (int k = 0; k < 2; ++k) {
+        const AxleSpec& axle = k == 0 ? c.front : c.rear;
+        const double own = 2.0 * axle.staticLoadN / kGravity * ms2 * axle.rollCenterM;
+        *out[k] = (moment * stiffness[k] / (stiffness[0] + stiffness[1]) + own) / (2.0 * axle.halfTrackM);
+    }
+}
+
+/** La dérive (rad) d'un essieu qui porte cette accélération latérale, au plus celle de son sommet (dichotomie). */
+double axleSlip(const AxleSpec& axle, double ms2, double transferN, double grip, double peakSlip) {
+    const double wanted = 2.0 * axle.staticLoadN * ms2 / kGravity;
+    double low = 0.0, high = peakSlip;
+    for (int i = 0; i < 24; ++i) {
+        const double mid = 0.5 * (low + high);
+        (axleForce(axle, mid, transferN, grip) < wanted ? low : high) = mid;
+    }
+    return portable::atan(0.5 * (low + high));
+}
 
 }  // namespace
 
-double SteeringAssist::apply(double input, double dt, const Vehicle& vehicle) {
+SteeringAssist::Road SteeringAssist::read(const Vehicle& vehicle, double dt) {
     const ChassisSpec& c = vehicle.spec();
-    const double lock = c.steering.maxRoadAngle * c.steering.ratio;
+    Road r;
+    const RigidState& s = vehicle.state();
+    const Vec3 local = unrotate(s.orientation, s.velocity);
+    r.v = local.x;
+    r.speed = std::fabs(local.x);
+    r.yaw = unrotate(s.orientation, s.angularVelocity).z;
+    const double vx = r.speed > 0.5 ? local.x : (local.x < 0.0 ? -0.5 : 0.5);
+    r.frontTravel = portable::atan((local.y + r.yaw * c.front.xM) / vx);
+    r.rearSlip = -portable::atan((local.y + r.yaw * c.rear.xM) / vx);
+
+    // L'adhérence du sol sous les roues avant, rapportée à celle de leurs pneus : ce que dit leur ellipse à leur charge.
+    double peak = 0.0, dry = 0.0;
+    for (int i = 0; i < kRearLeft; ++i) {
+        const WheelState& w = vehicle.output().wheels[static_cast<std::size_t>(i)];
+        if (!w.contact || w.loadN <= 0.0) continue;
+        peak += w.peakForceY;
+        dry += tmeasyPoints(c.front.tyre, true, w.loadN, c.front.tyre.grip).peak;
+    }
+    if (dry > 0.0) grip_ += (clamp(peak / dry, 0.05, 2.0) - grip_) * clamp(dt / kGripFollowS, 0.0, 1.0);
+    // La dérive au sommet de chaque essieu : celle de son pneu extérieur, qui porte l'essentiel, au report de charge de la limite. Ce que
+    // l'essieu avant y tient fait l'accélération à la limite.
+    const double mu = c.front.tyre.y[0].peak * c.front.tyre.grip * grip_;
+    double transfer[2];
+    loadTransfer(c, 0.9 * mu * kGravity, &transfer[0], &transfer[1]);
+    double peaks[2];
+    for (int k = 0; k < 2; ++k) {
+        const AxleSpec& axle = k == 0 ? c.front : c.rear;
+        peaks[k] = tmeasyPoints(axle.tyre, true, axle.staticLoadN + std::fmin(transfer[k], axle.staticLoadN), axle.tyre.grip * grip_).peakSlip;
+    }
+    r.frontPeak = portable::atan(peaks[0]);
+    r.rearPeak = portable::atan(peaks[1]);
+    r.limitMs2 = axleForce(c.front, peaks[0], transfer[0], grip_) / (2.0 * c.front.staticLoadN) * kGravity;
+    const double u = r.speed / spec_.ordinaryHalfSpeedMs;
+    r.ordinaryMs2 = std::fmin(spec_.ordinaryMs2 / (1.0 + u * u), 0.6 * r.limitMs2);
+    return r;
+}
+
+double SteeringAssist::roadAngle(const Vehicle& vehicle, const Road& road, double demandMs2) const {
+    const ChassisSpec& c = vehicle.spec();
+    const double a = std::fabs(demandMs2);
+    const double v2 = std::fmax(road.speed * road.speed, 1.0);
+    double angle = portable::atan(c.wheelbaseM * a / v2);
+    // La dérive que demande cette accélération à chaque essieu, et ce que les élasticités du train reprennent.
+    double transfer[2];
+    loadTransfer(c, a, &transfer[0], &transfer[1]);
+    const double roll = rollGradientDegPerG(c) * kDeg * a / kGravity;
+    double slip[2];
+    for (int k = 0; k < 2; ++k) {
+        const AxleSpec& axle = k == 0 ? c.front : c.rear;
+        slip[k] = axleSlip(axle, a, transfer[k], grip_, portable::tan(k == 0 ? road.frontPeak : road.rearPeak));
+        const double fy = axle.staticLoadN * a / kGravity;
+        const double trail = tmeasyTrailM(axle.tyre, axle.staticLoadN, portable::tan(slip[k]), axle.tyre.grip * grip_) + axle.casterTrailM;
+        // Le sous-virage des bras et de la direction : à l'avant il demande plus de braquage ; à l'arrière, il en épargne.
+        const double steer = axle.lateralSteer * fy + axle.rollSteer * roll + (k == 0 ? 1.0 : -1.0) * axle.alignSteer * trail * fy;
+        // Le carrossage du roulis : une dérive de plus pour la même force.
+        const double camber = axle.rollCamber * roll * axle.tyre.camberPerLoad / axle.tyre.y[0].slope;
+        slip[k] += k == 0 ? steer + camber : camber - steer;
+    }
+    angle += clamp(slip[0] - slip[1], 0.0, road.frontPeak);
+    angle = std::fmin(angle, c.steering.maxRoadAngle);
+    return demandMs2 < 0.0 ? -angle : angle;
+}
+
+double SteeringAssist::steer(const Vehicle& vehicle, const Road& road, double dt) {
+    const SteeringSpec& st = vehicle.spec().steering;
+    double angle = roadAngle(vehicle, road, demand_);
+    const double fade = clamp((road.speed - kSlipFadeLowMs) / (kSlipFadeHighMs - kSlipFadeLowMs), 0.0, 1.0);
+    if (fade > 0.0) {
+        // L'arrière qui part : le contre-braquage d'un volant lâché, au-delà de la dérive d'un virage à la limite. En marche arrière, la
+        // chasse ferait l'inverse : pas d'aide.
+        if (road.v > 0.0 && spec_.counterSteer > 0.0) {
+            const double excess = std::fabs(road.rearSlip) - road.rearPeak;
+            if (excess > 0.0) angle -= fade * spec_.counterSteer * (road.rearSlip > 0.0 ? excess : -excess);
+        }
+        // La dérive des roues avant, bornée des deux côtés : δ − β_avant, l'angle de la roue avec le chemin qu'elle suit.
+        if (spec_.limitToPeak) {
+            const double band = spec_.peakShare * road.frontPeak + (1.0 - fade) * st.maxRoadAngle;
+            angle = clamp(angle, road.frontTravel - band, road.frontTravel + band);
+        }
+    }
+    angle = clamp(angle, -st.maxRoadAngle, st.maxRoadAngle);
+    const double rate = spec_.wheelRateDegPerS * kDeg / (1.0 + road.speed / spec_.rateHalfSpeedMs);
+    angle_ = approach(angle_, angle * st.ratio, rate * dt);
+    return angle_;
+}
+
+double SteeringAssist::apply(double input, double dt, const Vehicle& vehicle) {
+    const SteeringSpec& st = vehicle.spec().steering;
     const double x = clamp(input, -1.0, 1.0);
     if (!spec_.enabled) {
-        angle_ = x * lock;
+        angle_ = x * st.maxRoadAngle * st.ratio;
+        demand_ = 0.0;
         return angle_;
     }
-    // 1. La zone morte, puis le gamma : une petite poussée braque peu, le bout de course braque à fond.
+    const Road road = read(vehicle, dt);
+    // La zone morte, puis le gamma : une petite poussée demande peu, le bout de course la limite.
     const double magnitude = std::fabs(x);
     double shaped = 0.0;
     if (magnitude > spec_.deadzone) shaped = portable::pow((magnitude - spec_.deadzone) / (1.0 - spec_.deadzone), spec_.gamma);
-    double target = (x < 0.0 ? -shaped : shaped) * lock;
+    const double wanted = (x < 0.0 ? -shaped : shaped) * spec_.limitShare * road.limitMs2;
+    demand_ = approach(demand_, wanted, road.limitMs2 / spec_.stickRiseS * dt);
+    held_ = 0.0;
+    return steer(vehicle, road, dt);
+}
 
-    const RigidState& s = vehicle.state();
-    const Vec3 local = unrotate(s.orientation, s.velocity);
-    const double v = std::fabs(local.x);
-    // 3. Le braquage borné par ce que tiennent les pneus avant à cette vitesse : le virage que permet leur adhérence, μ·g, plus leur
-    // dérive au sommet. Relâché quand la commande va contre le lacet (contre-braquage).
-    if (spec_.limitToPeak && v > 5.0) {
-        const TmeasySpec& tyre = c.front.tyre;
-        const double mu = tyre.y[0].peak * tyre.grip;
-        const double peakSlip = portable::atan(tyre.y[0].peakSlip * tyre.grip);
-        const double road = c.wheelbaseM * mu * 9.81 / (v * v) + peakSlip;
-        const double yaw = unrotate(s.orientation, s.angularVelocity).z;
-        const bool counter = target * yaw < 0.0 && std::fabs(yaw) > 0.05;
-        if (!counter) {
-            const double cap = road * c.steering.ratio;
-            target = clamp(target, -cap, cap);
+double SteeringAssist::applyKeys(double key, double dt, const Vehicle& vehicle) {
+    if (!spec_.enabled) return apply(key, dt, vehicle);
+    const Road road = read(vehicle, dt);
+    const double ordinary = road.ordinaryMs2;
+    const double limit = std::fmax(spec_.limitShare * road.limitMs2, ordinary);
+    const double sense = key > 0.0 ? 1.0 : (key < 0.0 ? -1.0 : 0.0);
+    if (sense == 0.0) {
+        // Lâchée : tout droit, au même rythme d'où qu'on parte.
+        held_ = 0.0;
+        demand_ = approach(demand_, 0.0, std::fmax(std::fabs(demand_), ordinary) / spec_.keyReturnS * dt);
+    } else {
+        if (demand_ * sense < 0.0) {
+            // L'autre sens : revenir d'abord, comme touche lâchée.
+            held_ = 0.0;
+            demand_ = approach(demand_, 0.0, std::fmax(std::fabs(demand_), ordinary) / spec_.keyReturnS * dt);
+        } else if (std::fabs(demand_) < 0.98 * ordinary) {
+            demand_ = approach(demand_, sense * ordinary, ordinary / spec_.keyRiseS * dt);
+        } else {
+            // Le virage ordinaire est atteint : il se tient un moment, puis une touche encore tenue cherche la limite.
+            held_ += dt;
+            if (held_ > spec_.keyHoldS) demand_ = approach(demand_, sense * limit, (limit - ordinary) / spec_.keyPushS * dt);
+            else demand_ = approach(demand_, sense * ordinary, ordinary / spec_.keyRiseS * dt);
         }
     }
-    // 2. La vitesse de braquage, plus lente à haute vitesse.
-    const double rate = spec_.wheelRateDegPerS * kDeg / (1.0 + v / spec_.rateHalfSpeedMs);
-    const double step = rate * dt;
-    const double delta = target - angle_;
-    angle_ += clamp(delta, -step, step);
-    return angle_;
+    demand_ = clamp(demand_, -limit, limit);
+    return steer(vehicle, road, dt);
 }
 
 }  // namespace revforge
