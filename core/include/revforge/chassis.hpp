@@ -190,6 +190,18 @@ struct ChassisChoice {
     bool abs = true;
     double liftFront = 0.05;
     double liftRear = 0.10;
+    /**
+     * La part du report de charge du freinage que les trains portent eux-mêmes : anti-plongée à l'avant, anti-soulèvement à l'arrière (la
+     * définition usuelle, à la répartition de freinage de la voiture) ; et celle de la traction : anti-cabrage à l'avant, anti-affaissement
+     * à l'arrière, si l'essieu est moteur.
+     */
+    double antiDive = 0.2;
+    double antiLift = 0.4;
+    double antiLiftDrive = 0.0;
+    double antiSquat = 0.2;
+    /** Le frottement sec de chaque coin, à la roue (N). */
+    double frictionFrontN = 100.0;
+    double frictionRearN = 100.0;
     /** L'architecture des trains, d'où viennent leurs K&C (`axleKinematics`). */
     Suspension frontSuspension = Suspension::MacPherson;
     Suspension rearSuspension = Suspension::TwistBeam;

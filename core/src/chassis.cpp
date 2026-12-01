@@ -308,6 +308,11 @@ ChassisSpec chassisSpecOf(const Powertrain& p, const ChassisChoice& c) {
         axle.tyre.radiusM = r + axle.staticLoadN / axle.tyre.verticalNPerM / 3.0;
         axle.brakeMaxNm = 0.5 * (front ? c.brakeFrontShare : 1.0 - c.brakeFrontShare) * brakeTotal;
         axle.liftArea = front ? c.liftFront : c.liftRear;
+        axle.frictionN = front ? c.frictionFrontN : c.frictionRearN;
+        // Les chemins vus de côté que donnent ces parts : tan θ = part·h/(L·part de l'essieu dans le freinage), et part·h/L en traction.
+        const double perG = s.cgHeightM / L;
+        axle.brakeTan = front ? c.antiDive * perG / c.brakeFrontShare : c.antiLift * perG / (1.0 - c.brakeFrontShare);
+        axle.driveTan = front ? c.antiLiftDrive * perG : c.antiSquat * perG;
         axleKinematics(axle, front ? c.frontSuspension : c.rearSuspension, front);
     }
     // Les barres : ce qui manque aux ressorts pour le gradient de roulis et la part avant visés (OptimumG, partie 2). Le gradient visé
