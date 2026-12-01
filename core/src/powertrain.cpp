@@ -845,7 +845,7 @@ namespace {
 
 constexpr double kPerformanceStep = 0.01;
 // L'essayeur sans antipatinage (voir « Le pneu, l'antipatinage et le départ », docs/modele.md). Il passe lui-même les rapports
-// au régime où la boîte les passerait pied au plancher, et fait plusieurs départs, dont il garde le meilleur, comme un essai
+// au régime où la boîte les passerait pied au plancher, comme elle une fois les roues reprises, et fait plusieurs départs, dont il garde le meilleur, comme un essai
 // de presse. Il part pied tenu à une part de sa course, ce qui fixe le régime auquel le robot fait patiner l'embrayage ; une
 // fois l'embrayage serré :
 // - soit il passe au plancher ;
@@ -881,7 +881,7 @@ double testerZeroTo100(const Powertrain& warm, double launch, bool dosing, doubl
     for (int i = 0; i < 100 && !model.meshed(); ++i) model.stepPedal(kPerformanceStep, foot, 0.0);
     for (int i = 0; i < steps; ++i) {
         const int gear = model.gear();
-        if (!model.shifting() && gear >= 1 && gear < model.gears() && model.rpm() >= upshiftPoint(map, ShiftMode::Normal, gear, 1.0)) model.requestShift(1);
+        if (!model.shifting() && gear >= 1 && gear < model.gears() && model.rpm() >= upshiftPoint(map, ShiftMode::Normal, gear, 1.0) && model.wheelSlipRatio() <= peak) model.requestShift(1);
         model.stepPedal(kPerformanceStep, foot, 0.0);
         if (model.speedKmh() >= 100.0) return static_cast<double>(i) * kPerformanceStep;
         // Ce qu'il sent maintenant s'est passé il y a τ : le patinage (m/s), face à ce que le pneu tient à son sommet.

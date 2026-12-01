@@ -24,8 +24,6 @@ constexpr double kHysteresisShare = 1.0 / 3.0;
 constexpr double kNormalKickShare = 0.42;
 // Le rapport inférieur n'apporte quelque chose que s'il tire vraiment plus aux roues.
 constexpr double kKickdownGain = 1.02;
-// Roues qui patinent : le rapport suivant doit retomber au moins à ce multiple du ralenti, à la vitesse de la voiture (supposé).
-constexpr double kStallLanding = 1.3;
 constexpr double kPullingMs2 = 0.8;
 // Juste après un passage, on ne revient en arrière que si la voiture n'avance vraiment plus.
 constexpr double kKickLockS = 2.5;
@@ -195,19 +193,15 @@ int decideShift(const ShiftMap& m, ShiftMode mode, const ShiftView& v) {
     // rapport de moins ne ferait que patiner.
     // Les roues d'un hôte : toutes ses roues motrices. Une seule qui patine, l'intérieure d'un virage, laisse l'autre pousser.
     const bool traction = (v.hostWheels ? v.leastSlipRatio : v.slipRatio) > m.peakSlip;
-    // Les roues patinent : le régime ne dit plus la vitesse de la voiture. Le rapport suivant doit retomber au-dessus du
-    // ralenti à la vitesse de la voiture elle-même, comme le lit une boîte aux roues non motrices (ABS) : sinon, monté à
-    // l'allure d'un piéton, il calerait. Le rupteur, lui, protège le moteur en attendant.
-    const bool stallingAbove = traction && canUp &&
-                               v.speedKmh / 3.6 / m.radius * 60.0 / (2.0 * kPi) * m.overall[static_cast<std::size_t>(v.gear)] < m.idle * kStallLanding;
-    // Les roues d'un hôte : on ne monte pas tant qu'une d'elles patine. Le rupteur borne leur vitesse, la voiture les rattrape, et la
-    // montée attend ce moment-là ; montée avant, elle viendrait d'un régime que la voiture n'a pas.
-    const bool spinning = v.hostWheels && v.slipRatio > m.peakSlip;
+    // On ne monte pas tant que les roues (chez un hôte, une seule suffit) patinent : le régime ne dit plus la vitesse de la voiture, et le
+    // rapport suivant y retomberait trop bas, jusqu'à caler. Le rupteur borne leur vitesse, la voiture les rattrape, et la montée attend
+    // ce moment-là.
+    const bool spinning = v.slipRatio > m.peakSlip;
     // En normal, le modèle interne espace deux montées de `gapSec`, quitte à toucher le rupteur (« la logique d'origine ») : les roues
     // d'un hôte font de même, pour que son 0 à 100 soit celui du modèle interne ; mais un rapport qu'on vient de descendre se quitte.
     const bool spaced = v.hostWheels && mode == ShiftMode::Normal && !v.afterDownshift;
     // Protéger le moteur vient avant tout le reste, même en virage, même au frein.
-    if (canUp && v.rpm >= m.redline * kProtectShare && v.sinceShift > kMinAfterShiftS && v.coupled && !stallingAbove && !spinning && !spaced) return 1;
+    if (canUp && v.rpm >= m.redline * kProtectShare && v.sinceShift > kMinAfterShiftS && v.coupled && !spinning && !spaced) return 1;
     // Bas dans les tours mais la voiture accélère franchement : le moteur n'a pas besoin d'aide.
     // (Les roues d'un hôte : l'embrayage n'a pas à coller ; freiné fort, le robot l'a ouvert.)
     if (canDown && (v.coupled || v.hostWheels) && v.roadRpm < floor && v.sinceShift > kMinAfterShiftS && !traction && v.accelMs2 < kPullingMs2) return -1;
@@ -253,7 +247,7 @@ int decideShift(const ShiftMap& m, ShiftMode mode, const ShiftView& v) {
     if (!canUp || !gapOver) return 0;
     if (rpmAbove < (v.hostWheels ? heldFloor(m, mode, v.gear + 1, v.demand) * shiftHysteresis(m, v.gear) : floor * kLandingMargin)) return 0;
     // Une pédale qui s'enfonce passe par des demandes légères avant d'être lourde : monter là, c'était redescendre une fois au plancher.
-    if (stallingAbove || spinning || (v.hostWheels && v.pressing)) return 0;
+    if (spinning || (v.hostWheels && v.pressing)) return 0;
     // Le rapport suivant doit tenir la route, même si la vitesse fléchit un peu : c'est ce qui évite d'hésiter dans une côte,
     // surtout sous un turbo, dont le couple s'effondre avec le régime.
     const double pull = m.torqueAt(rpmAbove * 0.9) * m.overall[static_cast<std::size_t>(v.gear)] * m.efficiency / m.radius;

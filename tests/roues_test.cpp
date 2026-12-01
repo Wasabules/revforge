@@ -187,19 +187,18 @@ TEST_CASE("roues : le 0 à 100 et la vitesse de pointe de l'hôte restent à 1 %
             const double top = out.topKmh / in.topKmh - 1.0;
             MESSAGE(std::string(id) << ", pas de 1/" << static_cast<int>(1.0 / dt + 0.5) << " s : 0 à 100 " << out.zeroTo100S << " s (interne " << in.zeroTo100S << ", "
                                     << launch * 100.0 << " %), pointe " << out.topKmh << " km/h (interne " << in.topKmh << ", " << top * 100.0 << " %)");
-            // Celles qui patinent au départ, sans antipatinage : le modèle interne monte pendant qu'elles patinent, les roues d'un hôte
-            // non (« La boîte sur les roues d'un hôte », docs/modele.md). Le même conducteur les rejoint, plus bas.
-            const bool spins = std::string(id) == "city_14" || std::string(id) == "inline_six" || std::string(id) == "flat_six";
-            if (spins) CHECK(launch < -0.01);
-            else CHECK(std::fabs(launch) < 0.01);
+            // Celles qui patinent au départ, sans antipatinage, ne montent un rapport qu'une fois leurs roues reprises, des deux côtés. Le
+            // six à plat part des deux côtés au même instant, mais son double embrayage n'est pas celui du modèle interne : l'embrayage
+            // qui arrive part de ce qu'il peut passer (« La boîte sur les roues d'un hôte », docs/modele.md).
+            CHECK(std::fabs(launch) < (std::string(id) == "flat_six" ? 0.015 : 0.01));
             CHECK(std::fabs(top) < 0.01);
         }
     }
 }
 
 TEST_CASE("roues : un même conducteur passe les mêmes rapports, et le 0 à 100 de l'hôte reste à 1 % du modèle interne") {
-    // Les rapports à la main, au même régime des deux côtés : il ne reste que le contrat, les sous-pas et l'embrayage, ce que l'automatique
-    // cache quand elle attend la fin du patinage.
+    // Les rapports à la main, au même régime des deux côtés, roues qui patinent ou non : il ne reste que le contrat, les sous-pas et
+    // l'embrayage.
     for (const char* id : {"city_14", "inline_six", "hot_hatch_turbo", "flat_six"}) {
         const Powertrain p = preset(id);
         const Measure in = internalRun(p, false, true);

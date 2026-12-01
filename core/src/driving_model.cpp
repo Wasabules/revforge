@@ -812,8 +812,8 @@ void DrivingModel::autoGear(bool wantsToMove) {
         // Les autres modes, et le mode normal dès que la route n'est plus plate : il faut alors regarder ce que la route demande. La
         // route d'un hôte, elle, n'est jamais connue d'avance.
         chooseGear();
-    } else if (gear_ >= 1 && gear_ < gearing_.gears && throttle_ > 0.05 && rpmNow > upshiftRpm() && settled()) {
-        // Pied levé, on ne monte pas un rapport : on se prépare à ralentir.
+    } else if (gear_ >= 1 && gear_ < gearing_.gears && throttle_ > 0.05 && rpmNow > upshiftRpm() && settled() && wheelSlipRatio() <= shiftMap_.peakSlip) {
+        // Pied levé, on ne monte pas un rapport : on se prépare à ralentir. Ni tant que les roues patinent (`decideShift`).
         beginShift(gear_ + 1);
     } else if (gear_ > 1 && locked_ && rpmNow < downshiftRpm) {
         beginShift(gear_ - 1);

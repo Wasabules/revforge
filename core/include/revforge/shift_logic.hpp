@@ -8,7 +8,8 @@ namespace revforge {
 
 /**
  * Comment l'automatique choisit ses rapports. L'ordre compte : la position est la valeur envoyée par le site
- * (`SHIFT_MODES` dans web/src/lib/config.ts). Normal, le premier, reste la logique d'origine, au bit près.
+ * (`SHIFT_MODES` dans web/src/lib/config.ts). Normal, le premier, reste la logique d'origine, à une règle près : on ne monte pas pendant
+ * que les roues motrices patinent.
  */
 enum class ShiftMode {
     Normal,
@@ -99,8 +100,8 @@ struct ShiftView {
     bool braking = false;
     bool cornering = false;    // le scénario dit qu'on est en virage
     bool descending = false;
-    // Les roues d'un hôte (driving_wheels.cpp) : on ne fait rien qu'on déferait aussitôt (`heldFloor`, `heldUpshift`), et on ne
-    // monte pas pendant que les roues patinent. `roadRpm` y est le régime des roues, ou de la voiture si elles se bloquent.
+    // Les roues d'un hôte (driving_wheels.cpp) : on ne fait rien qu'on déferait aussitôt (`heldFloor`, `heldUpshift`). `roadRpm` y est
+    // le régime des roues, ou de la voiture si elles se bloquent.
     bool hostWheels = false;
     double carRpm = 0.0;          // roues d'un hôte : le régime de la voiture, celui qu'on retrouve au rapport suivant si elles patinent
     bool afterDownshift = false;  // roues d'un hôte : le dernier passage descendait

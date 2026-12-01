@@ -181,9 +181,10 @@ TEST_CASE("pneu : la roue suit sa raideur sans osciller d'un pas à l'autre") {
     // pas au suivant. On compte les changements de sens du glissement, pas à pas, sur un départ à fond puis un freinage.
     DrivingModel model(bigV8());
     int flips = 0, steps = 0;
-    double previous = 0.0, previousDelta = 0.0;
+    double previous = 0.0, previousDelta = 0.0, launchedKmh = 0.0;
     for (int i = 0; i < 6000; ++i) {
         model.stepPedal(0.001, i < 4000 ? 1.0 : 0.0, i < 4000 ? 0.0 : 0.3);
+        if (i == 3999) launchedKmh = model.speedKmh();
         const double now = model.wheelSlip();
         const double delta = now - previous;
         if (i > 1 && std::fabs(delta) > 1e-6 && std::fabs(previousDelta) > 1e-6 && (delta > 0.0) != (previousDelta > 0.0)) ++flips;
@@ -194,7 +195,7 @@ TEST_CASE("pneu : la roue suit sa raideur sans osciller d'un pas à l'autre") {
     MESSAGE("changements de sens du glissement : " << flips << " sur " << steps << " pas");
     // Les à-coups de la transmission (2 à 3 Hz) et le rupteur en donnent quelques dizaines ; un pas qui bat, des milliers.
     CHECK(flips < 300);
-    CHECK(model.speedKmh() > 20.0);
+    CHECK(launchedKmh > 40.0);
 }
 
 TEST_CASE("pneu : la force que reçoit la caisse est celle que reçoit la roue") {
@@ -221,7 +222,7 @@ TEST_CASE("pneu : en côte, une propulsion qui patine ne monte pas la deuxième 
         top = std::max(top, model.speedKmh());
         slipTop = std::max(slipTop, model.wheelSlipRatio());
         stalled = stalled || model.stalled();
-        // Tant que les roues patinent au-delà du sommet, la boîte ne monte pas, sauf au régime maximal.
+        // Tant que les roues patinent au-delà du sommet, la boîte ne monte pas.
         if (model.wheelSlipRatio() > 2.0 * tyrePeakSlip() && model.speedKmh() < 10.0) CHECK(model.gear() <= 1);
     }
     MESSAGE("départ en côte : " << top << " km/h au plus, glissement jusqu'à " << slipTop);
@@ -257,7 +258,7 @@ TEST_CASE("pneu : l'antipatinage tient le glissement près du sommet, et fait ga
     // que le complet.
     const double tOff = flatOutZeroTo100(off), tSport = flatOutZeroTo100(sport), tFull = flatOutZeroTo100(full);
     MESSAGE("0-100 km/h pied au plancher, V8 7 L propulsion : " << tOff << " s sans, " << tSport << " s sport, " << tFull << " s complet");
-    CHECK(tSport < tOff - 0.5);
+    CHECK(tSport < tOff - 0.3);
     CHECK(tFull < tOff);
     CHECK(tSport < tFull);
 }
@@ -269,7 +270,8 @@ TEST_CASE("pneu : la fiche mesure un essayeur, qui dose la pédale sans antipati
     const double sheet = measurePerformance(off).zeroTo100S;
     const double sheetSport = measurePerformance(sport).zeroTo100S;
     MESSAGE("V8 7 L : fiche " << sheet << " s, pied au plancher " << flat << " s, fiche avec l'antipatinage sport " << sheetSport << " s");
-    CHECK(sheet < flat - 1.0);
+    // La boîte ne monte plus pendant que les roues patinent : le plancher y est à 0,2 s de l'essayeur, au lieu de 1,9.
+    CHECK(sheet < flat - 0.1);
     // Sur cette propulsion de 7 L, un pied humain, qui sent avec 0,2 s de retard, ne fait pas mieux que le calculateur.
     CHECK(sheet > sheetSport);
     // Avec l'antipatinage réglé, la fiche le prend tel quel : pied au plancher, la boîte laissée faire.
