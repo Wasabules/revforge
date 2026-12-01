@@ -866,7 +866,7 @@ export class RevforgeVehicle {
   assistSteering(input, dt) {
     return this.revforge.rf.revforge_vehicle_assist_steering(this.handle, input, dt);
   }
-  /** Le même pour des touches (−1 droite, 0, 1 gauche) : tenue, un virage ordinaire ; la limite si l'on insiste. */
+  /** Le même pour des touches (−1 droite, 0, 1 gauche) : brève, elle corrige ; tenue, elle tourne de plus en plus, jusqu'à la limite. */
   assistKeys(key, dt) {
     return this.revforge.rf.revforge_vehicle_assist_keys(this.handle, key, dt);
   }

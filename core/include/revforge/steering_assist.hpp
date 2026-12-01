@@ -17,35 +17,35 @@ namespace revforge {
  */
 struct SteeringAssistSpec {
     bool enabled = true;
+    /** La part de l'accélération latérale que tient l'essieu avant que demandent le stick à fond et une touche tenue assez longtemps. */
+    double limitShare = 0.98;
     /**
-     * Le virage ordinaire, celui d'une touche tenue : l'accélération latérale (m/s²) que 85 % des conducteurs ne dépassent pas, selon la
-     * vitesse V en km/h (Xu, Yang, Shao et Lu 2015, douze routes : 6,2217·e^(−0,0134·V)), sous un plafond (celui des virages
-     * d'intersection et de SHRP2, où 0,4 g est rare) et au-dessus d'un plancher (supposé : à 130 km/h, la loi laisserait 0,11 g).
+     * Le clavier : une touche tenue demande toujours plus, sans palier. La demande monte de `keyRateMs3` (m/s³), de plus en plus lentement
+     * à mesure qu'elle approche de la limite (1 − `keyEase`·demande/limite), et met au moins `keyLimitS` (s) pour l'atteindre. Sous
+     * `keyRateFullMs` (m/s), elle monte moins vite (jusqu'à `keyRateStill` à l'arrêt) : la voiture y répond presque sans retard, quand à
+     * grande vitesse elle en a 0,3 s. Ce sont des choix (ordres de grandeur fixés, aucune valeur publiée) : une touche de 0,2 à 0,3 s corrige
+     * de 0,1 à 0,2 g ; tenue, elle donne 0,3 à 0,4 g vers 0,7 s et la limite vers 1,5 à 2 s, à toute vitesse.
      */
-    double ordinaryMs2 = 6.2217;
-    double ordinaryPerKmh = 0.0134;
-    double ordinaryMostMs2 = 3.5;
-    double ordinaryLeastMs2 = 1.5;
-    /** La part de l'adhérence latérale de l'essieu avant que demande le stick à fond, ou une touche tenue longtemps. */
-    double limitShare = 0.95;
+    double keyRateMs3 = 7.5;
+    double keyRateStill = 0.45;
+    double keyRateFullMs = 16.7;
+    double keyEase = 0.5;
+    double keyLimitS = 1.2;
     /**
-     * Le clavier. Le temps pour atteindre le virage ordinaire (s), le même à toute vitesse, comme la durée d'un coup de volant (Markkula
-     * 2014) ; le temps où une touche tenue s'y tient (s), puis la vitesse à laquelle l'insistance va vers la limite (m/s³) : supposés,
-     * aucun jeu lu n'a ce palier. Le retour une fois la touche lâchée (s), et de combien le sens inverse est plus vif (Assetto Corsa,
-     * 2,5/1,8).
+     * Touche lâchée, la demande revient à zéro en ce temps (s) depuis `keyReturnMs2` et au-dessous, en proportion au-dessus ; le sens inverse
+     * est plus vif (Assetto Corsa, 2,5/1,8).
      */
-    double keyRiseS = 0.9;
-    double keyHoldS = 1.0;
-    double keyPushMs3 = 2.5;
     double keyReturnS = 0.5;
+    double keyReturnMs2 = 3.5;
     double keyOpposite = 1.4;
+    /** Au clavier, le volant ne tourne pas plus vite (°/s) : la butée en 1,3 s environ (BeamNG 0,6, CARLA 1,4 ; un choix). */
+    double keyWheelRateDegPerS = 400.0;
     /**
-     * Le stick : zone morte (Assetto Corsa Advanced Gamepad Assist, adam10603 : 12 %), puis deux pentes : jusqu'à `stickOrdinary` de sa
-     * course, le virage ordinaire ; au-delà, la limite (supposé : un seul gamma donnerait 2,1 à 50 km/h et 3,4 à 90). Le temps pour
-     * aller de rien à la limite (s).
+     * Le stick : zone morte (Assetto Corsa Advanced Gamepad Assist, adam10603 : 12 %), puis la part de la limite qu'il demande, sa course
+     * au-delà de la zone morte à cette puissance (0,3 à 0,4 g à moitié, un choix). Le temps pour aller de rien à la limite (s).
      */
     double deadzone = 0.12;
-    double stickOrdinary = 0.7;
+    double gamma = 1.15;
     double stickRiseS = 0.45;
     /**
      * Vitesse de braquage maximale du volant (°/s) à l'arrêt, et la vitesse (m/s) où elle est divisée par deux (Breuer et la NHTSA : un
@@ -79,7 +79,6 @@ public:
     void reset() {
         angle_ = 0.0;
         demand_ = 0.0;
-        held_ = 0.0;
         grip_ = 1.0;
     }
 
@@ -94,17 +93,15 @@ private:
         double frontPeak = 0.0;    // dérive au sommet des pneus avant, arrière (rad)
         double rearPeak = 0.0;
         double limitMs2 = 0.0;     // ce que tient l'essieu avant
-        double ordinaryMs2 = 0.0;  // le virage ordinaire à cette vitesse
     };
     Road read(const Vehicle& vehicle, double dt);
     /** Le braquage moyen des roues avant (rad) qui donne cette accélération latérale en régime établi. */
     double roadAngle(const Vehicle& vehicle, const Road& road, double demandMs2) const;
-    double steer(const Vehicle& vehicle, const Road& road, double counterSteer, double dt);
+    double steer(const Vehicle& vehicle, const Road& road, double counterSteer, double wheelRateDegPerS, double dt);
 
     SteeringAssistSpec spec_;
     double angle_ = 0.0;
     double demand_ = 0.0;
-    double held_ = 0.0;
     double grip_ = 1.0;
 };
 

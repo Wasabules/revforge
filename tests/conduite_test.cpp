@@ -425,9 +425,6 @@ TEST_CASE("véhicule : le frottement sec ne fige pas la voiture de travers et ne
 
 namespace {
 
-/** Le virage ordinaire à cette vitesse (m/s²) : le 85ᵉ centile de Xu et al. 2015, entre le plancher et le plafond de l'aide. */
-double ordinaryMs2(double kmh) { return std::clamp(6.2217 * portable::exp(-0.0134 * kmh), 1.5, 3.5); }
-
 /** Une voiture lancée, vitesse tenue, qu'une commande braque : ce qu'elle fait pendant `seconds`. */
 struct Turn {
     std::vector<double> ay;       // g, à chaque milliseconde
@@ -483,53 +480,166 @@ const double kSpeeds[] = {15.0, 30.0, 50.0, 80.0, 110.0, 130.0};
 
 }  // namespace
 
-TEST_CASE("véhicule : une touche brève ou tenue donne un virage ordinaire, de 15 à 130 km/h") {
+TEST_CASE("véhicule : une touche brève corrige, une touche tenue tourne de plus en plus, sans palier, de 15 à 130 km/h") {
+    // Des ordres de grandeur fixés pour le jeu, pas des valeurs publiées : une touche de 0,2 à 0,3 s corrige de 0,1 à 0,2 g au plus ; tenue, elle
+    // donne 0,3 à 0,4 g vers 0,7 s et la limite vers 1,5 à 2 s, à toute vitesse, sans palier. Avant, une touche de 0,3 s donnait 0,55 à 0,65 g et
+    // une touche tenue la limite en une demi-seconde, l'avant au-delà de son sommet.
     for (const char* id : kCars) {
         for (double kmh : kSpeeds) {
-            const Turn held = turn(id, kmh, 1.9, [](double) { return 1.0; }, true);
-            const Turn tap = turn(id, kmh, 3.0, [](double t) { return t < 0.3 ? 1.0 : 0.0; }, true);
-            const double ordinary = ordinaryMs2(kmh) / kG;
-            MESSAGE(std::string(id) << ", " << kmh << " km/h : touche tenue " << held.at(0.5) << " g à 0,5 s, " << held.at(1.0) << " à 1 s, " << held.at(1.8) << " à 1,8 s (ordinaire " << ordinary << "), glissement "
-                                    << held.slipSpeed << " m/s ; touche de 0,3 s, " << tap.highest() << " g au plus, " << tap.at(2.5) << " après 2,5 s");
-            // À 15 km/h, la butée de direction peut borner le virage : il reste sous l'ordinaire.
-            if (kmh > 15.0) CHECK(held.at(1.8) > 0.7 * ordinary);
-            CHECK(held.at(1.8) < 1.25 * ordinary + 0.03);
-            CHECK(held.at(0.3) < 0.8 * ordinary);
-            CHECK(held.beyondPeak == 0.0);
-            // L'avant, au plus à la moitié de son sommet (9 à 13°), sauf au pas, où la butée compte.
-            if (kmh > 15.0) CHECK(held.frontSlipMax < 4.5 * kDeg);
-            CHECK(tap.highest() < (kmh > 15.0 ? 0.6 : 0.8) * ordinary);
-            CHECK(std::fabs(tap.at(2.5)) < 0.03);
+            const Turn held = turn(id, kmh, 4.0, [](double) { return 1.0; }, true);
+            const Turn shortTap = turn(id, kmh, 2.5, [](double t) { return t < 0.2 ? 1.0 : 0.0; }, true);
+            const Turn tap = turn(id, kmh, 2.5, [](double t) { return t < 0.3 ? 1.0 : 0.0; }, true);
+            double limit = 0.0;
+            for (std::size_t i = 3000; i < 4000; ++i) limit += held.ay[i] / 1000.0;
+            double reached = 0.0;
+            for (std::size_t i = 0; i < held.ay.size() && reached == 0.0; ++i)
+                if (held.ay[i] > 0.9 * limit) reached = static_cast<double>(i) * 0.001;
+            MESSAGE(std::string(id) << ", " << kmh << " km/h : touche de 0,2 s " << shortTap.highest() << " g, de 0,3 s " << tap.highest() << " ; tenue " << held.at(0.5) << " g à 0,5 s, " << held.at(0.7) << " à 0,7, " << held.at(1.0)
+                                    << " à 1, " << held.at(1.5) << " à 1,5, " << held.at(2.0) << " à 2 ; la limite, " << limit << " g, à 90 % en " << reached << " s");
+            CHECK(tap.highest() >= shortTap.highest());
+            CHECK(std::fabs(tap.at(2.4)) < 0.03);
             CHECK(std::fabs(tap.wheel.back()) < 0.2 * kDeg);
+            CHECK(held.beyondPeak == 0.0);
+            if (kmh > 15.0) {
+                CHECK(shortTap.highest() < 0.2);
+                CHECK(tap.highest() > 0.1);
+                CHECK(tap.highest() < 0.22);
+                CHECK(held.at(0.7) > 0.27);
+                CHECK(held.at(0.7) < 0.45);
+                CHECK(limit > 0.6);
+                CHECK(reached > 1.2);
+                CHECK(reached < 2.2);
+                // Sans palier : chaque cinquième de seconde ajoute, jusqu'à 85 % de la limite.
+                for (double t = 0.3; t + 0.2 < reached && held.at(t) < 0.85 * limit; t += 0.1) CHECK(held.at(t + 0.2) > held.at(t) + 0.03);
+            } else {
+                // Au pas, la butée de direction est la limite (0,35 à 0,45 g), et la caisse se balance un peu plus que le virage : 0,25 g de crête.
+                CHECK(tap.highest() < 0.27);
+                CHECK(held.at(1.5) > 0.25);
+            }
         }
     }
 }
 
-TEST_CASE("véhicule : la limite ne s'atteint qu'en insistant, et l'avant ne dépasse pas durablement son sommet") {
+TEST_CASE("véhicule : le stick à fond va à la limite, à moitié il donne un virage franc, et l'avant ne dépasse pas son sommet") {
     for (const char* id : kCars) {
-        for (double kmh : {50.0, 80.0, 110.0}) {
-            const Turn keys = turn(id, kmh, 7.0, [](double) { return 1.0; }, true);
-            const Turn stick = turn(id, kmh, 4.0, [](double) { return 1.0; }, false);
-            const Turn half = turn(id, kmh, 4.0, [](double) { return 0.5; }, false);
-            MESSAGE(std::string(id) << ", " << kmh << " km/h : touche tenue 7 s, " << keys.highest() << " g (" << keys.at(1.9) << " à 1,9 s), au-delà du sommet " << keys.beyondPeak << " s ; stick à fond " << stick.highest() << " g, au-delà "
-                                    << stick.beyondPeak << " s ; stick à moitié " << half.at(3.0) << " g");
-            CHECK(keys.highest() > 0.6);
-            CHECK(keys.at(1.9) < 0.6 * keys.highest());
-            CHECK(keys.beyondPeak < 0.1);
-            CHECK(stick.highest() > 0.6);
-            CHECK(stick.beyondPeak < 0.1);
-            CHECK(half.at(3.0) < ordinaryMs2(kmh) / kG);
-            CHECK(half.at(3.0) > 0.3 * ordinaryMs2(kmh) / kG);
+        for (double kmh : {30.0, 50.0, 80.0, 110.0, 130.0}) {
+            const Turn keys = turn(id, kmh, 4.0, [](double) { return 1.0; }, true);
+            const Turn full = turn(id, kmh, 4.0, [](double) { return 1.0; }, false);
+            const Turn half = turn(id, kmh, 3.0, [](double) { return 0.5; }, false);
+            const Turn little = turn(id, kmh, 3.0, [](double) { return 0.3; }, false);
+            MESSAGE(std::string(id) << ", " << kmh << " km/h : stick à 30 % " << little.at(2.9) << " g, à moitié " << half.at(2.9) << ", à fond " << full.at(3.9) << " (touche tenue " << keys.at(3.9) << "), au-delà du sommet " << full.beyondPeak << " s");
+            CHECK(little.at(2.9) > 0.08);
+            CHECK(little.at(2.9) < 0.22);
+            CHECK(half.at(2.9) > 0.25);
+            CHECK(half.at(2.9) < 0.46);
+            CHECK(full.at(3.9) > 0.6);
+            CHECK(full.at(3.9) > 0.9 * keys.at(3.9));
+            CHECK(full.beyondPeak < 0.1);
         }
     }
+}
+
+namespace {
+
+/**
+ * Un joueur au clavier, en boucle fermée, sur une ligne droite, un virage de rayon et d'angle donnés, et une ligne droite : il regarde le
+ * chemin à 0,8 s devant lui, presse la touche tant que la voiture tourne moins que ce point ne le demande, la lâche sinon, avec 0,14 s de
+ * retard (neuf images). Il rend son plus grand écart au chemin, la plus forte accélération et le temps où l'avant dépasse son sommet.
+ */
+struct Corner {
+    double error = 0.0, highestG = 0.0, beyondPeak = 0.0;
+    bool finished = false;
+};
+
+Corner keyboardCorner(const char* id, double kmh, double radius, double angleDeg, const SteeringAssistSpec& spec = {}) {
+    const double speed = kmh / 3.6;
+    const double straight = std::max(60.0, speed * 4.0), arc = radius * angleDeg * kDeg, exit = std::max(40.0, speed * 3.0);
+    const double total = straight + arc + exit;
+    auto at = [&](double d) {
+        if (d <= straight) return Vec3{d, 0.0, 0.0};
+        const double a = std::min(d - straight, arc) / radius;
+        Vec3 p{straight + radius * portable::sin(a), radius * (1.0 - portable::cos(a)), 0.0};
+        if (d > straight + arc) p += Vec3{portable::cos(a), portable::sin(a), 0.0} * (d - straight - arc);
+        return p;
+    };
+    Vehicle car(findPreset(id)->powertrain());
+    FlatGround ground;
+    SteeringAssist assist(spec);
+    RigidState s;
+    s.position = {0.0, 0.0, car.rideHeightM()};
+    s.velocity = {speed, 0.0, 0.0};
+    car.place(s);
+    Corner out;
+    VehicleControls ctl;
+    std::vector<double> pending(9, 0.0);
+    double integral = 0.0, along = 0.0;
+    for (int i = 0; i < 30000; ++i) {
+        const double v = speedOf(car);
+        auto far = [&](double d) {
+            const Vec3 p = at(d);
+            const double x = p.x - car.state().position.x, y = p.y - car.state().position.y;
+            return x * x + y * y;
+        };
+        while (along < total && far(along + 0.1) < far(along)) along += 0.1;
+        if (along > 1.0 && along < total - 5.0) out.error = std::max(out.error, std::sqrt(far(along)));
+        if (along >= total - 5.0) {
+            out.finished = true;
+            break;
+        }
+        if (i % 16 == 0) {
+            const Vec3 aim = at(std::min(along + std::max(0.8 * v, 4.0), total));
+            const double dx = aim.x - car.state().position.x, dy = aim.y - car.state().position.y;
+            double a = portable::atan2(dy, dx) - headingOf(car.state().orientation);
+            while (a > portable::kPi) a -= 2.0 * portable::kPi;
+            while (a < -portable::kPi) a += 2.0 * portable::kPi;
+            const double wanted = 2.0 * portable::sin(a) / std::max(std::sqrt(dx * dx + dy * dy), 1.0) * v * v;
+            const double now = v * unrotate(car.state().orientation, car.state().angularVelocity).z;
+            const double key = wanted > 0.4 && now < wanted - 0.3 ? 1.0 : (wanted < -0.4 && now > wanted + 0.3 ? -1.0 : 0.0);
+            pending.push_back(key);
+            ctl.steeringWheelRad = assist.applyKeys(pending.front(), 0.016, car);
+            pending.erase(pending.begin());
+        }
+        const double e = speed - v;
+        integral = std::clamp(integral + e * 0.001, -5.0, 5.0);
+        ctl.throttle = std::clamp(0.4 * e + 0.15 * integral + 0.1, 0.0, 1.0);
+        car.stepAlone(0.001, ctl, ground);
+        out.highestG = std::max(out.highestG, std::fabs(lateralG(car)));
+        const WheelState& w = car.output().wheels[kFrontRight];
+        const TmeasySpec& tyre = car.spec().front.tyre;
+        if (w.loadN > 1500.0 && std::fabs(w.slipAngle) > portable::atan(tmeasyPoints(tyre, true, w.loadN, tyre.grip).peakSlip)) out.beyondPeak += 0.001;
+    }
+    return out;
+}
+
+}  // namespace
+
+TEST_CASE("véhicule : au clavier, une épingle à 40 km/h et une courbe à 110 km/h se prennent") {
+    // L'épingle de 18 m demande 0,70 g, la courbe de 160 m 0,59 g, dès l'entrée (aucune transition) : la voie fait une dizaine de mètres.
+    for (const char* id : kCars) {
+        const Corner hairpin = keyboardCorner(id, 40.0, 18.0, 180.0);
+        const Corner bend = keyboardCorner(id, 110.0, 160.0, 90.0);
+        MESSAGE(std::string(id) << " : épingle à 40 km/h, " << hairpin.error << " m d'écart et " << hairpin.highestG << " g ; courbe à 110 km/h, " << bend.error << " m et " << bend.highestG << " g");
+        CHECK(hairpin.finished);
+        CHECK(bend.finished);
+        CHECK(hairpin.error < 4.5);
+        CHECK(bend.error < 3.5);
+        CHECK(hairpin.beyondPeak < 0.1);
+        CHECK(bend.beyondPeak < 0.1);
+    }
+    // Contre-épreuve : une demande trois fois plus lente sort large, de plus de 10 m.
+    SteeringAssistSpec slow;
+    slow.keyRateMs3 = 2.5;
+    const Corner late = keyboardCorner("hot_hatch_turbo", 110.0, 160.0, 90.0, slow);
+    MESSAGE("contre-épreuve : à 2,5 m/s³, la courbe se prend à " << late.error << " m d'écart");
+    CHECK(late.error > 10.0);
 }
 
 TEST_CASE("véhicule : le volant revient au centre, l'aide contre-braque, et la marche arrière garde le sens de la touche") {
-    // Le retour : lâchée d'un virage ordinaire, la touche ramène le volant tout droit en moins d'une seconde.
-    const Turn back = turn("hot_hatch_turbo", 60.0, 4.0, [](double t) { return t < 1.8 ? 1.0 : 0.0; }, true);
+    // Le retour : lâchée d'un virage de 0,35 g, la touche ramène le volant tout droit en moins d'une seconde.
+    const Turn back = turn("hot_hatch_turbo", 60.0, 4.0, [](double t) { return t < 0.7 ? 1.0 : 0.0; }, true);
     double centred = 0.0;
-    for (std::size_t i = 1800; i < back.wheel.size(); ++i)
-        if (std::fabs(back.wheel[i]) > 1.0 * kDeg) centred = static_cast<double>(i) * 0.001 - 1.8;
+    for (std::size_t i = 700; i < back.wheel.size(); ++i)
+        if (std::fabs(back.wheel[i]) > 1.0 * kDeg) centred = static_cast<double>(i) * 0.001 - 0.7;
     MESSAGE("touche lâchée : volant au centre en " << centred << " s");
     CHECK(centred < 0.8);
     CHECK(centred > 0.2);
@@ -583,6 +693,6 @@ TEST_CASE("véhicule : le volant revient au centre, l'aide contre-braque, et la 
         MESSAGE("marche arrière à " << -kmh << " km/h : " << highest << " g, cap " << headingOf(car.state().orientation) / kDeg << "°");
         CHECK(ctl.steeringWheelRad > 0.0);
         CHECK(headingOf(car.state().orientation) < -0.1);
-        CHECK(highest < 0.6);
+        CHECK(highest < 0.85);
     }
 }

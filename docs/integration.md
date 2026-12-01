@@ -236,9 +236,9 @@ add_torque(body, out.torque);
 `revforge_vehicle_get_car_state` reads the engine and gearbox as for a car. `revforge_vehicle_set_aids` switches ABS, traction
 control (by the brakes; the engine's is a setting of the ECU, `tractionControl`) and stability control on or off;
 `revforge_vehicle_set_steering_assist(v, 0)` switches the steering aids off for a steering wheel. When on, they turn an input into a
-turn: `revforge_vehicle_assist_steering` for a stick (the ordinary turn at 70 % of its travel, the limit at the end),
-`revforge_vehicle_assist_keys` for keys (held, an ordinary turn; the limit if one insists), the steer angle bounded by the slip angle of
-the front wheels and the rear caught when it slides (docs/model.md, "The steering aids"). Nothing allocates during a step, and a step returns the same result each
+turn: `revforge_vehicle_assist_steering` for a stick (0.3 to 0.4 g at half, the limit at the end), `revforge_vehicle_assist_keys` for keys
+(a short press corrects by 0.1 to 0.2 g; held, it turns ever more, up to the limit in 1.5 to 2 s), the steer angle bounded by the slip
+angle of the front wheels and the rear caught when it slides (docs/model.md, "The steering aids"). Nothing allocates during a step, and a step returns the same result each
 time. `revforge_vehicle_configure` puts another car under the same handle, at rest where the body was.
 
 **An integration with a physics engine.** The contract asks three things of the engine: a rigid body whose mass and inertia it

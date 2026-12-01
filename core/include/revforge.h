@@ -663,8 +663,8 @@ REVFORGE_API uint32_t revforge_vehicle_aids(const revforge_vehicle* vehicle);
  * Les aides de la manette et du clavier, hors de la physique : la commande demande un virage (une accélération latérale), l'aide trouve
  * le braquage qui le donne à cette vitesse, borné par la dérive des roues avant, et contre-braque quand l'arrière part.
  * `revforge_vehicle_assist_steering` rend l'angle de volant (rad) pour une position de stick de −1 à 1 (positive à gauche) ;
- * `revforge_vehicle_assist_keys`, pour des touches (−1 droite, 0, 1 gauche) : une touche tenue donne un virage ordinaire, et ne cherche
- * la limite que si l'on insiste. L'une ou l'autre, une fois par pas de `dt` secondes ; coupées (`enabled` 0, pour un volant), la
+ * `revforge_vehicle_assist_keys`, pour des touches (−1 droite, 0, 1 gauche) : une pression brève corrige, une touche tenue tourne de plus
+ * en plus, jusqu'à la limite. L'une ou l'autre, une fois par pas de `dt` secondes ; coupées (`enabled` 0, pour un volant), la
  * commande va droit au bout de course.
  */
 REVFORGE_API void revforge_vehicle_set_steering_assist(revforge_vehicle* vehicle, int32_t enabled);

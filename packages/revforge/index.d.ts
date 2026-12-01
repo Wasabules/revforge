@@ -425,7 +425,7 @@ export declare class RevforgeVehicle {
   setSteeringAssist(enabled: boolean): void;
   /** L'angle de volant (rad) pour une position de stick de −1 à 1, une fois par pas de `dt` secondes. */
   assistSteering(input: number, dt: number): number;
-  /** Le même pour des touches (−1 droite, 0, 1 gauche) : tenue, un virage ordinaire ; la limite si l'on insiste. */
+  /** Le même pour des touches (−1 droite, 0, 1 gauche) : brève, elle corrige ; tenue, elle tourne de plus en plus, jusqu'à la limite. */
   assistKeys(key: number, dt: number): number;
   place(body: BodyState): void;
   step(input: VehicleInput, into?: VehicleOutput): VehicleOutput;

@@ -3195,25 +3195,36 @@ Les grands efforts restent 10 à 15 % sous la mesure : la carte de Volvo n'est p
 
 **La commande demande maintenant un virage**, en accélération latérale. L'aide en tire le braquage du régime établi : L/R, plus la dérive de chaque essieu pour cette accélération (ses deux pneus, inégalement chargés du report de charge, par dichotomie sur TMeasy), plus ce que reprennent les élasticités. Puis elle le borne, boucle fermée, par la **dérive réelle** des roues avant (le braquage reste à 95 % de la dérive au sommet du chemin que suit l'essieu, des deux côtés : Assetto Corsa Advanced Gamepad Assist, `targetSlip` 0,95, lu), ce qui laisse contre-braquer autant qu'on veut et redresse seul une roue qui dépasserait. Elle contre-braque ce que l'arrière dérape au-delà de sa dérive d'un virage à la limite : 0,85 au clavier, 0,5 au stick (Vehicle Physics Pro, 0,8 à 0,9 et 0,4 à 0,6, lu), l'aide du stick s'effaçant quand on commande (AGA, lu). Sous 2 à 4 m/s, ces deux bornes s'effacent ; en marche arrière, la touche garde son sens et il n'y a pas de contre-braquage automatique.
 
-**Le virage ordinaire** est une mesure : l'accélération latérale que 85 % des conducteurs ne dépassent pas, 6,2217·e^(−0,0134·V) m/s² (Xu, Yang, Shao et Lu 2015, douze routes, lu), sous 3,5 m/s² (virages d'intersection, SHRP2 : au-delà de 0,4 g, 8 % des épisodes en ville) et au-dessus de 1,5 (supposé : 0,11 g à 130 km/h ne suffirait pas à une autoroute).
+Les lois de demande sont des **choix**, fixés en ordres de grandeur pour le jeu, et non des valeurs publiées :
 
-| | 30 km/h | 50 | 80 | 110 | 130 |
-|---|---|---|---|---|---|
-| Virage ordinaire | 0,36 g | 0,32 | 0,22 | 0,15 | 0,15 |
-
-- **Le clavier** (`applyKeys`, `revforge_vehicle_assist_keys`) : une touche tenue atteint le virage ordinaire en 0,9 s, la même durée à toute vitesse, comme un coup de volant (Markkula 2014, lu) ; elle s'y tient 1 s ; tenue encore, elle cherche la limite à 2,5 m/s³, de plus en plus lentement à mesure que la voiture appuie (1 − 0,7·a_y/g, BeamNG, lu). Lâchée, tout droit en 0,5 s ; le sens inverse 1,4 fois plus vite (Assetto Corsa, 2,5/1,8, lu). Aucun jeu lu n'a ce palier : c'est un choix.
-- **Le stick** (`apply`) : zone morte de 12 % (AGA), puis deux pentes, le virage ordinaire à 70 % de la course, la limite au bout (95 % de ce que tient l'essieu avant) ; la commande met au moins 0,45 s de rien à la limite.
+- **Le clavier** (`applyKeys`, `revforge_vehicle_assist_keys`) : une touche tenue dit qu'on veut tourner davantage. La demande monte de 7,5 m/s³, de plus en plus lentement jusqu'à la moitié de cette vitesse à la limite (1 − 0,5·demande/limite), sans palier ni marche : 0,3 à 0,4 g vers 0,7 s, la limite vers 1,5 à 2 s, à toute vitesse. Sous 60 km/h elle monte moins vite (0,45 fois à l'arrêt), la voiture y répondant presque sans retard, quand à grande vitesse elle en a 0,3 s ; sur un sol glissant, elle met au moins 1,2 s à atteindre la limite. Une touche de 0,2 à 0,3 s corrige de 0,1 à 0,2 g. Lâchée, tout droit en 0,5 s (en proportion au-dessus de 3,5 m/s²) ; le sens inverse 1,4 fois plus vite (Assetto Corsa, 2,5/1,8, lu). Le volant d'une touche tourne à 400 °/s au plus à l'arrêt, la butée en 1,3 s.
+- **Le stick** (`apply`) : zone morte de 12 % (AGA), puis la part de la limite, à la puissance 1,15 : un sixième à 30 % de course, 0,3 à 0,4 g à moitié, la limite à fond (98 % de ce que tient l'essieu avant) ; la commande met au moins 0,45 s de rien à la limite.
 - **La vitesse de volant** : 800 °/s à l'arrêt, moitié à 90 km/h (500 à 1000 °/s en urgence, Breuer et NHTSA, lus) ; toute la vitesse quand l'arrière glisse (BeamNG, lu).
 
-| Touche tenue, compacte sportive (`hot_hatch_turbo`) | avant | maintenant |
-|---|---|---|
-| 50 km/h : à 0,5 s ; 1 s ; 2 s ; glissement le plus fort | 0,69 ; 0,81 ; 0,79 g ; 5,2 m/s | 0,17 ; 0,32 ; 0,34 g ; 0,3 m/s |
-| 80 km/h | 0,72 ; 0,83 ; 0,80 g ; 7,4 m/s | 0,10 ; 0,21 ; 0,23 g ; 0,3 m/s |
-| 110 km/h | 0,70 ; 0,83 ; 0,76 g ; 10,3 m/s | 0,07 ; 0,14 ; 0,16 g ; 0,3 m/s |
-| Touche de 0,3 s, à 50, 80, 110 km/h | 0,55 ; 0,62 ; 0,64 g | 0,10 ; 0,05 ; 0,03 g |
-| Stick à moitié, à 50, 80, 110 km/h | 0,76 ; 0,80 ; 0,80 g | 0,20 ; 0,13 ; 0,09 g |
-| En insistant : la limite | 0,8 g en 1 s, 5 s au-delà du sommet | 0,73 g à 5 s, 0,78 g au plus, jamais au-delà du sommet |
-| L'arrière lancé à 14° à 70 km/h, touche lâchée | 38 à 65° de dérive | 16 à 18°, rattrapé |
+Une première version s'en tenait au virage d'un conducteur ordinaire (85ᵉ centile de Xu et al. 2015 : 0,32 g à 50 km/h, 0,15 à 130), tenu une seconde avant de chercher la limite. Elle faisait le contraire du défaut d'origine : sur un circuit, une courbe de 110 km/h demande 0,6 g tout de suite, et le joueur au clavier sortait large. Un joueur simulé (il regarde le chemin à 0,8 s, presse ou lâche la touche, 0,14 s de retard) sur une épingle de 18 m à 40 km/h (0,70 g) et une courbe de 160 m à 110 km/h (0,59 g), sans transition :
+
+| Écart au chemin (m), épingle ; courbe | `main` | virage ordinaire et palier | maintenant |
+|---|---|---|---|
+| Citadine | 3,0 ; 18 | 13 ; 54 | 1,8 ; 2,1 |
+| Compacte sportive | 3,5 ; 23 | 13 ; 54 | 1,5 ; 1,5 |
+| Coupé | 2,1 ; 21 | 13 ; 53 | 1,1 ; 1,2 |
+| Supercar | 3,5 ; 18 | 13 ; 53 | 1,1 ; 1,1 |
+| Fourgon | 14 ; 84 | 13 ; 64 | 3,9 ; 2,7 |
+| Années 80 | 4,6 ; 28 | 14 ; 61 | 2,6 ; 2,6 |
+
+| Compacte sportive (`hot_hatch_turbo`) | `main` | virage ordinaire et palier | maintenant |
+|---|---|---|---|
+| Touche tenue à 50 km/h : à 0,5 s ; 1 s ; 2 s | 0,69 ; 0,81 ; 0,79 g, 5 s au-delà du sommet | 0,17 ; 0,32 ; 0,34 g | 0,29 ; 0,53 ; 0,78 g, jamais au-delà |
+| à 80 km/h | 0,72 ; 0,83 ; 0,80 | 0,10 ; 0,21 ; 0,23 | 0,27 ; 0,53 ; 0,79 |
+| à 110 km/h | 0,70 ; 0,83 ; 0,76 | 0,07 ; 0,14 ; 0,16 | 0,25 ; 0,51 ; 0,78 |
+| à 130 km/h | 0,70 ; 0,82 ; 0,72 | 0,06 ; 0,14 ; 0,15 | 0,25 ; 0,49 ; 0,74 |
+| Touche de 0,3 s, à 50, 80, 110 km/h | 0,55 ; 0,62 ; 0,64 g | 0,10 ; 0,05 ; 0,03 g | 0,17 ; 0,15 ; 0,14 g |
+| Stick à 30 %, à 50, 80, 110 km/h | 0,39 ; 0,62 ; 0,71 g | 0,09 ; 0,06 ; 0,05 g | 0,14 ; 0,14 ; 0,13 g |
+| Stick à moitié | 0,77 ; 0,73 ; 0,76 g | 0,20 ; 0,13 ; 0,09 g | 0,32 ; 0,31 ; 0,30 g |
+| Glissement le plus fort d'une touche tenue 6 s | 5,2 ; 7,4 ; 10,3 m/s | 1,1 ; 1,5 ; 1,9 m/s | 1,1 ; 1,7 ; 2,4 m/s |
+| L'arrière lancé à 14° à 70 km/h, touche lâchée | 37 à 64° de dérive, aide comprise | 16 à 18°, rattrapé | 16 à 18°, rattrapé |
+
+**Les écarts à ces ordres de grandeur.** À 15 km/h, la butée de direction est la limite (0,35 à 0,45 g), et une touche de 0,3 s fait balancer la caisse jusqu'à 0,18 à 0,25 g quand le virage (v·lacet) n'en fait que 0,1. La compacte et la citadine atteignent 90 % de leur limite en 1,5 à 1,7 s, le coupé et la supercar, qui tiennent plus, en 1,8 à 2,1. À grande vitesse la caisse répond 0,3 s après le volant : une touche de 0,2 s n'y fait que 0,07 g d'accélération de caisse, mais 0,13 à 0,15 g de v·lacet. La supercar à mi-stick fait 0,40 à 0,43 g, sa limite étant plus haute. Une touche tenue met l'avant à 95 % de son sommet, et l'y laisse.
 
 ### Les freins et les aides
 
@@ -3302,7 +3313,7 @@ Plus : un pas de l'hôte n'alloue rien et rend le même résultat à chaque fois
 
 ### Ce que sent le conducteur
 
-Ces 33 essais mesurent la voiture à la limite, ou sur un volant de robot. Aucun ne voyait une caisse qui rebondit ni un pneu qui glisse au moindre virage, et le premier conducteur l'a dit. `tests/conduite_test.cpp` mesure ce qu'il sent, pour chaque carrosserie. Sur le code d'avant, sept de ses huit essais échouent (le huitième est celui du frottement sec, qui n'existait pas), et chaque essai de caisse rejoue l'ancien amortissement comme contre-épreuve.
+Ces 33 essais mesurent la voiture à la limite, ou sur un volant de robot. Aucun ne voyait une caisse qui rebondit ni un pneu qui glisse au moindre virage, et le premier conducteur l'a dit. `tests/conduite_test.cpp` mesure ce qu'il sent, pour chaque carrosserie. Sur le code d'avant, huit de ses neuf essais échouent (le neuvième est celui du frottement sec, qui n'existait pas), et chaque essai de caisse rejoue l'ancien amortissement comme contre-épreuve.
 
 **Les modes libres** : la caisse lâchée d'un écart tenu de 0,25 g (pompage, roulis) ou d'un freinage (tangage), à 50 km/h ; les extrêmes successifs. Les publiés : une Mercury Tracer en roulis, ζ 0,21 lâchée à l'arrêt et 0,56 à 0,70 en roulant (Cameron, Penn State 2005, lu).
 
@@ -3348,7 +3359,7 @@ Mesuré sur la machine de développement : **91 µs par pas de 1/60 s** pour une
 
 ### Ce qui est supposé, et ce qui manque
 
-- Supposés : s_xS = 0,5, l'extrapolation au-delà de 2·F_N, les indices de charge des tailles de l'étude, la forme de pneu de chaque carrosserie (par son rapport d'aspect), les glissements de la chasse à l'échelle de λ, le relief du vibreur, le f_R de l'herbe et du bac, les trains par classe, l'élasticité de la direction entre deux plages publiées, le braquage au roulis de l'essieu de torsion, l'essieu rigide sans élasticité, l'amortissement hors de la Volvo, de la Civic et de la Minx, le frottement sec du double triangle et du fourgon, son déplacement caractéristique (0,5 mm), l'anti-plongée de l'essieu rigide et du fourgon, le carrossage du fourgon, la loi des butées, la butée de détente, le rayon libre du pneu (r_D + écrasement/3, Rill de mémoire), les seuils de glissement de l'ABS, sa remontée à 90 % et sa croissance, l'antipatinage par les freins, les seuils et le gain de l'ESP, le centre de poussée, le plancher du virage ordinaire, le palier et l'insistance du clavier, les deux pentes du stick, la démultiplication de l'Astra, le pas des plots de l'ISO 3888-2.
+- Supposés : s_xS = 0,5, l'extrapolation au-delà de 2·F_N, les indices de charge des tailles de l'étude, la forme de pneu de chaque carrosserie (par son rapport d'aspect), les glissements de la chasse à l'échelle de λ, le relief du vibreur, le f_R de l'herbe et du bac, les trains par classe, l'élasticité de la direction entre deux plages publiées, le braquage au roulis de l'essieu de torsion, l'essieu rigide sans élasticité, l'amortissement hors de la Volvo, de la Civic et de la Minx, le frottement sec du double triangle et du fourgon, son déplacement caractéristique (0,5 mm), l'anti-plongée de l'essieu rigide et du fourgon, le carrossage du fourgon, la loi des butées, la butée de détente, le rayon libre du pneu (r_D + écrasement/3, Rill de mémoire), les seuils de glissement de l'ABS, sa remontée à 90 % et sa croissance, l'antipatinage par les freins, les seuils et le gain de l'ESP, le centre de poussée, les vitesses de demande du clavier, la puissance du stick, la démultiplication de l'Astra, le pas des plots de l'ISO 3888-2.
 - Le pneu : trois jeux d'éditeurs de logiciels et un seul pneu récent, sans rapport banc/route publié en travers ; λ_μ est le même en long et en travers, quand les rapports mesurés entre classes diffèrent (1,05 à 1,15 au freinage, 1,06 à 1,10 au skidpad) ; μ_x baisse de 6 % de 20 à 64 km/h (NHTSA), ce que le modèle n'a pas.
 - Le E = −0,45 du pneu de Pacejka (`tyre.hpp`) n'a aucun appui publié (l'étude, § 2) : il n'est pas corrigé ici, c'est une décision réservée à l'utilisateur.
 - Ni pression de gonflage, ni température, ni usure du pneu ; ni mouillé, ni neige ; ni enveloppement d'un obstacle court ; la carte de hauteurs est tenue plane pendant le pas de l'hôte.

@@ -97,9 +97,6 @@ SteeringAssist::Road SteeringAssist::read(const Vehicle& vehicle, double dt) {
     r.frontPeak = portable::atan(peaks[0]);
     r.rearPeak = portable::atan(peaks[1]);
     r.limitMs2 = axleForce(c.front, peaks[0], transfer[0], grip_) / (2.0 * c.front.staticLoadN) * kGravity;
-    const double ordinary = spec_.ordinaryMs2 * portable::exp(-spec_.ordinaryPerKmh * r.speed * 3.6);
-    // Sur un sol glissant, le virage ordinaire reste à l'écart de la limite : 60 % (supposé).
-    r.ordinaryMs2 = std::fmin(clamp(ordinary, spec_.ordinaryLeastMs2, spec_.ordinaryMostMs2), 0.6 * r.limitMs2);
     return r;
 }
 
@@ -130,7 +127,7 @@ double SteeringAssist::roadAngle(const Vehicle& vehicle, const Road& road, doubl
     return demandMs2 < 0.0 ? -angle : angle;
 }
 
-double SteeringAssist::steer(const Vehicle& vehicle, const Road& road, double counterSteer, double dt) {
+double SteeringAssist::steer(const Vehicle& vehicle, const Road& road, double counterSteer, double wheelRateDegPerS, double dt) {
     const SteeringSpec& st = vehicle.spec().steering;
     double angle = roadAngle(vehicle, road, demand_);
     double sliding = 0.0;
@@ -151,7 +148,7 @@ double SteeringAssist::steer(const Vehicle& vehicle, const Road& road, double co
     }
     angle = clamp(angle, -st.maxRoadAngle, st.maxRoadAngle);
     const double slow = 1.0 / (1.0 + road.speed / spec_.rateHalfSpeedMs);
-    const double rate = spec_.wheelRateDegPerS * kDeg * (slow + (1.0 - slow) * sliding);
+    const double rate = wheelRateDegPerS * kDeg * (slow + (1.0 - slow) * sliding);
     angle_ = approach(angle_, angle * st.ratio, rate * dt);
     return angle_;
 }
@@ -165,43 +162,38 @@ double SteeringAssist::apply(double input, double dt, const Vehicle& vehicle) {
         return angle_;
     }
     const Road road = read(vehicle, dt);
-    // La zone morte, puis deux pentes : le virage ordinaire, et de là à la limite.
+    // La zone morte, puis une part de la limite : le bout de course la demande tout entière.
     const double magnitude = clamp((std::fabs(x) - spec_.deadzone) / (1.0 - spec_.deadzone), 0.0, 1.0);
-    const double limit = std::fmax(spec_.limitShare * road.limitMs2, road.ordinaryMs2);
-    const double knee = clamp(spec_.stickOrdinary, 0.01, 0.99);
-    const double wanted = magnitude <= knee ? road.ordinaryMs2 * magnitude / knee : road.ordinaryMs2 + (limit - road.ordinaryMs2) * (magnitude - knee) / (1.0 - knee);
+    const double shaped = spec_.gamma == 1.0 || magnitude <= 0.0 ? magnitude : portable::pow(magnitude, spec_.gamma);
+    const double wanted = shaped * spec_.limitShare * road.limitMs2;
     demand_ = approach(demand_, x < 0.0 ? -wanted : wanted, road.limitMs2 / spec_.stickRiseS * dt);
-    held_ = 0.0;
     // L'aide au contre-braquage s'efface quand le pilote commande (AGA : 1 − |commande|).
-    return steer(vehicle, road, spec_.counterSteerStick * (1.0 - magnitude), dt);
+    return steer(vehicle, road, spec_.counterSteerStick * (1.0 - magnitude), spec_.wheelRateDegPerS, dt);
 }
 
 double SteeringAssist::applyKeys(double key, double dt, const Vehicle& vehicle) {
     if (!spec_.enabled) return apply(key, dt, vehicle);
     const Road road = read(vehicle, dt);
-    const double ordinary = road.ordinaryMs2;
-    const double limit = std::fmax(spec_.limitShare * road.limitMs2, ordinary);
+    const double limit = spec_.limitShare * road.limitMs2;
     const double sense = key > 0.0 ? 1.0 : (key < 0.0 ? -1.0 : 0.0);
-    const double back = std::fmax(std::fabs(demand_), ordinary) / spec_.keyReturnS * dt;
-    if (sense == 0.0) {
-        // Lâchée : tout droit, au même rythme d'où qu'on parte.
-        held_ = 0.0;
-        demand_ = approach(demand_, 0.0, back);
-    } else if (demand_ * sense < 0.0) {
-        // L'autre sens : revenir d'abord, plus vite que touche lâchée.
-        held_ = 0.0;
-        demand_ = approach(demand_, 0.0, spec_.keyOpposite * back);
-    } else if (std::fabs(demand_) < 0.98 * ordinary) {
-        demand_ = approach(demand_, sense * ordinary, ordinary / spec_.keyRiseS * dt);
+    const double held = std::fabs(demand_);
+    const double back = std::fmax(held, spec_.keyReturnMs2) / spec_.keyReturnS * dt;
+    const bool opposite = demand_ * sense < 0.0;
+    if (sense == 0.0 || opposite) {
+        // Lâchée, tout droit ; l'autre sens, revenir d'abord, plus vite.
+        demand_ = approach(demand_, 0.0, opposite ? spec_.keyOpposite * back : back);
     } else {
-        // Le virage ordinaire est atteint : il se tient un moment, puis une touche encore tenue cherche la limite, de plus en plus
-        // lentement à mesure que la voiture appuie (BeamNG : 1 − 0,7·a_y/g).
-        held_ += dt;
-        if (held_ > spec_.keyHoldS) demand_ = approach(demand_, sense * limit, spec_.keyPushMs3 * std::fmax(1.0 - 0.7 * std::fabs(demand_) / kGravity, 0.3) * dt);
-        else demand_ = approach(demand_, sense * ordinary, ordinary / spec_.keyRiseS * dt);
+        // Tenue : toujours plus, de moins en moins vite, sans palier ni marche. Sur un sol glissant, la limite prend au moins `keyLimitS`.
+        const double ease = clamp(spec_.keyEase, 0.0, 0.99);
+        const double longest = ease > 0.0 ? -portable::log(1.0 - ease) / ease : 1.0;
+        const double slow = spec_.keyRateStill + (1.0 - spec_.keyRateStill) * clamp(road.speed / spec_.keyRateFullMs, 0.0, 1.0);
+        const double start = std::fmin(spec_.keyRateMs3 * slow, limit * longest / spec_.keyLimitS);
+        demand_ = approach(demand_, sense * limit, start * std::fmax(1.0 - ease * held / std::fmax(limit, 1e-6), 1.0 - ease) * dt);
     }
     demand_ = clamp(demand_, -limit, limit);
-    return steer(vehicle, road, sense == 0.0 ? spec_.counterSteerKeys : 0.5 * spec_.counterSteerKeys, dt);
+    // Le volant d'une touche tourne moins vite, sauf pour contre-braquer ou revenir.
+    const bool turning = sense != 0.0 && !opposite;
+    return steer(vehicle, road, sense == 0.0 ? spec_.counterSteerKeys : 0.5 * spec_.counterSteerKeys, turning ? spec_.keyWheelRateDegPerS : spec_.wheelRateDegPerS, dt);
 }
 
 }  // namespace revforge

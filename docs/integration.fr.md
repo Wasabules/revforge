@@ -239,9 +239,9 @@ ajouter_couple(caisse, out.torque);
 `revforge_vehicle_get_car_state` lit le moteur et la boîte comme pour une voiture. `revforge_vehicle_set_aids` met en marche ou coupe
 l'ABS, l'antipatinage (par les freins ; celui du moteur est un réglage du calculateur, `tractionControl`) et l'ESP ;
 `revforge_vehicle_set_steering_assist(v, 0)` coupe les aides de direction pour un volant. En marche, elles changent une commande en
-virage : `revforge_vehicle_assist_steering` pour un stick (le virage ordinaire à 70 % de sa course, la limite au bout),
-`revforge_vehicle_assist_keys` pour des touches (tenue, un virage ordinaire ; la limite si l'on insiste), le braquage borné par la dérive
-des roues avant et l'arrière rattrapé (docs/modele.md, « Les aides de direction »). Rien n'alloue pendant un pas, et un pas rend chaque fois le même
+virage : `revforge_vehicle_assist_steering` pour un stick (0,3 à 0,4 g à moitié, la limite à fond), `revforge_vehicle_assist_keys` pour
+des touches (une pression brève corrige de 0,1 à 0,2 g ; tenue, elle tourne de plus en plus, jusqu'à la limite en 1,5 à 2 s), le braquage
+borné par la dérive des roues avant et l'arrière rattrapé (docs/modele.md, « Les aides de direction »). Rien n'alloue pendant un pas, et un pas rend chaque fois le même
 résultat. `revforge_vehicle_configure` met une autre voiture sous la même poignée, à l'arrêt là où était la caisse.
 
 **Une intégration à un moteur physique.** Le contrat demande trois choses au moteur : un solide dont il accepte la masse et

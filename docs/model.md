@@ -3170,25 +3170,36 @@ Large efforts remain 10 to 15 % below the measurement: the Volvo map is not tune
 
 **The input now asks for a turn**, in lateral acceleration. The aid draws from it the steady-state road-wheel angle: L/R, plus the slip angle of each axle for that acceleration (its two tyres, unequally loaded by the load transfer, by bisection on TMeasy), plus what the compliances take. Then it bounds it, in closed loop, by the **actual slip angle** of the front wheels (the steer angle stays within 95 % of the peak slip angle of the path the axle follows, on both sides: Assetto Corsa Advanced Gamepad Assist, `targetSlip` 0.95, read), which leaves as much countersteer as one wants and straightens by itself a wheel that would go beyond. It countersteers what the rear slides beyond its slip angle in a turn at the limit: 0.85 on the keyboard, 0.5 on the stick (Vehicle Physics Pro, 0.8 to 0.9 and 0.4 to 0.6, read), the stick's help fading when one commands (AGA, read). Below 2 to 4 m/s both bounds fade; in reverse, the key keeps its direction and there is no automatic countersteer.
 
-**The ordinary turn** is a measurement: the lateral acceleration that 85 % of drivers do not exceed, 6.2217·e^(−0.0134·V) m/s² (Xu, Yang, Shao and Lu 2015, twelve roads, read), under 3.5 m/s² (intersection turns, SHRP2: beyond 0.4 g, 8 % of the episodes in town) and above 1.5 (assumed: 0.11 g at 130 km/h would not be enough for a motorway).
+The demand laws are **choices**, set as orders of magnitude for the game, not published values:
 
-| | 30 km/h | 50 | 80 | 110 | 130 |
-|---|---|---|---|---|---|
-| Ordinary turn | 0.36 g | 0.32 | 0.22 | 0.15 | 0.15 |
-
-- **The keyboard** (`applyKeys`, `revforge_vehicle_assist_keys`): a held key reaches the ordinary turn in 0.9 s, the same time at any speed, like a steering input (Markkula 2014, read); it stays there for 1 s; still held, it seeks the limit at 2.5 m/s³, ever more slowly as the car leans on its tyres (1 − 0.7·a_y/g, BeamNG, read). Released, straight in 0.5 s; the opposite direction 1.4 times faster (Assetto Corsa, 2.5/1.8, read). No game read has this plateau: it is a choice.
-- **The stick** (`apply`): a 12 % dead zone (AGA), then two slopes, the ordinary turn at 70 % of the travel, the limit at the end (95 % of what the front axle holds); the input takes at least 0.45 s from nothing to the limit.
+- **The keyboard** (`applyKeys`, `revforge_vehicle_assist_keys`): a held key says one wants to turn more. The demand rises at 7.5 m/s³, ever more slowly down to half that rate at the limit (1 − 0.5·demand/limit), with no plateau nor step: 0.3 to 0.4 g at about 0.7 s, the limit at about 1.5 to 2 s, at any speed. Below 60 km/h it rises more slowly (0.45 times at a standstill), the car answering there almost without delay, when at high speed it has 0.3 s of it; on a slippery ground it takes at least 1.2 s to reach the limit. A 0.2 to 0.3 s key press corrects by 0.1 to 0.2 g. Released, straight in 0.5 s (in proportion above 3.5 m/s²); the opposite direction 1.4 times faster (Assetto Corsa, 2.5/1.8, read). The steering wheel of a key turns at 400 °/s at most at a standstill, full lock in 1.3 s.
+- **The stick** (`apply`): a 12 % dead zone (AGA), then the share of the limit, to the power 1.15: a sixth at 30 % of the travel, 0.3 to 0.4 g at half, the limit at the end (98 % of what the front axle holds); the input takes at least 0.45 s from nothing to the limit.
 - **The steering-wheel rate**: 800 °/s at a standstill, half at 90 km/h (500 to 1000 °/s in an emergency, Breuer and NHTSA, read); the full rate when the rear slides (BeamNG, read).
 
-| Held key, hot hatch (`hot_hatch_turbo`) | before | now |
-|---|---|---|
-| 50 km/h: at 0.5 s; 1 s; 2 s; strongest slip | 0.69; 0.81; 0.79 g; 5.2 m/s | 0.17; 0.32; 0.34 g; 0.3 m/s |
-| 80 km/h | 0.72; 0.83; 0.80 g; 7.4 m/s | 0.10; 0.21; 0.23 g; 0.3 m/s |
-| 110 km/h | 0.70; 0.83; 0.76 g; 10.3 m/s | 0.07; 0.14; 0.16 g; 0.3 m/s |
-| 0.3 s key press, at 50, 80, 110 km/h | 0.55; 0.62; 0.64 g | 0.10; 0.05; 0.03 g |
-| Half stick, at 50, 80, 110 km/h | 0.76; 0.80; 0.80 g | 0.20; 0.13; 0.09 g |
-| Insisting: the limit | 0.8 g in 1 s, 5 s beyond the peak | 0.73 g at 5 s, 0.78 g at most, never beyond the peak |
-| Rear thrown out by 14° at 70 km/h, key released | 38 to 65° of sideslip | 16 to 18°, caught |
+A first version kept to the turn of an ordinary driver (85th percentile of Xu et al. 2015: 0.32 g at 50 km/h, 0.15 at 130), held for a second before seeking the limit. It did the opposite of the original defect: on a circuit, a 110 km/h bend asks for 0.6 g at once, and the keyboard player ran wide. A simulated player (he looks at the path 0.8 s ahead, presses or releases the key, 0.14 s of delay) on an 18 m hairpin at 40 km/h (0.70 g) and a 160 m bend at 110 km/h (0.59 g), with no transition:
+
+| Deviation from the path (m), hairpin; bend | `main` | ordinary turn and plateau | now |
+|---|---|---|---|
+| City car | 3.0; 18 | 13; 54 | 1.8; 2.1 |
+| Hot hatch | 3.5; 23 | 13; 54 | 1.5; 1.5 |
+| Coupé | 2.1; 21 | 13; 53 | 1.1; 1.2 |
+| Supercar | 3.5; 18 | 13; 53 | 1.1; 1.1 |
+| Van | 14; 84 | 13; 64 | 3.9; 2.7 |
+| 80s | 4.6; 28 | 14; 61 | 2.6; 2.6 |
+
+| Hot hatch (`hot_hatch_turbo`) | `main` | ordinary turn and plateau | now |
+|---|---|---|---|
+| Held key at 50 km/h: at 0.5 s; 1 s; 2 s | 0.69; 0.81; 0.79 g, 5 s beyond the peak | 0.17; 0.32; 0.34 g | 0.29; 0.53; 0.78 g, never beyond |
+| at 80 km/h | 0.72; 0.83; 0.80 | 0.10; 0.21; 0.23 | 0.27; 0.53; 0.79 |
+| at 110 km/h | 0.70; 0.83; 0.76 | 0.07; 0.14; 0.16 | 0.25; 0.51; 0.78 |
+| at 130 km/h | 0.70; 0.82; 0.72 | 0.06; 0.14; 0.15 | 0.25; 0.49; 0.74 |
+| 0.3 s key press, at 50, 80, 110 km/h | 0.55; 0.62; 0.64 g | 0.10; 0.05; 0.03 g | 0.17; 0.15; 0.14 g |
+| Stick at 30 %, at 50, 80, 110 km/h | 0.39; 0.62; 0.71 g | 0.09; 0.06; 0.05 g | 0.14; 0.14; 0.13 g |
+| Half stick | 0.77; 0.73; 0.76 g | 0.20; 0.13; 0.09 g | 0.32; 0.31; 0.30 g |
+| Strongest slip of a key held for 6 s | 5.2; 7.4; 10.3 m/s | 1.1; 1.5; 1.9 m/s | 1.1; 1.7; 2.4 m/s |
+| Rear thrown out by 14° at 70 km/h, key released | 37 to 64° of sideslip, aid included | 16 to 18°, caught | 16 to 18°, caught |
+
+**The departures from these orders of magnitude.** At 15 km/h, the steering lock is the limit (0.35 to 0.45 g), and a 0.3 s key press sways the body up to 0.18 to 0.25 g while the turn (v·yaw) makes only 0.1. The hot hatch and the city car reach 90 % of their limit in 1.5 to 1.7 s, the coupé and the supercar, which hold more, in 1.8 to 2.1. At high speed the body answers 0.3 s after the steering wheel: a 0.2 s key press makes only 0.07 g of body acceleration there, but 0.13 to 0.15 g of v·yaw. The supercar at half stick makes 0.40 to 0.43 g, its limit being higher. A held key brings the front to 95 % of its peak, and leaves it there.
 
 ### Brakes and aids
 
@@ -3277,7 +3288,7 @@ Also: a host step allocates nothing and returns the same result every time; the 
 
 ### What the driver feels
 
-Those 33 tests measure the car at the limit, or on a robot's steering wheel. None saw a body that bounces nor a tyre that slides in the slightest bend, and the first driver said so. `tests/conduite_test.cpp` measures what he feels, for each body style. On the former code, seven of its eight tests fail (the eighth is that of dry friction, which did not exist), and each body test replays the former damping as a counter-test.
+Those 33 tests measure the car at the limit, or on a robot's steering wheel. None saw a body that bounces nor a tyre that slides in the slightest bend, and the first driver said so. `tests/conduite_test.cpp` measures what he feels, for each body style. On the former code, eight of its nine tests fail (the ninth is that of dry friction, which did not exist), and each body test replays the former damping as a counter-test.
 
 **The free modes**: the body released from a held offset of 0.25 g (heave, roll) or from braking (pitch), at 50 km/h; the successive extremes. Published: a Mercury Tracer in roll, ζ 0.21 released at rest and 0.56 to 0.70 rolling (Cameron, Penn State 2005, read).
 
@@ -3323,7 +3334,7 @@ Measured on the development machine: **91 µs per 1/60 s step** for one car, und
 
 ### What is assumed, and what is missing
 
-- Assumed: s_xS = 0.5, the extrapolation beyond 2·F_N, the load indices of the study's sizes, each body style's tyre shape (by its aspect ratio), the trail's slips scaled by λ, the kerb's relief, the f_R of grass and of the gravel trap, the suspensions by class, the steering compliance between two published ranges, the roll steer of the twist-beam axle, the rigid axle without compliance, the damping apart from the Volvo, the Civic and the Minx, the dry friction of the double wishbone and of the van, its characteristic displacement (0.5 mm), the anti-dive of the rigid axle and of the van, the van's camber, the bump-stop law, the rebound stop, the tyre's unloaded radius (r_D + deflection/3, Rill from memory), the ABS slip thresholds, its 90 % reapply and its growth, brake-based slip control, the ESP thresholds and gain, the centre of pressure, the floor of the ordinary turn, the keyboard's plateau and insistence, the stick's two slopes, the Astra's steering ratio, the cone spacing of ISO 3888-2.
+- Assumed: s_xS = 0.5, the extrapolation beyond 2·F_N, the load indices of the study's sizes, each body style's tyre shape (by its aspect ratio), the trail's slips scaled by λ, the kerb's relief, the f_R of grass and of the gravel trap, the suspensions by class, the steering compliance between two published ranges, the roll steer of the twist-beam axle, the rigid axle without compliance, the damping apart from the Volvo, the Civic and the Minx, the dry friction of the double wishbone and of the van, its characteristic displacement (0.5 mm), the anti-dive of the rigid axle and of the van, the van's camber, the bump-stop law, the rebound stop, the tyre's unloaded radius (r_D + deflection/3, Rill from memory), the ABS slip thresholds, its 90 % reapply and its growth, brake-based slip control, the ESP thresholds and gain, the centre of pressure, the keyboard's demand rates, the stick's power, the Astra's steering ratio, the cone spacing of ISO 3888-2.
 - The tyre: three sets from software vendors and a single recent tyre, with no published lateral rig-to-road ratio; λ_μ is the same longitudinally and laterally, while the measured ratios between classes differ (1.05 to 1.15 under braking, 1.06 to 1.10 on the skidpad); μ_x drops by 6 % from 20 to 64 km/h (NHTSA), which the model does not have.
 - The E = −0.45 of the Pacejka tyre (`tyre.hpp`) has no published support (the study, § 2): it is not corrected here; that decision is reserved for the user.
 - No inflation pressure, no temperature, no wear of the tyre; no wet, no snow; no enveloping of a short obstacle; the height map is held flat during the host's step.
