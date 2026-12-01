@@ -162,15 +162,28 @@ void Vehicle::configure() {
 }
 
 double driverTorqueNm(const SteeringSpec& s, double wheelNm, double speedMs) {
-    // Le conducteur et l'assistance équilibrent la route : T + g·(T − T₀)² = |couple|, une équation du second degré en T − T₀.
-    const double road = std::fabs(wheelNm);
-    if (!s.assist || road <= s.assistFreeNm) return wheelNm;
-    const double u = clamp(std::fabs(speedMs) / s.assistSpeedMs, 0.0, 1.0);
-    // Le gain décroît d'un facteur constant par unité de vitesse, en part de la plage : géométrique.
-    const double gain = s.assistGainStill * portable::pow(s.assistGainMoving / s.assistGainStill, u);
-    const double excess = road - s.assistFreeNm;
-    const double over = (std::sqrt(1.0 + 4.0 * gain * excess) - 1.0) / (2.0 * gain);
-    const double driver = std::fmax(s.assistFreeNm + over, road - s.assistMaxNm);
+    if (!s.assist) return wheelNm;
+    // La carte : l'effort au volant (N·m) pour une force de crémaillère (N), à chaque vitesse (km/h). Volvo, « untuned » (Ljungberg, KTH, fig.
+    // 20, lu sur la figure ; la ligne de 100 km/h interpolée) ; linéaire entre ses points, sa dernière pente prolongée.
+    constexpr int kForces = 11, kSpeeds = 8;
+    static constexpr double forces[kForces] = {0.0, 100.0, 200.0, 350.0, 500.0, 750.0, 1250.0, 2000.0, 3500.0, 5000.0, 8000.0};
+    static constexpr double speeds[kSpeeds] = {0.0, 10.0, 25.0, 50.0, 80.0, 100.0, 120.0, 230.0};
+    static constexpr double map[kSpeeds][kForces] = {
+        {0.0, 0.06, 0.24, 0.52, 0.75, 1.07, 1.39, 1.49, 1.49, 1.49, 1.49}, {0.0, 0.22, 0.45, 0.76, 1.01, 1.34, 1.78, 2.27, 2.92, 3.14, 3.58},
+        {0.0, 0.28, 0.57, 0.92, 1.16, 1.54, 1.98, 2.52, 3.27, 3.54, 4.06}, {0.0, 0.53, 1.03, 1.63, 1.85, 2.21, 2.64, 2.97, 3.57, 3.86, 4.44},
+        {0.0, 0.75, 1.33, 1.90, 2.12, 2.47, 2.85, 3.26, 3.89, 4.25, 4.95}, {0.0, 0.89, 1.50, 2.10, 2.33, 2.69, 3.10, 3.55, 4.28, 4.73, 5.64},
+        {0.0, 1.03, 1.66, 2.30, 2.53, 2.90, 3.35, 3.85, 4.66, 5.22, 6.33}, {0.0, 1.39, 2.01, 2.71, 3.07, 3.65, 4.33, 5.02, 5.99, 6.48, 7.42}};
+    const double force = std::fabs(wheelNm) / s.pinionRadiusM;
+    const double kmh = std::fabs(speedMs) * 3.6;
+    int f = 0, v = 0;
+    while (f < kForces - 2 && force > forces[f + 1]) ++f;
+    while (v < kSpeeds - 2 && kmh > speeds[v + 1]) ++v;
+    const double a = (force - forces[f]) / (forces[f + 1] - forces[f]);
+    const double b = clamp((kmh - speeds[v]) / (speeds[v + 1] - speeds[v]), 0.0, 1.0);
+    const double low = map[v][f] + a * (map[v][f + 1] - map[v][f]);
+    const double high = map[v + 1][f] + a * (map[v + 1][f + 1] - map[v + 1][f]);
+    // L'assistance n'ajoute jamais d'effort : sous ce que rend la route, rien.
+    const double driver = std::fmin(low + b * (high - low), std::fabs(wheelNm));
     return wheelNm < 0.0 ? -driver : driver;
 }
 
@@ -222,6 +235,8 @@ void Vehicle::place(const RigidState& body) {
     lastDrive_.fill(0.0);
     lastBrake_.fill(0.0);
     lastSpeedAlong_ = forward.x;
+    wheelAngle_ = 0.0;
+    steeringFriction_ = 0.0;
     out_ = VehicleOutput{};
     out_.end = body_;
 }
@@ -735,7 +750,14 @@ void Vehicle::substep(const VehicleControls& controls, const Vec3& gravity, cons
         if (i < kRearLeft) rack += c.kingpinNm;
     }
     const SteeringSpec& st = spec_.steering;
-    steerTorque_ += driverTorqueNm(st, rack / st.ratio, v);
+    // Le frottement de la direction, vu du volant : il s'oppose à ce que le conducteur vient de tourner.
+    {
+        const double turned = controls.steeringWheelRad - wheelAngle_;
+        wheelAngle_ = controls.steeringWheelRad;
+        const double stiffness = st.frictionNm / st.frictionSlideRad;
+        steeringFriction_ = st.frictionNm > 0.0 ? (steeringFriction_ + stiffness * turned) / (1.0 + std::fabs(turned) / st.frictionSlideRad) : 0.0;
+    }
+    steerTorque_ += driverTorqueNm(st, rack / st.ratio, v) - steeringFriction_;
 
     // ── Intégration : Euler semi-implicite, les vitesses puis les positions ──
     for (int i = 0; i < kWheels; ++i) corners_[static_cast<std::size_t>(i)].zRate += zAccel[static_cast<std::size_t>(i)] * kStep;

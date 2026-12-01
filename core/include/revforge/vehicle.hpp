@@ -152,7 +152,7 @@ struct VehicleOutput {
     std::array<WheelState, kWheels> wheels;
     /** La copie en fin de pas : l'hôte y voit s'il s'en est écarté. */
     RigidState end;
-    /** Le couple que la route renvoie au volant (N·m, positif à gauche), assistance déduite. */
+    /** Le couple que la route renvoie au volant (N·m, positif à gauche), assistance déduite, frottement de la direction compris. */
     double steeringTorqueNm = 0.0;
     /** Ce que les aides font en ce moment. */
     bool absActive = false;
@@ -307,6 +307,9 @@ private:
     std::array<Vec3, kWheels> wheelImpulse_{}, lastWheelForce_{};
     std::array<double, kWheels> driveImpulse_{}, brakeImpulse_{}, lastDrive_{}, lastBrake_{};
     double steerTorque_ = 0.0;
+    // L'angle du volant au dernier sous-pas, et le frottement de la direction, vu de la jante (N·m).
+    double wheelAngle_ = 0.0;
+    double steeringFriction_ = 0.0;
     VehicleOutput out_;
     int substeps_ = 0;
     std::array<std::array<WheelSoundState, kWheels>, kMaxSubsteps> trace_{};

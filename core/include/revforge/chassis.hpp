@@ -94,16 +94,14 @@ struct SteeringSpec {
     /** Part de l'épure d'Ackermann (0 : direction parallèle, 1 : Ackermann complet). */
     double ackermann = 0.6;
     /**
-     * L'assistance électrique : le couple qu'elle ajoute à celui du conducteur, A(T) = g(v)·(|T| − T₀)² au-delà d'une zone où elle
-     * n'aide pas (`assistFreeNm`), borné à `assistMaxNm` (au volant). Le gain décroît de l'arrêt à `assistSpeedMs`, où il n'en reste que
-     * `assistGainMoving`. `assist` faux : une direction manuelle.
+     * L'assistance électrique : l'effort à la jante que laisse une carte de fournisseur (Volvo, Ljungberg, KTH), selon la force de la
+     * crémaillère et la vitesse (`driverTorqueNm`). La force se lit au volant par le rayon du pignon. Fausse : une direction manuelle.
      */
     bool assist = true;
-    double assistFreeNm = 1.0;
-    double assistGainStill = 4.0;
-    double assistGainMoving = 0.25;
-    double assistSpeedMs = 100.0 / 3.6;
-    double assistMaxNm = 60.0;
+    double pinionRadiusM = 0.008;
+    /** Le frottement de la direction à la jante, moteur compensé (N·m), et l'angle de volant sur lequel il s'établit (rad). */
+    double frictionNm = 0.7;
+    double frictionSlideRad = 0.026;
 };
 
 /** Les freins (docs/vehicule.md, § 5). */
