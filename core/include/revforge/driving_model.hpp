@@ -731,6 +731,7 @@ private:
     std::array<WheelOutput, kWheels> wheelOut_{};
     double drivenSlipMs_ = 0.0;
     double drivenSlipRatio_ = 0.0;
+    double drivenLeastSlipRatio_ = 0.0;
     double tractionError_ = 0.0;
     // Le pied du conducteur, que les passages ne lèvent pas ; l'accord du moteur en cours ; la route, lue sur les roues ; et ce que
     // les pneus moteurs peuvent transmettre à ce sous-pas (N).

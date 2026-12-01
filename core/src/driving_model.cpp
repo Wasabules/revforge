@@ -793,10 +793,11 @@ void DrivingModel::autoGear(bool wantsToMove) {
         // vitesse tient. Partie de l'arrêt, c'est toujours la première, comme dans le modèle interne.
         int first = 1;
         if (wheels_) {
-            // Le milieu de l'hystérésis : ni sous le plancher du rapport pris, ni au-dessus du point de montée. Aux palettes, le
-            // point de montée est le rupteur : c'est le mode normal qui choisit.
+            // Pas plus haut que ce que le mode tient : le plancher du rapport pris. Aux palettes, le point de montée est le rupteur :
+            // c'est le mode normal qui choisit.
             const ShiftMode mode = activeMode() == ShiftMode::Paddles ? ShiftMode::Normal : activeMode();
-            while (first < gearing_.gears && rpmInGear(first) > heldUpshift(shiftMap_, mode, first, demand_) * 0.5 * (1.0 + 1.0 / shiftHysteresis(shiftMap_, first))) ++first;
+            while (first < gearing_.gears && rpmInGear(first) > upshiftPoint(shiftMap_, mode, first, demand_) * 0.8 &&
+                   rpmInGear(first + 1) > heldFloor(shiftMap_, mode, first + 1, demand_)) ++first;
         }
         beginShift(first);
     } else if (gear_ > 0 && !wantsToMove && speedKmh() < kNeutralBelowKmh) {
@@ -844,14 +845,16 @@ void DrivingModel::chooseGear() {
     view.cornering = cornerRadius_ > 0.0;
     view.descending = grade_ < -0.02;
     if (wheels_) {
-        // Les roues d'un hôte : la vitesse de la voiture, pas celle de roues qui patinent ou se bloquent ; le pied, que les passages
+        // Les roues d'un hôte : la vitesse de la voiture sous des roues qui se bloquent, ou qui patinent ; le pied, que les passages
         // ne lèvent pas ; ce que les pneus peuvent transmettre maintenant ; et la route, telle que la voiture la sent.
         view.hostWheels = true;
+        view.carRpm = rpmInGear(gear_);
         view.afterDownshift = downshifting_;
-        view.roadRpm = rpmInGear(gear_);
+        view.leastSlipRatio = drivenLeastSlipRatio_;
+        view.roadRpm = std::max(view.roadRpm, view.carRpm);
         view.throttle = foot_;
         view.tractionN = drivenGripN_;
-        view.resistanceN = std::max(view.resistanceN, feltResistanceN_);
+        view.feltN = feltResistanceN_;
     }
     const int decision = decideShift(shiftMap_, activeMode(), view);
     if (decision != 0) beginShift(gear_ + decision);
@@ -1168,7 +1171,8 @@ void DrivingModel::updateClutch(bool wantsToMove) {
         wanted = (step_ != ShiftStep::Reclutch || waitingInFirst) ? 0.0 : 0.3;
         rate = 1.0 / std::max(quarter, 0.04);
         if (wheels_) {
-            wanted = std::min(wanted, biteShare());
+            // Un rétrogradage accordé n'a plus d'écart à résorber : il serre pour de bon.
+            wanted = std::min(downshifting_ && wanted > 0.0 ? 1.0 : wanted, biteShare());
             if (wanted > clutch_) rate = biteRate(rate);
         }
     } else if (step_ == ShiftStep::None && meshed_ && gear_ != 0 && !locked_) {

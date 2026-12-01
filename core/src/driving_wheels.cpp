@@ -268,8 +268,10 @@ void DrivingModel::wheelSubstep(const WheelControls& controls, const std::array<
         } else {
             selectGear(pedal > 0.02);
             if (step_ == ShiftStep::None) matching_ = false;
-            // Le passage à fond garde le pied au plancher : c'est le calculateur qui coupe.
-            if (shiftLiftsPedal() && !flatUpshift_) pedal = 0.0;
+            // Le passage à fond garde le pied au plancher : c'est le calculateur qui coupe. Un rétrogradage accordé rend le pied dès que
+            // l'embrayage mord : lever encore, c'était un trou d'un cinquième de seconde dans la reprise.
+            const bool given = step_ == ShiftStep::Reclutch && downshifting_ && !matching_;
+            if (shiftLiftsPedal() && !flatUpshift_ && !given) pedal = 0.0;
         }
         // Un rapport engagé ou sorti peut changer le sens de marche.
         syncWheelFrame();
@@ -361,7 +363,7 @@ void DrivingModel::integrateWheels(double handbrake, const std::array<WheelInput
     // chacune face à son propre contact ; et le plus fort glissement des quatre, dans le sens de la marche (négatif : elle se bloque).
     const double dir = static_cast<double>(travelSign());
     double drivenForce = 0.0, grip = 0.0;
-    double slipMs = -1e300, slipRatio = -1e300, error = -1e300, road = 0.0;
+    double slipMs = -1e300, slipRatio = -1e300, leastRatio = 1e300, error = -1e300, road = 0.0;
     for (int i = 0; i < kWheels; ++i) {
         const std::size_t k = static_cast<std::size_t>(i);
         const double slip = driveline_.omega(i) * r - contact_[k];
@@ -369,7 +371,9 @@ void DrivingModel::integrateWheels(double handbrake, const std::array<WheelInput
         if (!drivenWheel(spec.drive, i)) continue;
         const double ahead = dir * slip;
         slipMs = std::max(slipMs, ahead);
-        slipRatio = std::max(slipRatio, dir * tyreSlipRatio(driveline_.omega(i) * r, contact_[k]));
+        const double ratioNow = dir * tyreSlipRatio(driveline_.omega(i) * r, contact_[k]);
+        slipRatio = std::max(slipRatio, ratioNow);
+        leastRatio = std::min(leastRatio, ratioNow);
         error = std::max(error, ahead - tractionTarget_ * std::max(std::fabs(contact_[k]), kTyreLowSpeedMs));
         drivenForce += driveline_.reactionUsedNm(i) / r;
         grip += limits[k] > 0.0 ? limits[k] / r : kTyreGrip * wheels[k].loadN;
@@ -377,6 +381,7 @@ void DrivingModel::integrateWheels(double handbrake, const std::array<WheelInput
     drivenGripN_ = grip;
     drivenSlipMs_ = slipMs;
     drivenSlipRatio_ = slipRatio;
+    drivenLeastSlipRatio_ = leastRatio;
     tractionError_ = error;
     roadSlipMs_ = road;
     tyreUsed_ = dir * drivenForce;
@@ -387,8 +392,9 @@ void DrivingModel::feelRoad(double drivenForceN, double handbrake) {
     // Ce que les roues motrices poussent, moins ce que la voiture en prend : la pente, l'air, le roulement, ce qu'un virage coûte. Aux
     // freins, ou embrayage ouvert, la voiture ne le dit plus : on garde le dernier.
     if (brake_ > 0.0 || handbrake > 0.0 || step_ != ShiftStep::None || gear_ < 1) return;
-    const double mass = static_cast<double>(powertrain_.car.massKg) + trailerKg_;
-    feltResistanceN_ += (drivenForceN - mass * acceleration_ - feltResistanceN_) * kStep / kFeltRoadS;
+    // Un choc n'est pas une route : l'accélération est bornée comme celle du modèle interne.
+    const double mass = bodyMassKg_ > 0.0 ? bodyMassKg_ : static_cast<double>(powertrain_.car.massKg) + trailerKg_;
+    feltResistanceN_ += (drivenForceN - mass * clamp(acceleration_, -12.0, 12.0) - feltResistanceN_) * kStep / kFeltRoadS;
 }
 
 // ── La boîte : un moteur accordé, un embrayage qui ne passe pas plus que le pied ──
