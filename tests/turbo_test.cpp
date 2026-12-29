@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cmath>
 #include <vector>
@@ -578,4 +579,42 @@ TEST_CASE("la décharge suit le débit : plus de souffle, plus de bruit") {
     const double full = hiss(1.0f);
     CHECK(full > 1.1 * half);
     CHECK(half > 1.1 * none);
+}
+
+// Dix-neuf décharges enregistrées : sur la plupart, une note entre 500 et 900 Hz dépasse ses voisines de 7 à 19 dB, celle du cornet de sortie de la soupape.
+// Un souffle seul, toujours de la même couleur, ne ressemblait à aucune.
+TEST_CASE("la décharge chante : le cornet de la soupape ajoute sa note au souffle") {
+    // Les pistes sèches, avec et sans décharge : le moteur est le même à l'échantillon près, leur différence est le jet seul.
+    const auto dry = [](float share) {
+        EngineSound core(kRate);
+        core.setProfile(turboConfig().toProfile());
+        core.setVolume(0.7f);
+        constexpr int kStep = 256, kSteps = 400;
+        std::array<Samples, static_cast<std::size_t>(kSources)> stems;
+        std::array<float*, static_cast<std::size_t>(kSources)> lines{};
+        for (Samples& stem : stems) stem.resize(kStep * kSteps);
+        for (int u = 0; u < kSteps; ++u) {
+            TurboDrive d = spinning(1500.0f);
+            d.blowOffShare = share;
+            core.setTargetRpm(4000.0f);
+            core.setDrive(0.9f, 0.9f, false, false, 0.9f);
+            core.setTurbo(d);
+            for (std::size_t k = 0; k < stems.size(); ++k) lines[k] = stems[k].data() + u * kStep;
+            core.renderSources(lines.data(), kStep);
+        }
+        return stems;
+    };
+    const auto with = dry(1.0f), without = dry(0.0f);
+    Samples jet(32768, 0.0f);
+    for (std::size_t k = 0; k < with.size(); ++k) {
+        const std::size_t from = with[k].size() - jet.size();
+        for (std::size_t i = 0; i < jet.size(); ++i) jet[i] += with[k][from + i] - without[k][from + i];
+    }
+    const double litres = 1.0e-3 * static_cast<double>(turboConfig().displacementCc);
+    const double note = 360.0 / (4.0 * 0.10 * std::cbrt(litres / 2.0));
+    const auto around = [&](double hz) { return band(jet, hz - 60.0, hz + 60.0); };
+    const double over = 10.0 * std::log10(around(note) / (0.5 * (around(0.65 * note) + around(1.5 * note))));
+    MESSAGE("la note de la décharge, à " << note << " Hz, dépasse ses voisines de " << over << " dB");
+    CHECK(over > 5.0);
+    CHECK(over < 19.0);
 }

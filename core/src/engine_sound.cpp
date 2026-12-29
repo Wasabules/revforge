@@ -140,14 +140,28 @@ constexpr float kPopMinRpm = 1800.0f;
 constexpr float kPopWindowS = 1.1f;
 constexpr float kPopHeatTauS = 0.35f;
 constexpr float kPopMinGapS = 0.09f;
-constexpr float kPopAttackS = 0.0022f;
+// De vraies pétarades viennent souvent par rafales, de deux à quatre coups espacés de 40 à 60 ms : le tube encore chaud allume la charge suivante.
+constexpr float kPopVolley = 0.45f;
+constexpr int kPopVolleyMax = 3;
+// Moins de premiers coups, pour autant de coups en tout.
+constexpr float kPopFirstShare = 0.6f;
+constexpr float kPopVolleyFromS = 0.042f;
+constexpr float kPopVolleySpanS = 0.022f;
+constexpr float kPopAttackS = 0.0005f;
 constexpr float kPopPush = 0.5f;
-constexpr float kPopBodyQ = 13.0f;
-constexpr float kPopBodyHighQ = 5.0f;
-constexpr float kPopBody = 2.2f;
-constexpr float kPopBodyHigh = 0.5f;
-constexpr float kPopBlast = 0.2f;
-constexpr float kPopInPipe = 0.12f;
+constexpr float kPopBodyQ = 3.0f;
+constexpr float kPopBodyHighQ = 1.5f;
+constexpr float kPopBody = 0.35f;
+constexpr float kPopBodyHigh = 0.6f;
+constexpr float kPopBlast = 1.0f;
+// Un claquement franc et large : trente-quatre pétarades enregistrées (sans doublon) ont leurs octaves de 500 Hz à 2 kHz à 5 à 8 dB sous le total, encore
+// -13 dB à 4 kHz et -17 à 8 kHz, en dB(A) ; toutes s'éteignent ensemble, en 30 à 40 ms. Se règle sur la sortie complète : ce qui traverse la ligne
+// (`kPopInPipe`) en ressort bien plus aigu qu'il n'y est entré, et une mesure du seul bus d'événements ne le voit pas.
+constexpr float kPopSlopeHz = 380.0f;
+constexpr float kPopOpenHz = 3.5f;
+constexpr float kPopDecayShare = 0.75f;
+constexpr float kPopInPipe = 0.3f;
+constexpr float kPopInPipeHz = 1000.0f;
 // L'anti-lag. Une chance par ouverture de soupape que ce qui arrive imbrûlé parte d'un coup, et la part de la chaleur qui part ainsi
 // (supposés : l'écoute tranche). Le retard brûle surtout dans le cylindre ; un cylindre coupé envoie toute sa charge ; une flamme continue laisse peu de poches.
 constexpr float kAntiLagBangRetard = 0.05f;
@@ -188,6 +202,14 @@ constexpr float kTurboRelease = 1.7f;
 constexpr float kWastegateRattleHz = 31.0f;
 constexpr float kReleaseAttack = 0.004f;
 constexpr float kReleaseFollowS = 0.003f;
+// Le jet souffle large, et le cornet de sortie de la soupape chante en quart d'onde : une note entre 500 et 900 Hz sur la plupart des vraies décharges, de
+// 7 à 19 dB au-dessus de ses voisines. Un cornet de 10 cm pour un 2 L (supposé), dans un air à 50 °C.
+constexpr float kReleaseQ = 0.45f;
+constexpr float kFlutterReleaseHz = 2300.0f;
+constexpr float kReleaseHornM = 0.10f;
+constexpr float kReleaseHornMs = 360.0f;
+constexpr float kReleaseHornQ = 9.0f;
+constexpr float kReleaseHorn = 0.2f;
 constexpr float kWhistleLowShare = 0.3f;
 // Le retour par la roue du compresseur fait bien plus de bruit que le même débit par une soupape.
 constexpr float kBackflowLevel = 2.5f;
@@ -213,7 +235,8 @@ constexpr float kDieselFilter = 0.5f;
 constexpr float kMonopoleAt1m = acoustics::kAirDensity / (4.0f * static_cast<float>(km::kPi));
 constexpr float kIntakePa = 8.0f;
 constexpr float kMechanicalPa = 8.0f;
-constexpr float kPopPa = 25.0f;
+// Réglé pour qu'un coup garde, sur une ligne directe, le niveau en dB(A) qu'il avait avant d'être large bande.
+constexpr float kPopPa = 123.0f;
 constexpr float kTurboPa = 8.0f;
 constexpr float kStarterPa = 3.0f;
 constexpr float kUnderfloorPa = 1.0f;
@@ -539,6 +562,7 @@ struct EngineSound::State {
     float popTop = 0.0f;
     float tailTopCoef = 0.0f;
     float popTopCoef = 0.0f;
+    float popInPipeCoef = 0.0f;
     float bodyDamp = 0.0f;
     float bodyShare = kBodyShare;
     float bodyDampCoef = 0.0f;
@@ -599,7 +623,7 @@ struct EngineSound::State {
     float flutterPhase = 0.0f;
     float dumpDecay;
     float flutterDecay;
-    Svf whistleBand, airBand, wastegateBand, releaseBand;
+    Svf whistleBand, airBand, wastegateBand, releaseBand, releaseHorn;
     // Le second arbre d'un biturbo : ses filtres et son tirage à lui. Rien ne s'exécute sans `setTurboB`.
     bool turboDrivenB = false;
     TurboDrive turboInB;
@@ -613,8 +637,15 @@ struct EngineSound::State {
     float popEnv = 0.0f;
     float popDecay = 0.0f;
     float popAttack = 1.0f;
+    float popInPipe = 0.0f;
+    float popInPipeLow = 0.0f;
     float popHeat = 0.0f;
     float popCooldown = 0.0f;
+    // Les rafales tirent de leur propre générateur.
+    std::uint32_t popRng = 0x7F4A7C15;
+    float volleyWait = 0.0f;
+    float volleyForce = 0.0f;
+    int volleyLeft = 0;
     bool poppedThisLift = false;
     Svf popBlast, popBody, popBodyHigh;
 
@@ -708,7 +739,8 @@ struct EngineSound::State {
         blockBody.set(350.0f, 1.0f, sr);
         tailBand.set(1500.0f, 0.5f, sr);
         tailTopCoef = 1.0f - km::exp(-2.0f * static_cast<float>(km::kPi) * 2000.0f / sr);
-        popTopCoef = 1.0f - km::exp(-2.0f * static_cast<float>(km::kPi) * 1200.0f / sr);
+        popTopCoef = 1.0f - km::exp(-2.0f * static_cast<float>(km::kPi) * kPopSlopeHz / sr);
+        popInPipeCoef = 1.0f - km::exp(-2.0f * static_cast<float>(km::kPi) * kPopInPipeHz / sr);
         bodyDampCoef = 1.0f - km::exp(-2.0f * static_cast<float>(km::kPi) * 1800.0f / sr);
         jetLow.set(300.0f, 0.7f, sr);
         jetLower.set(300.0f, 0.7f, sr);
@@ -912,8 +944,10 @@ struct EngineSound::State {
         airSound = p.car.air.soundSpeedRatio;
         jetShape = km::sqrt(km::coerceIn(kReferenceCylinder / cylinder, 0.15f, 3.0f));
         turbulence.set(km::coerceIn(900.0f * jetShape, 350.0f, 1800.0f), 0.6f, sr);
-        popBlast.set(spec.popCutoffHz, 0.7f, sr);
+        popBlast.set(km::min(spec.popCutoffHz * kPopOpenHz, sr * 0.3f), 0.7f, sr);
         popBody.set(p.popBodyHz, kPopBodyQ, sr);
+        const float litres = 785.4f * p.boreM * p.boreM * p.strokeM * static_cast<float>(p.cylinders);
+        releaseHorn.set(kReleaseHornMs / (4.0f * kReleaseHornM * km::pow(km::max(litres, 0.3f) / 2.0f, 1.0f / 3.0f)), kReleaseHornQ, sr);
         popBodyHigh.set(p.popBodyHz * 2.3f, kPopBodyHighQ, sr);
         starter.setup(p.starter, sizeScale);
         // Plus de pression, turbine plus rapide : un sifflement plus aigu et plus fort.
@@ -1414,6 +1448,17 @@ struct EngineSound::State {
         overrun += (overrunTarget - overrun) * smoothing(kOverrunTauS);
         popHeat *= km::exp(-controlDt / kPopHeatTauS);
         popCooldown = km::max(popCooldown - controlDt, 0.0f);
+        if (volleyWait > 0.0f) {
+            volleyWait -= controlDt;
+            if (volleyWait <= 0.0f && engineOn) {
+                popEnv = volleyForce;
+                popAttack = 0.0f;
+                ++popCount;
+                popLast = popEnv;
+                popCooldown = kPopMinGapS;
+                planVolley();
+            }
+        }
         // Plein gaz, le cylindre s'ouvre sur bien plus de pression : c'est l'écart qui fait la vie du son.
         const float boostFill = driven ? 0.4f * driveBoost * km::coerceIn(a.boostBar, 0.3f, 2.5f) : 0.0f;
         float fill = 0.2f + 0.8f * load * load + boostFill;
@@ -1685,7 +1730,7 @@ struct EngineSound::State {
         // La soupape tenue fermée par l'anti-lag, l'air ne peut revenir que par la roue, sauf quand il part au collecteur.
         const bool flutter = active.turboRelease == TurboRelease::Flutter || antiLagOn;
         releaseGoal = km::min(flutter ? kBackflowLevel * turboIn.backflowShare : turboIn.blowOffShare, 1.5f);
-        releaseBand.set(flutter ? 1250.0f : 1800.0f + 2000.0f * km::min(releaseEnv, 1.0f), 0.8f, sr);
+        releaseBand.set(flutter ? kFlutterReleaseHz : 1800.0f + 2000.0f * km::min(releaseEnv, 1.0f), kReleaseQ, sr);
         if (turboDrivenB) updateTurboB(top);
     }
 
@@ -1726,6 +1771,7 @@ struct EngineSound::State {
             const float level = popsPerSecond(p.pops == PopLevel::Off ? PopLevel::Light : p.pops);
             rate = level * (p.pops == PopLevel::Off ? p.overrunFuel : 1.0f + p.overrunFuel) * spec.popRate * (kCarbPopFloor + (1.0f - kCarbPopFloor) * freshness) * (0.5f + 0.5f * rpmFrac) * (1.0f + popHeat);
         }
+        rate *= kPopFirstShare;
         const float roll = random() * 0.5f + 0.5f;
         // Beaucoup de carburant imbrûlé : le premier coup part presque à chaque lever de pied.
         const bool firstBang = p.pops == PopLevel::Strong && !poppedThisLift && overrunSeconds > 0.12f;
@@ -1736,16 +1782,36 @@ struct EngineSound::State {
         firePop(draw);
     }
 
+    float popRandom() {
+        std::uint32_t x = popRng;
+        x ^= x << 13;
+        x ^= x >> 17;
+        x ^= x << 5;
+        popRng = x;
+        return static_cast<float>(x >> 8) * 5.9604645e-8f;
+    }
+
+    /** Après un coup, un autre suit parfois de près, d'une force à lui. */
+    void planVolley() {
+        volleyWait = 0.0f;
+        if (volleyLeft <= 0 || popRandom() >= kPopVolley) return;
+        --volleyLeft;
+        volleyWait = kPopVolleyFromS + kPopVolleySpanS * popRandom();
+        volleyForce = popLast * (0.45f + 0.6f * popRandom());
+    }
+
     void firePop(float draw) {
         const EngineProfile& p = active;
         const float strength = p.pops == PopLevel::Strong ? 0.75f : 0.55f;
         popEnv = (0.55f + 0.45f * draw * draw) * strength * p.popForce;
         popAttack = 0.0f;
-        popDecay = km::exp(-1.0f / ((spec.popDecayS * (0.7f + 0.6f * draw)) * sr));
+        popDecay = km::exp(-1.0f / ((kPopDecayShare * spec.popDecayS * (0.7f + 0.6f * draw)) * sr));
         popHeat = km::min(popHeat + 0.5f, 1.0f);
         ++popCount;
         popLast = popEnv;
         popCooldown = kPopMinGapS;
+        volleyLeft = kPopVolleyMax;
+        planVolley();
     }
 
     /** Ce qui arrive imbrûlé au collecteur peut partir d'un coup, s'il y fait assez chaud. Même chemin que les détonations. */
@@ -1762,10 +1828,12 @@ struct EngineSound::State {
         if (popCooldown > 0.0f || roll >= chance * turboIn.antiLag.ignition) return;
         popEnv = (0.55f + 0.45f * draw * draw) * kAntiLagBangForce * size * active.popForce;
         popAttack = 0.0f;
-        popDecay = km::exp(-1.0f / ((spec.popDecayS * (0.7f + 0.6f * draw)) * sr));
+        popDecay = km::exp(-1.0f / ((kPopDecayShare * spec.popDecayS * (0.7f + 0.6f * draw)) * sr));
         ++popCount;
         popLast = popEnv;
         popCooldown = kPopMinGapS;
+        // Ni rafale : le modèle donne déjà sa cadence, ouverture par ouverture.
+        volleyWait = 0.0f;
     }
 
     /**
@@ -1779,10 +1847,12 @@ struct EngineSound::State {
         const float size = km::sqrt(km::max(ecuIn.unburntJoules * ecuIn.ignition, 0.0f) * kAntiLagSlugCut / kAntiLagPopJoules);
         popEnv = (0.55f + 0.45f * draw * draw) * kAntiLagBangForce * size * active.popForce;
         popAttack = 0.0f;
-        popDecay = km::exp(-1.0f / ((spec.popDecayS * (0.7f + 0.6f * draw)) * sr));
+        popDecay = km::exp(-1.0f / ((kPopDecayShare * spec.popDecayS * (0.7f + 0.6f * draw)) * sr));
         ++popCount;
         popLast = popEnv;
         popCooldown = kPopMinGapS;
+        // Ni rafale : le modèle donne déjà sa cadence, ouverture par ouverture.
+        volleyWait = 0.0f;
     }
 
     /** La flamme du collecteur : un grondement, sans rythme propre. */
@@ -1800,14 +1870,14 @@ struct EngineSound::State {
     }
 
     /**
-     * Une onde de pression qui fait résonner le tube, pas un claquement : attaque
-     * douce, corps grave. Le bruit du souffle reste filtré selon l'échappement.
+     * Une onde de choc : un front raide, un souffle large qui s'éteint en quelques dizaines de millisecondes, et le tube qui résonne
+     * dessous. La ligne en retient plus ou moins les aigus.
      * Renvoie la part qui remonte la ligne ; l'essentiel sort par le bus d'événements.
      */
     float popSample() {
         if (popEnv < 1e-3f && km::abs(popBody.bp) < 1e-4f) return 0.0f;
         popAttack = km::min(popAttack + 1.0f / (kPopAttackS * sr), 1.0f);
-        const float envelope = popEnv * popAttack * (2.0f - popAttack);  // arrondie : aucune arête au début
+        const float envelope = popEnv * popAttack * (2.0f - popAttack);
         const float noise = random();
         popBlast.process(noise * envelope);
         const float pressureNow = popBlast.lp;
@@ -1815,7 +1885,9 @@ struct EngineSound::State {
         popBodyHigh.process(pressureNow);
         popEnv *= popDecay;
         popBus += (popBody.bp * kPopBody + popBodyHigh.bp * kPopBodyHigh + pressureNow * kPopBlast) * spec.popOpening;
-        return pressureNow * kPopInPipe;
+        popInPipe += (pressureNow - popInPipe) * popInPipeCoef;
+        popInPipeLow += (popInPipe - popInPipeLow) * popInPipeCoef;
+        return popInPipeLow * kPopInPipe;
     }
 
     void realTurboSample() {
@@ -1839,7 +1911,8 @@ struct EngineSound::State {
         if (releaseEnv > 1e-3f) {
             const float releaseNoise = turboRandom();
             releaseBand.process(releaseNoise);
-            out += releaseBand.bp * releaseEnv * kTurboRelease;
+            releaseHorn.process(releaseNoise);
+            out += (releaseBand.bp + releaseHorn.bp * kReleaseHorn) * releaseEnv * kTurboRelease;
         }
         if (turboDrivenB) out += turboSampleB();
         turboBus += out;
@@ -2181,7 +2254,8 @@ struct EngineSound::State {
 
         // Chaque bruit rejoint la source d'où il sort : c'est l'écoute qui décide ensuite ce qu'on en entend.
         popTop += (popBus - popTop) * popTopCoef;
-        const float pops = popTop * spec.popOpening * kPopPa * eventGain;
+        // La ligne a déjà retenu sa part dans `popSample` : une seule fois.
+        const float pops = popTop * kPopPa * eventGain;
         const bool twoOutlets = twoPaths || active.routing != ExhaustRouting::Single;
         stem(Source::ExhaustA) += (gasA + (twoOutlets ? tail * 0.7f : tail)) * gain + (twoOutlets ? pops * 0.5f : pops);
         stem(Source::ExhaustB) += twoOutlets ? (gasB + tail * 0.7f) * gain + pops * 0.5f : 0.0f;

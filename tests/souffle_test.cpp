@@ -177,3 +177,77 @@ TEST_CASE("sous le capot, la mécanique a le rythme du moteur, pas celui d'un so
         CHECK(high < low);
     }
 }
+
+struct LiftOff {
+    std::vector<double> spectrum;
+    std::vector<int> at;
+    int close = 0;
+};
+
+/**
+ * Huit coups de gaz sur une ligne libre, l'échappement seul : une seconde et demie plein gaz, une et demie pied levé. Le spectre est celui des 60 ms qui suivent
+ * chaque coup, ou les instants de `where` : le même lever de pied sans pétarade, aux mêmes instants, donne ce que le moteur y fait déjà.
+ */
+LiftOff liftOff(bool pops, const std::vector<int>* where) {
+    EngineProfile profile = findPreset("v10_open")->profile();
+    if (!pops) {
+        profile.pops = PopLevel::Off;
+        profile.overrunFuel = 0.0f;
+    }
+    EngineSound core(kFast);
+    core.setProfile(profile);
+    core.setVolume(0.7f);
+    constexpr int kStep = kFast / 1000, kHeard = 60 * kStep, kWindow = 8192;
+    std::vector<float> out(kFast * 24);
+    std::array<float*, static_cast<std::size_t>(kSources)> lines{};
+    LiftOff found;
+    unsigned seen = 0;
+    for (int at = 0; at + kStep <= static_cast<int>(out.size()); at += kStep) {
+        const float t = std::fmod(static_cast<float>(at) / kFast, 3.0f);
+        core.setTargetRpm(t < 1.5f ? 3000.0f + 2800.0f * t : 7200.0f - 2400.0f * (t - 1.5f));
+        core.setDrive(t < 1.5f ? 1.0f : 0.05f, 0.0f, false, false, t < 1.5f ? 1.0f : 0.0f);
+        lines[static_cast<std::size_t>(Source::ExhaustA)] = out.data() + at;
+        core.renderSources(lines.data(), kStep);
+        if (core.pops() == seen) continue;
+        seen = core.pops();
+        if (!found.at.empty() && at - found.at.back() < 75 * kStep) ++found.close;
+        found.at.push_back(at);
+    }
+    // Un coup par fenêtre, ses bords fondus : bout à bout, ils claqueraient d'eux-mêmes.
+    std::vector<float> heard;
+    for (const int at : where != nullptr ? *where : found.at) {
+        if (at + kHeard > static_cast<int>(out.size())) continue;
+        std::vector<float> window(kWindow, 0.0f);
+        for (int i = 0; i < kHeard; ++i) {
+            const float edge = std::min({1.0f, static_cast<float>(i) / kStep, static_cast<float>(kHeard - i) / (10.0f * kStep)});
+            window[static_cast<std::size_t>((kWindow - kHeard) / 2 + i)] = edge * out[static_cast<std::size_t>(at + i)];
+        }
+        heard.insert(heard.end(), window.begin(), window.end());
+    }
+    found.spectrum = spectrumOf(heard);
+    return found;
+}
+
+// Trente-quatre pétarades enregistrées : un claquement large, dont l'octave de 2 kHz n'est qu'à 8 dB sous le total et celle de 4 kHz à 13 (dB(A), médianes),
+// celle de 125 Hz à 18, souvent par rafales. Avec une résonance fine à 120 Hz, la note grave du tube passait devant (-5 dB), un coup à la fois.
+TEST_CASE("une pétarade claque, large et par rafales, au lieu de sonner comme un tambour") {
+    LiftOff bangs = liftOff(true, nullptr);
+    REQUIRE(bangs.at.size() > 10u);
+    const LiftOff engine = liftOff(false, &bangs.at);
+    CHECK(engine.at.empty());
+    std::vector<double>& s = bangs.spectrum;
+    const double over = bandDb(s, 30.0, 11000.0) - bandDb(engine.spectrum, 30.0, 11000.0);
+    for (std::size_t k = 0; k < s.size(); ++k) s[k] = std::max(s[k] - engine.spectrum[k], 0.0);
+    const double total = bandDb(s, 30.0, 11000.0);
+    const auto octave = [&](double hz) { return bandDb(s, hz / std::sqrt(2.0), hz * std::sqrt(2.0)) - total; };
+    MESSAGE(bangs.at.size() << " coups dont " << bangs.close << " en rafale, " << over << " dB au-dessus du moteur ; 125 Hz " << octave(125.0) << ", 500 Hz " << octave(500.0) << ", 1 kHz "
+                            << octave(1000.0) << ", 2 kHz " << octave(2000.0) << ", 4 kHz " << octave(4000.0) << ", 8 kHz " << octave(8000.0) << " dB");
+    CHECK(octave(125.0) < -10.0);
+    CHECK(octave(2000.0) > -12.0);
+    // Ni étouffée, ni crachée : ses aigus s'effacent, comme sur les vraies.
+    CHECK(octave(4000.0) > -17.0);
+    CHECK(octave(4000.0) < octave(1000.0) - 3.0);
+    CHECK(octave(8000.0) < octave(4000.0) - 3.0);
+    CHECK(bangs.close >= 3);
+    CHECK(bangs.at.size() < 80u);
+}
