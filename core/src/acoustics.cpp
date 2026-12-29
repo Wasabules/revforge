@@ -18,6 +18,8 @@ constexpr float kMinDelaySamples = 1.0f;
 constexpr float kSmoothS = 0.12f;
 // Résistivité d'un enrobé : le sol renvoie presque tout (de l'ordre de 2·10⁷ Pa·s/m²).
 constexpr double kAsphaltSigma = 2.0e7;
+// Au-delà, une fuite de la caisse perd 12 dB par octave (supposé, calé sur sept vraies cabines : docs/modele.md, « Le souffle à haute vitesse »).
+constexpr double kLeakTopHz = 2000.0;
 // La réverbération d'un lieu ouvert : sa pression ne dépend pas de la distance. Distance critique d'environ 18 m.
 constexpr float kAmbientGain = 1.0f / 18.0f;
 
@@ -299,7 +301,8 @@ double cabinTransfer(double hz, const CarAcoustics& car, Source source) {
         const double facing = r > 1e-3 ? std::max((dx * panel.nx + dy * panel.ny + dz * panel.nz) / r, 0.0) : 0.5;
         const double exposure = (1.0 - spread) + spread * (0.04 + 0.96 * facing * facing);
         // Une vitre ouverte : celle du conducteur. Ce qui passe par ce trou n'a plus rien à traverser.
-        const double leak = car.windowsOpen && panel.side && panel.y > 0.0 ? 0.3 : spec.leak;
+        // Une fuite (joint, passage de câble) débouche derrière les garnitures : elle y perd ses aigus. Une vitre ouverte, non.
+        const double leak = car.windowsOpen && panel.side && panel.y > 0.0 ? 0.3 : spec.leak / (1.0 + (hz / kLeakTopHz) * (hz / kLeakTopHz));
         const double trimFrom = panel.trimmed ? spec.trimFromHz : 1e9;
         const double loss = panelLossDb(hz, panel.mass, panel.coincidence, panel.damping, trimFrom, spec.trimCapDb, leak);
         // Tout près d'une paroi, on en reçoit aussi le champ direct : c'est ce qui fait un moteur derrière la nuque.

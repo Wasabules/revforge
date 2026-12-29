@@ -96,9 +96,13 @@ constexpr float kSoundHotMS = 520.0f;
 // Une soupape s'ouvre à un angle fixe : deux bouffées restent en phase bien au-delà de 1 kHz.
 constexpr float kPathJitterS = 0.00003f;
 // La turbulence décale le gaz d'un instant à l'autre : les raies se défont peu à peu vers les aigus.
-constexpr float kSampleJitterS = 0.000022f;
+// Valeur efficace de ce décalage, et la bande où il varie. Il défait les raies autant, qu'il aille vite ou lentement ; mais jusqu'à 10 kHz, il
+// changeait les raies en un bruit blanc jusqu'en haut du spectre. Plus lent, il ne les étale qu'autour d'elles.
+constexpr float kSampleJitterS = 0.0000286f;
+constexpr float kJitterHz = 1500.0f;
 constexpr int kJitterDelay = 16;
 constexpr float kTurbulenceGain = 0.6f;
+constexpr float kFlowNoiseFull = 0.6f;
 constexpr float kHeaderDampHz = 2000.0f;
 constexpr float kCombustionMemory = 0.55f;
 constexpr float kReferenceCylinder = 0.084f * 0.084f * 0.09f;
@@ -215,6 +219,9 @@ constexpr float kStarterPa = 3.0f;
 constexpr float kUnderfloorPa = 1.0f;
 constexpr float kTyrePa = 4.7f;
 constexpr float kWindPa = 1.8f;
+// Le vent d'une carrosserie est grave : centré sur 1500 Hz, il soufflait comme un bruit blanc dès 130 km/h. À 500 Hz, l'habitacle retrouve,
+// à 3,5 dB près de 500 Hz à 4 kHz, le spectre médian de sept vraies cabines (docs/modele.md, « Le souffle à haute vitesse »).
+constexpr float kWindHz = 500.0f;
 constexpr float kElectricPa = 0.4f;
 // La loi d'Anderton donne des dB(A) : on passe en pascals, puis on retire le gain du bruit de bloc par rapport à 1 Pa.
 constexpr float kBlockPa = 2e-5f * 8.0f;
@@ -286,6 +293,7 @@ float toneGain(float heardDb) {
 /** Le gaz d'une rangée, du collecteur à la sortie : son propre souffle et sa propre ligne. */
 struct GasPath {
     float turbineWave = 0.0f;
+    float jitterFirst = 0.0f;
     float jitterState = 0.0f;
     std::array<float, 64> jitterLine{};
     int jitterAt = 0;
@@ -682,8 +690,11 @@ struct EngineSound::State {
             // Un petit tube rayonne mal les très basses fréquences : deux étages, soit 24 dB par octave.
             path.highPassSecond.set(85.0f, 0.707f, sr);
         }
-        jitterCoef = 1.0f - km::exp(-2.0f * static_cast<float>(km::kPi) * 10000.0f / sr);
-        jitterSamples = kSampleJitterS * sr;
+        jitterCoef = 1.0f - km::exp(-2.0f * static_cast<float>(km::kPi) * kJitterHz / sr);
+        // Un bruit de variance 1 lissé deux fois garde c⁴(1 + a²)/(1 − a²)³ de sa variance, a = 1 − c : on le ramène à une valeur efficace de 1.
+        const float kept = (1.0f - jitterCoef) * (1.0f - jitterCoef);
+        const float loss = 1.0f - kept;
+        jitterSamples = kSampleJitterS * sr * km::sqrt(loss * loss * loss / (1.0f + kept)) / (jitterCoef * jitterCoef);
         noiseTopCoef = 1.0f - km::exp(-2.0f * static_cast<float>(km::kPi) * kNoiseTopHz / sr);
         flowMeanCoef = 1.0f - km::exp(-2.0f * static_cast<float>(km::kPi) * 10.0f / sr);
         const int maxHeader = static_cast<int>(kMaxHeaderM / kSoundHotMS * sr) + 2;
@@ -705,7 +716,7 @@ struct EngineSound::State {
         airBand.set(3200.0f, 0.7f, sr);
         wastegateBand.set(5200.0f, 1.0f, sr);
         releaseBand.set(2600.0f, 0.8f, sr);
-        windBand.set(1500.0f, 0.5f, sr);
+        windBand.set(kWindHz, 0.5f, sr);
         roadTone.set(2200.0f, 0.707f, sr);
         tyreBand.set(900.0f, 0.7f, sr);
         for (int k = 0; k < kWheelSources; ++k) {
@@ -1388,8 +1399,10 @@ struct EngineSound::State {
         const float rpmRatio = km::coerceIn(rpm / 4500.0f, 0.15f, 1.8f);
         const float steep = rpmRatio * rpmRatio * km::sqrt(km::sqrt(rpmRatio)) * km::sqrt(rpmRatio);
         // Le plancher vient de vrais ralentis : sans lui, il manque 8 dB entre 250 Hz et 2 kHz. Il suit les bouffées, et ne fait donc
-        // pas de fond continu derrière le moteur.
-        flowNoise = (0.7f + km::min(load * load, 1.0f) * steep) * crankHush * cutGate;
+        // pas de fond continu derrière le moteur. À pleine charge, tout ce souffle est `kFlowNoiseFull` fois ce qu'il était, à tout régime : au même
+        // niveau, il passait devant le moteur au-dessus de 1 kHz (docs/modele.md, « Le souffle à haute vitesse »).
+        const float flowLoad = km::min(load * load, 1.0f);
+        flowNoise = (0.7f + flowLoad * steep) * (1.0f - (1.0f - kFlowNoiseFull) * flowLoad) * crankHush * cutGate;
         wasCranking = driveCrank;
         starterLevel += ((driveCrank ? 1.0f : 0.0f) - starterLevel) * smoothing(driveCrank ? 0.012f : 0.025f);
         crankHush = 1.0f - 0.85f * starterLevel;
@@ -2150,7 +2163,8 @@ struct EngineSound::State {
         // progressivement vers les aigus, sans coupure.
         path.jitterLine[static_cast<std::size_t>(path.jitterAt)] = wave;
         const float jitterDraw = second ? bankRandom() : random();
-        path.jitterState += (jitterDraw * 3.0f - path.jitterState) * jitterCoef;
+        path.jitterFirst += (jitterDraw * kNoiseRmsInverse - path.jitterFirst) * jitterCoef;
+        path.jitterState += (path.jitterFirst - path.jitterState) * jitterCoef;
         const float readAt = static_cast<float>(path.jitterAt) - static_cast<float>(kJitterDelay) - path.jitterState * jitterSamples;
         const float wrapped = readAt < 0.0f ? readAt + static_cast<float>(path.jitterLine.size()) : readAt;
         const int readIndex = static_cast<int>(wrapped);

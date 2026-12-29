@@ -276,9 +276,9 @@ ce défaut. Inspirée du code d'engine-sim et du Sound Design Toolkit, la chaîn
    les aigus. Un V8 cross-plane allume à intervalles égaux, mais pas en alternance : deux bouffées de suite dans une
    rangée s'y gênent, d'où le « glouglou ».
 4. **Turbine.** Elle prend son énergie aux bouffées, qui en ressortent plus douces et plus faibles.
-5. **Turbulence.** Une gigue d'échantillon à échantillon (22 µs) défait les raies progressivement vers les aigus, sans
+5. **Turbulence.** Une gigue du trajet (29 µs efficaces, sous 1,5 kHz) défait les raies progressivement vers les aigus, sans
    coupure, et un bruit proportionnel au débit qui varie s'y ajoute. D'après des mesures sur un V6, il croît très vite
-   avec le régime à pleine charge, et reste à peu près stable à charge partielle.
+   avec le régime à pleine charge, et reste à peu près stable à charge partielle. Voir « Le souffle à haute vitesse ».
 6. **La ligne.** Une réponse impulsionnelle de 4096 points, calculée par matrices de transfert depuis la géométrie :
    tubes, catalyseur, résonateur, silencieux garni, sortie à l'air libre. Elle suit la cylindrée et la longueur de la
    voiture, et tout le gaz la traverse, raies comme souffle ; seuls le bruit de bouche et le grondement la contournent. La pression rayonnée suit la dérivée du débit. Le calcul est
@@ -390,10 +390,10 @@ courte réverbération.
 
 | Insonorisation | Tôle | Vitres | Cloison | Fuites | Citadine, ralenti | Citadine, plein gaz |
 |---|---:|---:|---:|---:|---:|---:|
-| Course | 4 kg/m² | 4,8 | 6,5 | 0,3 % | 52,1 | 85,0 |
-| Sportive | 5,5 | 8 | 9 | 0,08 % | 38,8 | 74,4 |
-| Normale | 7 | 10 | 12 | 0,025 % | 33,9 | 69,8 |
-| Confort | 10 | 13 | 17 | 0,008 % | 30,5 | 66,3 |
+| Course | 4 kg/m² | 4,8 | 6,5 | 0,3 % | 51,9 | 84,8 |
+| Sportive | 5,5 | 8 | 9 | 0,08 % | 38,6 | 74,2 |
+| Normale | 7 | 10 | 12 | 0,025 % | 33,7 | 69,7 |
+| Confort | 10 | 13 | 17 | 0,008 % | 30,4 | 66,3 |
 | Luxe | 15 | 20 | 26 | 0,002 % | 26,5 | 62,1 |
 
 Les vitres ouvertes transforment la vitre du conducteur en trou (30 % de fuite) et font monter le bruit de route, par les passages de roues : +8,7 dB(A) sur une balade, réel +5 en route. Au ralenti, sur le 2.0 atmosphérique à ligne sport, +2,4 dB(A) (43,7 → 46,1) : le bourdonnement de 80 à 160 Hz, qui passe par la caisse, reste devant ; à 1 kHz, +12 dB. Ce niveau bat de ±2 dB avec le ralenti, qui respire en 2,5 s environ.
@@ -405,6 +405,41 @@ en arrière), et la part de la masse sur l'avant : ces effets sont liés. Dans l
 libre, la sortie reste devant et masque cet écart :** à niveau total, moteur central et moteur avant se valent. Avec une ligne confort : avant 67,9, central 71,6, arrière 73,4.
 
 Absent : la ventilation. De vrais ralentis de citadine et de berline sont de 3 à 6 dB plus forts que le modèle, et un ventilateur au ralenti peut ajouter 15 dB(A) sur une Volvo 240.
+
+## Le souffle à haute vitesse
+
+À fond, un souffle continu couvrait le moteur, « un bruit blanc quasiment omniprésent ». Chaque source de bruit a été coupée à part, et le reste
+comparé à de vrais enregistrements : sept habitacles à 90-130 km/h, fenêtres fermées, et seize passages de moteurs pleins gaz (micros d'échappement, passages,
+sous le capot, à bord). Quatre causes, aucune dans le limiteur ni dans le repliement :
+
+| Cause | Avant | Maintenant |
+|---|---|---|
+| **Le vent** | un bruit large centré sur 1500 Hz | centré sur 500 Hz (supposé, calé sur les habitacles ci-dessous), même loi en 60·lg(v) |
+| **Les fuites de la caisse** | la même perte à toute fréquence : au-dessus de 1 kHz, tout passait par elles | 12 dB par octave de perte au-dessus de 2 kHz (supposé) : un joint débouche derrière des garnitures |
+| **Le souffle de l'échappement** à pleine charge | devant les raies au-dessus de 1 kHz | 0,6 fois ce qu'il était (−4,4 dB), à tout régime : la pente reste de 51 à 58 dB(A) par décade, pour 57 mesurés sur un V6 |
+| **La gigue du gaz** | tirée à chaque échantillon, jusqu'à 10 kHz : elle changeait les raies en bruit blanc jusqu'en haut du spectre | la même valeur efficace, donc les mêmes raies défaites, mais sous 1,5 kHz : sur un V10 libre, 8 dB de moins de 4 à 8 kHz et 17 de 8 à 16 kHz |
+
+**L'habitacle à 130 km/h**, citadine, octaves pondérées A face au total :
+
+| | 500 Hz | 1 kHz | 2 kHz | 4 kHz | Total |
+|---|---:|---:|---:|---:|---:|
+| Sept vraies cabines (médiane) | −5,6 | −7,1 | −14,6 | −24,1 | |
+| Avant | −6,0 | −6,3 | −9,4 | −18,9 | 68,2 dB(A) |
+| Maintenant | −5,4 | −8,0 | −13,8 | −26,3 | 68,8 dB(A) |
+
+**À fond**, un indice : le bruit entre les raies, de 1 à 11 kHz, face au son entier (dB(A) ; plus il est bas, moins on souffle).
+
+| Plein gaz (V8 à 220 km/h, V12 à 340, sportive à 187) | Avant | Maintenant | Vrais enregistrements |
+|---|---:|---:|---|
+| V8, derrière la voiture | −3,4 | −5,3 | dehors : −2,2 à −17,3, médiane −6,6 |
+| V12, derrière la voiture | −3,7 | −5,7 | |
+| V8, habitacle | −9,3 | −13,1 | à bord : −19,5 et −20,5 (deux enregistrements seulement) |
+| V12, habitacle | −5,7 | −10,7 | |
+| Compacte sportive, habitacle | −13,4 | −16,8 | |
+
+Dehors, ce qui reste à cette vitesse est surtout physique : à 220 km/h, les pneus (CNOSSOS, prolongé au-delà de ses 130 km/h) et l'air font à eux deux presque autant de bruit
+que le moteur d'une voiture à ligne d'origine. Les niveaux des enregistrements ne sont pas étalonnés, leur propre bruit de fond compte dans l'indice, et leur régime est
+inconnu : ils donnent une plage, pas une cible. **L'écoute reste à faire.**
 
 ## Du niveau réel à la sortie
 

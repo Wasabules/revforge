@@ -275,9 +275,9 @@ engine-sim and the Sound Design Toolkit, the current chain sends all of the gas 
    cross-plane V8 fires at equal intervals, but does not alternate between banks: two consecutive puffs in one bank
    get in each other's way there, hence the "burble" (« glouglou »).
 4. **Turbine.** It takes its energy from the puffs, which come out softer and weaker.
-5. **Turbulence.** A sample-to-sample jitter (22 µs) gradually undoes the spectral lines toward the highs, with no
+5. **Turbulence.** A jitter of the path (29 µs rms, below 1.5 kHz) gradually undoes the spectral lines toward the highs, with no
    cutoff, and a noise proportional to the varying flow is added to it. According to measurements on a V6, it grows very
-   quickly with rpm at full load, and stays roughly stable at part load.
+   quickly with rpm at full load, and stays roughly stable at part load. See "Hiss at high speed".
 6. **The line.** A 4096-point impulse response, computed by transfer matrices from the geometry: pipes, catalytic
    converter, resonator, packed muffler, outlet to open air. It follows the displacement and the length of the car, and
    all of the gas goes through it, spectral lines and hiss alike; only the mouth noise and the rumble bypass it. The radiated pressure follows the derivative of the flow.
@@ -390,10 +390,10 @@ orders in directly, without going through the air (`structureGain`). The cabin a
 
 | Insulation | Sheet steel | Glass | Firewall | Leaks | City car, idle | City car, full throttle |
 |---|---:|---:|---:|---:|---:|---:|
-| Race | 4 kg/m² | 4.8 | 6.5 | 0.3% | 52.1 | 85.0 |
-| Sport | 5.5 | 8 | 9 | 0.08% | 38.8 | 74.4 |
-| Standard | 7 | 10 | 12 | 0.025% | 33.9 | 69.8 |
-| Comfort | 10 | 13 | 17 | 0.008% | 30.5 | 66.3 |
+| Race | 4 kg/m² | 4.8 | 6.5 | 0.3% | 51.9 | 84.8 |
+| Sport | 5.5 | 8 | 9 | 0.08% | 38.6 | 74.2 |
+| Standard | 7 | 10 | 12 | 0.025% | 33.7 | 69.7 |
+| Comfort | 10 | 13 | 17 | 0.008% | 30.4 | 66.3 |
 | Luxury | 15 | 20 | 26 | 0.002% | 26.5 | 62.1 |
 
 Open windows turn the driver's window into a hole (30% leak) and raise road noise, through the wheel arches: +8.7 dB(A) over
@@ -414,6 +414,41 @@ the same. With a comfort line: front 67.9, mid 71.6, rear 73.4.
 
 Missing: ventilation. Real idles of city cars and sedans are 3 to 6 dB louder than the model, and a fan at idle can add
 15 dB(A) on a Volvo 240.
+
+## Hiss at high speed
+
+Flat out, a continuous hiss covered the engine, "a white noise that is almost omnipresent" (« un bruit blanc quasiment omniprésent »). Each noise source was muted on
+its own, and the rest compared with real recordings: seven cabins at 90-130 km/h, windows closed, and sixteen stretches of engines at full throttle (exhaust
+microphones, passes, under the hood, on board). Four causes, none of them in the limiter or in aliasing:
+
+| Cause | Before | Now |
+|---|---|---|
+| **The wind** | a broad noise centred on 1500 Hz | centred on 500 Hz (assumed, set against the cabins below), same 60·lg(v) law |
+| **The body's leaks** | the same loss at every frequency: above 1 kHz, everything came through them | 12 dB per octave of loss above 2 kHz (assumed): a seal opens behind trim |
+| **The exhaust's flow noise** at full load | in front of the lines above 1 kHz | 0.6 times what it was (−4.4 dB), at every rpm: the slope stays at 51 to 58 dB(A) per decade, against 57 measured on a V6 |
+| **The gas jitter** | drawn at every sample, up to 10 kHz: it turned the lines into white noise up to the top of the spectrum | the same rms value, hence the same lines undone, but below 1.5 kHz: on an open V10, 8 dB less from 4 to 8 kHz and 17 from 8 to 16 kHz |
+
+**The cabin at 130 km/h**, city car, A-weighted octaves against the total:
+
+| | 500 Hz | 1 kHz | 2 kHz | 4 kHz | Total |
+|---|---:|---:|---:|---:|---:|
+| Seven real cabins (median) | −5.6 | −7.1 | −14.6 | −24.1 | |
+| Before | −6.0 | −6.3 | −9.4 | −18.9 | 68.2 dB(A) |
+| Now | −5.4 | −8.0 | −13.8 | −26.3 | 68.8 dB(A) |
+
+**Flat out**, one index: the noise between the lines, from 1 to 11 kHz, against the whole sound (dB(A); the lower, the less it hisses).
+
+| Full throttle (V8 at 220 km/h, V12 at 340, hot hatch at 187) | Before | Now | Real recordings |
+|---|---:|---:|---|
+| V8, behind the car | −3.4 | −5.3 | outside: −2.2 to −17.3, median −6.6 |
+| V12, behind the car | −3.7 | −5.7 | |
+| V8, cabin | −9.3 | −13.1 | on board: −19.5 and −20.5 (two recordings only) |
+| V12, cabin | −5.7 | −10.7 | |
+| Hot hatch, cabin | −13.4 | −16.8 | |
+
+Outside, what remains at that speed is mostly physical: at 220 km/h, the tires (CNOSSOS, extended beyond its 130 km/h) and the air together make almost as much noise as
+the engine of a car with a stock line. The recordings are not calibrated, their own background noise counts in the index, and their rpm is unknown: they
+give a range, not a target. **Listening remains to be done.**
 
 ## From real level to output
 
