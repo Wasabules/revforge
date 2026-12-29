@@ -155,9 +155,10 @@ TEST_CASE("au défaut, la combustion garde son chemin d'origine : aucune carte d
         const Powertrain p = all[i].powertrain();
         const std::string id = all[i].id;
         CAPTURE(id);
-        // Intégration : la Cadillac prend son taux publié (5,35, Old Cars Weekly) ; sa combustion n'est plus au défaut. Elle seule.
+        // Intégration : la Cadillac prend son taux publié (5,35, Old Cars Weekly), le six en ligne biturbo le sien (8,5) ; leur combustion n'est plus au
+        // défaut. Eux seuls.
         if (p.engine.compressionRatio != 0.0f) {
-            CHECK(id == "v16_cadillac");
+            CHECK((id == "v16_cadillac" || id == "iron_six_biturbo"));
             continue;
         }
         CHECK(combustionStock(p.engine));
@@ -272,9 +273,9 @@ TEST_CASE("le meilleur couple et ce que coûte un écart viennent du cycle, pert
             // Le sommet est bien là : rien de mieux de part et d'autre.
             CHECK(map.torqueShare(rpm, mbt + 2.0 * perCycle, mbt) < 1.0);
             CHECK(map.torqueShare(rpm, mbt - 2.0 * perCycle, mbt) < 1.0);
-            // Les mesures publiées : des moteurs à pistons de 9,8 à 13,4:1. Ni le rotatif, ni la Cadillac à 5,35:1, moins sensible
-            // (sa détente dépend moins de l'instant où le gaz brûle), n'y entrent.
-            if (isRotary(p.engine) || compressionRatioOf(p.engine) < 8.0f) continue;
+            // Les mesures publiées : des moteurs à pistons de 9,8 à 13,4:1. Ni le rotatif, ni la Cadillac à 5,35:1 et le six biturbo à 8,5:1, moins
+            // sensibles (leur détente dépend moins de l'instant où le gaz brûle), n'y entrent.
+            if (isRotary(p.engine) || compressionRatioOf(p.engine) < 9.0f) continue;
             const double five = 1.0 - map.torqueShare(rpm, mbt - 5.0, mbt);
             const double ten = 1.0 - map.torqueShare(rpm, mbt - 10.0, mbt);
             CHECK(five > 0.006);

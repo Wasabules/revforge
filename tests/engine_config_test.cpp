@@ -491,3 +491,39 @@ TEST_CASE("à cylindrée constante, l'alésage décide du bruit du bloc") {
     // La loi d'Anderton suit l'alésage, pas la cylindrée : c'est ce qu'on entend dans le compartiment.
     CHECK(levelAtFullLoad(96, Listener::EngineBay) > levelAtFullLoad(76, Listener::EngineBay) + 3.0);
 }
+
+// Sur un six en ligne, l'allumage (1-5-3-6-2-4) passe à chaque explosion des trois cylindres avant aux trois arrière. À deux turbos, chaque moitié a sa turbine
+// et son trajet : le rang 4,5 naît de cet écart, et un collecteur unique ne l'a pas.
+TEST_CASE("un six en ligne biturbo a deux groupes d'échappement, l'arrière plus long ; les autres moteurs n'en ont qu'un") {
+    const EngineConfig twin = findPreset("iron_six_biturbo")->config;
+    EngineConfig single = twin;
+    single.turboLayout = TurboLayout::Single;
+    const EngineProfile a = twin.toProfile(), b = single.toProfile();
+    for (std::size_t i = 0; i < 6; ++i) CHECK(std::abs(a.headerM[i] - b.headerM[i] - (i % 2 == 1 ? 0.06f : 0.0f)) < 1e-5f);
+    // Un quatre cylindres (1-3-4-2) : le 3 et le 4 se suivent.
+    EngineConfig four = findPreset("hot_hatch_turbo")->config;
+    const EngineProfile one = four.toProfile();
+    four.turboLayout = TurboLayout::TwinParallel;
+    const EngineProfile two = four.toProfile();
+    for (std::size_t i = 0; i < 4; ++i) CHECK(std::abs(two.headerM[i] - one.headerM[i] - (i == 1 || i == 2 ? 0.06f : 0.0f)) < 1e-5f);
+}
+
+TEST_CASE("le six en ligne fonte biturbo retrouve la fiche d'un trois-litres séquentiel, ligne d'origine") {
+    Powertrain p = findPreset("iron_six_biturbo")->powertrain();
+    p.engine.exhaust = Exhaust::Stock;
+    // Annoncé : 427 Nm vers 4400 tr/min et 320 ch (235 kW) vers 5800.
+    double torque = 0.0, power = 0.0, at = 0.0;
+    for (double rpm = 1500.0; rpm <= 7200.0; rpm += 50.0) {
+        const double nm = torqueCurveNm(p, rpm);
+        torque = std::max(torque, nm);
+        if (nm * rpm > power) {
+            power = nm * rpm;
+            at = rpm;
+        }
+    }
+    power *= 0.10471976 / 1000.0;
+    MESSAGE(torque << " Nm, " << power << " kW à " << at << " tr/min");
+    CHECK(torque == doctest::Approx(427.0).epsilon(0.06));
+    CHECK(power == doctest::Approx(235.0).epsilon(0.06));
+    CHECK(std::abs(at - 5800.0) < 400.0);
+}

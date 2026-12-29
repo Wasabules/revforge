@@ -1154,6 +1154,7 @@ export const frPresets: Record<string, { name: string; description: string }> = 
   hot_hatch_na: { name: 'Compacte 2.0 atmosphérique', description: '4 cylindres qui prend des tours.' },
   five_cyl_turbo: { name: '5 cylindres turbo', description: 'Le chant irrégulier du 5 cylindres.' },
   inline_six: { name: '6 en ligne atmosphérique', description: 'Très rond, monte haut.' },
+  iron_six_biturbo: { name: '6 en ligne fonte biturbo', description: "3 litres, aussi large que long, deux turbos l'un après l'autre : une première poussée, un creux, puis la grosse vers 4000 tr/min." },
   v6_gt: { name: 'V6 GT', description: 'Berline grand tourisme. Ronde, équilibrée.' },
   flat_six: { name: 'Flat-6 atmosphérique', description: 'Boxer 6 cylindres, sonorité métallique.' },
   boxer_four_turbo: { name: 'Boxer 4 turbo', description: 'Impulsions par paires, très distinctes.' },

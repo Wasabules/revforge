@@ -13,7 +13,7 @@
  * il ne le remplace pas et n'agit jamais sur le son. Les turbos sont ceux du C++ : un, ou deux (`twin_turbo.cpp`), chacun
  * avec sa turbine au bout de sa rangée et son chemin d'air jusqu'au plénum.
  */
-import { architectureOf, type Architecture } from './architecture';
+import { architectureOf, firingOrder, type Architecture } from './architecture';
 import { ambientAirOf } from './atmosphere';
 import { carburetorOf } from './carburetor';
 import type { EngineConfig, Exhaust, Layout } from './config';
@@ -309,6 +309,9 @@ export function intakeChainOf(config: Pick<EngineConfig, 'aspiration' | 'interco
  * cylindres passent par leur architecture, comme `applyArchitecture` : la culasse, puis la rangée loin de l'échappement, dont le
  * conduit traverse la culasse de l'écart des deux rangées au plan de joint (`rowGap`).
  */
+/** Le trajet en plus du groupe arrière d'un moteur en ligne à deux turbos : `kRearGroupHeaderM` d'engine_config.cpp. */
+const REAR_GROUP_HEADER_M = 0.06;
+
 function headerLength(layout: Layout, cylinder: number, architecture: Architecture | null, rowGap: number): number {
   if (architecture) {
     const head = architecture.heads === 2 ? architecture.head[cylinder] : 0;
@@ -804,7 +807,8 @@ export class GasNetwork {
     const halfRow = own ? (own.rowAngleDeg / 2) * (Math.PI / 180) : 0;
     const rowGap = own ? 2 * ((2.1 * stroke + 0.36 * bore) * Math.sin(halfRow) + (own.rowOffsetMm / 1000) * Math.cos(halfRow)) : 0;
     for (let i = 0; i < runners; i++) {
-      runnerCells[i] = Math.max(8, Math.round(headerLength(config.layout, i, own, rowGap) / CELL_M));
+      const rear = this.twin && config.layout === 'inline' && runners >= 4 && firingOrder(runners)[i] > runners / 2;
+      runnerCells[i] = Math.max(8, Math.round((headerLength(config.layout, i, own, rowGap) + (rear ? REAR_GROUP_HEADER_M : 0)) / CELL_M));
       cells += runnerCells[i];
     }
     this.runnerCells = runnerCells;

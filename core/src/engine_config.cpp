@@ -147,6 +147,10 @@ void applyRotary(const EngineConfig& e, EngineProfile& p) {
 }
 
 // ── Les architectures : voir « Les architectures » dans docs/modele.md ──
+// Le groupe arrière d'un moteur en ligne à deux turbos rejoint la ligne commune par un trajet un peu plus long. Sur un six, l'allumage passe d'un groupe à
+// l'autre à chaque explosion : cet écart fait les rangs 1,5 et 4,5, le grain qu'un collecteur unique n'a pas. 6 cm (supposé) met le rang 4,5 de 9 à 17 dB
+// sous le plus fort, comme sur l'enregistrement d'un trois-litres biturbo séquentiel d'origine (8 à 16 dB) ; deux autres, préparés, en ont moins.
+constexpr float kRearGroupHeaderM = 0.06f;
 // Longueur de collecteur d'une culasse seule (celle d'un moteur en ligne), et des deux culasses d'un V : la plus proche de la
 // jonction, puis l'autre. Mêmes ordres de grandeur qu'en ligne et en V ci-dessus.
 constexpr float kOneHeadHeaderM = 0.62f;
@@ -379,6 +383,9 @@ EngineProfile EngineConfig::toProfile() const {
     p.redlineRpm = redline;
     p.revMultiplier = revMultiplier > 0.0f ? revMultiplier : fullRangeMultiplier(idle, redline);
 
+    // Un moteur en ligne à deux turbos, en parallèle ou en séquence : la moitié avant et la moitié arrière ont chacune leur turbine.
+    const bool splitInline = layout == Layout::Inline && cylinders >= 4 && aspiration == Aspiration::Turbo && (turboLayout == TurboLayout::TwinParallel || turboLayout == TurboLayout::TwinSequential);
+    const Architecture groups = splitInline ? architectureOf(Layout::Inline, count) : Architecture{};
     for (int i = 0; i < count; ++i) {
         const float even = static_cast<float>(i) / static_cast<float>(cylinders);
         // Temps d'allumage
@@ -403,7 +410,10 @@ EngineProfile EngineConfig::toProfile() const {
         // Longueurs réalistes : égales en ligne, par rangée en V, très inégales sur un boxer.
         const float headerSpread = kHeaderSpread[i % kHeaderSpread.size()];
         switch (layout) {
-            case Layout::Inline: p.headerM[i] = 0.62f + 0.05f * headerSpread; break;
+            case Layout::Inline:
+                p.headerM[i] = 0.62f + 0.05f * headerSpread;
+                if (splitInline && groups.order[static_cast<std::size_t>(i)] > count / 2) p.headerM[i] += kRearGroupHeaderM;
+                break;
             case Layout::V: p.headerM[i] = (i % 2 == 0 ? 0.55f : 0.72f) + 0.04f * headerSpread; break;
             case Layout::CrossPlane: p.headerM[i] = (kCrossPlaneLeft[i % kCrossPlaneLeft.size()] ? 0.5f : 0.86f) + 0.04f * headerSpread; break;
             case Layout::Boxer: p.headerM[i] = i % 2 == 0 ? 0.48f : 1.05f; break;
