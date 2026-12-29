@@ -3,12 +3,13 @@
   import Choices from './Choices.svelte';
   import { animate, fit, readTheme } from '../lib/canvas';
   import { heatColors } from '../lib/heat';
-  import type { EngineConfig } from '../lib/config';
+  import { ON_OFF, type EngineConfig } from '../lib/config';
   import { firingsPerCycle } from '../lib/rotary';
   import { Listener, type CarPlan, type Engine, type ListenerValue, type SoundSheet, type Telemetry } from '../lib/engine';
   import { fixed, t } from '../lib/i18n.svelte';
   import { nearestLandmark } from '../lib/instruments';
   import type { Motion } from '../lib/motion';
+  import type { RoadNoise } from '../lib/roadNoise';
 
   /** Où l'on écoute : une position toute prête, ou un point du plan. Le WAV exporté part de la même. */
   export type Place = ListenerValue | { x: number; y: number; z: number };
@@ -26,8 +27,9 @@
     loaded: boolean;
     running: boolean;
     place: Place;
+    roadNoise: RoadNoise;
   }
-  let { config, settled, telemetry, motion, engine, loaded, running, place = $bindable() }: Props = $props();
+  let { config, settled, telemetry, motion, engine, loaded, running, place = $bindable(), roadNoise = $bindable() }: Props = $props();
 
   const POSITIONS: { value: ListenerValue | -1; label: string }[] = [
     { value: Listener.Outside, get label() { return t('listener.pos.behind'); } },
@@ -332,6 +334,9 @@
     {#if inside}
       <Choices label={t('listener.windows')} options={WINDOWS} value={windows} onchange={(value) => (windows = value)} />
     {/if}
+    <Choices label={t('listener.wind')} options={ON_OFF} value={roadNoise.wind ? 'on' : 'off'} onchange={(value) => (roadNoise = { ...roadNoise, wind: value === 'on' })} />
+    <Choices label={t('listener.tyres')} options={ON_OFF} value={roadNoise.tyres ? 'on' : 'off'} onchange={(value) => (roadNoise = { ...roadNoise, tyres: value === 'on' })} />
+    <p class="help">{t('listener.noise.help')}</p>
 
     {#if sheet && !config.electric}
       <h3>{t('listener.sheet')}</h3>

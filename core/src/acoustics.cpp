@@ -20,6 +20,9 @@ constexpr float kSmoothS = 0.12f;
 constexpr double kAsphaltSigma = 2.0e7;
 // Au-delà, une fuite de la caisse perd 12 dB par octave (supposé, calé sur sept vraies cabines : docs/modele.md, « Le souffle à haute vitesse »).
 constexpr double kLeakTopHz = 2000.0;
+// Le compartiment est garni (capot, tablier, cache-moteur) : au-delà, il retient 12 dB par octave de plus de ce que le bloc envoie vers l'habitacle. Sans
+// cela, un moteur central y soufflait 10 dB trop fort à 2 et 4 kHz, face à une vraie voiture à moteur arrière (supposé, calé sur elle).
+constexpr double kBayLiningHz = 1000.0;
 // La réverbération d'un lieu ouvert : sa pression ne dépend pas de la distance. Distance critique d'environ 18 m.
 constexpr float kAmbientGain = 1.0f / 18.0f;
 
@@ -325,6 +328,8 @@ double cabinTransfer(double hz, const CarAcoustics& car, Source source) {
     }
     // Les pneus entrent aussi par les passages de roues, bien moins lourds que le plancher : 4 dB de plus.
     const double wheelArches = source == Source::Road ? 2.5 : 1.0;
+    // Une voiture de course n'a pas de garnitures.
+    if (source == Source::Bay && spec.trimCapDb > 0.0) sum /= 1.0 + (hz / kBayLiningHz) * (hz / kBayLiningHz);
     return std::sqrt(2.0 * wheelArches * sum / absorption);
 }
 

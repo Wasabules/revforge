@@ -351,6 +351,8 @@ struct EngineSound::State {
     float outGainStep = 0.0f;
     float roadSpeed = 0.0f, roadSlip = 0.0f, roadLevel = 0.0f;
     float tyreLevel = 0.0f, windLevel = 0.0f;
+    /** Ce qu'on a choisi d'entendre de la route (`setRoadNoise`), et où l'on en est du fondu. */
+    float windWanted = 1.0f, rollWanted = 1.0f, windMix = 1.0f, rollMix = 1.0f;
     std::uint32_t roadRng = 0x51A7E;
     Svf windBand, tyreBand, roadTone;
     // Les pneus du modèle à une dimension (`setRoad`) : la même synthèse que ceux du châssis (tyre_sound.hpp), sur les roues motrices,
@@ -1417,7 +1419,11 @@ struct EngineSound::State {
             if (roadRolling < 1e-4f) roadRolling = 0.0f;
             tyreLevel *= roadRolling;
         }
-        windLevel = kWindPa * at70 * at70 * at70;
+        // Un dixième de seconde pour ôter ou rendre le vent et le roulement ; au défaut, exactement 1.
+        windMix += (windWanted - windMix) * smoothing(0.05f);
+        rollMix += (rollWanted - rollMix) * smoothing(0.05f);
+        tyreLevel *= rollMix;
+        windLevel = kWindPa * at70 * at70 * at70 * windMix;
         hashLevel = (0.8f + 0.2f * km::sqrt(rpmFrac)) * (0.6f + 0.4f * load) * (a.diesel ? 3.0f : 2.0f);
         if (sohc) hashLevel *= kSohcHash;
         if (twoStroke) hashLevel *= kTwoStrokeHash;
@@ -2425,6 +2431,11 @@ void EngineSound::setStarter(bool powered, bool meshed, float load, float supply
 }
 
 void EngineSound::setStart(const StartDrive& drive) { s_->startIn = drive; }
+
+void EngineSound::setRoadNoise(bool wind, bool tyres) {
+    s_->windWanted = wind ? 1.0f : 0.0f;
+    s_->rollWanted = tyres ? 1.0f : 0.0f;
+}
 
 void EngineSound::setRoad(float speedMs, float slipMs) {
     s_->roadSpeed = speedMs;

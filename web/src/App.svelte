@@ -32,6 +32,7 @@
   import { heated, updateHeat, wallCelsius } from './lib/heat';
   import { TelemetryHistory } from './lib/history';
   import { Readings } from './lib/instruments';
+  import { storedRoadNoise, storeRoadNoise, type RoadNoise } from './lib/roadNoise';
   import { Motion, rememberAnimations, rememberSpeed, SPEEDS, systemReducesMotion } from './lib/motion';
   import { EMPTY_SPEC, Engine, IDLE_TELEMETRY, KW_TO_HP, Listener, Mode, NoAudioOutput, type ModeValue, type Spec, type Telemetry } from './lib/engine';
   import { fixed, lang, setLang, t, whole, type MessageKey } from './lib/i18n.svelte';
@@ -103,6 +104,11 @@
   let gearbox = $state<Gearbox>('auto');
   let shiftMode = $state<ShiftModeId>('normal');
   let listener = $state<Place>(Listener.Outside);
+  let roadNoise = $state<RoadNoise>(storedRoadNoise());
+  $effect(() => {
+    storeRoadNoise(roadNoise);
+    engine.setRoadNoise(roadNoise);
+  });
   let volume = $state(0.7);
   let pedal = $state(0);
   let brake = $state(0);
@@ -513,7 +519,7 @@
         part(!c.electric && c.startTemp !== SITE_START_TEMP && t('summary.startTemp', { state: label(START_TEMPS, c.startTemp) })),
         part(!c.electric && c.oilGrade !== '5w30' && t('summary.oil', { oil: label(OIL_GRADES, c.oilGrade) })),
       ].join(''),
-      listener: typeof listener === 'number' ? t(POSITION_LABEL[listener]) : t('listener.free'),
+      listener: [typeof listener === 'number' ? t(POSITION_LABEL[listener]) : t('listener.free'), roadNoise.wind ? '' : t('listener.noWind'), roadNoise.tyres ? '' : t('listener.noTyres')].filter(Boolean).join(' · '),
       share: preset?.name ?? t('builder.custom'),
       display: animated ? t('summary.display', { lang: t('display.languageName'), speed: t(`speed.${speed}` as MessageKey) }) : t('summary.displayOff', { lang: t('display.languageName') }),
     };
@@ -763,7 +769,7 @@
     <CarSettings {config} {shown} {spec} onapply={apply} onlive={live} />
   </Panel>
   <Panel id="listener" title={t('section.listener')} open={panel === 'listener'} onclose={closePanel}>
-    <ListenerPanel config={shown} settled={config} telemetry={panel === 'listener' ? telemetry : IDLE_TELEMETRY} {motion} {engine} {loaded} {running} bind:place={listener} />
+    <ListenerPanel config={shown} settled={config} telemetry={panel === 'listener' ? telemetry : IDLE_TELEMETRY} {motion} {engine} {loaded} {running} bind:place={listener} bind:roadNoise />
   </Panel>
   <Panel id="share" title={t('panel.share')} open={panel === 'share'} onclose={closePanel}>
     <label class="preset">

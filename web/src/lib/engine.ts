@@ -1,5 +1,6 @@
 import { carArgs, configArgs, gearboxArgs, gearRatios, tuningArgs, type EngineConfig } from './config';
 import { t } from './i18n.svelte';
+import type { RoadNoise } from './roadNoise';
 
 export const Mode = { Off: 0, Neutral: 1, Drive: 2, Lap: 3, Manual: 4 } as const;
 export type ModeValue = (typeof Mode)[keyof typeof Mode];
@@ -488,6 +489,7 @@ interface RfExports {
   rf_crank(): void;
   rf_set_controls(pedal: number, brake: number, clutch: number): void;
   rf_set_volume(volume: number): void;
+  rf_set_road_noise(wind: number, tyres: number): void;
   rf_torque_at(rpm: number): number;
   rf_power_at(rpm: number): number;
   rf_peak_torque(): number;
@@ -648,6 +650,7 @@ export class Engine {
   private suspendTimer: ReturnType<typeof setTimeout> | undefined;
   // Les choix de conduite faits avant le démarrage : le worklet n'existe pas encore, il les reçoit au démarrage.
   private driving = { manual: false, assisted: true, shiftMode: 0, scenario: 0 };
+  private roadNoise: RoadNoise = { wind: true, tyres: true };
   /** Le dernier message de chaque partie du réglage reçu par le worklet, qui le garde jusqu'au suivant (`setConfig`). */
   private sentParts: Record<'car' | 'gearbox' | 'engine', string> = { car: '', gearbox: '', engine: '' };
   /** La dernière télémétrie reçue : les températures du moteur au moment où le son se suspend. */
@@ -734,6 +737,7 @@ export class Engine {
     this.stoppedAfter = -1;
     this.setConfig(config);
     this.setVolume(volume);
+    this.setRoadNoise(this.roadNoise);
     this.send({ type: 'transmission', manual: this.driving.manual });
     this.send({ type: 'assist', assisted: this.driving.assisted });
     this.send({ type: 'shiftMode', mode: this.driving.shiftMode });
@@ -900,6 +904,12 @@ export class Engine {
 
   setVolume(volume: number): void {
     this.send({ type: 'volume', volume });
+  }
+
+  /** Avec ou sans le vent, avec ou sans le roulement des pneus. Le WAV exporté suit le même choix. */
+  setRoadNoise({ wind, tyres }: RoadNoise): void {
+    this.roadNoise = { wind, tyres };
+    this.send({ type: 'roadNoise', wind, tyres });
   }
 
   /** Niveau de sortie (RMS) lu à la sortie du graphe audio. */
@@ -1173,6 +1183,7 @@ export class Engine {
     // Le trajet d'origine se rend sur une minute, comme toujours ; un autre, sur une boucle.
     const seconds = scenario === 'lap' ? (this.driving.scenario === 0 ? 60 : Math.round(rf.rf_scenario_seconds())) : 14;
     rf.rf_set_volume(0.7);
+    rf.rf_set_road_noise(this.roadNoise.wind ? 1 : 0, this.roadNoise.tyres ? 1 : 0);
     if (typeof place === 'number') rf.rf_set_listener(place);
     else if (place) rf.rf_set_listener_position(place.x, place.y, place.z);
     rf.rf_set_mode(scenario === 'lap' ? Mode.Lap : Mode.Neutral);

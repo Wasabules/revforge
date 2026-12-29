@@ -203,6 +203,9 @@ void rf_set_manual_rpm(float rpm) { g_car->setExternalRpm(rpm); }
 
 void rf_set_volume(float volume) { g_sound->setVolume(volume); }
 
+/** Entendre ou non le vent et le roulement des pneus : un choix d'écoute, qui ne change rien à la conduite. */
+void rf_set_road_noise(int wind, int tyres) { g_sound->setRoadNoise(wind != 0, tyres != 0); }
+
 /** Un seul canal dans rf_buffer : un micro au centre de la tête. Le modèle de conduite avance d'autant, et le son reçoit son état. */
 void rf_render(int frames) {
     if (frames > kMaxFrames) frames = kMaxFrames;

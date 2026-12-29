@@ -95,6 +95,7 @@ void usage() {
         "          --flywheel single|dual_mass\n"
         "Listener: --listener outside|front|side|far|pipe|cabin|bay  or  --at X,Y,Z (m: x forward, y left, z up)\n"
         "          --stereo 1: two ears (otherwise one microphone at the centre of the head)\n"
+        "          --wind-noise 0|1, --tyre-noise 0|1: hear the wind and the rolling tyres, or not (1); skidding tyres still squeal\n"
         "          --db 1: also print the estimated A-weighted level\n"
         "          --fuel 1: also print the estimated fuel, oil or energy used, and the best of the engine's fuel map\n"
         "                    (--fuel 0|1 is this display; --fuel petrol|diesel chooses the engine's fuel)\n"
@@ -1127,6 +1128,7 @@ int main(int argc, char** argv) {
     bool customBox = false;
     int rate = 44100, seconds = 0;
     float rpm = 3000.0f, volume = 0.7f;
+    bool windNoise = true, tyreNoise = true;
 
     for (int i = 1; i < argc; ++i) {
         const std::string arg = argv[i];
@@ -1166,6 +1168,8 @@ int main(int argc, char** argv) {
         else if (arg == "--seconds") seconds = std::atoi(value.c_str());
         else if (arg == "--rpm") rpm = static_cast<float>(std::atof(value.c_str()));
         else if (arg == "--volume") volume = static_cast<float>(std::atof(value.c_str()));
+        else if (arg == "--wind-noise") windNoise = value != "0";
+        else if (arg == "--tyre-noise") tyreNoise = value != "0";
         else if (arg == "--listener") { listener = pick<Listener>(value, {{"outside", Listener::Outside}, {"cabin", Listener::Cabin}, {"bay", Listener::EngineBay}, {"front", Listener::Front}, {"side", Listener::Side}, {"far", Listener::Far}, {"pipe", Listener::Pipe}}); customListener = true; }
         else if (arg == "--at") at = value;
         else if (arg == "--stereo") stereo = value != "0";
@@ -1410,6 +1414,7 @@ int main(int argc, char** argv) {
     EngineSound sound(rate);
     sound.setProfile(profile);
     sound.setVolume(volume);
+    sound.setRoadNoise(windNoise, tyreNoise);
     if (customListener || at.empty()) sound.setListener(listener);
     if (!at.empty()) {
         float x = 0.0f, y = 0.0f, z = 0.0f;
