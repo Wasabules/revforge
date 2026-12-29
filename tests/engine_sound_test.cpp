@@ -576,13 +576,15 @@ TEST_CASE("la détonation à la reprise du rupteur dépend du réglage") {
 }
 
 TEST_CASE("le sifflement du turbo dépend d'où l'on écoute") {
-    // À pleine pression, la turbine siffle vers 7,1 kHz : ce que la raie dépasse de ses voisines.
-    const auto prominence = [](Listener listener) {
-        EngineConfig c;
-        c.aspiration = Aspiration::Turbo;
-        c.boostBar = 1.0f;
+    // À pleine pression, la turbine siffle vers 7,1 kHz : son niveau à cette place, ses voisines ôtées. Face aux seules voisines, on mesurerait
+    // aussi le souffle qui la masque, et l'habitacle en a peu.
+    const auto whistleDb = [](Listener listener) {
+        // Dans une vraie voiture : un moteur seul n'a ni cloison ni distances, et son « habitacle » ne retient rien.
+        Powertrain car;
+        car.engine.aspiration = Aspiration::Turbo;
+        car.engine.boostBar = 1.0f;
         EngineSound core(kRate);
-        core.setProfile(c.toProfile());
+        core.setProfile(car.profile());
         core.setVolume(0.7f);
         core.setListener(listener);
         core.setTargetRpm(4500.0f);
@@ -596,13 +598,17 @@ TEST_CASE("le sifflement du turbo dépend d'où l'on écoute") {
             for (double hz = from; hz <= to; hz += 10.0, ++count) sum += powerAt(last, hz);
             return sum / count;
         };
-        return 10.0 * std::log10(band(6900.0, 7300.0) / (0.5 * (band(5600.0, 6400.0) + band(7800.0, 8600.0))));
+        const double line = band(6900.0, 7300.0) - 0.5 * (band(5600.0, 6400.0) + band(7800.0, 8600.0));
+        double energy = 0.0;
+        for (const float v : last) energy += static_cast<double>(v) * static_cast<double>(v);
+        // powerAt n'est pas étalonné : le même facteur aux deux places. Le sonomètre rend le niveau que la sortie a comprimé.
+        return static_cast<double>(core.levelDbA()) + 10.0 * std::log10(std::max(line, 1e-12) / energy);
     };
-    const double cabin = prominence(Listener::Cabin);
-    const double front = prominence(Listener::Front);
-    MESSAGE("sifflement : devant " << front << " dB, habitacle " << cabin << " dB au-dessus du fond");
+    const double cabin = whistleDb(Listener::Cabin);
+    const double front = whistleDb(Listener::Front);
+    MESSAGE("sifflement : devant " << front << " dB, habitacle " << cabin << " dB (même référence)");
     // Il sort par l'admission, à l'avant, et l'habitacle retient ces aigus.
-    CHECK(front > cabin + 4.0);
+    CHECK(front > cabin + 10.0);
 }
 
 TEST_CASE("les soupapes s'entendent sous le capot, à peine dehors") {

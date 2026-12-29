@@ -226,6 +226,25 @@ constexpr float kElectricPa = 0.4f;
 // La loi d'Anderton donne des dB(A) : on passe en pascals, puis on retire le gain du bruit de bloc par rapport à 1 Pa.
 constexpr float kBlockPa = 2e-5f * 8.0f;
 constexpr float kBlockTopHz = 4500.0f;
+// D'un cycle à l'autre, un cylindre frappe le bloc presque pareil : la même montée de pression, les mêmes jeux rattrapés au même angle. Ce bruit est
+// donc fait de raies, 9 à 15 dB au-dessus de l'entre-deux dans de vrais compartiments (0,2 à 2,5 kHz, plein gaz). Tiré au hasard d'un bout à l'autre,
+// il n'en gardait que 4 et soufflait derrière le moteur. Une part reste sans rythme : segments, pompes, accessoires (docs/modele.md).
+constexpr float kStrikeShare = 0.85f;
+constexpr float kStrikeS = 0.005f;
+// Une montée arrondie : un coup sourd, pas un claquement.
+constexpr float kStrikeRiseS = 0.0006f;
+// Les cylindres se ressemblent en partie : dans ces mêmes compartiments, les rangs d'explosion dépassent les autres rangs du cycle de 4 dB sous 1 kHz et
+// de 1,5 dB jusqu'à 2,5 kHz (médianes). Ce qui les distingue est leur chemin jusqu'aux parois : sous 400 Hz environ, le bloc bouge d'une
+// pièce, et ils frappent tous pareil (supposé).
+constexpr float kStrikeCommon = 0.08f;
+constexpr float kStrikeOwnHz = 400.0f;
+// Le coup ne tombe pas chaque fois au même instant : cette gigue efface les raies peu à peu vers les aigus.
+constexpr float kStrikeJitterS = 0.00013f;
+// Un cylindre entraîné sans combustion frappe encore : pistons, soupapes, chaîne.
+constexpr float kMotoredStrike = 0.25f;
+// Ce bruit perd ses aigus dès 1,8 kHz (calé sur les mêmes compartiments) ; le gain lui rend le niveau en dB(A) de la loi d'Anderton.
+constexpr float kStruckTopHz = 1800.0f;
+constexpr float kStruckGain = 1.32f;
 constexpr float kTailPa = 1.0f;
 constexpr float kTailFloorPa = 0.05f;
 constexpr float kBodyShare = 0.3f;
@@ -498,7 +517,22 @@ struct EngineSound::State {
     float blockEnv = 0.0f;
     float blockTop = 0.0f;
     float blockTopCoef = 0.0f;
+    float struckTopCoef = 0.0f;
     float blockDecay = 0.0f;
+    /** Les coups que reçoit le bloc : chaque cylindre rejoue sa propre suite, toujours la même, depuis son explosion. */
+    std::array<std::uint32_t, kMaxCylinders> strikeRng{};
+    std::array<std::uint32_t, kMaxCylinders> strikeSharedRng{};
+    std::array<float, kMaxCylinders> strikeRise{};
+    std::array<float, kMaxCylinders> strikeEnv{};
+    std::array<int, kMaxCylinders> strikeWait{};
+    float strikeGain = 0.0f;
+    float blockSteady = 2.2f;
+    float strikeBeat = 0.0f;
+    float strikeRest = 1.0f;
+    float strikeLow = 0.0f;
+    float strikeSharedLow = 0.0f;
+    float strikeLowCoef = 0.0f;
+    float strikeRiseStep = 0.0f;
     float blockLevel = 0.0f;
     float tailLevel = 0.0f;
     float tailTop = 0.0f;
@@ -663,8 +697,11 @@ struct EngineSound::State {
           knock(static_cast<float>(sampleRate)) {
         intakeResponse.init(kIntakePartition, IntakePath::kLength / kIntakePartition);
         valveDecay = km::exp(-1.0f / (0.0009f * sr));
-        blockDecay = km::exp(-1.0f / (0.005f * sr));
+        blockDecay = km::exp(-1.0f / (kStrikeS * sr));
+        strikeRiseStep = 1.0f / (kStrikeRiseS * sr);
+        strikeLowCoef = 1.0f - km::exp(-2.0f * static_cast<float>(km::kPi) * kStrikeOwnHz / sr);
         blockTopCoef = 1.0f - km::exp(-2.0f * static_cast<float>(km::kPi) * kBlockTopHz / sr);
+        struckTopCoef = 1.0f - km::exp(-2.0f * static_cast<float>(km::kPi) * kStruckTopHz / sr);
         jetLeak = km::exp(-2.0f * static_cast<float>(km::kPi) * 4.0f / sr);
         inletTone.set(220.0f, 1.3f, sr);
         blockBand.set(900.0f, 0.45f, sr);
@@ -1233,6 +1270,43 @@ struct EngineSound::State {
         return static_cast<float>(static_cast<std::int32_t>(x)) * 4.656613e-10f;
     }
 
+    /** Un cylindre frappe le bloc : sa suite repart du début, à un instant près. */
+    void strike(int c, float force) {
+        const std::size_t i = static_cast<std::size_t>(c);
+        strikeRng[i] = 0x9E3779B9u * static_cast<std::uint32_t>(c + 1);
+        strikeSharedRng[i] = 0x2545F491u;
+        strikeEnv[i] = force;
+        strikeRise[i] = 0.0f;
+        strikeWait[i] = static_cast<int>((0.5f + 0.5f * addedRandom()) * kStrikeJitterS * sr + 0.5f);
+    }
+
+    /** La somme des coups en cours, à la puissance du bruit continu qu'ils remplacent (`strikeGain`). */
+    float strikeSample() {
+        const auto draw = [](std::uint32_t& x) {
+            x ^= x << 13;
+            x ^= x >> 17;
+            x ^= x << 5;
+            return static_cast<float>(static_cast<std::int32_t>(x)) * 4.656613e-10f;
+        };
+        float own = 0.0f, shared = 0.0f;
+        for (int c = 0; c < cylinders; ++c) {
+            const std::size_t i = static_cast<std::size_t>(c);
+            if (strikeEnv[i] < 0.01f) continue;
+            if (strikeWait[i] > 0) {
+                --strikeWait[i];
+                continue;
+            }
+            strikeRise[i] = km::min(strikeRise[i] + strikeRiseStep, 1.0f);
+            const float force = strikeEnv[i] * strikeRise[i];
+            own += draw(strikeRng[i]) * force;
+            shared += draw(strikeSharedRng[i]) * force;
+            strikeEnv[i] *= blockDecay;
+        }
+        strikeLow += (own - strikeLow) * strikeLowCoef;
+        strikeSharedLow += (shared - strikeSharedLow) * strikeLowCoef;
+        return ((own - strikeLow) * km::sqrt(1.0f - kStrikeCommon) + strikeSharedLow + (shared - strikeSharedLow) * km::sqrt(kStrikeCommon)) * strikeGain;
+    }
+
     float carbRandom() {
         std::uint32_t x = carbRng;
         x ^= x << 13;
@@ -1510,7 +1584,19 @@ struct EngineSound::State {
             blockDb += offset;
             knockShare = km::pow(10.0f, offset / 20.0f);
         }
-        blockLevel = kBlockPa * km::sqrt(km::pow(10.0f, blockDb / 10.0f) + km::pow(10.0f, floorDb / 10.0f));
+        // Les coups, ramenés à la puissance d'un bruit continu : à haut régime ils se recouvrent, au ralenti ils se détachent.
+        const float strikesPerTau = km::max(rpmNow, 200.0f) * static_cast<float>(cylinders) / 120.0f * kStrikeS;
+        // La montée en ôte un peu : à force e^(-t/τ), monter en 0,12 τ laisse 85 % de l'énergie.
+        strikeGain = 1.0f / km::sqrt(0.85f * 0.5f * strikesPerTau);
+        const float swell = strikesPerTau * (1.0f - km::exp(-1.0f / strikesPerTau));
+        const float swellSquare = 0.5f * strikesPerTau * (1.0f - km::exp(-2.0f / strikesPerTau));
+        blockSteady = km::sqrt(0.55f * 0.55f + 2.0f * 0.55f * 1.65f * swell + 1.65f * 1.65f * swellSquare);
+        const float combustionPower = km::pow(10.0f, blockDb / 10.0f), floorPower = km::pow(10.0f, floorDb / 10.0f);
+        // Le plancher du ralenti (accessoires, distribution) n'a pas le rythme des explosions : les coups n'en prennent rien.
+        const float beat = kStrikeShare * combustionPower / (combustionPower + floorPower);
+        strikeBeat = km::sqrt(beat);
+        strikeRest = km::sqrt(1.0f - beat);
+        blockLevel = kBlockPa * km::sqrt(combustionPower + floorPower);
         if (direct) injectors.control(rpmNow, load, kBlockPa * km::pow(10.0f, floorDb / 20.0f));
         if (sohc) rockerLevel = kBlockPa * km::pow(10.0f, floorDb / 20.0f) * kRockerShare * rpmNow / a.idleRpm;
         // La caisse ne suit pas le bloc : les supports filtrent, et sa part recule quand le régime monte.
@@ -1912,6 +1998,7 @@ struct EngineSound::State {
                     }
                     // La combustion frappe la structure : le bloc rayonne un coup à chaque explosion.
                     if (fires) blockEnv = km::max(blockEnv, spread);
+                    strike(c, fires ? spread : kMotoredStrike);
                     if (p.diesel) knockEnv = km::max(knockEnv, spread);
                 }
                 // La soupape s'ouvre vite : la bouffée a un front raide, loin d'une arche arrondie. Mais la came
@@ -2018,8 +2105,9 @@ struct EngineSound::State {
         const float inducted = intakeHeard * intake * kIntakeLevel * (0.2f + 0.8f * load) * (0.4f + 0.6f * rpmFrac) * crankHush;
 
         // Mécanique : souffle aigu du moteur, et claquements de soupapes.
+        const float struck = strikeSample();
         const float hashNoise = random();
-        hashBand.process(hashNoise);
+        hashBand.process(hashNoise * strikeRest + struck * strikeBeat);
         // Petits cylindres, pièces légères et rapides : la mécanique s'entend plus haut et plus fort.
         const float metal = km::coerceIn(jetShape, 0.45f, 1.3f);
         hashTop += (hashBand.bp - hashTop) * noiseTopCoef;
@@ -2068,13 +2156,14 @@ struct EngineSound::State {
         }
 
         // Ce que le bloc rayonne : la combustion, et un fond mécanique large.
-        const float blockNoise = addedRandom();
-        blockBand.process(blockNoise);
+        // Le reste sans rythme suit les explosions de loin ; les coups, eux, portent déjà leur enveloppe.
+        const float blockSwell = 0.55f + 1.65f * km::min(blockEnv, 1.5f);
+        blockBand.process(addedRandom() * strikeRest * blockSwell + struck * strikeBeat * blockSteady);
         blockBody.process(collector[0] + collector[1]);
-        // Il suit les explosions, plus qu'un fond continu, et perd ses aigus : les parois du bloc rayonnent peu au-dessus de 4 à 5 kHz.
+        // Il suit les explosions, plus qu'un fond continu, et perd ses aigus : les parois du bloc en rayonnent peu.
         // Plus continu et sans cette coupure, il sonnait comme un bruit blanc sous le capot : 4 à 8 dB au-dessus de vrais compartiments, de 2 à 8 kHz.
-        blockTop += (blockBand.bp - blockTop) * blockTopCoef;
-        float block = blockTop * (0.55f + 1.65f * km::min(blockEnv, 1.5f)) * (0.4f + 0.6f * cutGate);
+        blockTop += (blockBand.bp - blockTop) * struckTopCoef;
+        float block = blockTop * kStruckGain * (0.4f + 0.6f * cutGate);
         block += blockBody.bp * 0.25f * cutGate;
         blockEnv *= blockDecay;
 

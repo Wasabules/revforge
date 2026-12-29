@@ -20,9 +20,9 @@ namespace {
 
 constexpr int kFast = 48000;
 
-/** La densité de puissance d'un son, par raies de kFast / 8192, fenêtres de Hann à moitié recouvertes. */
+/** La densité de puissance d'un son, par raies de kFast / kWindow, fenêtres de Hann à moitié recouvertes. */
+template <int kWindow = 8192>
 std::vector<double> spectrumOf(const std::vector<float>& x) {
-    constexpr int kWindow = 8192;
     dsp::Fft fft;
     fft.init(kWindow);
     std::vector<float> re(kWindow), im(kWindow);
@@ -71,6 +71,30 @@ std::vector<double> tailpipe(const char* preset, float rpm) {
     lines[static_cast<std::size_t>(Source::ExhaustA)] = out.data();
     core.renderSources(lines.data(), static_cast<int>(out.size()));
     return spectrumOf({out.begin() + kFast, out.end()});
+}
+
+/** De combien les raies du cycle (rangs de `cycleHz`) dépassent l'entre-deux, en moyenne sur une bande (dB). */
+double lineContrast(const std::vector<double>& spectrum, double cycleHz, double fromHz, double toHz) {
+    const double bin = kFast / (2.0 * static_cast<double>(spectrum.size()));
+    const auto at = [&](double hz) { return std::log10(spectrum[static_cast<std::size_t>(hz / bin + 0.5)] + 1e-30); };
+    double sum = 0.0;
+    int count = 0;
+    for (int h = static_cast<int>(fromHz / cycleHz) + 1; h * cycleHz < toHz; ++h, ++count) sum += at(h * cycleHz) - at((h + 0.5) * cycleHz);
+    return 10.0 * sum / std::max(count, 1);
+}
+
+/** Ce que le compartiment moteur rayonne seul, à régime tenu et pleine charge. */
+std::vector<float> engineBay(const char* preset, float rpm) {
+    EngineSound core(kFast);
+    core.setProfile(findPreset(preset)->profile());
+    core.setVolume(0.7f);
+    core.setTargetRpm(rpm);
+    core.setDrive(1.0f, 0.0f, false, false, 1.0f);
+    std::vector<float> out(kFast * 6);
+    std::array<float*, static_cast<std::size_t>(kSources)> lines{};
+    lines[static_cast<std::size_t>(Source::Bay)] = out.data();
+    core.renderSources(lines.data(), static_cast<int>(out.size()));
+    return {out.begin() + kFast, out.end()};
 }
 
 }  // namespace
@@ -137,4 +161,19 @@ TEST_CASE("sur un échappement libre, la gigue du gaz ne fait pas de bruit blanc
     const double top = bandDb(s, 8000.0, 16000.0) - bandDb(s, 100.0, 16000.0);
     MESSAGE("V10 libre à 5400 tr/min : " << top << " dB au-dessus de 8 kHz");
     CHECK(top < -25.0);
+}
+
+// Dix enregistrements pris près du moteur, plein gaz entre 4200 et 6000 tr/min : les raies du cycle dépassent l'entre-deux de 16 dB (médiane) sous 1 kHz,
+// de 9,5 dB jusqu'à 2,5 kHz. Un bloc tiré au hasard n'en gardait que 4, et soufflait derrière le moteur, surtout dans un habitacle à moteur central.
+TEST_CASE("sous le capot, la mécanique a le rythme du moteur, pas celui d'un souffle") {
+    for (const char* id : {"hot_hatch_na", "v8_cross_plane", "flat_six", "v12"}) {
+        const std::vector<double> s = spectrumOf<16384>(engineBay(id, 6000.0f));
+        const double low = lineContrast(s, 50.0, 200.0, 1000.0), high = lineContrast(s, 50.0, 1000.0, 2500.0), top = lineContrast(s, 50.0, 2500.0, 5000.0);
+        MESSAGE(std::string(id) << " : raies à " << low << " dB sous 1 kHz, " << high << " jusqu'à 2,5 kHz, " << top << " jusqu'à 5 kHz");
+        CHECK(low > 9.0);
+        CHECK(high > 5.0);
+        // Elles s'effacent vers les aigus : trop nettes, c'est la « fermeture éclair ».
+        CHECK(top < high);
+        CHECK(high < low);
+    }
 }
