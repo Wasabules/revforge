@@ -102,6 +102,33 @@ test('le son du véhicule passe en octets d’une instance à l’autre, au bit 
   assert.notEqual(cars[0].generation, generation);
 });
 
+test('une moto : son pilote l’incline à la demande, la cabre quand il se tire en arrière, et se lit dans la sortie', () => {
+  const rf = new Revforge(module);
+  const terrain = rf.createFlatTerrain({ surface: 'asphalt' });
+  assert.equal(rf.createVehicle({ preset: 'city_14' }).output().rider, null, 'une voiture n’a pas de pilote');
+  const ride = (speed, seconds, keys) => {
+    const bike = rf.createVehicle({ preset: 'bike_four' });
+    bike.place({ position: [0, 0, bike.mount.rideHeightM], orientation: [1, 0, 0, 0], velocity: [speed, 0, 0] });
+    let out, high = 0;
+    for (let i = 0; i < 120 * seconds; i++) {
+      const k = keys(i / 120);
+      bike.setRiderShift(k.shift ?? 0);
+      bike.stepAlone(1 / 120, { throttle: k.throttle ?? 0, brake: k.brake ?? 0, steeringWheelRad: bike.assistKeys(k.key ?? 0, 1 / 120) }, terrain);
+      out = bike.output(out);
+      high = Math.max(high, out.rider.pitch);
+    }
+    assert.equal(out.rider.fallen, false);
+    return { ...out.rider, high, y: out.body.position[1] };
+  };
+  const left = ride(25, 2, () => ({ key: 1, throttle: 0.3 }));
+  assert.ok(left.lean > 0.6 && left.lean < left.leanLimit + 0.05 && left.y > 2, `à gauche : ${left.lean} rad, ${left.y} m`);
+  assert.ok(left.lateralM > 0.05, 'il décale son buste du côté du virage');
+  const wheelie = ride(12, 2.5, () => ({ throttle: 1, shift: 1 })).high;
+  assert.ok(wheelie > 0.35, `le poids en arrière, elle cabre : ${wheelie} rad`);
+  assert.ok(ride(12, 2.5, () => ({ throttle: 1 })).high < 0.25, 'sans cela, l’aide garde la roue près du sol');
+  assert.notEqual(ride(3, 3, () => ({ brake: 0.5 })).foot, 0, 'arrêtée, un pied à terre');
+});
+
 test('sous un hôte : un solide à 60 Hz, ses rayons sur le sol, la force et le couple rendus', () => {
   const rf = new Revforge(module);
   const terrain = rf.createFlatTerrain({ surface: 'asphalt' });

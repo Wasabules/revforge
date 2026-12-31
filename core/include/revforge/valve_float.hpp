@@ -68,7 +68,9 @@ double valvetrainStiffening(const ValvetrainParts& parts, const CamLobe& cam, do
 
 /** Le ressort d'origine : dimensionné pour la came d'origine à la zone rouge, avec la marge du constructeur. */
 ValveSpring stockValveSpring(const ValvetrainParts& parts, const CamLobe& stock, double redlineRpm);
-/** Le ressort de ce moteur : d'origine, ou raide (`ValveSprings::Stiff`). */
+/** Les pièces de la distribution de ce moteur, rappel compris : un rappel pneumatique n'a pas de ressort d'acier à faire bouger. */
+ValvetrainParts valvetrainPartsOf(const EngineConfig& e);
+/** Le ressort de ce moteur : d'origine, raide (`ValveSprings::Stiff`), ou celui que vaut un rappel pneumatique. */
 ValveSpring valveSpringOf(const EngineConfig& e);
 
 /** Le régime où l'inertie, amplifiée par la souplesse de la chaîne, égale le ressort au nez : la soupape quitte la came. */

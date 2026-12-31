@@ -4,13 +4,31 @@
  * Ne calcule rien : tout vient de `GearboxLayout` et de `GearboxMotion`.
  */
 import { mix, type Theme } from './canvas';
-import { RING_CONTACT, trackAt, type BoxFrame, type GearboxLayout, type GearboxMotion, type Wheel } from './gearboxModel';
-import { toothOutline } from './gearboxGeometry';
+import { mirrored } from './clutchDraw2d';
+import { OUTSIDE, RING_CONTACT, trackAt, type BoxFrame, type GearboxLayout, type GearboxMotion, type Wheel } from './gearboxModel';
+import { type OutlinePoint, sprocketOutline, toothOutline } from './gearboxGeometry';
 import type { MessageKey } from './i18n.svelte';
+import { CHAIN_PITCH_MM } from './machine';
+import { emptyRaceFrame, raceDiaphragmX, raceOffset, type RaceClutchPart, readRaceFrame } from './raceClutch';
 
 const TAU = Math.PI * 2;
 const FONT = '11px "Inter Tight", system-ui, sans-serif';
 const FONT_BOLD = '600 11px "Inter Tight", system-ui, sans-serif';
+const NO_DASH: number[] = [];
+const AXIS_DASH = [9, 3, 2, 3];
+const PLATE = { group: 'plate', rank: -1 } as const;
+
+const outlinePath = (outline: readonly OutlinePoint[]): Path2D => {
+  const path = new Path2D();
+  outline.forEach((point, i) => {
+    const x = point.r * Math.cos(point.a);
+    const y = point.r * Math.sin(point.a);
+    if (i === 0) path.moveTo(x, y);
+    else path.lineTo(x, y);
+  });
+  path.closePath();
+  return path;
+};
 const FONT_SMALL = '10px "Inter Tight", system-ui, sans-serif';
 
 type Translate = (key: MessageKey, params?: Record<string, string | number>) => string;
@@ -60,6 +78,10 @@ export class GearboxPainter {
   private sy = 1;
   private x0 = 0;
   private cy = 0;
+  /** L'embrayage d'une moto ou d'une monoplace : ses profils, son état, et les pignons de la chaîne. */
+  private clutchPaths: { part: RaceClutchPart; path: Path2D }[] | null = null;
+  private readonly clutchFrame = emptyRaceFrame();
+  private sprocketPaths: [Path2D, Path2D] | null = null;
 
   constructor(private readonly layout: GearboxLayout, private readonly tr: Translate) {
     const xs = layout.selectors.map((s) => s.x);
@@ -137,6 +159,14 @@ export class GearboxPainter {
       y0 = Math.min(y0, g.y - g.radius * 0.92);
     }
     if (layout.form === 'converter') x0 = Math.min(x0, -94);
+    const race = layout.race;
+    // Le vilebrequin d'une moto se déplie au-dessus de l'arbre primaire ; on le coupe un peu après son axe.
+    if (race?.primary) y1 = Math.max(y1, this.crankY() + 10);
+    if (race?.sprocket) {
+      y0 = Math.min(y0, race.sprocket.y - race.sprocket.radius - 10);
+      x1 = Math.max(x1, race.sprocket.x + 14);
+    }
+    if (race && !race.primary) x0 = Math.min(x0, race.at - 44);
     // Sous les roues, la place du rail ou du barillet : la coupe ne les met pas devant les dents.
     if (layout.selectors.length > 0) {
       y0 = Math.min(this.lowestWheel() - (layout.drum ? layout.drum.radius * 3.6 + 8 : 14), y0);
@@ -149,6 +179,7 @@ export class GearboxPainter {
         // La largeur, c'est `fitSection` qui la réserve : ici, seulement l'arbre qui mène au pignon.
         y1 = Math.max(y1, final.y + ring.radius + 6);
         y0 = Math.min(y0, final.y - ring.radius - 6);
+        if (final.cross) y1 = Math.max(y1, final.cross.y + layout.wheels[final.cross.wheel].radius + 6);
       }
     }
     return { x0, x1, y0, y1 };
@@ -162,7 +193,7 @@ export class GearboxPainter {
   private lowestWheel(): number {
     let low = Infinity;
     for (const w of this.layout.wheels) {
-      if (w.role === 'finalRing' || w.role === 'finalPinion') continue;
+      if (OUTSIDE.has(w.role)) continue;
       low = Math.min(low, w.y - w.radius - w.moduleN);
     }
     return low;
@@ -172,6 +203,22 @@ export class GearboxPainter {
     const layout = this.layout;
     if (layout.selectors.length === 0) return layout.bounds.y0;
     return this.lowestWheel() - (layout.drum ? layout.drum.radius * 3.4 + 6 : 12);
+  }
+
+  /** La hauteur du vilebrequin d'une moto, une fois la coupe dépliée : à son entraxe, au-dessus de l'arbre primaire. */
+  private crankY(): number {
+    return this.layout.flywheelGeom.y + this.layout.race!.primary!.centre;
+  }
+
+  /** La largeur que prend le pont vu de face, au bout de l'arbre de sortie (mm). */
+  private finalReach(): number {
+    const { final, wheels } = this.layout;
+    if (final?.kind !== 'bevel') return 0;
+    const ring = wheels[final.ring];
+    const own = 2 * (ring.radius + ring.moduleN);
+    if (!final.cross) return own;
+    const big = wheels[final.cross.wheel];
+    return Math.max(own, ring.radius + final.cross.x - final.x + big.radius + big.moduleN);
   }
 
   /** Le rail ou le barillet, dans la coupe. */
@@ -201,9 +248,8 @@ export class GearboxPainter {
     const availableH = Math.max(this.section.h - 34, 20);
     const sy = availableH / Math.max(e.y1 - e.y0, 1);
     // Les pièces vues de profil supportent un étirement le long de l'axe : ça laisse lire huit rapports.
-    const final = this.layout.final;
     // La couronne conique se voit de face : elle garde sa rondeur, et prend sa place au bout de l'arbre.
-    const reserved = final?.kind === 'bevel' ? 2 * (this.layout.wheels[final.ring].radius + this.layout.wheels[final.ring].moduleN) * sy + 6 : 0;
+    const reserved = this.layout.final?.kind === 'bevel' ? this.finalReach() * sy + 6 : 0;
     const sx = Math.max(Math.min((this.section.w - reserved) / Math.max(e.x1 - e.x0, 1), sy * 1.6), 0.1);
     this.sx = sx;
     this.sy = sy;
@@ -227,7 +273,7 @@ export class GearboxPainter {
     ctx.fill();
     ctx.stroke();
     const fw = layout.flywheelGeom;
-    if (fw.radius > 0 && layout.form !== 'reducer') {
+    if (fw.radius > 0 && layout.form !== 'reducer' && !layout.race) {
       // La cloche, entre le carter et le volant.
       const bellLeft = X(fw.x - fw.width / 2 - 2);
       const bellTop = Y(Math.min(fw.y + fw.radius * 1.04, fw.y + fw.radius + 3));
@@ -256,6 +302,7 @@ export class GearboxPainter {
     this.drawSelectors(ctx, theme, c, kin, frame);
     if (layout.drum) this.drawDrum(ctx, theme, c, kin);
     if (layout.final) this.drawFinalSection(ctx, theme, c, kin);
+    if (layout.race?.sprocket) this.drawSprocket(ctx, theme, c, kin);
     if (layout.transfer) {
       // Intégrale : un arbre revient vers l'essieu avant, sous la boîte.
       const transfer = layout.transfer;
@@ -392,7 +439,7 @@ export class GearboxPainter {
     const wheels = layout.wheels;
     for (let i = 0; i < wheels.length; i++) {
       const wheel = wheels[i];
-      if (wheel.bevel || wheel.role === 'finalRing' || wheel.internal || wheel.role === 'planet' || wheel.role === 'sun') continue;
+      if (wheel.bevel || wheel.role === 'finalRing' || wheel.role === 'crossPinion' || wheel.role === 'diffWheel' || wheel.internal || wheel.role === 'planet' || wheel.role === 'sun') continue;
       let shift = 0;
       const idler = wheel.role === 'reverseIdler';
       if (idler) shift = (1 - kin.reverseIn) * (layout.reverse?.slide ?? 0);
@@ -402,8 +449,16 @@ export class GearboxPainter {
       const right = this.X(wheel.x + wheel.width / 2 + shift);
       const tipR = wheel.radius + wheel.moduleN;
       const rootR = wheel.radius - 1.25 * wheel.moduleN;
-      const top = this.Y(wheel.y + tipR);
-      const bottom = this.Y(wheel.y - tipR);
+      const halved = wheel.role === 'primaryPinion';
+      const wy = halved ? this.crankY() : wheel.y;
+      if (halved) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(left - 2, this.Y(wy + 9), right - left + 4, this.section.h);
+        ctx.clip();
+      }
+      const top = this.Y(wy + tipR);
+      const bottom = this.Y(wy - tipR);
       const danger = on && flags.wear > 0.5;
       const fill = on ? (danger ? mix(c.active, theme.danger, flags.wear) : c.active) : pre ? c.pre : wheel.free ? c.wheelFree : c.wheel;
       ctx.fillStyle = fill;
@@ -418,10 +473,10 @@ export class GearboxPainter {
       ctx.strokeStyle = on ? theme.accent : theme.line;
       ctx.lineWidth = 1;
       ctx.beginPath();
-      ctx.moveTo(left, this.Y(wheel.y + rootR));
-      ctx.lineTo(right, this.Y(wheel.y + rootR));
-      ctx.moveTo(left, this.Y(wheel.y - rootR));
-      ctx.lineTo(right, this.Y(wheel.y - rootR));
+      ctx.moveTo(left, this.Y(wy + rootR));
+      ctx.lineTo(right, this.Y(wy + rootR));
+      ctx.moveTo(left, this.Y(wy - rootR));
+      ctx.lineTo(right, this.Y(wy - rootR));
       ctx.stroke();
 
       // Une roue folle tourne sur son roulement à aiguilles : un liseré entre elle et l'arbre.
@@ -447,8 +502,8 @@ export class GearboxPainter {
       for (let k = 0; k < wheel.teeth; k++) {
         const a = angle + k * pitch;
         if (Math.sin(a) < 0) continue;
-        ctx.moveTo(left, this.Y(wheel.y + R * Math.cos(a - twist / 2)));
-        ctx.lineTo(right, this.Y(wheel.y + R * Math.cos(a + twist / 2)));
+        ctx.moveTo(left, this.Y(wy + R * Math.cos(a - twist / 2)));
+        ctx.lineTo(right, this.Y(wy + R * Math.cos(a + twist / 2)));
       }
       ctx.stroke();
       // Le volume : la roue s'assombrit vers ses bords, comme un cylindre.
@@ -486,6 +541,7 @@ export class GearboxPainter {
         ctx.stroke();
         ctx.setLineDash([]);
       }
+      if (halved) ctx.restore();
     }
   }
 
@@ -756,6 +812,7 @@ export class GearboxPainter {
         ctx.lineTo(tipX, y - r * 0.55 * Math.cos(a + 0.4));
       }
       ctx.stroke();
+      if (final.cross) this.drawCross(ctx, theme, c, kin, cx, cy);
       return;
     }
     // Pont de traction : la couronne est derrière la boîte, on n'en voit de profil qu'un morceau, jusqu'au bord du cadre.
@@ -790,6 +847,169 @@ export class GearboxPainter {
         ctx.moveTo(left, y0);
         ctx.lineTo(right, y1);
       }
+      ctx.stroke();
+    }
+  }
+
+  /** Le couple droit d'une monoplace, devant le conique : le pignon sur l'arbre transversal, et la roue du différentiel. */
+  private drawCross(ctx: CanvasRenderingContext2D, theme: Theme, c: Palette, kin: GearboxMotion, cx: number, cy: number): void {
+    const { layout } = this;
+    const final = layout.final!;
+    const cross = final.cross!;
+    const scale = this.sy;
+    for (const id of [cross.wheel, cross.pinion]) {
+      const wheel = layout.wheels[id];
+      const big = id === cross.wheel;
+      ctx.save();
+      ctx.translate(cx + (big ? cross.x - final.x : 0) * scale, cy - (big ? cross.y - final.y : 0) * scale);
+      ctx.scale(scale, scale);
+      ctx.rotate(-kin.angles[wheel.body] - wheel.phase);
+      ctx.fillStyle = big ? c.wheel : c.wheelFree;
+      ctx.strokeStyle = theme.lineStrong;
+      ctx.lineWidth = 1 / scale;
+      const path = this.path(wheel);
+      ctx.fill(path);
+      ctx.stroke(path);
+      ctx.fillStyle = big ? c.shaft : theme.surface;
+      ctx.beginPath();
+      ctx.arc(0, 0, wheel.radius * (big ? 0.5 : 0.42), 0, TAU);
+      ctx.fill();
+      ctx.stroke();
+      ctx.strokeStyle = theme.metal;
+      ctx.lineWidth = 2.5 / scale;
+      ctx.beginPath();
+      ctx.moveTo(wheel.radius * 0.5, 0);
+      ctx.lineTo(wheel.radius * 0.8, 0);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  /** Le pignon de chaîne vu par la tranche, et la chaîne qui s'éloigne derrière lui. */
+  private drawSprocket(ctx: CanvasRenderingContext2D, theme: Theme, c: Palette, kin: GearboxMotion): void {
+    const s = this.layout.race!.sprocket!;
+    const left = this.X(s.x - s.width / 2);
+    const right = this.X(s.x + s.width / 2);
+    const top = this.Y(s.y + s.radius + 4);
+    const bottom = this.Y(s.y - s.radius - 4);
+    ctx.fillStyle = c.wheel;
+    ctx.strokeStyle = theme.lineStrong;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.rect(left, top, right - left, bottom - top);
+    ctx.fill();
+    ctx.stroke();
+    const angle = kin.angles[s.body];
+    ctx.strokeStyle = c.tooth;
+    ctx.beginPath();
+    for (let k = 0; k < s.teeth; k++) {
+      const a = angle + ((k + 0.5) / s.teeth) * TAU;
+      if (Math.sin(a) < 0) continue;
+      const y = this.Y(s.y + (s.radius + 2) * Math.cos(a));
+      ctx.moveTo(left, y);
+      ctx.lineTo(right, y);
+    }
+    ctx.stroke();
+    // La chaîne, coupée en haut et en bas : ses plaques de part et d'autre du pignon, son axe au travers.
+    const h = 5.8 * this.sy;
+    const w = Math.max(2.2 * this.sx, 1.5);
+    ctx.fillStyle = theme.metal;
+    ctx.strokeStyle = theme.bg;
+    for (let side = -1; side <= 1; side += 2) {
+      const y = this.Y(s.y + side * s.radius);
+      ctx.fillRect(left - w * 1.6, y - h * 0.4, right - left + w * 3.2, h * 0.8);
+      ctx.fillRect(left - w * 1.3, y - h, w, 2 * h);
+      ctx.fillRect(right + w * 0.3, y - h, w, 2 * h);
+    }
+  }
+
+  /** L'embrayage d'une moto ou d'une monoplace, en coupe, avec le bout du vilebrequin qui l'entraîne. */
+  private drawRaceInput(ctx: CanvasRenderingContext2D, theme: Theme, c: Palette, frame: BoxFrame): void {
+    const race = this.layout.race!;
+    const l = race.clutch;
+    if (!this.clutchPaths) {
+      const keep = ['basket', 'hub', 'plate', 'pack', 'crank'];
+      this.clutchPaths = l.parts
+        .filter((part) => (keep.includes(part.group) && part.id !== 'shaft' && part.id !== 'primaryGear') || part.id === 'cover' || part.id === 'bell')
+        .map((part) => ({ part, path: mirrored(part.points) }));
+    }
+    readRaceFrame(l, { clutchShare: frame.clutch, flywheelTotal: 0, boxInputTotal: 0 }, this.clutchFrame);
+    const y = this.Y(this.layout.flywheelGeom.y);
+    ctx.save();
+    ctx.translate(this.X(race.at), y);
+    ctx.scale(race.way * this.sx, this.sy);
+    ctx.strokeStyle = theme.lineStrong;
+    ctx.lineWidth = 0.8 / this.sy;
+    for (const { part, path } of this.clutchPaths) {
+      const offset = raceOffset(l, part, this.clutchFrame);
+      const lined = part.material === 'friction' || (part.material === 'carbon' && part.drive === 'hub');
+      ctx.fillStyle = part.id === 'cover' || part.id === 'bell' ? c.casingFill : lined ? mix(theme.raised, theme.accent, 0.12 + 0.3 * frame.clutch) : part.group === 'pack' || part.material === 'carbon' ? c.tooth : part.material === 'alloy' ? c.sleeve : c.wheel;
+      ctx.translate(offset, 0);
+      ctx.fill(path);
+      ctx.stroke(path);
+      ctx.translate(-offset, 0);
+    }
+    if (l.springs) {
+      // Les ressorts et leurs vis, un en haut et un en bas.
+      const s = l.springs;
+      const from = s.from + raceOffset(l, PLATE, this.clutchFrame);
+      ctx.strokeStyle = theme.metal;
+      ctx.lineWidth = 1.6;
+      for (let side = -1; side <= 1; side += 2) {
+        ctx.beginPath();
+        for (let k = 0; k <= 12; k++) ctx.lineTo(from + ((s.to - from) * k) / 12, side * s.at + (k % 2 ? s.coil : -s.coil));
+        ctx.stroke();
+        ctx.fillStyle = c.sleeve;
+        ctx.fillRect(s.to, side * s.at - s.coil - 2, 3, 2 * s.coil + 4);
+      }
+    }
+    if (l.diaphragm) {
+      const d = l.diaphragm;
+      ctx.strokeStyle = theme.metal;
+      ctx.lineWidth = 2;
+      for (let side = -1; side <= 1; side += 2) {
+        ctx.beginPath();
+        ctx.moveTo(raceDiaphragmX(l, this.clutchFrame, d.fulcrumR), side * d.fulcrumR);
+        ctx.lineTo(raceDiaphragmX(l, this.clutchFrame, d.pivotR), side * d.pivotR);
+        ctx.lineTo(raceDiaphragmX(l, this.clutchFrame, d.tipR), side * d.tipR);
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+    if (race.primary) {
+      // Le vilebrequin, déplié au-dessus de l'arbre primaire.
+      const crank = this.crankY();
+      const cut = this.Y(crank + 9);
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(0, cut, this.section.x + this.section.w, this.section.h);
+      ctx.clip();
+      const left = this.X(race.at - 16);
+      const right = this.X(race.at + 34);
+      ctx.fillStyle = c.shaft;
+      ctx.strokeStyle = theme.lineStrong;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.rect(left, this.Y(crank + 17), right - left, this.Y(crank - 17) - this.Y(crank + 17));
+      ctx.fill();
+      ctx.stroke();
+      const web = this.X(race.at + 34);
+      ctx.fillStyle = c.wheel;
+      ctx.beginPath();
+      ctx.rect(web, this.Y(crank + 42), this.X(race.at + 56) - web, this.Y(crank - 42) - this.Y(crank + 42));
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+      // Son axe, en trait mixte, et le trait de cassure : la moitié du haut n'est pas montrée.
+      ctx.strokeStyle = theme.dim;
+      ctx.setLineDash(AXIS_DASH);
+      ctx.beginPath();
+      ctx.moveTo(left - 6, this.Y(crank));
+      ctx.lineTo(this.X(race.at + 56) + 6, this.Y(crank));
+      ctx.stroke();
+      ctx.setLineDash(NO_DASH);
+      ctx.beginPath();
+      for (let k = 0; k <= 24; k++) ctx.lineTo(left - 6 + ((this.X(race.at + 56) + 12 - left) * k) / 24, cut + (k % 2 ? 2 : -1));
       ctx.stroke();
     }
   }
@@ -858,6 +1078,10 @@ export class GearboxPainter {
     const g = layout.flywheelGeom;
     const X = (x: number) => this.X(x);
     const Y = (y: number) => this.Y(y);
+    if (layout.race) {
+      this.drawRaceInput(ctx, theme, c, frame);
+      return;
+    }
     if (layout.form === 'reducer') {
       const left = X(g.x - g.width / 2);
       const right = X(g.x + g.width / 2);
@@ -1006,7 +1230,7 @@ export class GearboxPainter {
   /** De face : la paire en prise, le pont, le volant. Une rangée sur téléphone. */
   private drawPanel(ctx: CanvasRenderingContext2D, theme: Theme, c: Palette, kin: GearboxMotion, frame: BoxFrame, panel: Rect, compact: boolean): void {
     const { layout } = this;
-    const hasFinalCell = layout.final?.kind === 'helical';
+    const hasFinalCell = layout.final?.kind === 'helical' || !!layout.race?.sprocket;
     const hasInputCell = layout.flywheelBody >= 0;
     const cells: Rect[] = [];
     const count = 1 + (hasFinalCell ? 1 : 0) + (hasInputCell ? 1 : 0);
@@ -1027,7 +1251,8 @@ export class GearboxPainter {
     }
     let index = 0;
     this.drawMainCell(ctx, theme, c, kin, frame, cells[index++]);
-    if (hasFinalCell) this.drawFinalCell(ctx, theme, c, kin, cells[index++]);
+    if (layout.race?.sprocket) this.drawChainCell(ctx, theme, c, kin, cells[index++]);
+    else if (hasFinalCell) this.drawFinalCell(ctx, theme, c, kin, cells[index++]);
     if (hasInputCell) this.drawInputCell(ctx, theme, c, kin, frame, cells[index++]);
   }
 
@@ -1163,8 +1388,129 @@ export class GearboxPainter {
     ctx.restore();
   }
 
+  /** La chaîne : les deux pignons à l'échelle, l'entraxe raccourci, comme le disent les brins interrompus. */
+  private drawChainCell(ctx: CanvasRenderingContext2D, theme: Theme, c: Palette, kin: GearboxMotion, cell: Rect): void {
+    const s = this.layout.race!.sprocket!;
+    this.cellFrame(ctx, theme, cell, this.tr('box.view.chainTitle', { a: s.teeth, b: s.rear }));
+    const rear = (s.radius * s.rear) / s.teeth;
+    const gap = 26;
+    const scale = Math.min((cell.w - 14) / (2 * rear + 2 * s.radius + gap + 16), (cell.h - 28) / (2 * rear + 12));
+    const cy = cell.y + 18 + (cell.h - 22) / 2;
+    const front = cell.x + cell.w / 2 - ((rear + gap / 2) * scale);
+    const back = front + (s.radius + gap + rear) * scale;
+    this.sprocketPaths ??= [outlinePath(sprocketOutline(s.teeth, s.radius)), outlinePath(sprocketOutline(s.rear, rear))];
+    const angle = kin.angles[s.body];
+    // Les brins, tangents aux deux pignons ; les maillons défilent.
+    const slope = Math.asin((rear - s.radius) / (s.radius + gap + rear));
+    ctx.strokeStyle = theme.metal;
+    ctx.lineWidth = Math.max(6 * scale, 1.5);
+    ctx.setLineDash([CHAIN_PITCH_MM * 0.62 * scale, CHAIN_PITCH_MM * 0.38 * scale]);
+    for (let side = -1; side <= 1; side += 2) {
+      ctx.lineDashOffset = -side * ((angle * s.teeth) / TAU % 1) * CHAIN_PITCH_MM * scale;
+      ctx.beginPath();
+      ctx.moveTo(front - Math.sin(slope) * s.radius * scale, cy + side * Math.cos(slope) * s.radius * scale);
+      ctx.lineTo(back - Math.sin(slope) * rear * scale, cy + side * Math.cos(slope) * rear * scale);
+      ctx.stroke();
+    }
+    ctx.setLineDash(NO_DASH);
+    ctx.lineDashOffset = 0;
+    for (let k = 0; k < 2; k++) {
+      const radius = k === 0 ? s.radius : rear;
+      ctx.save();
+      ctx.translate(k === 0 ? front : back, cy);
+      ctx.scale(scale, scale);
+      ctx.rotate(-angle * (k === 0 ? 1 : s.teeth / s.rear));
+      ctx.fillStyle = k === 0 ? c.wheel : c.wheelFree;
+      ctx.strokeStyle = theme.lineStrong;
+      ctx.lineWidth = 1 / scale;
+      ctx.fill(this.sprocketPaths[k]);
+      ctx.stroke(this.sprocketPaths[k]);
+      ctx.fillStyle = theme.surface;
+      ctx.beginPath();
+      ctx.arc(0, 0, radius * (k === 0 ? 0.38 : 0.62), 0, TAU);
+      ctx.fill();
+      ctx.stroke();
+      ctx.strokeStyle = theme.bg;
+      ctx.lineWidth = 2.5 / scale;
+      ctx.beginPath();
+      ctx.moveTo(radius * (k === 0 ? 0.4 : 0.64), 0);
+      ctx.lineTo(radius * 0.86, 0);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  /** La réduction primaire d'une moto, ou l'embrayage d'une monoplace, de face. */
+  private drawRaceInputCell(ctx: CanvasRenderingContext2D, theme: Theme, c: Palette, kin: GearboxMotion, cell: Rect): void {
+    const { layout } = this;
+    const race = layout.race!;
+    if (race.primary) {
+      const small = layout.wheels[race.primary.pinion];
+      const large = layout.wheels[race.primary.wheel];
+      this.cellFrame(ctx, theme, cell, this.tr('box.view.primaryTitle', { a: small.teeth, b: large.teeth }));
+      ctx.save();
+      const scale = this.fitTrain(ctx, cell, [large, small], 0);
+      this.frontWheel(ctx, theme, kin, small, large, scale, c.wheel, theme.lineStrong);
+      this.frontWheel(ctx, theme, kin, large, large, scale, c.wheelFree, theme.lineStrong);
+      ctx.restore();
+      return;
+    }
+    const l = race.clutch;
+    this.cellFrame(ctx, theme, cell, this.tr('box.part.carbonClutch', { d: l.size.outer }));
+    const R = Math.min(cell.w, cell.h - 22) / 2 - 3;
+    if (R < 8) return;
+    const scale = R / l.R;
+    ctx.save();
+    ctx.translate(cell.x + cell.w / 2, cell.y + 18 + (cell.h - 22) / 2);
+    ctx.scale(scale, scale);
+    ctx.save();
+    ctx.rotate(kin.angles[layout.flywheelBody]);
+    ctx.fillStyle = c.wheel;
+    ctx.strokeStyle = theme.lineStrong;
+    ctx.lineWidth = 1 / scale;
+    ctx.beginPath();
+    for (let k = 0; k < l.fingers; k++) {
+      const a = (k / l.fingers) * TAU;
+      const half = ((TAU / l.fingers) * 0.68) / 2;
+      ctx.moveTo(Math.cos(a - half) * l.R, Math.sin(a - half) * l.R);
+      ctx.arc(0, 0, l.R, a - half, a + half);
+      ctx.arc(0, 0, l.ro + 0.6, a + half, a - half, true);
+      ctx.closePath();
+    }
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+    ctx.rotate(kin.angles[layout.input]);
+    ctx.fillStyle = c.tooth;
+    ctx.beginPath();
+    ctx.arc(0, 0, l.ro, 0, TAU);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = c.sleeve;
+    ctx.beginPath();
+    ctx.arc(0, 0, (24 * l.size.outer) / 97, 0, TAU);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = c.shaft;
+    ctx.beginPath();
+    ctx.arc(0, 0, l.shaftR, 0, TAU);
+    ctx.fill();
+    ctx.stroke();
+    ctx.strokeStyle = theme.bg;
+    ctx.lineWidth = 2 / scale;
+    ctx.beginPath();
+    ctx.moveTo(l.shaftR, 0);
+    ctx.lineTo(l.ro * 0.92, 0);
+    ctx.stroke();
+    ctx.restore();
+  }
+
   private drawInputCell(ctx: CanvasRenderingContext2D, theme: Theme, c: Palette, kin: GearboxMotion, frame: BoxFrame, cell: Rect): void {
     const { layout } = this;
+    if (layout.race) {
+      this.drawRaceInputCell(ctx, theme, c, kin, cell);
+      return;
+    }
     const g = layout.flywheelGeom;
     const title = layout.form === 'converter' ? this.tr('box.part.converter') : layout.flywheel === 'dual_mass' ? this.tr('box.part.dualMass') : this.tr('box.part.flywheel');
     this.cellFrame(ctx, theme, cell, title);
@@ -1345,10 +1691,28 @@ export class GearboxPainter {
     return this.Y(this.layout.bounds.y1);
   }
 
+  /** Où commence l'état de la boîte : au carter des rapports sur une moto ou une monoplace, dont l'embrayage dépasse. */
+  statusLeft(): number {
+    return this.layout.race ? this.X(this.layout.bounds.x0) : this.section.x;
+  }
+
   /** Les repères de pièces, à leur place dans la coupe. */
   anchorAt(index: number, out: { x: number; y: number }): void {
     const a = this.layout.anchors[index];
     out.x = this.X(a.x);
     out.y = this.Y(a.y);
+    const { race, final } = this.layout;
+    if (!race) return;
+    // Le vilebrequin est déplié, et le pont vu de face garde son échelle : leurs repères suivent.
+    if (a.key === 'box.part.primaryPinion') out.y = this.Y(this.crankY() - (race.clutch.primary?.pinion ?? 0) * 0.55);
+    else if (final?.cross && a.x >= final.x - this.layout.wheels[final.ring].radius) out.x = this.finalX() + (a.x - final.x) * this.sy;
+  }
+
+  /** L'axe de la roue conique, à l'écran. */
+  private finalX(): number {
+    const final = this.layout.final!;
+    const ring = this.layout.wheels[final.ring];
+    const prop = this.layout.shafts.find((s) => s.role === 'prop');
+    return this.X(prop ? prop.x1 : final.x - ring.radius) + ring.radius * this.sy;
   }
 }

@@ -8,7 +8,9 @@
 import type * as ThreeNamespace from 'three';
 import { BEARING_BALL, BEARING_PITCH_R, FORK_SLAVE_R, FORK_STUD_R, type ClutchFrame } from './clutchMechanism';
 import { bellProfile, circlePoints, dctLeverX, diaphragmX, groupAngle, groupOffset, sectionParts, type ClutchLayout, type PartGroup, type PartMaterial } from './clutchSection';
-import { MeshBuilder, m34, toGeometry, triangulate, type MeshData, type Stage3D } from './render3d';
+import { revolve } from './mesh3d';
+import { MeshBuilder, m34, toGeometry, type MeshData, type Stage3D } from './render3d';
+export { revolve };
 import type { ClutchLive } from './clutchDraw2d';
 
 const TAU = Math.PI * 2;
@@ -19,65 +21,6 @@ type Material = ThreeNamespace.MeshStandardMaterial | ThreeNamespace.MeshLambert
 const yToX = m34.rotationZ(m34.create(), -Math.PI / 2);
 /** Z d'une roue dentée `gear` devient X. */
 const zToX = m34.rotationY(m34.create(), Math.PI / 2);
-
-/** Un contour (x, r) tourné de `from` à `to` : plein, fermé à ses deux bouts si ce n'est pas un tour complet. */
-export function revolve(points: readonly number[], from: number, to: number, segments: number): MeshData {
-  // Contour dans le sens trigonométrique en (r, x) : les faces extérieures regardent dehors.
-  let area = 0;
-  const n = points.length / 2;
-  for (let i = 0; i < n; i++) {
-    const j = (i + 1) % n;
-    area += points[i * 2 + 1] * points[j * 2] - points[j * 2 + 1] * points[i * 2];
-  }
-  const ordered: number[] = [];
-  for (let i = 0; i < n; i++) {
-    const k = area >= 0 ? i : n - 1 - i;
-    ordered.push(points[k * 2], points[k * 2 + 1]);
-  }
-  const positions: number[] = [];
-  const normals: number[] = [];
-  const indices: number[] = [];
-  for (let e = 0; e < n; e++) {
-    const f = (e + 1) % n;
-    const x0 = ordered[e * 2], r0 = ordered[e * 2 + 1], x1 = ordered[f * 2], r1 = ordered[f * 2 + 1];
-    const len = Math.hypot(x1 - x0, r1 - r0) || 1;
-    // Une arête qui monte (x croissant) en r : sa normale regarde vers l'extérieur.
-    const nr = (x1 - x0) / len;
-    const nx = -(r1 - r0) / len;
-    const base = positions.length / 3;
-    for (let s = 0; s <= segments; s++) {
-      const a = from + ((to - from) * s) / segments;
-      const c = Math.cos(a);
-      const si = Math.sin(a);
-      positions.push(x0, r0 * c, r0 * si, x1, r1 * c, r1 * si);
-      normals.push(nx, nr * c, nr * si, nx, nr * c, nr * si);
-    }
-    for (let s = 0; s < segments; s++) {
-      const a = base + s * 2;
-      indices.push(a, a + 2, a + 3, a, a + 3, a + 1);
-    }
-  }
-  if (to - from < TAU - 1e-6) {
-    const outline: [number, number][] = [];
-    for (let i = 0; i < n; i++) outline.push([ordered[i * 2 + 1], ordered[i * 2]]);
-    const tris = triangulate(outline);
-    for (const [angle, flip] of [[from, false], [to, true]] as const) {
-      const c = Math.cos(angle);
-      const si = Math.sin(angle);
-      const base = positions.length / 3;
-      const nn = flip ? 1 : -1;
-      for (const [r, x] of outline) {
-        positions.push(x, r * c, r * si);
-        normals.push(0, -si * nn, c * nn);
-      }
-      for (let t = 0; t < tris.length; t += 3) {
-        if (flip) indices.push(base + tris[t], base + tris[t + 2], base + tris[t + 1]);
-        else indices.push(base + tris[t], base + tris[t + 1], base + tris[t + 2]);
-      }
-    }
-  }
-  return { positions, normals, indices };
-}
 
 /** Remet chaque triangle dans le sens que demandent les normales : la découpe distingue l'intérieur de l'extérieur par là. */
 function orientFaces(positions: readonly number[], normals: readonly number[], indices: number[]): number[] {
@@ -97,7 +40,7 @@ function orientFaces(positions: readonly number[], normals: readonly number[], i
 const rectPoints = (x0: number, x1: number, r0: number, r1: number) => [x0, r0, x0, r1, x1, r1, x1, r0];
 
 /** Couleurs d'une matière : ce que voit la lumière, et le ton de la coupe. */
-const LOOK: Record<PartMaterial, { base: keyof Stage3D['materials']; color?: number; roughness?: number; metalness?: number; cap: number }> = {
+export const LOOK: Record<PartMaterial, { base: keyof Stage3D['materials']; color?: number; roughness?: number; metalness?: number; cap: number }> = {
   cast: { base: 'forged', color: 0x8b9096, roughness: 0.62, metalness: 0.8, cap: 0x4e5358 },
   steel: { base: 'steel', cap: 0xa6adb4 },
   sheet: { base: 'forged', color: 0x9aa2a9, roughness: 0.45, metalness: 0.75, cap: 0x7f8990 },
@@ -114,7 +57,7 @@ const LOOK: Record<PartMaterial, { base: keyof Stage3D['materials']; color?: num
 };
 
 /** Une pièce vue de l'intérieur par la découpe : une coupe hachurée, sans éclairage. */
-function hatchInterior(material: Material, cap: number, THREE: Three): void {
+export function hatchInterior(material: Material, cap: number, THREE: Three): void {
   material.onBeforeCompile = (shader) => {
     shader.uniforms.capColor = { value: new THREE.Color().setHex(cap, THREE.SRGBColorSpace) };
     shader.fragmentShader = shader.fragmentShader

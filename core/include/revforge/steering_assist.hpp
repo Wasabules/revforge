@@ -62,6 +62,15 @@ struct SteeringAssistSpec {
      */
     double counterSteerKeys = 0.85;
     double counterSteerStick = 0.5;
+    /**
+     * Un deux-roues n'a pas de volant : la commande est une inclinaison, et c'est le pilote qui trouve le guidon (`Vehicle::rider`). Le stick la
+     * demande tout de suite, à cette puissance de sa course ; une touche tenue la couche jusqu'à la limite en `leanKeyS` (s), de moins en moins vite
+     * (`keyEase`) ; lâchée, la moto se redresse en `leanReturnS`. Des choix : une touche brève corrige de quelques degrés.
+     */
+    double leanGamma = 1.25;
+    double leanStickS = 0.25;
+    double leanKeyS = 1.1;
+    double leanReturnS = 0.55;
 };
 
 class SteeringAssist {
@@ -69,17 +78,19 @@ public:
     explicit SteeringAssist(const SteeringAssistSpec& spec = {}) : spec_(spec) {}
     void setSpec(const SteeringAssistSpec& spec) { spec_ = spec; }
     const SteeringAssistSpec& spec() const { return spec_; }
-    /** L'angle de volant (rad) pour cette position de stick (−1 à 1, positive à gauche), ce pas de `dt` secondes, la voiture dans cet état. */
+    /** L'angle de volant (rad) pour cette position de stick (−1 à 1, positive à gauche), ce pas de `dt` secondes, la voiture dans cet état ; sur un
+     *  deux-roues, l'inclinaison que demande le pilote, que reçoit aussi `VehicleControls::steeringWheelRad`. */
     double apply(double input, double dt, const Vehicle& vehicle);
     /** Le même pour des touches : −1 (droite), 0 ou 1 (gauche). Le temps de la pression remplace la course d'un stick. */
     double applyKeys(double key, double dt, const Vehicle& vehicle);
-    /** L'angle rendu au dernier pas (rad), et l'accélération latérale demandée (m/s²). */
+    /** L'angle rendu au dernier pas (rad), et l'accélération latérale demandée (m/s², celle de la trajectoire, dévers compris). */
     double angle() const { return angle_; }
     double demandMs2() const { return demand_; }
     void reset() {
         angle_ = 0.0;
         demand_ = 0.0;
         grip_ = 1.0;
+        load_ = 1.0;
     }
 
 private:
@@ -92,17 +103,25 @@ private:
         double rearSlip = 0.0;     // dérive de l'arrière (rad, positive en virage à gauche)
         double frontPeak = 0.0;    // dérive au sommet des pneus avant, arrière (rad)
         double rearPeak = 0.0;
-        double limitMs2 = 0.0;     // ce que tient l'essieu avant
+        double limitMs2 = 0.0;     // ce que tient l'essieu avant, à la charge du moment
+        double lateralMs2 = 0.0;   // ce que la pente de la route tire vers la gauche (m/s², Vehicle::lean)
+        double load = 1.0;         // ce que portent les roues, face au poids sur une route plate
     };
     Road read(const Vehicle& vehicle, double dt);
     /** Le braquage moyen des roues avant (rad) qui donne cette accélération latérale en régime établi. */
     double roadAngle(const Vehicle& vehicle, const Road& road, double demandMs2) const;
+    /** Le virage le plus serré de ce côté (m/s², sans signe) : `limitShare` de ce que tiennent les pneus, et la part de la route relevée. */
+    double sideLimit(const Road& road, double side) const;
     double steer(const Vehicle& vehicle, const Road& road, double counterSteer, double wheelRateDegPerS, double dt);
+    /** L'inclinaison demandée à un deux-roues (rad, positive à gauche), par un stick ou par des touches. */
+    double leanStick(double input, double dt, const Vehicle& vehicle);
+    double leanKeys(double key, double dt, const Vehicle& vehicle);
 
     SteeringAssistSpec spec_;
     double angle_ = 0.0;
     double demand_ = 0.0;
     double grip_ = 1.0;
+    double load_ = 1.0;
 };
 
 }  // namespace revforge

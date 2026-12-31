@@ -48,6 +48,9 @@
       </p>
     {/if}
   {/if}
+  <TunedSlider label={t('builder.idle')} value={shown.idleRpm} {...LIMITS.idleRpm} start={1200} valueLabel={t('builder.idle.rpm')} testid="idle"
+    format={(value) => `${value} ${t('unit.rpm')}`} help={t('builder.idle.help')}
+    onlive={(idleRpm) => onlive({ idleRpm })} onapply={(idleRpm) => onapply({ idleRpm })} />
   <div data-testid="rev-limiter">
     <Choices label={t('builder.revLimiter')} options={REV_LIMITERS} value={config.revLimiter} onchange={(revLimiter) => onapply({ revLimiter })} />
     <p class="help">{REV_LIMITERS.find((item) => item.value === config.revLimiter)?.help}</p>

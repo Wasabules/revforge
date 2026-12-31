@@ -1,6 +1,7 @@
 #include "revforge/vehicle.hpp"
 
 #include "portable_math.hpp"
+#include "vehicle_parts.hpp"
 
 #include <cmath>
 
@@ -12,15 +13,11 @@ namespace revforge {
 
 namespace {
 
-constexpr double kStep = 0.001;
+using parts::approach;
+using parts::clamp;
+using parts::damperForce;
+using parts::kStep;
 constexpr double kPi = portable::kPi;
-constexpr double kLn10 = 2.302585092994046;
-
-double clamp(double v, double low, double high) { return v < low ? low : (v > high ? high : v); }
-double approach(double from, double to, double maxStep) {
-    const double delta = to - from;
-    return std::fabs(delta) <= maxStep ? to : from + (delta > 0.0 ? maxStep : -maxStep);
-}
 /** +1 à gauche, −1 à droite. */
 double sideOf(int wheel) { return wheel % 2 == 0 ? 1.0 : -1.0; }
 
@@ -65,11 +62,6 @@ constexpr double kEspGain = 2.5;        // pression par rad/s d'écart
 constexpr double kEspSideslip = 5.0 * kPi / 180.0;
 constexpr double kEspMinSpeedMs = 5.0;
 
-/** L'amortisseur bilinéaire, à la roue (N), à cette vitesse (m/s, positive) : sa pente des basses vitesses, puis l'autre. */
-double damperForce(double rate, double low, double high, double knee) {
-    return rate <= knee ? low * rate : low * knee + high * (rate - knee);
-}
-
 }  // namespace
 
 const SurfaceSpec& surfaceSpec(Ground ground) {
@@ -113,6 +105,8 @@ void Vehicle::configure() {
     // La transmission de l'étape 2 : ses différentiels, ses inerties de roue (celles du châssis), le rayon de roulement.
     model_.attachWheels(WheelLink::Tyre);
     DrivelineSpec line = model_.driveline();
+    // Les deux moitiés d'une roue de moto tournent ensemble.
+    if (twoWheels()) line.rear.kind = Differential::Locked;
     line.radiusM = spec_.wheelRadiusM;
     for (int i = 0; i < kWheels; ++i) line.inertia[static_cast<std::size_t>(i)] = spec_.wheelInertia[i];
     model_.setDriveline(line);
@@ -121,6 +115,10 @@ void Vehicle::configure() {
     {
         const BodySpec& body = bodySpec(spec_.body);
         acousticX_ = -0.5 * static_cast<double>(body.lengthM) + static_cast<double>(body.rearAxleM) - spec_.rear.xM;
+    }
+    if (twoWheels()) {
+        configureMotorcycle();
+        return;
     }
     // Chaque coin à l'équilibre statique : la roue au rayon chargé, la caisse à la hauteur de son centre de gravité suspendu.
     for (int i = 0; i < kWheels; ++i) {
@@ -159,13 +157,7 @@ void Vehicle::configure() {
             }
         }
     }
-    for (int r = 0; r < 6; ++r) {
-        for (int k = 0; k <= r; ++k) {
-            double sum = m[r][k];
-            for (int j = 0; j < k; ++j) sum -= chol_[r][j] * chol_[k][j];
-            chol_[r][k] = r == k ? std::sqrt(sum) : sum / chol_[k][k];
-        }
-    }
+    parts::factor6(m, chol_);
     place(RigidState{{0.0, 0.0, spec_.sprungCgHeightM}, Quat{}, {}, {}});
 }
 
@@ -196,6 +188,7 @@ double driverTorqueNm(const SteeringSpec& s, double wheelNm, double speedMs) {
 }
 
 Vec3 Vehicle::cornerBody(int wheel) const {
+    if (twoWheels()) return bikeWheel(wheel < kRearLeft);
     const AxleSpec& a = spec_.axle(wheel);
     return {a.xM, sideOf(wheel) * a.halfTrackM, corners_[static_cast<std::size_t>(wheel)].z};
 }
@@ -211,6 +204,8 @@ double Vehicle::rayLength() const {
         const AxleSpec& a = spec_.axle(i);
         reach = std::fmax(reach, a.bumpTravelM + a.reboundTravelM + a.tyre.radiusM + 0.1);
     }
+    // Couchée, une moto regarde le sol de biais : un rayon le long de son axe l'atteint plus loin.
+    if (twoWheels()) reach += 0.35;
     return reach;
 }
 
@@ -245,6 +240,7 @@ void Vehicle::place(const RigidState& body) {
     lastSpeedAlong_ = forward.x;
     wheelAngle_ = 0.0;
     steeringFriction_ = 0.0;
+    if (twoWheels()) placeRider();
     out_ = VehicleOutput{};
     out_.end = body_;
 }
@@ -363,7 +359,7 @@ void Vehicle::updateBrakes(const VehicleControls& controls, const std::array<dou
         // Dans le sens de la marche : lu en marche avant, il tenait au frein, en marche arrière, la roue que la voiture entraîne déjà.
         const bool driven = drivenWheel(model_.driveline().drive, i);
         const double spin = model_.reversing() ? -sx[static_cast<std::size_t>(i)] : sx[static_cast<std::size_t>(i)];
-        if (aids_.tractionBrakes && driven && contact && controls.throttle > 0.05 && spin > kTcsSlip) {
+        if (aids_.tractionBrakes && !twoWheels() && driven && contact && controls.throttle > 0.05 && spin > kTcsSlip) {
             c.tcs = approach(c.tcs, kTcsMaxPressure, kTcsRisePerS * kStep);
         } else {
             c.tcs = approach(c.tcs, 0.0, kTcsDropPerS * kStep);
@@ -374,6 +370,7 @@ void Vehicle::updateBrakes(const VehicleControls& controls, const std::array<dou
 
 void Vehicle::step(const VehicleInput& in) {
     if (in.dt <= 0.0) return;
+    if (twoWheels()) feelBlow(in.body);
     // La copie, recalée sur la caisse de l'hôte ; les coins, les roues et les pneus gardent leur état (ils sont à Revforge).
     body_ = in.body;
     body_.orientation = normalized(in.body.orientation);
@@ -444,6 +441,10 @@ void Vehicle::finish(double dt) {
 }
 
 void Vehicle::substep(const VehicleControls& controls, const Vec3& gravity, const Terrain* ground) {
+    if (twoWheels()) {
+        substepMotorcycle(controls, gravity, ground);
+        return;
+    }
     clock_ += kStep;
     const Quat q = body_.orientation;
     const Vec3 w = omegaBody_;
@@ -456,27 +457,13 @@ void Vehicle::substep(const VehicleControls& controls, const Vec3& gravity, cons
     steerAngles(controls.steeringWheelRad, steer);
 
     // ── Chaque coin : son sol, son pneu ──
-    struct Work {
-        Vec3 center;      // centre de la roue (caisse)
-        Vec3 contact;     // point de contact (caisse)
-        Vec3 ex, ey, n;   // repère du contact (monde)
-        Vec3 axle;        // axe de la roue (caisse)
-        double load = 0.0;
-        double vx = 0.0, vy = 0.0;
-        double camber = 0.0;
-        double lambda = 1.0;
-        double relief = 0.0;
-        double rolling = 0.0;
-        bool contact_ = false;
-        TyreSubstep tyre;
-    };
-    std::array<Work, kWheels> work{};
+    std::array<Contact, kWheels> work{};
     std::array<double, kWheels> sx{}, vx{};
     for (int i = 0; i < kWheels; ++i) {
         const std::size_t k = static_cast<std::size_t>(i);
         const AxleSpec& axle = spec_.axle(i);
         Corner& c = corners_[k];
-        Work& wk = work[k];
+        Contact& wk = work[k];
         wk.center = cornerBody(i);
         const Vec3 centerWorld = body_.position + rotate(q, wk.center);
         if (ground != nullptr) {
@@ -555,10 +542,29 @@ void Vehicle::substep(const VehicleControls& controls, const Vec3& gravity, cons
         const double v = std::fabs(speedAlong);
         const double rack = clamp(controls.steeringWheelRad / spec_.steering.ratio, -spec_.steering.maxRoadAngle, spec_.steering.maxRoadAngle);
         const double vch2 = 9.81 * L / kEspGradientRadPerG;
-        double target = v * rack / (L * (1.0 + v * v / vch2));
+        // Le dévers : la pesanteur le long de la route fait une part du virage, que les pneus n'ont pas à donner, et la route relevée charge
+        // davantage les roues. Sans cela, l'ESP prend un anneau de vitesse pour un survirage et freine la roue extérieure.
+        lean_ = RoadLean{};
+        {
+            Vec3 normal{0.0, 0.0, 0.0};
+            for (const Contact& wk : work) {
+                if (wk.contact_) normal += wk.n;
+            }
+            const double g = length(gravity);
+            if (dot(normal, normal) > 0.25 && g > 0.0) {
+                normal = normalized(normal);
+                const Vec3 up = gravity * (-1.0 / g);
+                const Vec3 left = normalized(cross(normal, rotate(q, {1.0, 0.0, 0.0})));
+                const double turn = dot(rotate(q, w), up);
+                lean_.lateralMs2 = dot(gravity, left);
+                lean_.loadShare = clamp((dot(up, normal) * g + turn * dot(cross(up, body_.velocity), normal)) / g, 0.3, 4.0);
+            }
+        }
+        const double held = lean_.loadShare;
+        double target = v * (rack + kEspGradientRadPerG * lean_.lateralMs2 / (9.81 * held)) / (L * (1.0 + v * v / (vch2 * held)));
         // La borne de l'adhérence : 0,85·μ·g/v, μ celui du pneu au revêtement sous les roues avant.
         const double mu = work[0].lambda > 0.0 ? 0.85 * work[0].lambda * spec_.front.tyre.y[0].peak * 9.81 : 0.85 * 9.81;
-        if (v > 0.5) target = clamp(target, -mu / v, mu / v);
+        if (v > 0.5) target = clamp(target, std::fmin(-mu * held + lean_.lateralMs2, 0.0) / v, std::fmax(mu * held + lean_.lateralMs2, 0.0) / v);
         if (speedAlong < 0.0) target = -target;
         yawTarget_ = target;
         if (aids_.stability && v > kEspMinSpeedMs) {
@@ -591,7 +597,7 @@ void Vehicle::substep(const VehicleControls& controls, const Vec3& gravity, cons
         const std::size_t k = static_cast<std::size_t>(i);
         const AxleSpec& axle = spec_.axle(i);
         Corner& c = corners_[k];
-        const Work& wk = work[k];
+        const Contact& wk = work[k];
         double pressure = c.pressure + c.tcs + esp[k];
         if (pressure > 1.0) pressure = 1.0;
         c.state.brakePressure = pressure;
@@ -622,9 +628,10 @@ void Vehicle::substep(const VehicleControls& controls, const Vec3& gravity, cons
         const std::size_t k = static_cast<std::size_t>(i);
         const AxleSpec& axle = spec_.axle(i);
         Corner& c = corners_[k];
-        Work& wk = work[k];
+        Contact& wk = work[k];
         const double omegaNext = line.omega(i);
         const double fx = wk.contact_ ? line.reactionUsedNm(i) / r : 0.0;
+        wk.fx = fx;
         commitTyre(axle.tyre, c.carcass, wk.tyre, omegaNext * r, fx, line.reactionSaturated(i), kStep);
         const double fy = wk.contact_ ? wk.tyre.forceY : 0.0;
         const Vec3 tyreWorld = wk.ex * fx + wk.ey * fy + wk.n * wk.load;
@@ -635,17 +642,9 @@ void Vehicle::substep(const VehicleControls& controls, const Vec3& gravity, cons
         const double travel = c.z - zStatic_[i];
         const double rate = c.zRate;
         double f = axle.springPreloadN + axle.springNPerM * travel;
-        const double damper = rate >= 0.0 ? damperForce(rate, axle.bumpDamping, axle.bumpDampingHigh, axle.dampingKneeMs)
-                                          : -damperForce(-rate, axle.reboundDamping, axle.reboundDampingHigh, axle.dampingKneeMs);
+        const double damper = parts::damperOf(axle, rate);
         f += damper;
-        // Les butées : nulles avant l'engagement, puis une raideur qui part de celle du ressort et décuple sur la longueur
-        // d'engagement, k·10^(x/e), et continue ainsi au-delà (supposé, d'après la forme du brevet DuPont US 8 657 271).
-        const double e = axle.bumpStopEngageM > 0.0 ? axle.bumpStopEngageM : 0.02;
-        const double bumpFrom = axle.bumpTravelM - e;
-        const double reboundFrom = axle.reboundTravelM - e;
-        double stop = 0.0;
-        if (travel > bumpFrom) stop = axle.springNPerM * e / kLn10 * (portable::exp(kLn10 * (travel - bumpFrom) / e) - 1.0);
-        else if (travel < -reboundFrom) stop = -axle.springNPerM * e / kLn10 * (portable::exp(kLn10 * (-reboundFrom - travel) / e) - 1.0);
+        const double stop = parts::bumpStopN(axle, travel);
         stops[k] = stop;
         // Le frottement sec, de l'état de la fin du sous-pas précédent, comme le ressort.
         suspension[k] = f + c.friction + stop;
@@ -671,7 +670,7 @@ void Vehicle::substep(const VehicleControls& controls, const Vec3& gravity, cons
     for (int i = 0; i < kWheels; ++i) {
         const std::size_t k = static_cast<std::size_t>(i);
         const AxleSpec& axle = spec_.axle(i);
-        const Work& wk = work[k];
+        const Contact& wk = work[k];
         const Vec3& tb = tyreBody[k];
         const double mu = axle.unsprungKg;
         const double vertical = suspension[k] + jack[k];
@@ -708,16 +707,7 @@ void Vehicle::substep(const VehicleControls& controls, const Vec3& gravity, cons
 
     // ── La caisse : le système 6×6, par la factorisation de Cholesky ──
     double rhs[6] = {force.x, force.y, force.z, moment.x, moment.y, moment.z};
-    for (int r6 = 0; r6 < 6; ++r6) {
-        double s = rhs[r6];
-        for (int j = 0; j < r6; ++j) s -= chol_[r6][j] * rhs[j];
-        rhs[r6] = s / chol_[r6][r6];
-    }
-    for (int r6 = 5; r6 >= 0; --r6) {
-        double s = rhs[r6];
-        for (int j = r6 + 1; j < 6; ++j) s -= chol_[j][r6] * rhs[j];
-        rhs[r6] = s / chol_[r6][r6];
-    }
+    parts::solve6(chol_, rhs);
     const Vec3 a{rhs[0], rhs[1], rhs[2]};
     const Vec3 alpha{rhs[3], rhs[4], rhs[5]};
 
@@ -733,7 +723,7 @@ void Vehicle::substep(const VehicleControls& controls, const Vec3& gravity, cons
     for (int i = 0; i < kWheels; ++i) {
         const std::size_t k = static_cast<std::size_t>(i);
         const AxleSpec& axle = spec_.axle(i);
-        const Work& wk = work[k];
+        const Contact& wk = work[k];
         const Vec3& tb = tyreBody[k];
         const double mu = axle.unsprungKg;
         const Vec3 attach = a + cross(alpha, wk.center) + cross(w, cross(w, wk.center));
@@ -753,7 +743,7 @@ void Vehicle::substep(const VehicleControls& controls, const Vec3& gravity, cons
     for (int i = 0; i < kWheels; ++i) {
         const std::size_t k = static_cast<std::size_t>(i);
         Corner& c = corners_[k];
-        const Work& wk = work[k];
+        const Contact& wk = work[k];
         const double fy = wk.contact_ ? wk.tyre.forceY : 0.0;
         c.forceY = fy;
         const AxleSpec& axle = spec_.axle(i);
@@ -800,80 +790,84 @@ void Vehicle::substep(const VehicleControls& controls, const Vec3& gravity, cons
     const int slot = substeps_ < kMaxSubsteps ? substeps_ : kMaxSubsteps - 1;
     for (int i = 0; i < kWheels; ++i) {
         const std::size_t k = static_cast<std::size_t>(i);
-        Corner& c = corners_[k];
-        const Work& wk = work[k];
-        const double omega = line.omega(i);
-        c.spin = std::fmod(c.spin + omega * kStep, 2.0 * kPi);
-        if (wk.contact_) c.relief += wk.vx * kStep;
-        WheelState& s = c.state;
-        s.pointM = body_.position + rotate(q, wk.contact);
-        s.centerBody = cornerBody(i);
-        s.spinAngle = c.spin;
-        s.omega = omega;
-        s.steer = steer[k];
-        s.camber = wk.camber;
-        s.slipRatio = tyreSlipRatio(omega * r, wk.vx);
-        s.slipAngle = wk.contact_ ? portable::atan2(-wk.vy, std::fabs(wk.vx) + 1e-9) : 0.0;
-        s.rillSx = wk.tyre.sx;
-        s.rillSy = wk.tyre.sy;
-        s.slipSpeedX = wk.contact_ ? omega * r - wk.vx : 0.0;
-        s.slipSpeedY = wk.contact_ ? -wk.vy : 0.0;
-        s.loadN = wk.load;
-        s.tyreForceX = wk.contact_ ? line.reactionUsedNm(i) / r : 0.0;
-        s.tyreForceY = wk.contact_ ? wk.tyre.forceY : 0.0;
-        s.alignNm = wk.contact_ ? wk.tyre.alignNm : 0.0;
-        {
-            const double px = wk.tyre.steady.peakX, py = wk.tyre.steady.peakY;
-            const double ux = px > 0.0 ? s.tyreForceX / px : 0.0;
-            const double uy = py > 0.0 ? s.tyreForceY / py : 0.0;
-            s.gripUsed = std::sqrt(ux * ux + uy * uy);
-            s.peakForceX = wk.contact_ ? px : 0.0;
-            s.peakForceY = wk.contact_ ? py : 0.0;
-        }
-        s.surface = planes_[k].surface;
-        s.reliefPositionM = c.relief;
-        s.reliefM = wk.relief;
-        s.travelM = c.z - zStatic_[i];
-        s.travelMs = c.zRate;
-        s.bumpStopN = stops[k];
-        // Pour les sons du châssis (chassis_drive.hpp) : le contact dans le repère acoustique de la voiture (au sol, au milieu de sa
-        // longueur), ses glissements, son roulement, son sol et sa place sur le relief, la butée, le débattement, et le coin.
-        const AxleSpec& axle = spec_.axle(i);
-        WheelSoundState& t = trace_[static_cast<std::size_t>(slot)][k];
-        t.at = Point3{static_cast<float>(wk.contact.x + acousticX_), static_cast<float>(wk.contact.y), static_cast<float>(wk.contact.z + spec_.sprungCgHeightM)};
-        t.loadN = static_cast<float>(s.loadN);
-        t.slipLongMs = static_cast<float>(s.slipSpeedX);
-        t.slipLatMs = static_cast<float>(s.slipSpeedY);
-        t.rollMs = static_cast<float>(omega * r);
-        t.radiusM = static_cast<float>(axle.tyre.radiusM - s.loadN / axle.tyre.verticalNPerM);
-        t.ground = planes_[k].hit ? planes_[k].surface : Ground::Asphalt;
-        t.reliefM = c.relief;
-        t.bumpStopN = static_cast<float>(stops[k] > 0.0 ? stops[k] : 0.0);
-        // Ce que l'amortisseur et le frottement sec donnent à la caisse, en moyenne depuis le début du pas : un hôte lent ne perd pas
-        // une bosse entre deux pas.
-        if (substeps_ == 0) c.damperSum = c.damperSteps = 0.0;
-        c.damperSum += c.damperN;
-        c.damperSteps += 1.0;
-        t.damperN = static_cast<float>(c.damperSum / c.damperSteps);
-        // Sur un relief, la roue du son bat autour de zéro : l'amortisseur y vaut sa sécante à la vitesse où il travaille, en moyenne
-        // de la compression et de la détente. Sa pente des basses vitesses le disait deux fois trop ferme sur un vibreur.
-        c.rateMean += (std::fabs(c.zRate) - c.rateMean) * kStep / kDamperSpeedS;
-        const double at = c.rateMean > 1e-3 ? c.rateMean : 1e-3;
-        t.damperNsPerM = static_cast<float>(0.5 * (damperForce(at, axle.bumpDamping, axle.bumpDampingHigh, axle.dampingKneeMs) +
-                                                   damperForce(at, axle.reboundDamping, axle.reboundDampingHigh, axle.dampingKneeMs)) / at);
-        t.unsprungKg = static_cast<float>(axle.unsprungKg);
-        t.tyreNPerM = static_cast<float>(axle.tyre.verticalNPerM);
-        t.springNPerM = static_cast<float>(axle.springNPerM);
-        // Le glissement combiné, rapporté à celui du sommet (s/s_M) : la part de l'aire de contact qui glisse, pour le bruit du pneu.
-        t.saturation = 0.0f;
-        if (wk.contact_ && wk.load > 0.0) {
-            const double ux = wk.tyre.sx / tmeasyPoints(axle.tyre, false, wk.load, wk.lambda).peakSlip;
-            const double uy = wk.tyre.sy / tmeasyPoints(axle.tyre, true, wk.load, wk.lambda).peakSlip;
-            const double u = std::sqrt(ux * ux + uy * uy);
-            t.saturation = static_cast<float>(u < 10.0 ? u : 10.0);
-        }
+        recordWheel(i, slot, q, work[k], r, steer[k], stops[k]);
     }
     if (substeps_ < kMaxSubsteps) ++substeps_;
+}
+
+void Vehicle::recordWheel(int i, int slot, const Quat& q, const Contact& wk, double r, double steer, double stop) {
+    const std::size_t k = static_cast<std::size_t>(i);
+    Corner& c = corners_[k];
+    const double omega = model_.drivelineState().omega(i);
+    c.spin = std::fmod(c.spin + omega * kStep, 2.0 * kPi);
+    if (wk.contact_) c.relief += wk.vx * kStep;
+    WheelState& s = c.state;
+    s.pointM = body_.position + rotate(q, wk.contact);
+    s.centerBody = cornerBody(i);
+    s.spinAngle = c.spin;
+    s.omega = omega;
+    s.steer = steer;
+    s.camber = wk.camber;
+    s.slipRatio = tyreSlipRatio(omega * r, wk.vx);
+    s.slipAngle = wk.contact_ ? portable::atan2(-wk.vy, std::fabs(wk.vx) + 1e-9) : 0.0;
+    s.rillSx = wk.tyre.sx;
+    s.rillSy = wk.tyre.sy;
+    s.slipSpeedX = wk.contact_ ? omega * r - wk.vx : 0.0;
+    s.slipSpeedY = wk.contact_ ? -wk.vy : 0.0;
+    s.loadN = wk.load;
+    s.tyreForceX = wk.fx;
+    s.tyreForceY = wk.contact_ ? wk.tyre.forceY : 0.0;
+    s.alignNm = wk.contact_ ? wk.tyre.alignNm : 0.0;
+    {
+        const double px = wk.tyre.steady.peakX, py = wk.tyre.steady.peakY;
+        const double ux = px > 0.0 ? s.tyreForceX / px : 0.0;
+        const double uy = py > 0.0 ? s.tyreForceY / py : 0.0;
+        s.gripUsed = std::sqrt(ux * ux + uy * uy);
+        s.peakForceX = wk.contact_ ? px : 0.0;
+        s.peakForceY = wk.contact_ ? py : 0.0;
+    }
+    s.surface = planes_[k].surface;
+    s.reliefPositionM = c.relief;
+    s.reliefM = wk.relief;
+    s.travelM = c.z - zStatic_[i];
+    s.travelMs = c.zRate;
+    s.bumpStopN = stop;
+    // Pour les sons du châssis (chassis_drive.hpp) : le contact dans le repère acoustique de la voiture (au sol, au milieu de sa
+    // longueur), ses glissements, son roulement, son sol et sa place sur le relief, la butée, le débattement, et le coin.
+    const AxleSpec& axle = spec_.axle(i);
+    WheelSoundState& t = trace_[static_cast<std::size_t>(slot)][k];
+    t.at = Point3{static_cast<float>(wk.contact.x + acousticX_), static_cast<float>(wk.contact.y), static_cast<float>(wk.contact.z + spec_.sprungCgHeightM)};
+    t.loadN = static_cast<float>(s.loadN);
+    t.slipLongMs = static_cast<float>(s.slipSpeedX);
+    t.slipLatMs = static_cast<float>(s.slipSpeedY);
+    t.rollMs = static_cast<float>(omega * r);
+    t.radiusM = static_cast<float>(axle.tyre.radiusM - s.loadN / axle.tyre.verticalNPerM);
+    t.ground = planes_[k].hit ? planes_[k].surface : Ground::Asphalt;
+    t.reliefM = c.relief;
+    t.bumpStopN = static_cast<float>(stop > 0.0 ? stop : 0.0);
+    // Ce que l'amortisseur et le frottement sec donnent à la caisse, en moyenne depuis le début du pas : un hôte lent ne perd pas
+    // une bosse entre deux pas.
+    if (substeps_ == 0) c.damperSum = c.damperSteps = 0.0;
+    c.damperSum += c.damperN;
+    c.damperSteps += 1.0;
+    t.damperN = static_cast<float>(c.damperSum / c.damperSteps);
+    // Sur un relief, la roue du son bat autour de zéro : l'amortisseur y vaut sa sécante à la vitesse où il travaille, en moyenne
+    // de la compression et de la détente. Sa pente des basses vitesses le disait deux fois trop ferme sur un vibreur.
+    c.rateMean += (std::fabs(c.zRate) - c.rateMean) * kStep / kDamperSpeedS;
+    const double at = c.rateMean > 1e-3 ? c.rateMean : 1e-3;
+    t.damperNsPerM = static_cast<float>(0.5 * (damperForce(at, axle.bumpDamping, axle.bumpDampingHigh, axle.dampingKneeMs) +
+                                               damperForce(at, axle.reboundDamping, axle.reboundDampingHigh, axle.dampingKneeMs)) / at);
+    t.unsprungKg = static_cast<float>(axle.unsprungKg);
+    t.tyreNPerM = static_cast<float>(axle.tyre.verticalNPerM);
+    t.springNPerM = static_cast<float>(axle.springNPerM);
+    // Le glissement combiné, rapporté à celui du sommet (s/s_M) : la part de l'aire de contact qui glisse, pour le bruit du pneu.
+    t.saturation = 0.0f;
+    if (wk.contact_ && wk.load > 0.0) {
+        const double ux = wk.tyre.sx / tmeasyPoints(axle.tyre, false, wk.load, wk.lambda).peakSlip;
+        const double uy = wk.tyre.sy / tmeasyPoints(axle.tyre, true, wk.load, wk.lambda).peakSlip;
+        const double u = std::sqrt(ux * ux + uy * uy);
+        t.saturation = static_cast<float>(u < 10.0 ? u : 10.0);
+    }
 }
 
 SoundDrive Vehicle::soundDrive() const {

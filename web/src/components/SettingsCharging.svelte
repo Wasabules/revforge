@@ -60,6 +60,13 @@
         <p class="help" data-testid="antilag-help">{ANTI_LAGS.find((item) => item.value === config.antiLag)?.help}</p>
       </div>
     {/if}
+    {#if single}
+      <div data-testid="electric-turbo">
+        <Slider label={t('builder.electricTurbo')} value={shown.electricTurboKw} {...LIMITS.electricTurboKw} format={(value) => (value === 0 ? t('tuned.none') : t('builder.electricTurbo.value', { kw: value }))}
+          oninput={(electricTurboKw) => onlive({ electricTurboKw })} onchange={(electricTurboKw) => onapply({ electricTurboKw })} />
+        <p class="help">{t('builder.electricTurbo.help')}</p>
+      </div>
+    {/if}
     <!-- Biturbo et géométrie variable. -->
     <div data-testid="turbo-layout">
       <Choices label={t('builder.turboLayout')} options={TURBO_LAYOUTS} value={config.turboLayout} onchange={(turboLayout) => chooseTurbo({ turboLayout })} />

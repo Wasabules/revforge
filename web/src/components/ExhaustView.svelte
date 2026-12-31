@@ -1,12 +1,13 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { TURBO_SCALE, isRotary, type EngineConfig } from '../lib/config';
+  import { TURBO_SCALE, isOpenBody, isRotary, type EngineConfig } from '../lib/config';
   import { architectureOf } from '../lib/architecture';
+  import { carburetorOf } from '../lib/carburetor';
   import { animate, fit, heatedPart, mix, pipeColor, readTheme, type Theme } from '../lib/canvas';
   import type { Telemetry } from '../lib/engine';
   import { fixed, speedLabel, t, whole } from '../lib/i18n.svelte';
   import { PLUME_EXIT_ROW, PLUME_PIPE_CELLS } from '../lib/fluid';
-  import { P_ATM } from '../lib/fluidGas';
+  import { P_ATM, separateLines } from '../lib/fluidGas';
   import type { Motion } from '../lib/motion';
 
   interface Props {
@@ -81,7 +82,18 @@
     intakeX2: Float32Array;
     intakeYs2: Float32Array;
     partTall2: Float32Array;
+    /** Une ligne par rangée : de combien chacune s'écarte de `lineY` ; 0 pour une ligne commune. */
+    lineGap: number;
+    /** Un papillon par cylindre, sous la boîte à air : leur hauteur à l'écran, et la boîte ; 0 pour un papillon unique. */
+    bodiesTall: number;
+    airLeft: number;
+    airRight: number;
   }
+
+  /** Une moto a un papillon par cylindre, une monoplace atmosphérique aussi. Un carburateur, un deux-temps, un rotatif gardent le leur. */
+  const throttleBodies = $derived(
+    isOpenBody(config) && !config.electric && (config.body === 'motorcycle' || config.aspiration === 'natural') && config.cycle !== 'two_stroke' && !isRotary(config) && !carburetorOf(config),
+  );
 
   let layout: Layout | null = null;
   /** Pression moyenne de chaque cellule : l'onde, c'est ce qui s'en écarte. */
@@ -89,6 +101,9 @@
   let readoutAt = 0;
   let readoutLine = '';
   let readoutPlenum = '';
+  let readoutLength = '';
+  let plenumWide = 0;
+  let lengthWide = 0;
   let readoutCharge = '';
   let wallStyles: string[] = [];
   let densityStyles: string[] = [];
@@ -110,7 +125,8 @@
     const engineWidth = clamp(width * 0.08, 28, 62);
     const engineRight = engineLeft + engineWidth;
     const tube = clamp(height * 0.048, 6, 14);
-    const intakeY = height * 0.215;
+    // Des papillons en colonne prennent plus de hauteur : ils descendent sous le tracé de pression.
+    const intakeY = height * (throttleBodies ? 0.255 : 0.215);
     const lineY = height * 0.62;
     const lineTraceY = height * 0.9;
     const intakeTraceY = height * 0.075;
@@ -125,8 +141,8 @@
     const twinShare = narrow ? 0.46 : 0.42;
     const span = (exitX - engineRight) * (turboShare ? (net.hasTwin ? twinShare : net.banks === 2 ? (narrow ? 0.3 : 0.27) : narrow ? 0.5 : 0.45) : narrow ? 0.12 : 0.1);
     const collectorX = engineRight + span;
-    const bankGap = net.banks === 2 ? height * 0.085 : 0;
-    const joinX = net.banks === 2 ? collectorX + span * (net.hasTwin ? (narrow ? 0.55 : 0.42) : 0.75) : collectorX;
+    const bankGap = net.banks === 2 ? height * (net.split ? 0.1 : 0.085) : 0;
+    const joinX = net.banks === 2 && !net.split ? collectorX + span * (net.hasTwin ? (narrow ? 0.55 : 0.42) : 0.75) : collectorX;
     const runnerPoints: Float32Array[] = [];
     const perBank = Math.ceil(net.runners / net.banks);
     const spreadBank = net.banks === 2 ? height * 0.06 : height * 0.1;
@@ -148,7 +164,7 @@
       runnerPoints.push(points);
     }
     const bankPoints: Float32Array[] = [];
-    if (net.banks === 2) {
+    if (net.banks === 2 && !net.split) {
       for (let b = 0; b < 2; b++) {
         const n = net.bankCells;
         const points = new Float32Array((n + 1) * 2);
@@ -203,6 +219,10 @@
     const plenumLeft = engineRight + 6;
     const plenumRight = plenumLeft + clamp(width * 0.05, 18, 40);
     const throttleX = plenumRight + 5;
+    const bodiesTall = throttleBodies ? clamp(net.cylinders * height * 0.05, height * 0.16, height * 0.22) : 0;
+    const airLeft = throttleX + 5;
+    const airRight = throttleX + clamp(width * 0.036, 15, 36);
+    const airX = (airLeft + airRight) / 2;
     const filterX = turboShare ? Math.min((twin ? turbineXs[1] : turbineX) + width * 0.17, exitX - 14) : Math.min(throttleX + width * 0.28, exitX - 14);
     const intakeX = new Float32Array(net.intakeCount + 1);
     const intakeYs = new Float32Array(net.intakeCount + 1).fill(intakeY);
@@ -228,7 +248,9 @@
           hot: [[compressorX - compressorR * 0.9, intakeY + compressorR * 0.4], [coolerX1 + 2, intakeY + compressorR * 0.9], [coolerX1 + 2, coolerAt - coolerTall * 0.25], [coolerX1, coolerAt]],
           cooler: [[coolerX1, coolerAt], [coolerX0, coolerAt]],
           // Sans échangeur, le tube froid reprend sa place : le même chemin, sans faisceau.
-          cold: net.coolerCount > 0
+          cold: bodiesTall > 0
+            ? [[net.coolerCount > 0 ? coolerX0 : coolerX1, coolerAt], [airX, coolerAt], [airX, intakeY + bodiesTall / 2 + 4]]
+            : net.coolerCount > 0
             ? [[coolerX0, coolerAt], [throttleX + 1, coolerAt], [throttleX + 1, intakeY + tube * 0.9], [throttleX, intakeY]]
             : [[coolerX1, coolerAt], [coolerX0, coolerAt], [throttleX + 1, coolerAt], [throttleX + 1, intakeY + tube * 0.9], [throttleX, intakeY]],
           // Monté soufflé : le carburateur attend juste avant le papillon.
@@ -258,7 +280,8 @@
         placeChain(net.intakeParts, net.intakeFirst, intakeX, intakeYs, partTall, turbineX, intakeY, coolerY);
       }
     } else {
-      for (let i = 0; i <= net.intakeCount; i++) intakeX[i] = traceX[i];
+      const from = bodiesTall > 0 ? airRight : throttleX;
+      for (let i = 0; i <= net.intakeCount; i++) intakeX[i] = filterX + (from - filterX) * (i / net.intakeCount);
       partTall[0] = tube * 1.1;
       // Le col du venturi, et sa pipe : la largeur dessinée suit la section.
       net.intakeParts.forEach((part, p) => {
@@ -276,7 +299,7 @@
       plenumTall: clamp(height * 0.15, 22, 44),
       throttleX, filterX, lineTraceY, intakeTraceY, traceRange, exitX,
       plumeScale: plumeWidth / (motion.gas.plume.nx - PLUME_PIPE_CELLS),
-      twin, turbineXs, turbineYs, intakeX2, intakeYs2, partTall2,
+      twin, turbineXs, turbineYs, intakeX2, intakeYs2, partTall2, lineGap: net.split ? bankGap : 0, bodiesTall, airLeft, airRight,
     };
   }
 
@@ -381,11 +404,11 @@
     ctx.fillText(text, x, y);
   }
 
-  function drawLine(ctx: CanvasRenderingContext2D, theme: Theme, view: Layout) {
+  /** `shift` : la première cellule de la seconde ligne, si chaque rangée a la sienne. */
+  function drawLine(ctx: CanvasRenderingContext2D, theme: Theme, view: Layout, y: number, shift: number) {
     const gas = motion.gas;
     const net = gas.net;
     const painter = motion.painter;
-    const y = view.lineY;
     ctx.font = '11px "Inter Tight", system-ui, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'alphabetic';
@@ -451,7 +474,7 @@
         const tallIn = cone && s > 0 ? 0.5 * (view.sectionTall[s - 1] + tall) : tall;
         const tallOut = cone && s + 1 < net.sections.length ? 0.5 * (tall + view.sectionTall[s + 1]) : tall;
         for (let k = 0; k < section.count; k++) {
-          const cell = section.first + k;
+          const cell = section.first + shift + k;
           const cellX = view.lineX[offset + k];
           const cellW = view.lineX[offset + k + 1] - cellX + 0.5;
           const cellTall = tallIn + ((tallOut - tallIn) * (k + 0.5)) / section.count;
@@ -459,7 +482,7 @@
           ctx.fillStyle = painter.gasStyle(theme, net.temp[cell], net.y[cell]);
           ctx.fillRect(cellX, cellTop, cellW, cellTall);
           // Par-dessus, l'onde : plus clair en surpression, plus sombre en dépression.
-          const wave = (net.p[cell] - meanPressure[offset + k]) / 1e5;
+          const wave = (net.p[cell] - meanPressure[offset + shift + k]) / 1e5;
           const size = wave < 0 ? -wave : wave;
           if (size > 0.004) {
             const alpha = Math.sqrt(size) * 0.75;
@@ -501,14 +524,24 @@
     const cell = net.cell;
     const hot = '#ffeed6';
     const cold = '#cfe6ff';
-    const y = view.lineY;
+    const y = view.lineY - view.lineGap;
     ctx.globalAlpha = 0.85;
     for (let pass = 0; pass < 2; pass++) {
       ctx.fillStyle = pass === 0 ? hot : cold;
       for (let k = 0; k < gas.count; k++) {
         const s = pSection[k];
-        if (s < 0 || s >= 100) continue;
+        if (s < 0) continue;
         if ((pBurnt[k] > 0.5) !== (pass === 0)) continue;
+        if (s >= 100) {
+          // La ligne de la seconde rangée.
+          const duct = gas.ducts[s - 100];
+          if (!duct || !duct.hot) continue;
+          const along = clamp(pX[k] / cell, 0, duct.count - 0.001);
+          const i0 = along | 0;
+          const px = view.lineX[i0] + (view.lineX[i0 + 1] - view.lineX[i0]) * (along - i0);
+          ctx.fillRect(px - 0.8, view.lineY + view.lineGap + pY[k] * (view.sectionTall[0] / 2 - 1) - 0.8, 1.6, 1.6);
+          continue;
+        }
         const section = net.sections[s];
         if (!section) continue;
         const offset = section.first - net.lineFirst;
@@ -571,16 +604,33 @@
     const x = view.turbineX;
     const y = view.intakeY;
     const r = view.compressorR;
-    // La courroie, jusqu'à la poulie du vilebrequin, derrière le carter.
     ctx.strokeStyle = theme.metal;
     ctx.lineWidth = 2;
-    ctx.setLineDash([5, 4]);
-    ctx.lineDashOffset = -motion.chargerAngle * 4;
-    ctx.beginPath();
-    ctx.moveTo(x, y);
-    ctx.quadraticCurveTo(x, view.lineY - 6, view.engineRight, view.lineY - 6);
-    ctx.stroke();
-    ctx.setLineDash([]);
+    if (isOpenBody(config)) {
+      // Sur une moto ou une monoplace, des pignons : un arbre venu du vilebrequin, et une paire qui multiplie, contre le carter.
+      const big = r * 0.78;
+      const small = r * 0.34;
+      const gx = x + r * 1.05;
+      const gy = y + r * 1.75;
+      const reach = (big + small * 0.9) / Math.hypot(gx - x, gy - y);
+      ctx.beginPath();
+      ctx.moveTo(gx, gy);
+      ctx.quadraticCurveTo(gx, view.lineY - view.lineGap - 10, view.engineRight, view.lineY - view.lineGap - 10);
+      ctx.moveTo(x, y);
+      ctx.lineTo(gx - (gx - x) * reach, gy - (gy - y) * reach);
+      ctx.stroke();
+      gearDisc(ctx, theme, gx, gy, big, 22, -motion.chargerAngle * (small / big));
+      gearDisc(ctx, theme, gx - (gx - x) * reach, gy - (gy - y) * reach, small, 10, motion.chargerAngle);
+    } else {
+      // La courroie, jusqu'à la poulie du vilebrequin, derrière le carter.
+      ctx.setLineDash([5, 4]);
+      ctx.lineDashOffset = -motion.chargerAngle * 4;
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.quadraticCurveTo(x, view.lineY - 6, view.engineRight, view.lineY - 6);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
 
     const outCell = net.compressorCell;
     ctx.fillStyle = motion.painter.airStyle(theme, net.temp[outCell], net.rho[outCell]);
@@ -608,6 +658,26 @@
       ctx.textAlign = 'center';
       label(ctx, theme, t('gas.compressor'), x, y - r * 1.3 - 4);
     }
+  }
+
+  /** Une roue dentée vue de face, sans prétention : ses dents tournent à la bonne vitesse. */
+  function gearDisc(ctx: CanvasRenderingContext2D, theme: Theme, x: number, y: number, r: number, teeth: number, angle: number) {
+    ctx.fillStyle = mix(theme.raised, theme.metal, 0.35);
+    ctx.strokeStyle = theme.text;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let k = 0; k < teeth * 4; k++) {
+      const a = angle + (k / (teeth * 4)) * Math.PI * 2;
+      const rr = r * (k % 4 < 2 ? 1.06 : 0.9);
+      if (k === 0) ctx.moveTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr);
+      else ctx.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(x, y, r * 0.22, 0, Math.PI * 2);
+    ctx.stroke();
   }
 
   function lobedRotor(ctx: CanvasRenderingContext2D, theme: Theme, x: number, y: number, radius: number, lobes: number, angle: number) {
@@ -706,6 +776,24 @@
     ctx.roundRect(x - r * 0.42, bearingY - r * 0.55, r * 0.84, r * 1.1, 2);
     ctx.fill();
     ctx.stroke();
+    if (config.electricTurboKw > 0) {
+      // Le moteur électrique, sur le même arbre : son stator bobiné de part et d'autre du rotor.
+      ctx.strokeStyle = theme.text;
+      ctx.beginPath();
+      ctx.roundRect(x - r * 0.95, bearingY - r * 0.7, r * 1.9, r * 1.4, 3);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#a8733f';
+      ctx.fillRect(x - r * 0.78, bearingY - r * 0.5, r * 0.36, r);
+      ctx.fillRect(x + r * 0.42, bearingY - r * 0.5, r * 0.36, r);
+      ctx.fillStyle = theme.metal;
+      ctx.fillRect(x - r * 0.26, bearingY - r * 0.55, r * 0.52, r * 1.1);
+      if (view.width > 620) {
+        ctx.font = '11px "Inter Tight", system-ui, sans-serif';
+        ctx.textAlign = 'left';
+        label(ctx, theme, t('gas.shaftMotor'), x + r * 0.95 + 5, bearingY + 4);
+      }
+    }
 
     // La wastegate : un tube qui contourne la turbine, et son clapet sur le trajet, levé selon son ouverture réelle.
     const gate = clamp(motion.wastegate, 0, 1);
@@ -772,6 +860,12 @@
     }
   }
 
+  /** La densité de l'air : creux derrière un papillon fermé, plein sous la pression du turbo. */
+  function densityLevel(rho: number): number {
+    const level = (rho / 2.6) * 15;
+    return level < 0 ? 0 : level > 15 ? 15 : level | 0;
+  }
+
   function drawIntake(ctx: CanvasRenderingContext2D, theme: Theme, view: Layout) {
     const gas = motion.gas;
     const net = gas.net;
@@ -780,11 +874,6 @@
     const top = y - tall / 2;
     const painter = motion.painter;
     const turbo = net.compressorCell >= 0;
-    // La densité de l'air : creux derrière un papillon fermé, plein sous la pression du turbo.
-    const densityLevel = (rho: number) => {
-      const level = (rho / 2.6) * 15;
-      return level < 0 ? 0 : level > 15 ? 15 : level | 0;
-    };
     if (turbo) {
       // Chaque tronçon a sa largeur : on y lit la température réelle, de la boîte à air jusqu'au papillon.
       ctx.lineCap = 'butt';
@@ -873,6 +962,21 @@
       ctx.globalAlpha = 1;
     }
 
+    if (view.bodiesTall > 0) {
+      drawBodies(ctx, theme, view, turbo);
+      drawAirDots(ctx, theme, view, turbo, tall);
+      drawRelease(ctx, theme, view);
+      if (view.width > 420) {
+        ctx.font = '11px "Inter Tight", system-ui, sans-serif';
+        ctx.textAlign = 'left';
+        label(ctx, theme, t('gas.throttles'), view.plenumLeft - 3, y + view.bodiesTall / 2 + 13);
+        label(ctx, theme, t('gas.airbox'), view.airRight + 5, y - view.bodiesTall / 2 + 10);
+        ctx.textAlign = 'center';
+        if (!turbo) label(ctx, theme, t('gas.filter'), view.filterX + clamp(view.width * 0.022, 6, 16) / 2, y + tall * 1.2 + 13);
+      }
+      return;
+    }
+
     // Plénum et papillon.
     const plenumTop = y - view.plenumTall / 2;
     const plenumRho = net.zM[net.zonePlenum] / net.zV[net.zonePlenum];
@@ -920,7 +1024,71 @@
     }
     ctx.globalAlpha = 1;
 
-    // L'air lui-même : mêmes particules que sur la ligne, à la vitesse réelle du conduit.
+    drawAirDots(ctx, theme, view, turbo, tall);
+    drawRelease(ctx, theme, view);
+
+    if (view.width > 420) {
+      ctx.font = '11px "Inter Tight", system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      label(ctx, theme, t('gas.throttle'), view.throttleX + 18, y - tall / 2 - 5);
+      if (!turbo) label(ctx, theme, t('gas.filter'), view.filterX + clamp(view.width * 0.022, 6, 16) / 2, y + tall * 1.2 + 13);
+    }
+  }
+
+  /**
+   * Un papillon par cylindre, sous la boîte à air. Le calcul n'a qu'un papillon et qu'un volume derrière lui : tous s'ouvrent
+   * ensemble, et chaque pipe montre ce volume commun.
+   */
+  function drawBodies(ctx: CanvasRenderingContext2D, theme: Theme, view: Layout, turbo: boolean) {
+    const net = motion.gas.net;
+    const painter = motion.painter;
+    const y = view.intakeY;
+    const tall = view.bodiesTall;
+    const last = net.intakeFirst + net.intakeCount - 1;
+    const airFill = turbo ? painter.airStyle(theme, net.temp[last], net.rho[last]) : densityStyles[densityLevel(net.rho[last])];
+    const plenumRho = net.zM[net.zonePlenum] / net.zV[net.zonePlenum];
+    const pipeFill = turbo ? painter.airStyle(theme, net.zT[net.zonePlenum], plenumRho) : densityStyles[densityLevel(plenumRho)];
+    ctx.fillStyle = airFill;
+    ctx.strokeStyle = theme.metal;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.roundRect(view.airLeft, y - tall / 2 - 4, view.airRight - view.airLeft, tall + 8, 4);
+    ctx.fill();
+    ctx.stroke();
+    const step = tall / net.cylinders;
+    const half = Math.min(step * 0.36, 7);
+    const bell = view.airLeft + (view.airRight - view.airLeft) * 0.42;
+    const tilt = (1 - clamp(net.throttleShare * 2.2, 0, 1)) * 1.25;
+    for (let c = 0; c < net.cylinders; c++) {
+      const cy = y - tall / 2 + (c + 0.5) * step;
+      const flow = net.cylIntake[c];
+      ctx.fillStyle = pipeFill;
+      ctx.fillRect(view.engineRight, cy - half, view.throttleX - view.engineRight, 2 * half);
+      ctx.fillStyle = airFill;
+      ctx.fillRect(view.throttleX, cy - half, bell - view.throttleX, 2 * half);
+      // Il s'éclaire pendant que le cylindre aspire.
+      ctx.strokeStyle = flow > 0.002 ? theme.cool : theme.metal;
+      ctx.lineWidth = 1.25;
+      ctx.beginPath();
+      for (let side = -1; side <= 1; side += 2) {
+        ctx.moveTo(view.engineRight, cy + side * half);
+        ctx.lineTo(view.airLeft + 1, cy + side * half);
+        ctx.quadraticCurveTo(bell - 1, cy + side * half, bell, cy + side * Math.min(half * 1.45, step * 0.48));
+      }
+      ctx.stroke();
+      ctx.strokeStyle = theme.text;
+      ctx.lineWidth = 1.75;
+      ctx.beginPath();
+      ctx.moveTo(view.throttleX - Math.cos(tilt) * half * 0.95, cy - Math.sin(tilt) * half * 0.95);
+      ctx.lineTo(view.throttleX + Math.cos(tilt) * half * 0.95, cy + Math.sin(tilt) * half * 0.95);
+      ctx.stroke();
+    }
+  }
+
+  /** L'air lui-même : mêmes particules que sur la ligne, à la vitesse réelle du conduit. */
+  function drawAirDots(ctx: CanvasRenderingContext2D, theme: Theme, view: Layout, turbo: boolean, tall: number) {
+    const gas = motion.gas;
+    const net = gas.net;
     ctx.fillStyle = theme.text;
     const cell = net.cell;
     const { pSection, pX, pY } = gas;
@@ -928,7 +1096,7 @@
       const s = pSection[k];
       if (s < 100) continue;
       const duct = gas.ducts[s - 100];
-      if (!duct) continue;
+      if (!duct || duct.hot) continue;
       // Le long du trajet, cellule par cellule : il n'est pas droit sur un turbo.
       const along = duct.first - net.intakeFirst + clamp(pX[k] / cell, 0, duct.count - 0.001);
       const i0 = along | 0;
@@ -940,8 +1108,11 @@
       ctx.fillRect(px - 0.7, py - 0.7, 1.4, 1.4);
     }
     ctx.globalAlpha = 1;
+  }
 
-    // Décharge du turbo : le clapet se lève selon son ouverture réelle, et l'air s'échappe en éventail. Sans soupape (flutter), rien à dessiner.
+  /** Décharge du turbo : le clapet se lève selon son ouverture réelle, et l'air s'échappe en éventail. Sans soupape (flutter), rien à dessiner. */
+  function drawRelease(ctx: CanvasRenderingContext2D, theme: Theme, view: Layout) {
+    const net = motion.gas.net;
     if (net.releaseCell >= 0 && config.turboRelease !== 'flutter') {
       const i = net.releaseCell - net.intakeFirst;
       const vx = view.intakeX[i] + view.tube * 0.5;
@@ -979,13 +1150,6 @@
         }
         ctx.globalAlpha = 1;
       }
-    }
-
-    if (view.width > 420) {
-      ctx.font = '11px "Inter Tight", system-ui, sans-serif';
-      ctx.textAlign = 'center';
-      label(ctx, theme, t('gas.throttle'), view.throttleX + 18, y - tall / 2 - 5);
-      if (!turbo) label(ctx, theme, t('gas.filter'), view.filterX + clamp(view.width * 0.022, 6, 16) / 2, y + tall * 1.2 + 13);
     }
   }
 
@@ -1026,17 +1190,20 @@
     }
     ctx.stroke();
     ctx.globalAlpha = 1;
-    // Le débitmètre d'air, sur le conduit d'entrée : un petit fil chaud en travers.
+    // Le débitmètre d'air, sur le conduit d'entrée : un petit fil chaud en travers. Ni une moto ni une monoplace n'en ont.
+    const metered = !isOpenBody(config);
     const inlet = net.intakeParts[1];
     const inletMiddle = inlet.first - net.intakeFirst + (inlet.count >> 1);
     const mafX = view.intakeX[inletMiddle];
-    ctx.fillStyle = theme.raised;
-    ctx.strokeStyle = theme.text;
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.roundRect(mafX - 3, y - view.tube * 0.95, 6, view.tube * 1.9, 1.5);
-    ctx.fill();
-    ctx.stroke();
+    if (metered) {
+      ctx.fillStyle = theme.raised;
+      ctx.strokeStyle = theme.text;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.roundRect(mafX - 3, y - view.tube * 0.95, 6, view.tube * 1.9, 1.5);
+      ctx.fill();
+      ctx.stroke();
+    }
 
     // L'échangeur : son corps et ses ailettes. La température de l'air s'y lit de droite à gauche. Sans lui, le tube seul.
     const hasCooler = net.coolerCount > 0;
@@ -1065,9 +1232,9 @@
       ctx.textAlign = 'center';
       const coolerBelow = coolerTop + view.coolerTall + 11;
       if (hasCooler) label(ctx, theme, t('gas.intercooler'), (view.coolerX0 + view.coolerX1) / 2, coolerBelow);
-      label(ctx, theme, t('gas.airbox'), (boxLeft + boxRight) / 2, y + boxTall / 2 + 12);
+      label(ctx, theme, t(view.bodiesTall > 0 ? 'gas.filter' : 'gas.airbox'), (boxLeft + boxRight) / 2, y + boxTall / 2 + 12);
       if (view.width > 620) {
-        label(ctx, theme, t('gas.maf'), mafX, y - view.tube * 0.95 - 4);
+        if (metered) label(ctx, theme, t('gas.maf'), mafX, y - view.tube * 0.95 - 4);
         // Les températures, de part et d'autre de l'échangeur, et les tubes qui les portent. Sans échangeur, une seule : celle de la charge.
         const coldCell = net.intakeParts.find((part) => part.kind === 'cold') ?? net.intakeParts[net.intakeParts.length - 1];
         const hot = Math.round(net.temp[hasCooler ? net.coolerInCell : coldCell.first] - 273.15);
@@ -1075,12 +1242,13 @@
         label(ctx, theme, t('gas.tempOut', { deg: hot }), view.coolerX1 - 3, coolerTop - 3);
         label(ctx, theme, t('gas.chargeHot'), view.coolerX1 - 3, coolerTop - 15);
         ctx.textAlign = 'left';
-        if (hasCooler) label(ctx, theme, t('gas.tempOut', { deg: Math.round(net.temp[net.coolerOutCell] - 273.15) }), view.coolerX0 + 2, coolerTop - 3);
-        const coldAt = coldCell.first - net.intakeFirst + (coldCell.count >> 2);
-        if (hasCooler) label(ctx, theme, t('gas.chargeCold'), view.intakeX[coldAt] - view.tube * 0.5 - 2 > view.plenumRight ? view.plenumRight + 2 : view.plenumRight + 2, coolerBelow);
+        // Un échangeur étroit n'a la place que d'un nom et d'une température : ceux qui comptent, l'échangeur et ce qui y entre.
+        const roomy = view.coolerX1 - view.coolerX0 > 78;
+        if (hasCooler && roomy) label(ctx, theme, t('gas.tempOut', { deg: Math.round(net.temp[net.coolerOutCell] - 273.15) }), view.coolerX0 + 2, coolerTop - 3);
+        if (hasCooler && roomy) label(ctx, theme, t('gas.chargeCold'), view.plenumRight + 2, coolerBelow);
         if (net.releaseCell >= 0 && config.turboRelease !== 'flutter') {
           const i = net.releaseCell - net.intakeFirst;
-          label(ctx, theme, t('gas.blowoff'), view.intakeX[i] + view.tube * 2.2, view.intakeYs[i] - 8);
+          label(ctx, theme, t('gas.blowoff'), view.intakeX[i] + view.tube * 2.2, hasCooler ? coolerTop - 16 : view.intakeYs[i] - 8);
         }
         ctx.textAlign = 'center';
       }
@@ -1113,6 +1281,18 @@
     }
     ctx.lineTo(view.exitX, base + traceOffset(net.exitP, range));
     ctx.stroke();
+    if (net.split) {
+      // L'autre rangée, plus pâle : ses bouffées tombent entre celles de la première.
+      const first = net.lineFirst + net.lineCount;
+      ctx.strokeStyle = theme.dim;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(view.joinX, base + traceOffset(net.zP[1], range));
+      for (let i = 0; i < net.lineCount; i++) ctx.lineTo(view.lineX[i], base + traceOffset(net.p[first + i], range));
+      ctx.stroke();
+      ctx.strokeStyle = theme.text;
+      ctx.lineWidth = 1.25;
+    }
 
     ctx.beginPath();
     // Toute la chaîne à plat, dans l'ordre : on y voit la dépression du filtre, le saut du compresseur, la perte de l'échangeur, puis le papillon.
@@ -1138,14 +1318,17 @@
     }
 
     // Une lecture en clair, rafraîchie sans fabriquer de texte à chaque image.
+    ctx.font = '11px "Inter Tight", system-ui, sans-serif';
     const now = performance.now();
     if (now - readoutAt > 200) {
       readoutAt = now;
       readoutLine = t('gas.manifold', { bar: fixed(net.zP[net.hasTwin ? 0 : net.zoneJoin] / 1e5, 2) });
-      readoutPlenum = t('gas.plenum', { bar: fixed(net.zP[net.zonePlenum] / 1e5, 2) });
+      readoutLength = t('gas.length', { metres: fixed(net.lineLength, 2), mm: whole(net.pipeDiameter * 1000) });
+      readoutPlenum = t(view.bodiesTall > 0 ? 'gas.afterThrottles' : 'gas.plenum', { bar: fixed(net.zP[net.zonePlenum] / 1e5, 2) });
+      plenumWide = ctx.measureText(readoutPlenum).width;
+      lengthWide = ctx.measureText(readoutLength).width;
       if (net.compressorCell >= 0) readoutCharge = t('gas.charge', { bar: fixed(net.p[net.intakeFirst + net.intakeCount - 1] / 1e5, 2) });
     }
-    ctx.font = '11px "Inter Tight", system-ui, sans-serif';
     ctx.textBaseline = 'alphabetic';
     ctx.textAlign = 'left';
     ctx.fillStyle = theme.dim;
@@ -1156,9 +1339,34 @@
       ctx.fillText(readoutPlenum, view.exitX, view.intakeTraceY + 10);
       ctx.textAlign = 'left';
     } else {
-      ctx.fillText(readoutPlenum, view.filterX + 18, view.intakeTraceY + 4);
+      ctx.fillText(readoutPlenum, Math.min(view.filterX + 18, view.width - 3 - plenumWide), view.intakeTraceY + 4);
     }
     ctx.fillText(readoutLine, view.joinX, Math.min(base + range + 11, view.height - 2));
+    // La vraie longueur de la ligne, du collecteur à l'air libre : à l'écran, elle prend toujours la même place.
+    const from = view.lineX[0];
+    const span = view.exitX - from;
+    const textW = lengthWide;
+    const dimY = view.lineY + view.lineGap + view.height * (net.split ? 0.085 : 0.165);
+    const textX = view.exitX - Math.min(span * 0.5, textW * 0.5 + 40);
+    ctx.textAlign = 'center';
+    ctx.fillText(readoutLength, textX, dimY + 4);
+    ctx.strokeStyle = theme.lineStrong;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(from, dimY - 4);
+    ctx.lineTo(from, dimY + 4);
+    ctx.moveTo(view.exitX, dimY - 4);
+    ctx.lineTo(view.exitX, dimY + 4);
+    if (textX - textW / 2 - 6 > from) {
+      ctx.moveTo(from, dimY);
+      ctx.lineTo(textX - textW / 2 - 6, dimY);
+    }
+    if (textX + textW / 2 + 6 < view.exitX) {
+      ctx.moveTo(textX + textW / 2 + 6, dimY);
+      ctx.lineTo(view.exitX, dimY);
+    }
+    ctx.stroke();
+    ctx.textAlign = 'left';
   }
 
   /** Une fine mire derrière le panache : la chaleur qui dévie la lumière s'y voit, comme en strioscopie. */
@@ -1201,26 +1409,29 @@
     if (gas.net.n === 0) return;
     refreshStyles(theme);
     // `sections` est refait à chaque reconstruction du réseau : la taille du turbo et la chaîne en découlent.
-    if (!layout || layout.width !== width || layout.height !== height || layout.net !== gas.net.sections) {
+    if (!layout || layout.width !== width || layout.height !== height || layout.net !== gas.net.sections || layout.bodiesTall > 0 !== throttleBodies) {
       layout = buildLayout(width, height);
     }
-    const lineCells = gas.net.lineCount;
+    const lineCells = gas.net.lineCount * (gas.net.split ? 2 : 1);
     if (meanPressure.length !== lineCells) meanPressure = new Float32Array(lineCells).fill(P_ATM);
     for (let i = 0; i < lineCells; i++) meanPressure[i] += (gas.net.p[gas.net.lineFirst + i] - meanPressure[i]) * 0.03;
     const view = layout;
     const painter = motion.painter;
     const ratio = canvas.width / Math.max(width, 1);
     const scale = view.plumeScale;
-    const groundY = view.lineY + PLUME_EXIT_ROW * scale;
+    const groundY = view.lineY + view.lineGap + PLUME_EXIT_ROW * scale;
 
     drawMire(ctx, theme, view, groundY);
     if (!motion.reduced) {
-      painter.shimmer(ctx, canvas, ratio, view.exitX, view.lineY, scale, 1, PLUME_PIPE_CELLS, PLUME_EXIT_ROW, 0.03);
-      painter.drawPlume(ctx, theme, view.exitX, view.lineY, scale, 1, PLUME_PIPE_CELLS, PLUME_EXIT_ROW);
+      painter.shimmer(ctx, canvas, ratio, view.exitX, view.lineY + view.lineGap, scale, 1, PLUME_PIPE_CELLS, PLUME_EXIT_ROW, 0.03);
+      painter.drawPlume(ctx, theme, view.exitX, view.lineY + view.lineGap, scale, 1, PLUME_PIPE_CELLS, PLUME_EXIT_ROW);
+      // Deux sorties : le même panache à chacune, un seul est calculé.
+      if (view.lineGap > 0) painter.drawPlume(ctx, theme, view.exitX, view.lineY - view.lineGap, scale, 1, PLUME_PIPE_CELLS, PLUME_EXIT_ROW);
     }
     drawEngine(ctx, theme, view);
     drawRunners(ctx, theme, view);
-    drawLine(ctx, theme, view);
+    drawLine(ctx, theme, view, view.lineY - view.lineGap, 0);
+    if (view.lineGap > 0) drawLine(ctx, theme, view, view.lineY + view.lineGap, gas.net.lineCount);
     drawIntake(ctx, theme, view);
     drawTurbo(ctx, theme, view);
     if (!motion.reduced) drawParticles(ctx, view);
@@ -1231,8 +1442,9 @@
 
   // Deux collecteurs sur deux culasses : un VR n'en a qu'une (`architecture.ts`).
   const dual = $derived(!isRotary(config) && architectureOf(config).heads === 2 && config.cylinders >= 4);
+  const open = $derived(isOpenBody(config));
   const caption = $derived(
-    config.electric ? '' : [t(`gas.line.${config.exhaust}`), ...(dual ? [t('gas.banks')] : []), ...(config.aspiration === 'turbo' ? [t(config.intercooler === 'none' ? 'gas.turboPulses.noCooler' : 'gas.turboPulses')] : []), ...(config.aspiration === 'supercharger' ? [t('gas.chargerNote')] : []), ...(config.aspiration === 'turbo' && config.fuel === 'petrol' && config.antiLag === 'air' ? [t('gas.antiLagAir')] : []), t('gas.legend', { speed: speedLabel(slow) })].join(' '),
+    config.electric ? '' : [t(config.exhaust === 'short' && open ? 'gas.line.short.open' : `gas.line.${config.exhaust}`), ...(dual ? [t(separateLines(config) ? 'gas.banks.separate' : 'gas.banks')] : []), ...(throttleBodies ? [t('gas.bodies')] : []), ...(config.aspiration === 'turbo' ? [t(config.intercooler === 'none' ? 'gas.turboPulses.noCooler' : 'gas.turboPulses')] : []), ...(config.aspiration === 'supercharger' ? [t(open ? 'gas.chargerNote.gears' : 'gas.chargerNote')] : []), ...(config.aspiration === 'turbo' && config.fuel === 'petrol' && config.antiLag === 'air' ? [t('gas.antiLagAir')] : []), t('gas.legend', { speed: speedLabel(slow) })].join(' '),
   );
 </script>
 

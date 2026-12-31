@@ -99,7 +99,8 @@ void rf_set_tuning(float ambientC, int altitudeM, int startTemp, float compressi
                    float fullLoadLambda, int revLimiter, int launchRpm, int flatShift, int tractionControl, int dieselInjection, int egr,
                    int particulateFilter, int camDurationDeg, float camLiftMm, int lobeSeparationDeg, int valveTiming, int valveSprings,
                    int turboLayout, int variableGeometry, int boostControl, int intercooler, int waterInjection, int nitrousKw, int cycle,
-                   int oilGrade, int openWastegate, int sharedPins, int headers, int twinScroll, int mufflerPercent) {
+                   int oilGrade, int openWastegate, int sharedPins, int headers, int twinScroll, int mufflerPercent,
+                   int crossPins, int idleRpm, int flywheelPercent, int electricTurboKw) {
     EngineConfig& c = g_car->powertrain().engine;
     c.ambientC = ambientC;
     c.altitudeM = altitudeM;
@@ -133,6 +134,10 @@ void rf_set_tuning(float ambientC, int altitudeM, int startTemp, float compressi
     c.headers = static_cast<Headers>(headers);
     c.twinScroll = twinScroll != 0;
     c.mufflerPercent = mufflerPercent;
+    c.crossPins = crossPins != 0;
+    c.idleRpm = idleRpm;
+    c.flywheelPercent = flywheelPercent;
+    c.electricTurboKw = electricTurboKw;
 }
 
 void rf_set_electric() {
@@ -654,7 +659,7 @@ float rf_valve_sheet(int item) {
     const EngineConfig& e = g_car->powertrain().engine;
     if (g_car->powertrain().electric || !hasValves(e)) return 0.0f;
     if (item == 0) return static_cast<float>(valveFloatRpm(e));
-    const ValvetrainParts parts = valvetrainParts(e.valvetrain(), static_cast<double>(e.boreMm), static_cast<double>(e.strokeMm()));
+    const ValvetrainParts parts = valvetrainPartsOf(e);
     const ValveSpring spring = valveSpringOf(e);
     switch (item) {
         case 1: return static_cast<float>(parts.effectiveKg * 1000.0);

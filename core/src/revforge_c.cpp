@@ -75,7 +75,8 @@ static_assert(sizeof(revforge_vehicle_input) == 592 && offsetof(revforge_vehicle
 static_assert(sizeof(revforge_wheel_state) == 264 && offsetof(revforge_wheel_state, spin_angle) == 72 && offsetof(revforge_wheel_state, load_n) == 136 &&
               offsetof(revforge_wheel_state, peak_force_x) == 160 && offsetof(revforge_wheel_state, travel_m) == 192 &&
               offsetof(revforge_wheel_state, brake_pressure) == 240 && offsetof(revforge_wheel_state, contact) == 248);
-static_assert(sizeof(revforge_vehicle_output) == 1280 && offsetof(revforge_vehicle_output, force) == 16 && offsetof(revforge_vehicle_output, body) == 64 &&
+static_assert(sizeof(revforge_rider_state) == 88 && offsetof(revforge_vehicle_output, rider) == 1280 && offsetof(revforge_rider_state, flags) == 80);
+static_assert(sizeof(revforge_vehicle_output) == 1368 && offsetof(revforge_vehicle_output, force) == 16 && offsetof(revforge_vehicle_output, body) == 64 &&
               offsetof(revforge_vehicle_output, acceleration) == 168 && offsetof(revforge_vehicle_output, steering_wheel_rad) == 216 &&
               offsetof(revforge_vehicle_output, wheels) == 224);
 static_assert(sizeof(revforge_sound_input) == 48 && offsetof(revforge_sound_input, time_s) == 8 && offsetof(revforge_sound_input, gear) == 32 &&
@@ -86,6 +87,8 @@ static_assert(sizeof(revforge_error) == 268 && offsetof(revforge_error, message)
 // Les pistes sèches : une par `Source`, dans le même ordre (engine_config.hpp).
 static_assert(REVFORGE_SOURCES == kSources && REVFORGE_SOURCE_ROAD == static_cast<int>(Source::Road) &&
               REVFORGE_SOURCE_WHEEL_FRONT_LEFT == static_cast<int>(Source::WheelFrontLeft) && REVFORGE_SOURCE_WHEEL_REAR_RIGHT == static_cast<int>(Source::WheelRearRight));
+static_assert(REVFORGE_MIX_PARTS == kMixParts && REVFORGE_MIX_EXHAUST == static_cast<int>(MixPart::Exhaust) && REVFORGE_MIX_TURBO == static_cast<int>(MixPart::Turbo) &&
+              REVFORGE_MIX_TRANSMISSION == static_cast<int>(MixPart::Transmission) && REVFORGE_MIX_WIND == static_cast<int>(MixPart::Wind));
 // Les énumérations que recopient les constantes de revforge.h, et packages/revforge après elles.
 static_assert(REVFORGE_WHEELS == kWheels && REVFORGE_WHEEL_FRONT_LEFT == kFrontLeft && REVFORGE_WHEEL_FRONT_RIGHT == kFrontRight &&
               REVFORGE_WHEEL_REAR_LEFT == kRearLeft && REVFORGE_WHEEL_REAR_RIGHT == kRearRight);
@@ -99,10 +102,11 @@ static_assert(REVFORGE_GROUNDS == kGrounds && REVFORGE_GROUND_ASPHALT == static_
               REVFORGE_GROUND_GRAVEL_TRAP == static_cast<int>(Ground::GravelTrap) && REVFORGE_GROUND_SMOOTH_FLOOR == static_cast<int>(Ground::SmoothFloor));
 static_assert(REVFORGE_BODY_CITY == static_cast<int>(Body::City) && REVFORGE_BODY_COMPACT == static_cast<int>(Body::Compact) &&
               REVFORGE_BODY_COUPE == static_cast<int>(Body::Coupe) && REVFORGE_BODY_SUPERCAR == static_cast<int>(Body::Supercar) &&
-              REVFORGE_BODY_VAN == static_cast<int>(Body::Van) && REVFORGE_BODY_RETRO == static_cast<int>(Body::Retro));
+              REVFORGE_BODY_VAN == static_cast<int>(Body::Van) && REVFORGE_BODY_RETRO == static_cast<int>(Body::Retro) &&
+              REVFORGE_BODY_MOTORCYCLE == static_cast<int>(Body::Motorcycle) && REVFORGE_BODY_FORMULA == static_cast<int>(Body::Formula));
 static_assert(REVFORGE_TYRE_TOURING == static_cast<int>(TyreGrade::Touring) && REVFORGE_TYRE_SUMMER == static_cast<int>(TyreGrade::Summer) &&
               REVFORGE_TYRE_SPORT == static_cast<int>(TyreGrade::Sport) && REVFORGE_TYRE_SEMISLICK == static_cast<int>(TyreGrade::SemiSlick) &&
-              REVFORGE_TYRE_DRAG == static_cast<int>(TyreGrade::Drag));
+              REVFORGE_TYRE_DRAG == static_cast<int>(TyreGrade::Drag) && REVFORGE_TYRE_SLICK == static_cast<int>(TyreGrade::Slick));
 
 static_assert(std::is_trivially_copyable_v<SoundFrame>, "un état passe en octets");
 static_assert(std::is_trivially_copyable_v<SoundSetup>, "une configuration passe en octets");
@@ -496,6 +500,7 @@ struct revforge_vehicle {
     bool clutchAssist = true;
     ShiftMode shiftMode = ShiftMode::Normal;
     Selector selector = Selector::Drive;
+    double counterEngageMs = 0.0;
 
     /** La voiture : sa carrosserie (`REVFORGE_BODY_CAR` : la sienne) et ses pneus (`REVFORGE_TYRE_BODY` : ceux du fichier, ou de la carrosserie). */
     void build(const Powertrain& given, const CarFile::Vehicle& file, int32_t body, int32_t tyre) {
@@ -523,6 +528,7 @@ struct revforge_vehicle {
         m.setClutchAssist(clutchAssist);
         m.setShiftMode(shiftMode);
         m.setSelector(selector);
+        m.setCounterEngage(counterEngageMs);
         assist.reset();
     }
 
@@ -929,6 +935,14 @@ void revforge_sound_set_volume(revforge_sound* sound, float volume) {
     if (sound != nullptr) sound->sound->setVolume(volume < 0.0f ? 0.0f : volume);
 }
 
+void revforge_sound_set_mix(revforge_sound* sound, int32_t part, float gain) {
+    if (sound != nullptr && part >= 0 && part < REVFORGE_MIX_PARTS) sound->sound->setMix(static_cast<MixPart>(part), gain);
+}
+
+void revforge_sound_set_perspective(revforge_sound* sound, float share) {
+    if (sound != nullptr) sound->sound->setPerspective(share);
+}
+
 void revforge_sound_set_listener(revforge_sound* sound, int32_t listener) {
     if (sound == nullptr || listener < REVFORGE_LISTENER_OUTSIDE || listener > REVFORGE_LISTENER_MIC) return;
     if (sound->car != nullptr) {
@@ -1081,9 +1095,19 @@ void revforge_car_set_selector(revforge_car* car, int32_t selector) {
 
 // ── Le véhicule (étape 3) ──
 
+/** Une moto pèse 200 kg et n'entraîne qu'une roue, par une chaîne : rien de ce qu'un préréglage dit d'une voiture (masse, roues motrices, pont) ne lui va. */
+static bool vehicleBody(const Powertrain& powertrain, int32_t body) {
+    return body == REVFORGE_BODY_CAR || bodySpec(powertrain.car.body).open.twoWheels == bodySpec(static_cast<Body>(body)).open.twoWheels;
+}
+constexpr const char* kNoChassis = "a motorcycle body needs a motorcycle preset, and a motorcycle preset needs a motorcycle body";
+
 static revforge_vehicle* createVehicle(const Powertrain& powertrain, const CarFile::Vehicle& file, int32_t body, int32_t tyre, revforge_error* error) {
-    if (body < REVFORGE_BODY_CAR || body > REVFORGE_BODY_RETRO || tyre < REVFORGE_TYRE_BODY || tyre > REVFORGE_TYRE_DRAG) {
+    if (body < REVFORGE_BODY_CAR || body > REVFORGE_BODY_FORMULA || tyre < REVFORGE_TYRE_BODY || tyre > REVFORGE_TYRE_SLICK) {
         fail(error, REVFORGE_ERROR_ARGUMENT, "body or tyre out of range");
+        return nullptr;
+    }
+    if (!vehicleBody(powertrain, body)) {
+        fail(error, REVFORGE_ERROR_ARGUMENT, kNoChassis);
         return nullptr;
     }
     revforge_vehicle* vehicle = new (std::nothrow) revforge_vehicle();
@@ -1117,7 +1141,7 @@ revforge_vehicle* revforge_vehicle_create_json(const char* json, size_t length, 
 int32_t revforge_vehicle_configure(revforge_vehicle* vehicle, const char* preset_id, int32_t body, int32_t tyre, revforge_error* error) {
     clearError(error);
     if (vehicle == nullptr) return fail(error, REVFORGE_ERROR_ARGUMENT, "no vehicle");
-    if (body < REVFORGE_BODY_CAR || body > REVFORGE_BODY_RETRO || tyre < REVFORGE_TYRE_BODY || tyre > REVFORGE_TYRE_DRAG) {
+    if (body < REVFORGE_BODY_CAR || body > REVFORGE_BODY_FORMULA || tyre < REVFORGE_TYRE_BODY || tyre > REVFORGE_TYRE_SLICK) {
         return fail(error, REVFORGE_ERROR_ARGUMENT, "body or tyre out of range");
     }
     return guarded(error, static_cast<int32_t>(REVFORGE_ERROR_MEMORY), [&]() -> int32_t {
@@ -1126,6 +1150,7 @@ int32_t revforge_vehicle_configure(revforge_vehicle* vehicle, const char* preset
             const int32_t status = powertrainOfPreset(preset_id, powertrain, error);
             if (status != REVFORGE_OK) return status;
         }
+        if (!vehicleBody(powertrain, body)) return fail(error, REVFORGE_ERROR_ARGUMENT, kNoChassis);
         vehicle->rebuild(powertrain, CarFile::Vehicle{}, body, tyre);
         return REVFORGE_OK;
     });
@@ -1134,13 +1159,14 @@ int32_t revforge_vehicle_configure(revforge_vehicle* vehicle, const char* preset
 int32_t revforge_vehicle_configure_json(revforge_vehicle* vehicle, const char* json, size_t length, int32_t body, int32_t tyre, revforge_error* error) {
     clearError(error);
     if (vehicle == nullptr) return fail(error, REVFORGE_ERROR_ARGUMENT, "no vehicle");
-    if (body < REVFORGE_BODY_CAR || body > REVFORGE_BODY_RETRO || tyre < REVFORGE_TYRE_BODY || tyre > REVFORGE_TYRE_DRAG) {
+    if (body < REVFORGE_BODY_CAR || body > REVFORGE_BODY_FORMULA || tyre < REVFORGE_TYRE_BODY || tyre > REVFORGE_TYRE_SLICK) {
         return fail(error, REVFORGE_ERROR_ARGUMENT, "body or tyre out of range");
     }
     return guarded(error, static_cast<int32_t>(REVFORGE_ERROR_MEMORY), [&]() -> int32_t {
         CarFile file;
         const int32_t status = carFileOfJson(json, length, file, error);
         if (status != REVFORGE_OK) return status;
+        if (!vehicleBody(file.powertrain, body)) return fail(error, REVFORGE_ERROR_ARGUMENT, kNoChassis);
         vehicle->rebuild(file.powertrain, file.vehicle, body, tyre);
         return REVFORGE_OK;
     });
@@ -1218,6 +1244,10 @@ double revforge_vehicle_assist_steering(revforge_vehicle* vehicle, double input,
 double revforge_vehicle_assist_keys(revforge_vehicle* vehicle, double key, double dt) {
     if (vehicle == nullptr || !(dt >= 0.0)) return 0.0;
     return vehicle->assist.applyKeys(key, dt, *vehicle->vehicle);
+}
+
+void revforge_vehicle_set_rider_shift(revforge_vehicle* vehicle, double shift) {
+    if (vehicle != nullptr && std::isfinite(shift)) vehicle->vehicle->setRiderShift(shift);
 }
 
 int32_t revforge_vehicle_place(revforge_vehicle* vehicle, const revforge_body_state* body) {
@@ -1300,6 +1330,11 @@ int32_t revforge_vehicle_get_output(const revforge_vehicle* vehicle, revforge_ve
         s.surface = static_cast<int32_t>(w.surface);
         s.abs_active = w.absActive ? 1 : 0;
     }
+    if (v.twoWheels()) {
+        const RiderState& r = v.rider();
+        o.rider = {r.lean, r.leanTarget, v.leanLimit(), r.pitch, r.steer, r.barNm, r.lateralM, r.forwardM, r.tuck, r.foot,
+                   (r.fallen ? REVFORGE_RIDER_FALLEN : REVFORGE_RIDER_ABOARD) | (r.wheelieHeld ? REVFORGE_RIDER_WHEELIE : 0u) | (r.stoppieHeld ? REVFORGE_RIDER_STOPPIE : 0u), 0u};
+    }
     const std::size_t bytes = output->size < sizeof o ? output->size : sizeof o;
     std::memcpy(output, &o, bytes);
     output->size = static_cast<uint32_t>(bytes);
@@ -1333,6 +1368,12 @@ void revforge_vehicle_set_selector(revforge_vehicle* vehicle, int32_t selector) 
     if (vehicle == nullptr || selector < REVFORGE_SELECTOR_DRIVE || selector > REVFORGE_SELECTOR_REVERSE) return;
     vehicle->selector = static_cast<Selector>(selector);
     vehicle->vehicle->model().setSelector(vehicle->selector);
+}
+
+void revforge_vehicle_set_counter_engage(revforge_vehicle* vehicle, float metres_per_second) {
+    if (vehicle == nullptr || !std::isfinite(metres_per_second)) return;
+    vehicle->counterEngageMs = static_cast<double>(metres_per_second);
+    vehicle->vehicle->model().setCounterEngage(vehicle->counterEngageMs);
 }
 
 void revforge_vehicle_set_clutch(revforge_vehicle* vehicle, float pedal) {

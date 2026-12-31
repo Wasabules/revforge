@@ -1,5 +1,6 @@
 #pragma once
 
+#include "revforge/motorcycle.hpp"
 #include "revforge/powertrain.hpp"
 #include "revforge/tmeasy.hpp"
 #include "revforge/vec3.hpp"
@@ -144,6 +145,11 @@ struct ChassisSpec {
     double airDensity = 1.2;
     /** Inertie d'une roue autour de son axe (kg·m²) : celle de la transmission (`drivelineSpecOf`). */
     double wheelInertia[4] = {0.8, 0.8, 0.774, 0.774};
+    /**
+     * Un deux-roues (`moto.fitted`). Ses deux roues sont chacune une paire confondue, au même endroit : `front` et `rear` y décrivent la roue
+     * entière (charge, masse, ressort, frein), la demi-voie est nulle, et seule la roue de gauche de chaque paire touche le sol et sonne.
+     */
+    MotorcycleSpec moto;
 
     const AxleSpec& axle(int wheel) const { return wheel < 2 ? front : rear; }
     AxleSpec& axle(int wheel) { return wheel < 2 ? front : rear; }

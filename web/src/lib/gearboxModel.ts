@@ -9,11 +9,13 @@
  */
 import type { BoxSpec } from './engine';
 import type { MessageKey } from './i18n.svelte';
+import type { RaceBox } from './raceBox';
+import type { RaceClutchLayout } from './raceClutch';
 
 export type BoxForm = 'synchro' | 'dog' | 'sequential' | 'dual_clutch' | 'converter' | 'reducer';
 const FORMS: BoxForm[] = ['synchro', 'dog', 'sequential', 'dual_clutch', 'converter', 'reducer'];
 
-export type BodyRole = 'input' | 'inputOuter' | 'lay' | 'output' | 'outputLay' | 'prop' | 'loose' | 'idler' | 'ring' | 'planet' | 'annulus' | 'sleeve' | 'flywheel' | 'flywheelSecondary' | 'pump';
+export type BodyRole = 'input' | 'inputOuter' | 'lay' | 'output' | 'outputLay' | 'prop' | 'loose' | 'idler' | 'ring' | 'planet' | 'annulus' | 'sleeve' | 'flywheel' | 'flywheelSecondary' | 'pump' | 'crank' | 'diff';
 
 /** Un corps rigide qui tourne : un arbre et ce qui lui est fixé, une roue folle, un baladeur. */
 export interface Body {
@@ -28,7 +30,7 @@ export interface Body {
   orbit?: { carrier: number; radius: number; angle: number };
 }
 
-export type WheelRole = 'driver' | 'driven' | 'inputPinion' | 'inputWheel' | 'reversePinion' | 'reverseIdler' | 'reverseWheel' | 'finalPinion' | 'finalRing' | 'sun' | 'planet' | 'annulus';
+export type WheelRole = 'driver' | 'driven' | 'inputPinion' | 'inputWheel' | 'reversePinion' | 'reverseIdler' | 'reverseWheel' | 'finalPinion' | 'finalRing' | 'sun' | 'planet' | 'annulus' | 'primaryPinion' | 'primaryWheel' | 'crossPinion' | 'diffWheel';
 
 export interface Wheel {
   id: number;
@@ -190,9 +192,25 @@ export interface FinalDrive {
   z: number;
   caseRadius: number;
   caseWidth: number;
+  /** Le couple droit d'une monoplace, après le conique : le différentiel est sur la seconde roue. */
+  cross?: { pinion: number; wheel: number; body: number; x: number; y: number };
+}
+
+/** Ce qu'une moto ou une monoplace ajoute à sa boîte, ou change : son embrayage, sa réduction primaire, sa chaîne. */
+export interface RaceDrive {
+  family: 'motorcycle' | 'formula';
+  clutch: RaceClutchLayout;
+  /** L'embrayage a son propre repère : x de la boîte = `at` + `way` × x de l'embrayage. */
+  at: number;
+  way: 1 | -1;
+  primary: { pinion: number; wheel: number; crankBody: number; centre: number } | null;
+  /** Le pignon de chaîne, au bout de l'arbre de sortie, et les dents de la roue arrière. */
+  sprocket: { body: number; x: number; y: number; z: number; teeth: number; rear: number; radius: number; width: number } | null;
 }
 
 export interface GearboxLayout {
+  race: RaceDrive | null;
+
   form: BoxForm;
   drive: 'front' | 'rear' | 'all';
   flywheel: 'single' | 'dual_mass' | 'none';
@@ -218,6 +236,8 @@ export interface GearboxLayout {
   chain: ChainLink[];
   /** Après le moyeu : de l'arbre aux baladeurs vers la sortie, puis vers le pont. */
   after: ChainLink[];
+  /** Avant l'embrayage : de la cloche au vilebrequin d'une moto. */
+  before: ChainLink[];
   anchors: Anchor[];
   /** Corps de chaque arbre. */
   input: number;
@@ -250,6 +270,8 @@ export interface BoxOptions {
   flywheel: 'single' | 'dual_mass';
   drive: 'front' | 'rear' | 'all';
   starterRing?: number;
+  /** Une moto ou une monoplace : ses propres dents, tirées des mêmes rapports. */
+  race?: RaceBox | null;
 }
 
 const TAU = Math.PI * 2;
@@ -261,16 +283,19 @@ const PLANET_COUNT = 3;
 
 export const planetSetsFor = (gears: number): number => (gears <= 4 ? 2 : gears <= 6 ? 3 : 4);
 
-export function buildGearbox(box: BoxSpec, options: BoxOptions): GearboxLayout {
+export function buildGearbox(given: BoxSpec, options: BoxOptions): GearboxLayout {
+  const race = options.race ?? null;
+  const box = race?.box ?? given;
   const form = FORMS[box.kind] ?? 'synchro';
   const spur = box.helix <= 0;
   const center = Math.max(box.center, 30);
   const helix = (box.helix * Math.PI) / 180;
   const face = Math.max(box.faceMm, center * 0.22);
   const layout: GearboxLayout = {
+    race: race ? { family: race.family, clutch: race.clutch, at: 0, way: 1, primary: null, sprocket: null } : null,
     form,
     drive: options.drive,
-    flywheel: form === 'reducer' ? 'none' : options.flywheel,
+    flywheel: form === 'reducer' ? 'none' : race ? 'single' : options.flywheel,
     threeShafts: box.threeShafts,
     center,
     face,
@@ -291,6 +316,7 @@ export function buildGearbox(box: BoxSpec, options: BoxOptions): GearboxLayout {
     drum: null,
     chain: [],
     after: [],
+    before: [],
     anchors: [],
     input: 0,
     inputOuter: -1,
@@ -310,7 +336,7 @@ export function buildGearbox(box: BoxSpec, options: BoxOptions): GearboxLayout {
     coneRadius: box.coneRadiusMm,
   };
   if (box.gears.length === 0) return layout;
-  const b = new Builder(layout, box, helix);
+  const b = new Builder(layout, box, helix, race);
   if (form === 'converter') b.planetary();
   else if (form === 'reducer') b.reducer();
   else b.layshaftBox();
@@ -325,7 +351,7 @@ class Builder {
   inputR = 0;
   outputR = 0;
 
-  constructor(readonly l: GearboxLayout, readonly box: BoxSpec, readonly helix: number) {
+  constructor(readonly l: GearboxLayout, readonly box: BoxSpec, readonly helix: number, readonly race: RaceBox | null) {
     this.center = l.center;
     this.face = l.face;
   }
@@ -408,7 +434,7 @@ class Builder {
 
     let x = 0;
     let finalX = 0;
-    const startsWithFinal = !box.hypoid && !coaxial;
+    const startsWithFinal = !box.hypoid && !coaxial && !this.race;
     const finalWidth = face * 1.15;
     const bearingWidth = Math.max(face * 0.5, 8);
     if (startsWithFinal) {
@@ -427,7 +453,7 @@ class Builder {
       x += face + gap;
     }
 
-    const groups = arrangeGears(gears.map((g) => g.gear), dct, three, gears.find((g) => g.direct)?.gear ?? 0);
+    const groups = this.race?.order ? pairUp(this.race.order) : arrangeGears(gears.map((g) => g.gear), dct, three, gears.find((g) => g.direct)?.gear ?? 0);
     const directGear = gears.find((g) => g.direct)?.gear ?? 0;
     const maxHub = Math.min(box.coneRadiusMm > 0 ? box.coneRadiusMm : center * 0.45, center - this.inputR - 5);
     const sleeveRadius = Math.max(maxHub * 1.04, this.outputR + 6);
@@ -569,7 +595,8 @@ class Builder {
     const endX = hubEnd;
     if (box.hypoid) {
       this.bevelFinal(tail, l.bodies[tail].y, endX + 4);
-    } else {
+      if (this.race?.cross) this.crossFinal(this.race.cross);
+    } else if (!this.race) {
       this.helicalFinal(tail, finalX, finalWidth, l.bodies[tail].y);
     }
 
@@ -581,10 +608,13 @@ class Builder {
       if (shaft.role !== 'inputOuter') l.bearings.push({ x: shaft.x1 - w / 2, y: shaft.y, z: shaft.z, inner: shaft.radius, outer: outerR, width: w, body: shaft.body });
     };
     l.shafts.forEach(bearing);
+    if (this.race) this.raceEnds(tail, hubEnd);
 
     if (l.form === 'sequential') {
       const positions: number[] = [];
       for (let i = -1; i <= gears.length; i++) positions.push(i);
+      // Sur une moto, pas de marche arrière, et le point mort est entre la première et la deuxième.
+      if (l.race?.family === 'motorcycle') positions.splice(0, 3, 1, 0);
       const lastHubX = Math.max(...l.selectors.map((s) => s.x));
       const firstHubX = Math.min(...l.selectors.map((s) => s.x));
       l.drum = {
@@ -599,7 +629,7 @@ class Builder {
       };
     }
 
-    this.input(-22);
+    if (!this.race) this.input(-22);
   }
 
   moduleForTeeth(gears: BoxSpec['gears']): number {
@@ -619,6 +649,72 @@ class Builder {
     l.flywheelSecondaryBody = this.body('flywheelSecondary', y, 0, x);
     l.flywheelGeom = { x, width, radius, y, ringTeeth: this.l.flywheelGeom.ringTeeth };
     l.clutchX = rightOf - (l.form === 'dual_clutch' ? 16 : 8);
+  }
+
+  /**
+   * L'entrée et la sortie d'une moto ou d'une monoplace. L'embrayage prend sa place au bout de l'arbre primaire, à ses vraies
+   * cotes. Sur une moto, sa cloche porte la roue primaire, le vilebrequin tourne au-dessus et devant, et la chaîne part de
+   * l'autre bout de l'arbre de sortie. Sur une monoplace, il est au bout du vilebrequin, dans l'axe.
+   */
+  raceEnds(tail: number, hubEnd: number): void {
+    const { l } = this;
+    const race = this.race!;
+    const drive = l.race!;
+    const clutch = race.clutch;
+    const y = l.bodies[l.input].y;
+    const shaft = l.shafts.find((s) => s.body === l.input)!;
+    const bike = race.family === 'motorcycle';
+    drive.way = bike ? -1 : 1;
+    drive.at = bike ? -30 : -(clutch.slave.end + 6);
+    const place = (x: number) => drive.at + drive.way * x;
+    shaft.x0 = place(bike ? 34 : -12);
+    const front = l.bearings.find((b) => b.body === l.input)!;
+    front.x = front.width / 2 - 4;
+    l.flywheelBody = this.body('flywheel', y, 0, place(0));
+    l.flywheelSecondaryBody = this.body('flywheelSecondary', y, 0, place(0));
+    l.clutchX = place((clutch.x0 + clutch.xe) / 2);
+    const from = bike ? place(clutch.xe + 22) : place(-46);
+    const to = bike ? place(-14) : place(clutch.xe + 17);
+    l.flywheelGeom = { x: (from + to) / 2, width: to - from, radius: Math.max(clutch.R, (clutch.primary?.wheel ?? 0) + 2), y, ringTeeth: 0 };
+    if (!race.primary || !clutch.primary) return;
+
+    // La réduction primaire. Le vilebrequin est devant : vers l'observateur, un peu plus haut que l'arbre primaire.
+    const { centre, wheel, pinion } = clutch.primary;
+    const lean = 1.05;
+    const crank = this.body('crank', y + centre * Math.cos(lean), centre * Math.sin(lean));
+    const x = place(-6.5);
+    const small = this.wheel('primaryPinion', 0, crank, race.primary.crank, pinion, x, 14, 0);
+    const large = this.wheel('primaryWheel', 0, l.flywheelBody, race.primary.clutch, wheel, x, 13, 0);
+    this.parallelMesh(large, small);
+    this.link(l.before, l.flywheelBody, crank, race.primary.clutch, race.primary.crank);
+    drive.primary = { pinion: small, wheel: large, crankBody: crank, centre };
+    if (!race.chain) return;
+    const sx = hubEnd + 14;
+    l.shafts.push({ body: tail, role: 'prop', x0: hubEnd - 2, x1: sx + 8, y: l.bodies[tail].y, z: 0, radius: this.outputR * 0.92, bore: 0 });
+    drive.sprocket = { body: tail, x: sx, y: l.bodies[tail].y, z: 0, teeth: race.chain.front, rear: race.chain.rear, radius: race.chain.radius, width: 7 };
+  }
+
+  /** Le couple droit d'une monoplace : le pignon sur l'arbre de la roue conique, la grande roue sur le différentiel, au-dessus. */
+  crossFinal(teeth: { driver: number; driven: number }): void {
+    const { box, l } = this;
+    const final = l.final!;
+    const m = box.moduleMm * 1.05;
+    const rp = (teeth.driver * m) / 2;
+    const rr = (teeth.driven * m) / 2;
+    const width = this.face * 1.15;
+    // Du côté de l'observateur, passé l'axe du pignon conique.
+    const z = l.wheels[final.pinion].radius + 8 + width / 2;
+    const phi = 1.25;
+    const x = final.x + (rp + rr) * Math.cos(phi);
+    const y = final.y + (rp + rr) * Math.sin(phi);
+    const body = this.body('diff', y, 0, x, 'z');
+    const pinion = this.wheel('crossPinion', 0, final.ringBody, teeth.driver, rp, z, width, 0);
+    const wheel = this.wheel('diffWheel', 0, body, teeth.driven, rr, z, width, 0);
+    this.mesh(pinion, wheel, phi, phi + Math.PI);
+    this.link(l.after, final.ringBody, body, teeth.driver, teeth.driven);
+    final.cross = { pinion, wheel, body, x, y };
+    final.caseRadius = rr * 0.5;
+    final.caseWidth = Math.max(rr * 0.8, 2 * z + width);
   }
 
   /** Pont de traction : une paire hélicoïdale, la couronne loin derrière, sur le différentiel. */
@@ -813,7 +909,7 @@ class Builder {
     let z0 = Infinity;
     let z1 = -Infinity;
     for (const w of l.wheels) {
-      if (w.role === 'finalRing' || w.role === 'finalPinion') continue;
+      if (OUTSIDE.has(w.role)) continue;
       const outer = w.radius + w.moduleN + 2;
       x0 = Math.min(x0, w.x - w.width / 2);
       x1 = Math.max(x1, w.x + w.width / 2 + (w.role === 'reverseIdler' ? l.reverse?.slide ?? 0 : 0));
@@ -860,8 +956,11 @@ class Builder {
     if (l.reverse) add('box.part.idler', l.wheels[l.reverse.idler].x, l.wheels[l.reverse.idler].y, l.wheels[l.reverse.idler].z, true);
     if (l.final) {
       const ring = l.wheels[l.final.ring];
-      add('box.part.ring', l.final.x, l.final.y - ring.radius * 0.5, l.final.z, false, { teeth: ring.teeth });
-      add('box.part.pinion', l.wheels[l.final.pinion].x, l.wheels[l.final.pinion].y, l.wheels[l.final.pinion].z, true, { teeth: l.wheels[l.final.pinion].teeth });
+      const cross = l.final.cross;
+      if (cross) add('box.part.diffWheel', cross.x, cross.y + l.wheels[cross.wheel].radius * 0.7, l.wheels[cross.wheel].x, false, { teeth: l.wheels[cross.wheel].teeth });
+      if (cross) add('box.part.crossPinion', l.final.x, l.final.y, l.wheels[cross.pinion].x, true, { teeth: l.wheels[cross.pinion].teeth });
+      add(cross ? 'box.part.bevelWheel' : 'box.part.ring', l.final.x, l.final.y - ring.radius * 0.5, l.final.z, false, { teeth: ring.teeth });
+      add(cross ? 'box.part.bevelPinion' : 'box.part.pinion', l.wheels[l.final.pinion].x, l.wheels[l.final.pinion].y, l.wheels[l.final.pinion].z, true, { teeth: l.wheels[l.final.pinion].teeth });
     }
     if (l.transfer) add('box.part.transfer', l.transfer.x1 - 10, l.transfer.y, l.transfer.z);
     if (l.drum) add('box.part.drum', (l.drum.x0 + l.drum.x1) / 2, l.drum.y, l.drum.z);
@@ -869,7 +968,15 @@ class Builder {
       add('box.part.planet', l.planets[0].x, l.planets[0].y + l.wheels[l.planets[0].annulus].radius, 0);
     }
     const fw = l.flywheelGeom;
-    if (l.form === 'reducer') add('box.part.rotor', fw.x, fw.y + fw.radius * 0.7, 0);
+    const race = l.race;
+    if (race?.sprocket) add('box.part.sprocket', race.sprocket.x, race.sprocket.y - race.sprocket.radius, race.sprocket.z, false, { teeth: race.sprocket.teeth });
+    if (race?.primary) {
+      const small = l.wheels[race.primary.pinion];
+      add('box.part.primaryPinion', small.x, small.y + small.radius, small.z, false, { teeth: small.teeth });
+      add('box.part.primaryWheel', l.wheels[race.primary.wheel].x, fw.y + l.wheels[race.primary.wheel].radius * 0.97, 0, false, { teeth: l.wheels[race.primary.wheel].teeth });
+    }
+    if (race) add(race.primary ? 'box.part.wetClutch' : 'box.part.carbonClutch', l.clutchX, fw.y - race.clutch.R, 0, false, { d: race.clutch.size.outer });
+    else if (l.form === 'reducer') add('box.part.rotor', fw.x, fw.y + fw.radius * 0.7, 0);
     else if (l.form === 'converter') add('box.part.converter', -60, fw.y + fw.radius * 0.8, 0);
     else if (l.flywheel === 'dual_mass') add('box.part.dualMass', fw.x, fw.y + fw.radius, 0);
     else add('box.part.flywheel', fw.x, fw.y + fw.radius, 0);
@@ -879,6 +986,16 @@ class Builder {
 }
 
 const clamp = (value: number, low: number, high: number) => Math.max(low, Math.min(high, value));
+
+/** Les roues qui sont hors du carter des rapports : elles n'en fixent pas la taille. */
+export const OUTSIDE: ReadonlySet<WheelRole> = new Set<WheelRole>(['finalRing', 'finalPinion', 'primaryPinion', 'primaryWheel', 'crossPinion', 'diffWheel']);
+
+/** Les rapports deux par deux, dans l'ordre donné : un baladeur entre les deux. */
+const pairUp = (order: readonly number[]): Group[] => {
+  const out: Group[] = [];
+  for (let i = 0; i < order.length; i += 2) out.push({ gears: [order[i], order[i + 1] ?? 0], reverseBefore: false });
+  return out;
+};
 
 interface Group {
   gears: [number, number];
@@ -1252,8 +1369,8 @@ export class GearboxMotion {
   private moveDrum(frame: BoxFrame, stepMax: number): void {
     const drum = this.layout.drum!;
     // Position voulue : au point mort ou sur le rapport, et le rapport visé dès que le passage a commencé.
-    let wanted = frame.gear === -1 ? 0 : frame.gear > 0 ? drum.neutral + frame.gear : drum.neutral;
-    if (!frame.meshed && frame.step >= 3 && frame.pending !== 0) wanted = frame.pending < 0 ? 0 : drum.neutral + frame.pending;
+    let wanted = drumIndex(drum, frame.gear);
+    if (!frame.meshed && frame.step >= 3 && frame.pending !== 0) wanted = drumIndex(drum, frame.pending);
     const before = this.drum;
     this.drum += clamp(wanted - this.drum, -stepMax * 1.4, stepMax * 1.4);
     if (this.drum !== before) this.pawl = 1;
@@ -1437,7 +1554,14 @@ export class GearboxMotion {
     }
     angles[layout.flywheelSecondaryBody] = frame.flywheelTotal - (this.windup * DMF_MAX_DEG * Math.PI) / 180;
     rpm[layout.flywheelSecondaryBody] = frame.rpm;
+    this.follow(layout.before, -1);
   }
+}
+
+/** La position du barillet pour un rapport : -1 la marche arrière, 0 le point mort. Celle du point mort s'il n'existe pas. */
+export function drumIndex(drum: Pick<Drum, 'positions' | 'neutral'>, gear: number): number {
+  for (let k = 0; k < drum.positions.length; k++) if (drum.positions[k] === gear) return k;
+  return drum.neutral;
 }
 
 /** Le chemin d'une fourchette dans le barillet : ce baladeur à gauche ou à droite à la position de ses rapports, au centre sinon. */

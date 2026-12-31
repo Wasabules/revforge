@@ -227,7 +227,7 @@ ajouter_couple(caisse, out.torque);
 | `body` | la caisse du jeu au début de son pas. Revforge en intègre une copie à 1 ms, recalée à chaque pas : ses pneus voient la caisse bouger. Si un mur touche la caisse, la copie se trompe pendant un pas, puis se recale |
 | `gravity` | la copie l'applique ; nulle, elle vaut (0, 0, −9,81). Le jeu l'applique seul à sa caisse |
 | `ground[i]` | `hit`, le plan sous la roue pendant le pas (`point`, `normal`), sa vitesse (`velocity`, une plateforme), son revêtement (`surface`, `REVFORGE_GROUND_*` : son adhérence, sa résistance au roulement et son relief, que la roue suit sur un vibreur), un facteur d'adhérence du jeu ; `distance_m` est informatif |
-| `controls` | angle du volant (positif à gauche), accélérateur, frein, frein à main, contact. Le levier et les rapports par `revforge_vehicle_set_selector`, `revforge_vehicle_shift`, l'embrayage par `revforge_vehicle_set_clutch` |
+| `controls` | angle du volant (positif à gauche), accélérateur, frein, frein à main, contact. Le levier et les rapports par `revforge_vehicle_set_selector`, `revforge_vehicle_shift`, l'embrayage par `revforge_vehicle_set_clutch`. Une boîte refuse un rapport contre la marche au-dessus de 2,5 km/h ; `revforge_vehicle_set_counter_engage` lève cette limite, pour enclencher la marche arrière en avançant |
 | `wind` | facultatif, repère du monde |
 
 | Sortie (`revforge_vehicle_output`) | Note |
@@ -239,6 +239,7 @@ ajouter_couple(caisse, out.torque);
 | `steering_torque_nm` | ce que la route renvoie au volant, assistance déduite, frottement de la direction compris : le retour de force |
 | `aids_active`, `yaw_target`, `sideslip` | ce que font l'ABS (`REVFORGE_AID_ABS`), l'antipatinage et l'ESP, le lacet de consigne et la dérive |
 | `steering_wheel_rad`, `time_s` | l'angle qu'a reçu le pas, le temps de la physique |
+| `rider` | le pilote d'une moto (`revforge_rider_state`) ; des zéros sur une voiture |
 
 `revforge_vehicle_get_car_state` lit le moteur et la boîte comme pour une voiture. `revforge_vehicle_set_aids` met en marche ou coupe
 l'ABS, l'antipatinage (par les freins ; celui du moteur est un réglage du calculateur, `tractionControl`) et l'ESP ;
@@ -247,6 +248,22 @@ virage : `revforge_vehicle_assist_steering` pour un stick (0,3 à 0,4 g à moiti
 des touches (une pression brève corrige de 0,1 à 0,2 g ; tenue, elle tourne de plus en plus, jusqu'à la limite en 1,5 à 2 s), le braquage
 borné par la dérive des roues avant et l'arrière rattrapé (docs/modele.md, « Les aides de direction »). Rien n'alloue pendant un pas, et un pas rend chaque fois le même
 résultat. `revforge_vehicle_configure` met une autre voiture sous la même poignée, à l'arrêt là où était la caisse.
+
+**Une moto, une Formule 1.** `REVFORGE_BODY_MOTORCYCLE` et `REVFORGE_BODY_FORMULA` (ou les préréglages `bike_*` et `formula_*`) passent
+par les mêmes appels. La Formule 1 est une voiture. La moto a un pilote, sans lequel elle tomberait (docs/modele.md, « La moto qui
+roule »), et cinq choses changent pour l'hôte :
+
+- `steering_wheel_rad` y est une **inclinaison** (rad, positive à gauche), pas un angle de volant. Les deux fonctions d'aide la rendent
+  déjà ; sans elles, le jeu donne l'inclinaison qu'il veut, et le pilote la borne à ce que l'adhérence permet (`rider.lean_limit`) ;
+- ses deux roues sont les contacts 0 (avant gauche) et 2 (arrière gauche), dans le plan de la caisse. Les contacts 1 et 3 les suivent,
+  sans charge : ni les dessiner, ni en tirer un son ;
+- la caisse penche pour de bon : son solide doit pouvoir rouler de 60° sans que sa forme de collision touche le sol, et rien dans
+  le jeu ne doit la redresser ;
+- `rider` dit où est le pilote (buste, pied à terre, couché sur le réservoir), l'inclinaison, l'assiette et l'angle du guidon : de quoi
+  le dessiner. `revforge_vehicle_set_rider_shift` déplace son poids, en arrière pour cabrer, en avant pour lever la roue arrière ;
+- `REVFORGE_RIDER_FALLEN` dans `rider.flags` : il est tombé, et plus rien ne la tient. Le jeu la laisse glisser, puis la repose par
+  `revforge_vehicle_place`. Couper `REVFORGE_AID_STABILITY` rend le cabré et le passage par-dessus le guidon possibles en ouvrant ou en
+  freinant à fond.
 
 **Une intégration à un moteur physique.** Le contrat demande trois choses au moteur : un solide dont il accepte la masse et
 l'inertie telles qu'on les donne (pas d'inertie tirée de sa forme), une force et un couple appliqués à son centre de gravité
@@ -303,6 +320,17 @@ z vers le haut. Une caméra du monde s'y ramène par l'inverse de la pose de la 
   vraie, Doppler compris, sans plafond (`setListenerPosition` glisse à 15 m/s au plus). Une caméra de bord de piste entend un
   passage à 200 km/h avec son Doppler. Un `forward` nul : la tête regarde la voiture, comme aux positions toutes prêtes.
   L'orientation place les oreilles dans l'espace : tourner la tête les échange.
+- **Les volumes d'un joueur** (`revforge_sound_set_mix`, `setMix` du paquet npm) : un gain de 0 à 4 par famille de sons (échappement,
+  admission, turbo, moteur, transmission, pneus et roues, vent), en fondu de 50 ms. À 1, le défaut, le son est celui du modèle, au
+  bit près ; toute autre valeur est un goût, et le niveau en dB(A) la suit.
+- **Des images irrégulières** : une page ou un jeu n'envoie pas ses poses à intervalle parfait, et une oreille qui arrive avant la
+  suivante s'arrête : la note du Doppler tremble. Donner trois fois la durée de l'image à `seconds` la lisse : à vitesse constante,
+  l'oreille suit à la bonne vitesse, deux images derrière.
+- **La perspective** (`revforge_sound_set_perspective`, `setPerspective`), de 0 à 1. La sortie resserre l'écart entre un ralenti et
+  un plein gaz, qu'un haut-parleur ne rend pas. À 0, le défaut, elle resserre ce que la tête entend : une caméra qui passe de 6 à
+  17 m derrière la voiture perd 7 dB(A) en vrai, et 2 à la sortie. À 1, elle resserre ce que fait la voiture, à 1 m d'elle : la
+  distance, le côté et la caisse s'entendent en entier, plusieurs voitures gardent leurs niveaux entre elles, et baisser une famille
+  ne remonte pas les autres. Un jeu prend 0,7 à 1.
 - **Un saut de caméra** (`seconds` à 0) : un fondu enchaîné de 30 ms entre l'ancien point d'écoute et le nouveau, sans clic ;
   entrer dans l'habitacle prend les mêmes 30 ms. Un saut ne se perd jamais, même si une autre pose le suit avant le rendu.
 
@@ -445,7 +473,7 @@ dans le navigateur (Playwright, sans écran, rendu logiciel) : la physique de 0,
 par image, et le son du worklet de 10 % (Firefox) à 26 % (Chromium) du temps réel, gonflé par le rendu logiciel qui partage les
 cœurs. Un véhicule prend environ 54 ko du module, son son les 1,4 Mo de tout son.
 
-Mémoire par voiture : environ 1,4 Mo avec son son (les lignes à retard des dix sources prennent 640 ko à 48 kHz, les convolutions
+Mémoire par voiture : environ 1,4 Mo avec son son (les lignes à retard des dix sources et de l'écho prennent 704 ko à 48 kHz, les convolutions
 de l'habitacle et de l'échappement l'essentiel du reste), environ 30 ko sans son (la physique seule), plus son mémo quand le moteur
 a des tables coûteuses (de quelques ko à quelques dizaines). Le module WebAssembly de la bibliothèque a une mémoire fixe de 16 Mo,
 sans croissance : onze voitures avec son, ou des centaines sans (`REVFORGE_LIBRARY_MEMORY_MB` à la configuration pour
@@ -457,6 +485,8 @@ régulation de pression étalonnée) : à faire hors du fil audio quand on le pe
 - Le pneu de la brique véhicule n'a ni pression, ni température, ni usure ; ni mouillé, ni neige, ni glace ; il n'enveloppe pas un
   obstacle court ; le sol sous une roue est tenu plan pendant le pas du jeu. Son tableau de validation (docs/modele.md) dit où il
   reste loin des mesures : les essais limités par l'adhérence de 5 à 18 % en deçà.
+- Une moto tombe si on la pousse assez : une bordure prise penché, un freinage à fond sur la glace. Son pilote a des gains cherchés, pas
+  relevés sur quelqu'un.
 - Un véhicule ne change de voiture qu'en repartant à l'arrêt (`revforge_vehicle_configure`) ; les roues d'un hôte n'ont pas d'ABS.
 - Le son découplé a un état de physique de retard, voulu ; avec un pas de physique de 128 échantillons, il est exact.
 - La brique son seul reconstitue les arbres de la boîte du régime, du rapport et de la vitesse : ni synchroniseurs, ni chocs

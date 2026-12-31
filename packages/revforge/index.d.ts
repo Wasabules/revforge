@@ -15,8 +15,8 @@ export declare const WHEEL_LINK: Readonly<{ tyre: 0; torque: 1 }>;
 export declare const SELECTOR: Readonly<{ drive: 0; neutral: 1; reverse: 2 }>;
 export declare const GROUND: Readonly<{ asphalt: 0; rumbleStrip: 1; kerb: 2; grass: 3; gravel: 4; gravelTrap: 5; smoothFloor: 6 }>;
 export declare const GROUNDS: readonly ['asphalt', 'rumbleStrip', 'kerb', 'grass', 'gravel', 'gravelTrap', 'smoothFloor'];
-export declare const BODY: Readonly<{ car: -1; city: 0; compact: 1; coupe: 2; supercar: 3; van: 4; retro: 5 }>;
-export declare const TYRE: Readonly<{ body: -1; touring: 0; summer: 1; sport: 2; semislick: 3; drag: 4 }>;
+export declare const BODY: Readonly<{ car: -1; city: 0; compact: 1; coupe: 2; supercar: 3; van: 4; retro: 5; motorcycle: 6; formula: 7 }>;
+export declare const TYRE: Readonly<{ body: -1; touring: 0; summer: 1; sport: 2; semislick: 3; drag: 4; slick: 5 }>;
 export declare const AID: Readonly<{ abs: 0x1; traction: 0x2; stability: 0x4; all: 0x7 }>;
 export declare const ABI_VERSION: 4;
 
@@ -26,6 +26,11 @@ export type ScenarioName = keyof typeof SCENARIO;
 export type StartName = keyof typeof START;
 export type ListenerName = keyof typeof LISTENER;
 export type SourceName = (typeof SOURCES)[number];
+/** Les familles de sons d'un mélange, par cause ; chacune à 1 par défaut : le son du modèle, au bit près. */
+export declare const MIX: { readonly exhaust: 0; readonly intake: 1; readonly turbo: 2; readonly engine: 3; readonly transmission: 4; readonly tyres: 5; readonly wind: 6 };
+export type MixName = keyof typeof MIX;
+/** Le gain de chaque famille (0 à 4) ; une absente garde le sien. */
+export type Mix = Partial<Record<MixName, number>>;
 export type Vec3 = [number, number, number];
 /** Un quaternion w, x, y, z : de la caisse vers le monde. */
 export type Quat = [number, number, number, number];
@@ -180,8 +185,30 @@ export interface VehicleMount {
   seat: Vec3;
 }
 
+/** Le pilote d'une moto (revforge_rider_state) : angles en radians, décalages en mètres, positifs à gauche. */
+export interface RiderState {
+  lean: number;
+  leanTarget: number;
+  /** La plus grande inclinaison qu'il se permet : l'adhérence du moment, le repose-pied. */
+  leanLimit: number;
+  /** Positive, la roue avant levée. */
+  pitch: number;
+  barAngle: number;
+  barNm: number;
+  /** Où est son buste : en travers, et vers l'avant ; couché sur le réservoir, de 0 à 1. */
+  lateralM: number;
+  forwardM: number;
+  tuck: number;
+  /** Un pied à terre : +1 le gauche, −1 le droit. */
+  foot: number;
+  /** Il est tombé : `place` remet la moto debout. */
+  fallen: boolean;
+  wheelieHeld: boolean;
+  stoppieHeld: boolean;
+}
+
 export interface VehicleControls {
-  /** L'angle du volant (rad), positif à gauche. */
+  /** L'angle du volant (rad), positif à gauche ; sur une moto, l'inclinaison demandée (rad). */
   steeringWheelRad?: number;
   throttle?: number;
   brake?: number;
@@ -260,7 +287,10 @@ export interface VehicleOutput {
   yawTarget: number;
   sideslip: number;
   steeringWheelRad: number;
+  /** Sur une moto, les deux roues sont la première et la troisième (avant et arrière gauches) ; les autres les suivent, sans charge. */
   wheels: WheelState[];
+  /** Le pilote d'une moto ; `null` sur une voiture. */
+  rider: RiderState | null;
 }
 
 export interface Aids {
@@ -344,6 +374,9 @@ export declare class Revforge {
 
 declare abstract class Voice {
   setVolume(volume: number): void;
+  setMix(mix: Mix): void;
+  /** La part (0 à 1) de l'effet de la place d'écoute que garde la sortie ; 0 par défaut, 0,7 à 1 pour un jeu. */
+  setPerspective(share: number): void;
   setListener(listener: ListenerName | number): void;
   setListenerPose(pose: ListenerPose): void;
   readonly levelDbA: number;
@@ -429,6 +462,8 @@ export declare class RevforgeVehicle {
   assistSteering(input: number, dt: number): number;
   /** Le même pour des touches (−1 droite, 0, 1 gauche) : brève, elle corrige ; tenue, elle tourne de plus en plus, jusqu'à la limite. */
   assistKeys(key: number, dt: number): number;
+  /** Le poids du pilote d'une moto, de −1 (sur l'avant) à 1 (en arrière : elle cabre) ; 0 au défaut. */
+  setRiderShift(shift: number): void;
   place(body: BodyState): void;
   step(input: VehicleInput, into?: VehicleOutput): VehicleOutput;
   stepAlone(dt: number, controls: VehicleControls, terrain: Terrain): void;
@@ -440,6 +475,8 @@ export declare class RevforgeVehicle {
   setManual(manual: boolean): void;
   shift(direction: number): void;
   setSelector(selector: SelectorName | number): void;
+  /** Jusqu'à quelle vitesse (m/s) la boîte accepte un rapport contre la marche ; 0,7 par défaut. */
+  setCounterEngage(metresPerSecond: number): void;
   setClutch(pedal: number): void;
   setClutchAssist(assisted: boolean): void;
   setShiftMode(mode: ShiftModeName | number): void;
@@ -480,6 +517,8 @@ export declare class RevforgeNode {
   configure(options: { preset?: string; json?: CarJson }): void;
   setConditions(conditions: Conditions): void;
   setVolume(volume: number): void;
+  setMix(mix: Mix): void;
+  setPerspective(share: number): void;
   setListener(listener: ListenerName | number): void;
   setListenerPose(pose: ListenerPose): void;
   /** Le dernier coût du rendu reçu (`measure`). */

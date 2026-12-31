@@ -513,7 +513,9 @@ No gain is entered per position: everything follows from this layout and from `S
    0.61 radius past the mouth.
 6. **The ground**: the image of the source, reflected off asphalt (Delany and Bazley). Below 250 Hz, it stays in phase;
    higher up, only a part (25%) stays coherent, because real recordings do not dig a comb deeper than 3 dB.
-7. **The place**: a little reverberation, so as not to listen in a vacuum.
+7. **The place**: a little reverberation, so as not to listen in a vacuum. At the site's positions, its level does not depend on distance. For a
+   game's camera (`setPose`), which goes further and at the car's speed, it leaves from the car: its delay, its distance and its Doppler, 10 dB below
+   it at 6 m and 6.5 dB far away (assumed). Without that, it covered the car from 18 m on, at the engine's own pitch: a pass-by had no Doppler left.
 8. **The head**: stereo using Brown and Duda. A path around a sphere of 8.75 cm to each ear (hence the time difference), and
    a shadow shelf α(θ) (hence the level difference). No HRTF: the cost of one convolution per source and per ear, plus
    measured data to ship, for a gain in elevation and front-back perception, 3 to 10 dB on the shadow behind the head.
@@ -763,7 +765,7 @@ what it accepts, it wears according to Miner's rule, with the sixth power of tor
 
 **The types.** Synchros: the cone brings the shafts to the same speed, T = µFR/sin α (Socin and Walters), in a time J·Δω/T. So it
 takes longer across a large gap. Dog gearboxes: no cone, the dogs drop in as long as the speed difference allows, and the impact is
-worth ½J·Δω². Sequential: barrel, under 100 ms, ignition cut on upshifts, pedal to the floor; the clutch stays closed and slips under
+worth ½J·Δω². Sequential: barrel, under 100 ms, ignition cut on upshifts, and on downshifts while the dogs come out, pedal to the floor; the clutch stays closed and slips under
 the impact. Dual-clutch: the next gear is already engaged, torque passes from one disc to the other with no gap. Automatic: torque
 converter, which multiplies by two at launch, then locks up. Electric: a two-stage reducer.
 
@@ -2587,6 +2589,148 @@ Re-measured on the merged code of the finishing work (peaked tyre, warm-engine t
 
 Listening remains to be done: the knock of +6° of advance (`--preset hot_hatch_na --advance 6 --scenario turbo`), E85 with direct injection (`--preset hot_hatch_turbo --compression 11 --grade e85 --fuel-system direct --scenario turbo`), the Cadillac at its ratio (`--preset v16_cadillac --scenario lap`) and the cold start at altitude (`--preset city_14 --start cold --altitude 2500 --ambient -10 --scenario start`).
 
+## The motorcycle and the single-seater
+
+Two machines the model could not make: a one-litre sports bike that revs to 14,000 rpm, and a Formula 1 car. No piece of the simulator is written for them. They called for four engine settings, an extended friction law and two open bodies, all of them available to any engine; the five presets (`bike_four`, `bike_crossplane`, `bike_supercharged`, `formula_v6`, `formula_v10`) only adjust those. By default nothing runs: the fingerprints of the cars have not moved by one bit.
+
+### The engine settings
+
+- **Crankpins at 90°** (`crossPins`, `--cross-pins`). An in-line four has its crankpins in one plane: the middle pistons rise while the others fall, and it fires every 180°. Set at 90°, the order is 1-3-2-4 and the intervals are 270, 180, 90 and 180°; on a twin, 270 and 450°. The architecture says so (`crossInline`, `architecture.cpp`), and the sound comes from that table, as for a VR or a W. What you hear: at 6,000 rpm, orders 0.5 to 1.5 go from 20 dB below order 2 to 12 dB above it.
+- **The idle speed** (`idleRpm`, `--idle`, 500 to 5,000 rpm; 0, the one of the displacement). A long cam and a light flywheel cannot hold 900 rpm. A torque converter, if one is fitted, stalls at twice that at least.
+- **The rotating mass** (`flywheelPercent`, `--flywheel-mass`, 15 to 200%). Flywheel, clutch and crankshaft, against a car engine of that displacement. At 30%, the bike goes from idle to 9,000 rpm in 0.33 s in neutral, against 0.66 at 100%.
+- **The pneumatic return** (`valveSprings: pneumatic`). A nitrogen cylinder instead of coils: a fifth of the moving mass of the spring and its retainer (assumed). Sized with the same margin as a steel spring, it holds the same speed while pushing less, and the cam rubs that much less. The model does not know that a steel spring surges around 19,000 rpm: it does not forbid what no manufacturer would do.
+- **The electric turbo** (`electricTurboKw`, `--electric-turbo`, on a single turbo). A motor on the shaft, in the same power balance as the turbine and the compressor. On the throttle it pushes as long as pressure is missing; off the throttle, engine high, it holds the shaft at 62% of its rated speed (assumed). On the V6, 80% of the pressure is back in 0.32 s with 60 kW, in 0.83 s without.
+
+### Friction beyond 9,500 rpm
+
+The friction law is fitted on road engines, where stroke and speed go together. An engine only goes beyond 9,500 rpm with a short stroke, and then the rings, the skirt and the big end do the rubbing: piston speed counts, no longer engine speed. `frictionKrpm` moves from one to the other between redlines of 9,500 and 12,000 rpm, against a stroke of 86 mm. At 19,000 rpm the original law gave the V10 14 bar of friction, more than its brake mean effective pressure of 11.8 bar; it now has 4.4. No engine below 9,500 rpm is touched.
+
+The advance an engine wants also grows with speed: the knock map went up to 50°, it now goes up to 65°, since the V10 wants about sixty at its limiter.
+
+### In the open air
+
+`Body::Motorcycle` and `Body::Formula` have an `OpenBody`: the head of the rider, the outlet, the intake and the engine are where the machine has them, from the rear axle. No cabin, no bonnet: the seat is a place in the open air, insulation and windows change nothing there, and the engine radiates bare. The engine has a single place, and the driven wheel is at the rear.
+
+| | Motorcycle | Single-seater |
+|---|---|---|
+| Cd·A | 0.33 m² (rider tucked in) | 1.25 m² |
+| Downforce (−Cl·A) | 0 | 4.0 m² |
+| Wheelbase, length | 1.42 m, 2.07 m | 3.60 m, 5.50 m |
+| Centre of gravity | 0.62 m, rider included | 0.30 m |
+| Tyres | sport (17 inch) | slicks (1.60 times the grip of the stock tyre) |
+
+These are orders of magnitude, not the measurements of one given model.
+
+**The wheelie.** On a bike, the front wheel leaves the ground before the rear wheel spins: F = m·g·(front share)·wheelbase/height, 11.2 m/s² here. Beyond that, the one-dimensional model has nothing useful to show; the rider doses. `riderThrottle` holds the pedal at 95% of that limit, and so does the clutch at the start. That is what bounds the 0-100 km/h of the three bikes, not power.
+
+**Downforce.** It grows with the square of speed and loads the driven wheels: it equals the weight of the single-seater around 205 km/h. On a car it is zero, as before.
+
+**The start of a racing engine.** The clutch slipped up to 25 km/h; at 19,000 rpm and with a long first gear, closing it there emptied the flywheel into the wheels. Above a redline of 9,500 rpm, it slips until first gear has caught up with the engine.
+
+**Anti-stall.** A racing engine pulls next to nothing below its idle: braked hard, the V10 died. Below 70% of idle, an automated gearbox now opens its clutch completely, and the throttle opens as much as when starting. The rule holds for every engine; no existing fingerprint has changed.
+
+### Against the real ones
+
+Power and 0-100 km/h as measured by the sheet. The published figures are those of comparable machines, from memory: an order of magnitude, never a target.
+
+| Preset | Torque | Power | 0 to 100 km/h | Published (comparable machine, from memory) |
+|---|---|---|---|---|
+| `bike_four` | 116 N·m at 10,000 rpm | 140 kW at 12,400 | 3.23 s | 131 kW at 12,000, 3.0 to 3.2 s |
+| `bike_crossplane` | 108 N·m at 11,250 | 149 kW at 14,100 | 3.26 s | 147 kW at 13,500 |
+| `bike_supercharged` | 145 N·m at 12,400 | 188 kW at 12,400 | 3.71 s | 170 kW at 11,500, 2.9 to 3 s |
+| `formula_v6` | 591 N·m at 7,900 | 730 kW at 13,000 | 3.13 s | 600 to 630 kW, 2.6 s |
+| `formula_v10` | 312 N·m at 16,600 | 576 kW at 18,350 | 3.11 s | 650 to 690 kW at 18,500 |
+
+Three gaps to know about:
+
+- **The V6 gives too much, and too high.** The rules of those engines limit the fuel flow to 100 kg/h, which caps the power from 10,500 rpm. The model has no flow meter: its pressure stays constant up to the limiter. Nor does it have an electric motor on the crankshaft (120 kW on the real ones), and its compression ratio is 10:1, where a pre-chamber allows up to 18:1.
+- **The V10 gives too little**, by about 15%. Its filling does not benefit from tuned trumpets and headers the way a real one does.
+- **The supercharged bike starts more slowly** than its published 3 s: it is heavier, its first gear is longer, and its power comes high.
+
+### The sound, against recordings
+
+Three motorcycles and a hybrid V6 Formula 1 from a sound bank, measured and never copied. The gap is the mean of the level differences, per octave and then per crankshaft order, at the same speed.
+
+| Preset | Difference by octave | Difference by order |
+|---|---|---|
+| `bike_four` | 4.0 dB | 6.5 dB |
+| `bike_crossplane` | 9.2 dB | 6.4 dB |
+| `bike_supercharged` | 2.6 dB | 6.0 dB |
+| `formula_v6` | 7.2 dB | 8.0 dB |
+| `formula_v10` | — | — |
+
+The recording of the bike with crankpins at 90° is cut above 2 kHz, hence its gap per octave. The V10 was compared with nothing, for want of a recording. **None of this replaces listening.**
+
+### What is missing
+
+- The one-dimensional model of the site and of the command line neither leans nor wheelies: the vehicle brick does ("The motorcycle on the road").
+- A Formula 1 car does not start cold: hot water is run through its block before it is fired. The trials therefore only start it at 20 °C.
+- The chain makes no noise, nor does the dry clutch. The gearbox is sized like a car's, and whines with those teeth.
+
+## The motorcycle on the road
+
+The vehicle brick ("Vehicle dynamics") can also carry a motorcycle and a single-seater. The single-seater is a car: four wheels, other values. The motorcycle called for a model of its own, in `core/src/motorcycle.cpp`, behind the same interface: the host's body with six degrees of freedom, the same 1 ms substeps, the same TMeasy tyre, the same powertrain. A car does not run one line of it.
+
+**Nothing holds it up.** There is no roll spring, and no angle decided in advance. A rider sits on it, and has only what a real one has: the handlebar, their upper body (45 kg), a foot on the ground at walking pace, the throttle and the brakes. If they did nothing, it would fall.
+
+### The machine
+
+- **The fork** is raked by 24° and pivots; its offset gives 10 cm of trail. The bar has its inertia, its damper and its stop. The road turns it through the trail, the wheels through their gyroscopic effect.
+- **The tyres are round**: their crown radius (60 mm at the front, 92 at the rear) moves the contact when it leans. They turn mostly by their camber (0.95 per radian and per newton), and slip by a few degrees only.
+- **The two suspensions** are those of the brick, without anti-roll bar or roll centre. The swingarm has full anti-squat (100%), and the fork dives freely.
+- **The two wheels are the front left and rear left contacts** of the interface; the right-hand wheels follow them, without load. A host therefore casts the same four rays, and two are of no use to it.
+
+The values are those of a one-litre sports bike, **from memory**: *Motorcycle Dynamics* (Cossalter) and the article by Sharp, Evangelou and Limebeer (2004) could not be read again. Two figures come from a source that was read: the bar torque of a professional rider on a simulator, from −80 to +60 N·m (BMD 2016, Soton 411611), and an average deceleration of 0.80 to 0.86 g on the front brake, at the limit of going over the bars (SAE 2019-01-0426).
+
+### The rider
+
+The command is not a bar angle but **a lean** (`steeringWheelRad`, positive to the left); the aids for the stick and for keys give it, up to what grip and the footpeg (56°) allow.
+
+- **To go left, they push left**, so steer right for an instant: the contact moves to the wrong side under the bike, and it lies down. From one side to the other (45° to −40°) it takes them 1.5 s at 100 km/h.
+- **In a bend**, the lean is that of balance, tan φ = v²/(g·R), corrected for the round tyres and for their body, which they move to the inside.
+- **At walking pace**, they turn the bar to the angle of the bend; below 3.8 m/s they put a foot down, and carry the bike on their leg. Leaning too far for their speed, they add a little throttle and let go of the brake.
+- **In reverse**, they push with their feet.
+
+### Wheelies, and the opposite
+
+Nothing is written to make it wheelie: when the push passes above the centre of gravity with more moment than the weight, the front wheel rises. The `REVFORGE_AID_STABILITY` aid closes the throttle to keep it low, and holds the rear one the same way under braking. Switched off, a wide-open throttle goes over backwards, and full braking over the bars.
+
+`revforge_vehicle_set_rider_shift` moves their weight. **Back**, on the throttle, the aid lets the front wheel rise to about 30° and holds it there: 17° from a standing start, where the wheel does not yet turn fast enough to keep the bike upright, and 34° from 40 km/h. For this, the automatic box goes down to the gear that pushes the most (`setEager`): they can wheelie from 90 km/h. Until they have the lean they want, they leave a quarter of the weight on the front wheel: a wheel that skims the road turns nothing. In the air they balance with their body and the gyroscope of the front wheel. **Forward**, they keep the wheel down, and let the rear one rise under braking.
+
+### Falling
+
+Beyond 68° to the side, 80° backwards or 62° forwards, or on a blow that changes its speed by 5 m/s in one step, the bike is down (`REVFORGE_RIDER_FALLEN`): the rider lets go of everything, until the host stands it up again with `revforge_vehicle_place`.
+
+A player on a keyboard presses fully and lets go at once. The throttle and the brake lever therefore have the slowness of a hand, all the more when the bike leans; leaning, the brake only takes what grip is left; and the rear wheel keeps a little of its load under braking, unless their weight is forward. Throttle closed, if engine braking would make the rear wheel slide, the slipper clutch lets go a little, and the ECU keeps the engine at the wheel's speed. Weight back and throttle wide open, engine too low, they kick the clutch: the front wheel is at 20° in about a second, even from 27 km/h. Without this, it fell every 22 s under keys pressed at random.
+
+### What is measured
+
+| Trial | Measured | Reference |
+|---|---|---|
+| 0 to 100 km/h, `bike_four`, `bike_crossplane`, `bike_supercharged` | 3.27, 3.30, 3.75 s | 3.23, 3.26, 3.71 s on the data sheet |
+| Strongest acceleration | 9.8 m/s² | 11.2 m/s², where the front wheel leaves the ground |
+| 100 to 0 km/h, aids on | 42 m, 0.97 g once the brake is squeezed | 0.80 to 0.86 g on average on the front brake (SAE) |
+| 200 to 0 km/h | 145 m | — |
+| Balance | upright and leaning, 8 to 300 km/h, host at 60 and at 120 steps per second | — |
+| Random keys (throttle, brake, steering), 15 simulated hours on flat ground or on a slope | no fall | — |
+| The same, on a very bumpy road, 10 h | 1 fall | — |
+| Random keys, weight keys included, on flat or bumpy ground, 10 h | 70 falls, one every 8 min | — |
+| Turning fully, throttle wide open, just as the front wheel lifts (1,296 trials from 20 to 100 km/h) | keys: no fall; stick: 2; without steering aid, the full command at once: 8 | — |
+| `formula_v6`, 290 to 0 km/h | 116 m | — |
+| `formula_v10`, 290 to 0 km/h | 101 m | — |
+| `formula_v6`, `formula_v10`: 45.72 m circle (`--scenario skidpad --seconds 240`) | 2.0 and 2.2 g | — |
+
+These trials do not say what riding it feels like: only trying it, on a keyboard or a gamepad, does.
+
+### What is missing
+
+- **The Formula 1 car lacks downforce in fast bends**: about 2.5 g at 220 km/h, where a real one exceeds 3.5 g (from memory).
+- At 300 km/h and 45° of lean, the motorcycle weaves slightly. Full braking, leaning, on ice makes it fall.
+- A kerb or a pavement taken while leaning can make it fall: its tyre does not envelop obstacles, and its rider does not stand on the pegs.
+- The rider's gains were searched so that they hold, not measured on anyone. The speed of their hands, the margins they keep and their one-piece upper body are assumed.
+- No passenger, no frame flexibility, no tyre heating.
+- The `skidpad`, `step-steer`, `brake` and `slalom` trials of the command line refuse a motorcycle, which has no steering wheel to turn.
+
 ## The tyre, slip control and the start
 
 The tyre now has a grip peak, beyond which it loses force: slip control, launch control, by-gear boost and the shift logic draw their meaning from it. The 0-100 km/h figures quoted earlier in this document were measured with the former tyre, without a peak; this section's table is authoritative. Its figures, and those that follow, are re-measured on the merged code of the three finishing works (the warm-engine thermal network, the stock ε-NTU air-to-air core and the Woschni cycle join the tyre there), unless stated otherwise. Code: `core/src/tyre.cpp`, `DrivingModel::integrate`; tests: `tests/tyre_test.cpp`, `tests/cold_start_test.cpp`.
@@ -2712,6 +2856,11 @@ Measured by `measurePerformance`: `revforge-render --out none --preset X --scena
 | `w16_hypercar` (671 kW, 1888 kg, AWD) | 3.60 | 4.16 → 4.33 → **4.11** | 4.19 → 4.33 → **4.11** | 3.65 → 3.67 | 3.80 → 3.83 | 4.04 → 4.17 → **3.95** | 3.47 → 3.55 | 2.5 s (Veyron 16.4) |
 | `v16_cadillac` (138 kW, 2400 kg, rear) | 12.31 | 12.20 → 12.40 | 12.82 → 12.90 → **12.60** | 12.42 → 12.48 | 12.55 → 12.57 | 15.17 → 15.14 → **12.64** | 12.42 → 12.34 | — |
 | `two_stroke_triple` (20 kW, 813 kg, front) | 32.80 | 32.76 | 32.76 | 32.76 | 32.76 | 32.53 | 32.53 | 25.6 s to 97 km/h (Saab 96, 28 kW) |
+| `bike_four` (140 kW, 278 kg with the rider, rear) | — | 3.23 | 3.23 | 3.23 | 3.23 | 4.35 | 4.14 | 3.0 to 3.2 s (one-litre sports bikes, from memory) |
+| `bike_crossplane` (149 kW, 276 kg, rear) | — | 3.26 | 3.26 | 3.26 | 3.26 | 3.48 | 3.48 | — |
+| `bike_supercharged` (188 kW, 313 kg, rear) | — | 3.71 | 3.71 | 3.71 | 3.71 | 4.32 | 4.53 | 2.9 to 3 s (from memory) |
+| `formula_v6` (730 kW, 800 kg, rear-wheel drive) | — | 3.13 | 3.68 | 3.13 | 3.51 | 4.02 | 3.61 | 2.6 s (from memory) |
+| `formula_v10` (576 kW, 605 kg, rear-wheel drive) | — | 3.11 | 3.76 | 3.11 | 3.58 | 4.06 | 3.37 | — |
 
 What it shows:
 - **What TNO's coefficients change** (first arrow). The sheet moves by −0.08 to +0.33 s (`flat_six` to `twin_rotor_13`), +0.06 s on average; cars that do not spin do not move by a hundredth. The peak is further and 0.7 % lower, but most of it comes from the fall: from 40 to 200 % of slip, the tyre holds 1 to 7 % less. Foot to the floor without slip control, the effect was sometimes more than a second, by thresholds, the gearbox shifting up while spinning (`hot_hatch_na` 9.21 → 10.24 s, third at 36 km/h).
@@ -3045,6 +3194,36 @@ Nothing in the starter reads the start label: the synchronisation in revolutions
 
 Listening remains to be done, on files, without playing them (rendered into `sons2/froid/ecoute`): the city car at −30 °C overnight, after 2 h, then warm (`--preset city_14 --ambient -30 --start cold|two_hours|warm --scenario start --seconds 12`), the diesel at −20 °C (`--preset diesel_four --ambient -20 --start cold --seconds 14`), the two-stroke at −30 °C (`--preset two_stroke_triple --ambient -30 --start cold --seconds 10`), the Cadillac at −20 °C that does not start (`--preset v16_cadillac --ambient -20 --start cold --seconds 14`), the Alfa on 20W-50 at −30 °C (`--preset carb_twin_cam --ambient -30 --start cold --seconds 12`), all with `--scenario start`.
 
+## Motorcycle and single-seater engines on screen
+
+A motorcycle or a single-seater does not have a small car engine: no flywheel, no starter ring, no belt, no gearbox behind a bellhousing. When the body is `motorcycle` or `formula` (`familyOf`, `web/src/lib/machine.ts`), the five views draw other parts. The body decides, never a preset: a V-twin in a motorcycle or a V8 in a single-seater follow the same rules. All of this is drawing: nothing returns to the physics or the sound, and a car keeps its views.
+
+| | Motorcycle | Single-seater |
+|---|---|---|
+| Block | leaning forward, crankcase and gearbox in one piece, short wet sump | very short and load-bearing, flat dry sump, pumps along the block |
+| Valve drive | chain at one end, in its tunnel | gear train, finger followers, pneumatic return if set |
+| Intake | one throttle and one trumpet per cylinder, under the airbox | trumpets under the air scoop; a turbo goes through a plenum |
+| Exhaust | one header in front of the block | one header per bank; with a turbo, a single central outlet |
+| Turbo | in front of the block (assumed) | in the V, at the end of the block, turbine and compressor on one long shaft, with the electric motor between them if `electricTurboKw` > 0 |
+| Supercharger | behind the cylinders, driven by gears | same |
+| Clutch | wet multiplate, coil springs, driven by the primary gears | four dry carbon plates, diaphragm, at the end of the crankshaft |
+| Gearbox | two shafts, drum and forks, chain sprocket | two shafts, bevel pair, then spur pair to the differential |
+
+**Published dimensions.** Bore and stroke are those of the settings; the rest relies on these figures:
+
+- Formula 1 technical regulations, 2006 V8: 106.5 mm bore spacing for a 98 mm bore, crankshaft axis at least 58 mm above the reference plane, 95 kg; 2014 V6: axis at 90 mm, 145 kg;
+- Formula 1 clutch: 97 mm and four friction plates (Sachs, 1.2 kg); AP Racing gives 97 mm for 900 bhp at 18,000 rpm, then 115 and 140 mm;
+- motorcycle clutch: 9 lined and 9 plain plates of 138 mm (STM, superbike), 112 to 157 mm and 4 to 11 plates in catalogues, plain plates of 1.5 to 2 mm;
+- one-litre inline four: block leaning by 32°, 103 mm rods for 80 × 49.7 mm (BMW S 1000 RR). `raceRodMm` (stroke + 0.65 bore) gives 102, and the on-screen gas uses the same rod.
+
+**What is assumed**, for lack of a source: the lean of the other motorcycle engines (15° for a single, 25° at most for a V), the 46/76 primary, the 17-tooth sprocket, the 62 mm centre distance of a one-litre gearbox, the place of the gears on the shafts, the tooth counts (a sum of about 49, `pairTeeth`), how the final drive of a single-seater splits between the bevel and spur pairs (`formulaFinalTeeth`), the plate lift (about 2.1 mm on a motorcycle, 1.3 mm on a single-seater, drawn three times larger, as the screen says), and the place of the intercooler, brought next to the engine although it sits in a sidepod. Clutch diameters follow the cube root of an estimated torque (`sizingTorqueNm`), not the simulated one.
+
+**The scale.** A small engine framed like a large one looks just as big. For every car, the engine view therefore carries a ruler, the size of the bare engine in centimetres (`engineEnvelope`, `engineSize.ts`) and a 66 × 115 mm drink can at the same scale. The clutch has a 50 mm ruler, and the gas view the real length and diameter of the line, which always takes the same room on screen. With these dimensions the motorcycle four fits in 41 × 39 × 37 cm, gearbox included, the single-seater V6 in 29 × 44 × 31, the V10 in 56 × 49 × 30, and a car V8 in 50 × 66 × 48.
+
+**The gas.** `LINE_SCALE` (0.3) shortens the line as in C++. A V without a turbo, with two outlets (`routing: dual`) and no volume on the line, has two separate lines all the way out (`separateLines`, `fluidGas.ts`), each with the diameter of half an engine; elsewhere the two banks merge on screen. A single plume is computed, and drawn at both outlets. The calculation keeps one common throttle and volume, so the throttles of the cylinders open together.
+
+**What is not done.** The C++ sizes a car gearbox (three shafts, hypoid final drive, reverse), of which the view only takes the ratios: the whine follows those teeth, not the ones on screen. On a motorcycle the gears themselves slide; the view shows separate dog rings. A dual-clutch or torque-converter gearbox keeps the car views. Straight-cut gears, as on these machines, need `boxTeeth: spur`: the default is helical.
+
 ## The wheels of a host
 
 So that a video game can use it, Revforge has a second path: the game's physics engine keeps the body (a rigid body, with its collisions), and Revforge takes everything that turns and touches the road. Four separate wheels, their brakes, their differentials, and the tyre of "The tyre, slip control and the start", wheel by wheel; the engine, clutch and gearbox are the internal model's, with their own way of choosing gears and of clutching ("The gearbox on the wheels of a host"). This is step 2; step 3 (combined-slip tyre, suspension, steering) follows the study `docs/vehicule.md` on the `etude/dynamique` branch, whose § 1 set the contract below. Code: `core/src/driving_wheels.cpp` (the path inside `DrivingModel`), `core/src/driveline.cpp` (wheels and differentials), `core/src/line_host.cpp` (a demonstration host); tests: `tests/roues_test.cpp`.
@@ -3090,7 +3269,7 @@ Signs: a speed is positive moving forwards; a reaction or brake torque is positi
 - Gravity must be given: on a 20 % slope, brakes held, a copy that ignores it believes the body still at every step, and the body slides down at 3.3 cm/s; with it, at 0.91 cm/s. That remainder is not the contract: the Pacejka tyre only holds through slip, with no stiffness of its own at rest, and the car slides at the speed where it balances the slope, κ·1 m/s, exactly (test). The tyre's deflection (the study, § 2) will hold it at step 3.
 - **The host's tyres** (`Torque`): its reaction is computed at the start of its step, at the wheel speed Revforge returned. Revforge linearises it around that point with the slope it gives, bounds it at `reactionMaxNm`, and makes it follow the copy of the body assuming it depends on the slip ωr − v (its slope against contact speed is then −slope/r; assumed). With slope and bound, the city car's 0-100 is within 0.03 % of Revforge's tyre at 120 and 240 Hz, 0.37 % at 60 Hz (the car, which spins longer in first, changes gear slightly later there); without the slope, the reaction stays frozen for the whole step, and the wheel changes direction 227 times in 300 steps of 1/60 s (20 with it).
 
-**Reverse and negative speeds.** The internal model never reverses: its logic reads the speed in the direction of the gear. The new path keeps the wheels and the body with their sign, and brings what it gives the internal logic back to the direction of the engaged gear (`travelSign`, −1 in reverse): `speedKmh`, `rpmInGear`, the robot and the shift logic read a speed that is never negative; the signed speed is `carSpeedMs`. The lever (`setSelector`) of an automatic or an electric car chooses the direction: the robot only engages a gear in the direction the car is moving, or under 0.7 m/s; a gear against the lever comes out at once; in reverse it does as in forward, and takes the gear out almost stopped, foot off. A manual engages reverse with `requestShift(-1)`, and its forward gears wait, likewise, until the car no longer rolls back. Slip is counted with each contact's sign, below the 1 m/s reference speed (`kTyreLowSpeedMs`) as above it. The input shaft can turn backwards (the car rolls back in a forward gear, clutch open); the combustion engine cannot: the clutch slips. An electric car turns in the chosen direction; if the wheels drove its motor backwards, the motor stays at rest and holds them (a limit of the model, not a modelled hill hold).
+**Reverse and negative speeds.** The internal model never reverses: its logic reads the speed in the direction of the gear. The new path keeps the wheels and the body with their sign, and brings what it gives the internal logic back to the direction of the engaged gear (`travelSign`, −1 in reverse): `speedKmh`, `rpmInGear`, the robot and the shift logic read a speed that is never negative; the signed speed is `carSpeedMs`. The lever (`setSelector`) of an automatic or an electric car chooses the direction: the robot only engages a gear in the direction the car is moving, or under 0.7 m/s; a gear against the lever comes out at once; in reverse it does as in forward, and takes the gear out almost stopped, foot off. A manual engages reverse with `requestShift(-1)`, and its forward gears wait, likewise, until the car no longer rolls back. A host can lift that refusal (`setCounterEngage`, the speed up to which a gear is forced against the motion; by default nothing changes): the forward gear then engages without a cone, the dogs grind, since no synchroniser stops a shaft to spin it the other way, and the clutch slips around a launch speed until the wheels turn the other way. A real gearbox would lose teeth; here it does not wear. Slip is counted with each contact's sign, below the 1 m/s reference speed (`kTyreLowSpeedMs`) as above it. The input shaft can turn backwards (the car rolls back in a forward gear, clutch open); the combustion engine cannot: the clutch slips. An electric car turns in the chosen direction; if the wheels drove its motor backwards, the motor stays at rest and holds them (a limit of the model, not a modelled hill hold).
 
 Two things do not exist in the internal model, whose brakes act on the body and whose wheels never lock. **The robot declutches when the brakes hold the driven wheels** below 80 % of idle, like an automated gearbox that feels the engine drop; without it, the city car braked in reverse stalled. It also opens at once (40 ms) when a collision stops the wheels without the brakes (a wall, another car): if it sees the engine lose more than 3000 rpm per second and drop under 80 % of idle within the next tenth of a second (assumed); without it, 37 walls out of 276 stalled the engine, which did not start again (`tests/boite_roues_test.cpp`: 23 cars, three speeds, two modes, foot down or on the brake). **Slip control reads the driven wheel that slips the most**, each against its own contact (`κ_target·max(|v|, 1 m/s)`), and its gains are placed on the sum of the driven wheels' inertias (`slipPlantGain`), the same as the internal model's. It only holds the engine back: it does not brake a single wheel. The rear-wheel drive with a rear wheel on ice, open differential: without slip control the wheel spins at κ = 52 on average; with the sport setting, 0.52 (up to 2.5 in the jolts).
 
@@ -3539,6 +3718,8 @@ Large efforts remain 10 to 15 % below the measurement: the Volvo map is not tune
 
 **The input now asks for a turn**, in lateral acceleration. The aid draws from it the steady-state road-wheel angle: L/R, plus the slip angle of each axle for that acceleration (its two tyres, unequally loaded by the load transfer, by bisection on TMeasy), plus what the compliances take. Then it bounds it, in closed loop, by the **actual slip angle** of the front wheels (the steer angle stays within 95 % of the peak slip angle of the path the axle follows, on both sides: Assetto Corsa Advanced Gamepad Assist, `targetSlip` 0.95, read), which leaves as much countersteer as one wants and straightens by itself a wheel that would go beyond. It countersteers what the rear slides beyond its slip angle in a turn at the limit: 0.85 on the keyboard, 0.5 on the stick (Vehicle Physics Pro, 0.8 to 0.9 and 0.4 to 0.6, read), the stick's help fading when one commands (AGA, read). Below 2 to 4 m/s both bounds fade; in reverse, the key keeps its direction and there is no automatic countersteer.
 
+**A banked turn.** Gravity pulls the car towards the inside there, and the road, more heavily loaded, gives more grip (`Vehicle::lean`, the load of the four wheels). The aid read a flat road: on a ring banked at 0.5 rad, it bounded the demand to what tyres hold on the flat, and at high speed the car ran wide with the key held. The limit on each side now counts that share (4.7 m/s² towards the inside), and the measured load, smoothed over 0.3 s; on the flat the share is exactly zero. The ESP read the same flat road and took the banked turn for oversteer: it braked the outer wheel for the whole lap (18.5 s out of 18.5 at 130 as at 180 km/h, 170 m radius), and no longer does. At 180 km/h the hot hatch stays within 2.9 m of its line and the V12 supercar within 1.7 m; on the flat, the same speed takes them off the track.
+
 The demand laws are **choices**, set as orders of magnitude for the game, not published values:
 
 - **The keyboard** (`applyKeys`, `revforge_vehicle_assist_keys`): a held key says one wants to turn more. The demand rises at 7.5 m/s³, ever more slowly down to half that rate at the limit (1 − 0.5·demand/limit), with no plateau nor step: 0.3 to 0.4 g at about 0.7 s, the limit at about 1.5 to 2 s, at any speed. Below 60 km/h it rises more slowly (0.45 times at a standstill), the car answering there almost without delay, when at high speed it has 0.3 s of it; on a slippery ground it takes at least 1.2 s to reach the limit. A 0.2 to 0.3 s key press corrects by 0.1 to 0.2 g. Released, straight in 0.5 s (in proportion above 3.5 m/s²); the opposite direction 1.4 times faster (Assetto Corsa, 2.5/1.8, read). The steering wheel of a key turns at 400 °/s at most at a standstill, full lock in 1.3 s.
@@ -3580,7 +3761,7 @@ A first version kept to the turn of an ordinary driver (85th percentile of Xu et
 | Pressure rise | 0.17 s from zero to the maximum: more than 550 bar/s at the front in emergency braking, 60 to 100 bar during regulation (TRL PPR 227, 2008, read); the maximum, 104 bar, is 1.3 times the lock-up pressure | calculated |
 | ABS | on what a real one measures: the slip λ = 1 − r·Ω/v and the wheel's acceleration. Releases beyond −40 m/s² with λ > 0.09, or beyond λ > 0.17; holds from +20 m/s²; reapplies at once to 90 % of the release pressure, then slowly. −500 bar/s, +275, then 15 bar/s growing with the time without slip. The acceleration thresholds, the reapply and its knee are those of a Bosch ABS recorded on a BMW 5 Series; the drop, that of the hydraulic brake of its rig (Gérard, TU Delft 2011, § 4.6, read); the slip thresholds, the 90 % reapply and its growth are assumed. It no longer needs the wheel to touch the ground: before, a wheel in the air received full pressure and locked until it came back | Gérard 2011 |
 | Brake-based slip control | brakes the driven wheel that spins beyond s_x = 0.2 (assumed), like a differential that locks | |
-| ESP | target v·δ/(L·(1 + v²/v_ch²)), v_ch drawn from 3 °/g, bounded by 0.85·μ·g/v; oversteer: the outer front wheel braked, understeer: the inner rear; beyond 5° of sideslip, harder | Rajamani (from memory); patent US 5,671,143 (read); thresholds and gain assumed |
+| ESP | target v·δ/(L·(1 + v²/v_ch²)), v_ch drawn from 3 °/g, bounded by 0.85·μ·g/v, the banking of the road and the load it adds included; oversteer: the outer front wheel braked, understeer: the inner rear; beyond 5° of sideslip, harder | Rajamani (from memory); patent US 5,671,143 (read); thresholds and gain assumed |
 
 Each aid can be switched off (`VehicleAids`). The ABS runs at 3.6 to 6 cycles per second (2 to 15 published, 2.4 recorded on the 5 Series), its pressure swinging by ±8 %, and draws 93 to 97 % of what the four tyres would give at their peak at each instant. Five American cars reached 0.81 to 0.90 of their tyre's trailer μ (DOT HS 809 747, 2005, read): it needs no improvement.
 

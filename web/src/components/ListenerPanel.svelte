@@ -3,7 +3,7 @@
   import Choices from './Choices.svelte';
   import { animate, fit, readTheme } from '../lib/canvas';
   import { heatColors } from '../lib/heat';
-  import { ON_OFF, type EngineConfig } from '../lib/config';
+  import { ON_OFF, isOpenBody, type EngineConfig } from '../lib/config';
   import { firingsPerCycle } from '../lib/rotary';
   import { Listener, type CarPlan, type Engine, type ListenerValue, type SoundSheet, type Telemetry } from '../lib/engine';
   import { fixed, t } from '../lib/i18n.svelte';
@@ -38,8 +38,8 @@
     { value: Listener.Far, get label() { return t('listener.pos.far'); } },
     { value: Listener.Microphone, get label() { return t('listener.pos.mic'); } },
     { value: Listener.Pipe, get label() { return t('listener.pos.pipe'); } },
-    { value: Listener.Cabin, get label() { return t('listener.pos.cabin'); } },
-    { value: Listener.EngineBay, get label() { return t('listener.pos.bay'); } },
+    { value: Listener.Cabin, get label() { return t(isOpenBody(config) ? 'listener.pos.rider' : 'listener.pos.cabin'); } },
+    { value: Listener.EngineBay, get label() { return t(isOpenBody(config) ? 'listener.pos.engine' : 'listener.pos.bay'); } },
   ];
   const WINDOWS: { value: 'closed' | 'open'; label: string }[] = [
     { value: 'closed', get label() { return t('listener.windows.closed'); } },
@@ -91,6 +91,8 @@
 
   function insideCabin(x: number, y: number): boolean {
     if (!plan) return false;
+    // À ciel ouvert, la place du pilote est un endroit, pas une pièce.
+    if (isOpenBody(config)) return Math.hypot(x - plan.seat.x, y) < 0.35;
     return Math.abs(y) < plan.width / 2 && x > plan.seat.x - 0.95 && x < plan.seat.x + 0.95;
   }
 
@@ -207,6 +209,8 @@
 
     if (plan) {
       // Son habitacle, son siège.
+      // À ciel ouvert, pas d'habitacle : seul le moteur nu se dessine.
+      if (!isOpenBody(config)) {
       const [cabinA] = toScreen(plan.seat.x - 0.95, 0, g);
       const [cabinB] = toScreen(plan.seat.x + 0.95, 0, g);
       ctx.fillStyle = theme.surface;
@@ -216,6 +220,7 @@
       ctx.roundRect(cabinA, top + 3, cabinB - cabinA, bottom - top - 6, 6);
       ctx.fill();
       ctx.stroke();
+      }
 
       // Le moteur.
       if (!config.electric) {
@@ -312,7 +317,7 @@
   const where = $derived.by(() => {
     if (!plan) return '';
     const { x, y } = head;
-    if (insideCabin(x, y)) return t('listener.where.cabin');
+    if (insideCabin(x, y)) return t(isOpenBody(config) ? 'listener.where.rider' : 'listener.where.cabin');
     const qx = Math.max(-plan.length / 2, Math.min(plan.length / 2, x));
     const qy = Math.max(-plan.width / 2, Math.min(plan.width / 2, y));
     const distance = Math.hypot(x - qx, y - qy);
@@ -341,7 +346,7 @@
     <p class="level" aria-live="off"><strong data-testid="level-dba">{db > 0 ? `≈ ${Math.round(db)}` : '—'}</strong> dB(A)</p>
     <p class="help">{t('listener.estimate')} {#if landmark}{t('listener.like', { landmark: t(`listener.landmark.${landmark}`) })}{/if}</p>
     {#if danger}<p class="help warn">{danger}</p>{/if}
-    {#if inside}
+    {#if inside && !isOpenBody(config)}
       <Choices label={t('listener.windows')} options={WINDOWS} value={windows} onchange={(value) => (windows = value)} />
     {/if}
     <Choices label={t('listener.wind')} options={ON_OFF} value={roadNoise.wind ? 'on' : 'off'} onchange={(value) => (roadNoise = { ...roadNoise, wind: value === 'on' })} />
@@ -353,8 +358,8 @@
       <dl class="sheet" data-testid="sound-sheet">
         <div><dt>{t('listener.sheet.standstill')}</dt><dd data-testid="sheet-standstill">{shown(sheet.standstill)}</dd></div>
         <div><dt>{t('listener.sheet.outside')}</dt><dd data-testid="sheet-outside">{shown(sheet.outsideFull)}</dd></div>
-        <div><dt>{t('listener.sheet.cabinIdle')}</dt><dd data-testid="sheet-cabin-idle">{shown(sheet.cabinIdle)}</dd></div>
-        <div><dt>{t('listener.sheet.cabinFull')}</dt><dd data-testid="sheet-cabin-full">{shown(sheet.cabinFull)}</dd></div>
+        <div><dt>{t(isOpenBody(config) ? 'listener.sheet.riderIdle' : 'listener.sheet.cabinIdle')}</dt><dd data-testid="sheet-cabin-idle">{shown(sheet.cabinIdle)}</dd></div>
+        <div><dt>{t(isOpenBody(config) ? 'listener.sheet.riderFull' : 'listener.sheet.cabinFull')}</dt><dd data-testid="sheet-cabin-full">{shown(sheet.cabinFull)}</dd></div>
       </dl>
       <div class="loss" role="img" aria-label={t('listener.loss.aria')} data-testid="line-loss">
         {#each sheet.lineLoss as band (band.hz)}

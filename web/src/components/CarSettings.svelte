@@ -2,7 +2,7 @@
   import Choices from './Choices.svelte';
   import SettingsConditions from './SettingsConditions.svelte';
   import Slider from './Slider.svelte';
-  import { BODIES, DRIVES, INSULATIONS, LIMITS, PLACEMENTS, TYRES, type Body, type EngineConfig } from '../lib/config';
+  import { BODIES, DRIVES, INSULATIONS, LIMITS, PLACEMENTS, TYRES, isOpenBody, type Body, type EngineConfig } from '../lib/config';
   import type { Spec } from '../lib/engine';
   import { fixed, t } from '../lib/i18n.svelte';
 
@@ -22,17 +22,24 @@
     // Une carrosserie peut imposer son isolation : en la quittant, celle qu'elle avait imposée ne la suit pas.
     const imposed = BODIES.find((item) => item.value === config.body)?.insulation;
     const insulation = chosen.insulation ?? (imposed === config.insulation ? 'standard' : config.insulation);
-    onapply({ body: chosen.value, massKg: chosen.massKg, rimInch: chosen.rimInch, drive: chosen.drive, placement: chosen.placement, insulation });
+    // De même pour les pneus : des slicks viennent avec une monoplace, et repartent avec elle.
+    const fitted = BODIES.find((item) => item.value === config.body)?.tyre;
+    const tyre = chosen.tyre ?? (fitted === config.tyre ? 'touring' : config.tyre);
+    onapply({ body: chosen.value, massKg: chosen.massKg, rimInch: chosen.rimInch, drive: chosen.drive, placement: chosen.placement, insulation, tyre });
   }
 </script>
 
 <Choices label={t('builder.body')} options={BODIES} value={config.body} onchange={chooseBody} />
+{#if isOpenBody(config)}
+<p class="help" data-testid="open-body">{t(config.body === 'motorcycle' ? 'body.motorcycle.help' : 'body.formula.help')}</p>
+{:else}
 <Choices label={t('builder.drive')} options={DRIVES} value={config.drive} onchange={(drive) => onapply({ drive })} />
 <Choices label={t('builder.placement')} options={PLACEMENTS} value={config.placement} onchange={(placement) => onapply({ placement })} />
 <div>
   <Choices label={t('builder.insulation')} options={INSULATIONS} value={config.insulation} onchange={(insulation) => onapply({ insulation })} />
   <p class="help">{INSULATIONS.find((item) => item.value === config.insulation)?.help}</p>
 </div>
+{/if}
 <Slider label={t('builder.mass')} value={config.massKg} {...LIMITS.massKg} format={(value) => `${value} kg`}
   oninput={(massKg) => onlive({ massKg })} onchange={(massKg) => onapply({ massKg })} />
 <Slider label={t('builder.rims')} value={config.rimInch} {...LIMITS.rimInch} format={(value) => `${value} ${t('unit.inches')}`}

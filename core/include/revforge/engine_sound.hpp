@@ -123,6 +123,18 @@ public:
     void setRoad(float speedMs, float slipMs);
     /** Le choix de qui écoute : avec ou sans le vent, avec ou sans le roulement des pneus (leur cri, lui, reste). Au défaut, les deux s'entendent. */
     void setRoadNoise(bool wind, bool tyres);
+    /**
+     * Le mélange que préfère qui écoute : le gain d'une famille de sons (0 à 4), en fondu de 50 ms. À 1, le défaut, le son est celui du
+     * modèle, au bit près : c'est le seul niveau physique, les autres sont un goût. Se règle de n'importe quel fil.
+     */
+    void setMix(MixPart part, float gain);
+    /**
+     * La part (0 à 1) de l'effet de la place d'écoute que garde la sortie. Un haut-parleur ne rend pas l'écart entre un ralenti et un plein gaz :
+     * la sortie le resserre. À 0, le défaut, elle resserre ce que la tête entend, et une caméra qui s'éloigne ne s'entend presque pas. À 1, elle
+     * resserre ce que fait la voiture, et le chemin jusqu'à la tête (distance, côté, caisse) reste entier : pour un jeu, où la caméra bouge, et
+     * où plusieurs voitures se mêlent. Les gains de `setMix` n'y entrent pas : baisser une famille ne remonte pas les autres.
+     */
+    void setPerspective(float share);
     /** La boîte et son état : ses dents sifflent et ses roues folles claquent. Sans cet appel, elle reste muette et ne coûte rien. */
     void setGearbox(const GearboxSpec& spec, const GearboxDrive& drive);
     /** Le claquement, pour l'affichage : position d'une roue folle dans son jeu (-1 à 1), force du dernier choc. Ne change rien au son. */

@@ -186,7 +186,8 @@ TEST_CASE("pas de clic quand le régime bouge") {
         std::sort(jumps.begin(), jumps.end());
         // Un clic est un saut hors de proportion avec le signal qui l'entoure.
         CHECK(jumps.back() < jumps[static_cast<std::size_t>(static_cast<double>(jumps.size()) * 0.99)] * 6.0f);
-        CHECK(jumps.back() < 0.55f);
+        // Une Formule 1 explose de 650 à 1583 fois par seconde au rupteur : son onde elle-même monte plus vite d'un échantillon à l'autre.
+        CHECK(jumps.back() < (preset->config.redlineRpm > 12500 ? 0.65f : 0.55f));
     }
 }
 

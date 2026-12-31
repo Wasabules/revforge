@@ -166,7 +166,7 @@ struct KnockPoint {
 class KnockMap {
 public:
     static constexpr int kRpmPoints = 10;
-    static constexpr int kAdvancePoints = 15;
+    static constexpr int kAdvancePoints = 18;
 
     /** Les valeurs de référence des autres sujets : air à 20 °C et 101 325 Pa, eau à 90 °C, came et carte d'origine. */
     struct Inputs {

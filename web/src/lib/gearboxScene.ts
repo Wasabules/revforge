@@ -6,10 +6,12 @@ import type * as ThreeNamespace from 'three';
 import type { Theme } from './canvas';
 import { DMF_MAX_DEG, type GearboxLayout, type GearboxMotion } from './gearboxModel';
 import { buildParts, type MaterialKey, type Part } from './gearboxGeometry';
+import { CHAIN_PITCH_MM } from './machine';
 import { disposeObject, parseColor, toGeometry, type SharedMaterials, type Stage3D } from './render3d';
 
 /** Les roulements : la cage tourne à un peu moins de la moitié de la vitesse de l'arbre. */
 const CAGE_SPEED = 0.42;
+const TAU = Math.PI * 2;
 
 interface PlacedPart {
   part: Part;
@@ -157,9 +159,21 @@ export class GearboxScene {
       z0 = Math.min(z0, -g.radius);
       z1 = Math.max(z1, g.radius);
     }
+    if (layout.race?.primary) {
+      const small = layout.wheels[layout.race.primary.pinion];
+      y1 = Math.max(y1, small.y + small.radius * 0.6);
+      z1 = Math.max(z1, small.z + small.radius * 0.4);
+    }
+    if (layout.race?.sprocket) x1 = Math.max(x1, layout.race.sprocket.x + 14);
     if (layout.final) {
       const ring = layout.wheels[layout.final.ring];
       const r = ring.radius + ring.moduleN * 2;
+      const cross = layout.final.cross;
+      if (cross) {
+        const big = layout.wheels[cross.wheel];
+        x1 = Math.max(x1, cross.x + big.radius + big.moduleN * 2);
+        y1 = Math.max(y1, cross.y + big.radius + big.moduleN * 2);
+      }
       if (layout.final.kind === 'bevel') {
         x1 = Math.max(x1, layout.final.x + r);
         y0 = Math.min(y0, layout.final.y - r);
@@ -262,6 +276,14 @@ export class GearboxScene {
           mesh.matrix.elements[13] = -kin.pawl * (layout.drum?.radius ?? 0) * 0.3;
           mesh.matrixWorldNeedsUpdate = true;
           break;
+        case 'chain': {
+          // Les deux brins filent d'un maillon, puis reviennent : un maillon par dent, le rouleau dans son creux.
+          const turns = (angles[part.body] * layout.race!.sprocket!.teeth * part.side!) / TAU;
+          mesh.matrix.identity();
+          mesh.matrix.elements[14] = (turns - Math.ceil(turns)) * CHAIN_PITCH_MM;
+          mesh.matrixWorldNeedsUpdate = true;
+          break;
+        }
         case 'casing':
           mesh.visible = flags.casing;
           break;

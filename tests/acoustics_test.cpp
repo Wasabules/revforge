@@ -1116,6 +1116,45 @@ TEST_CASE("quand la tête défile devant la voiture, la hauteur suit l'effet Dop
     CHECK(measured == doctest::Approx(expected).epsilon(0.01));
 }
 
+TEST_CASE("la caméra d'un jeu entend le Doppler de loin aussi : l'écho du lieu ne couvre pas la voiture") {
+    // Une image toutes les 16 ms, 160 km/h, de 90 à 50 m : la raie décalée face à ce qui reste à la fréquence du moteur, écho du lieu compris.
+    const double v = 160.0 / 3.6, hz = 400.0;
+    for (const double way : {-1.0, 1.0}) {
+        SoundField field(kRate);
+        field.setCar(emptyCar(2.0f), true);
+        const int frame = 16 * kRate / 1000, n = 5 * kRate / 6;
+        double x = way < 0.0 ? 90.0 : 50.0;
+        field.setPose({static_cast<float>(x), 6.0f, 2.0f}, {}, 0.0f);
+        Samples out(static_cast<std::size_t>(n));
+        for (int i = -kRate / 2; i < n; ++i) {
+            if (i >= 0 && i % frame == 0) {
+                x += way * v * frame / kRate;
+                field.setPose({static_cast<float>(x), 6.0f, 2.0f}, {}, static_cast<float>(frame) / kRate);
+            }
+            if (i % 32 == 0) field.control(32);
+            std::array<float, kSources> in{};
+            in[static_cast<std::size_t>(Source::Underfloor)] = static_cast<float>(std::sin(kTwoPi * hz * i / kRate));
+            float l = 0.0f, r = 0.0f;
+            field.process(in, l, r);
+            if (i >= 0) out[static_cast<std::size_t>(i)] = l;
+        }
+        // Une fois la vitesse arrivée jusqu'à la tête (le son a mis un quart de seconde à venir).
+        const Samples tail(out.begin() + 2 * n / 5, out.end());
+        const auto level = [&](double f) {
+            double re = 0.0, im = 0.0;
+            for (std::size_t i = 0; i < tail.size(); ++i) {
+                const double w = 0.5 - 0.5 * std::cos(kTwoPi * static_cast<double>(i) / static_cast<double>(tail.size()));
+                re += w * tail[i] * std::cos(kTwoPi * f * static_cast<double>(i) / kRate);
+                im += w * tail[i] * std::sin(kTwoPi * f * static_cast<double>(i) / kRate);
+            }
+            return std::sqrt(re * re + im * im);
+        };
+        const double shifted = level(hz * (1.0 - way * v / 343.0)), still = level(hz);
+        MESSAGE(std::string(way < 0.0 ? "en approche" : "en s'éloignant") << " : la raie décalée " << db(shifted / still) << " dB au-dessus de celle du moteur");
+        CHECK(db(shifted / still) > 20.0);
+    }
+}
+
 TEST_CASE("sur un V8 à deux lignes, près d'une sortie, le rythme irrégulier de la rangée s'entend") {
     Powertrain powertrain = findPreset("v8_cross_plane")->powertrain();
     const auto orders = [](const EngineProfile& p, const Point3& at, double& odd, double& firing) {

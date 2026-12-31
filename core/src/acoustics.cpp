@@ -12,8 +12,8 @@ namespace revforge::acoustics {
 namespace {
 
 // ── Le champ extérieur ──
-constexpr float kMaxDelayS = 0.2f;  // de quoi s'éloigner à près de 70 m
-constexpr float kMaxDistanceM = 65.0f;
+constexpr float kMaxDelayS = 0.33f;  // la même mémoire qu'à 0,2 s, arrondie à une puissance de deux
+constexpr float kMaxDistanceM = 110.0f;  // au-delà, le retard ne grandit plus : plus de Doppler
 constexpr float kMinDelaySamples = 1.0f;
 constexpr float kSmoothS = 0.12f;
 // Résistivité d'un enrobé : le sol renvoie presque tout (de l'ordre de 2·10⁷ Pa·s/m²).
@@ -25,6 +25,11 @@ constexpr double kLeakTopHz = 2000.0;
 constexpr double kBayLiningHz = 1000.0;
 // La réverbération d'un lieu ouvert : sa pression ne dépend pas de la distance. Distance critique d'environ 18 m.
 constexpr float kAmbientGain = 1.0f / 18.0f;
+// La caméra d'un jeu s'éloigne bien plus, et à la vitesse de la voiture : là, cet écho sans distance ni Doppler couvrait la voiture dès 18 m. Il part
+// alors d'elle comme le reste : en retard, de plus en plus faible, à la note qu'elle a pour cette tête. À `kEchoReachM`, il vaut `kAmbientGain`, soit
+// 10 dB sous la voiture ; au loin, 6,5 dB sous elle (supposé : un lieu dégagé).
+constexpr float kEchoReachM = 6.0f;
+constexpr float kEchoGlideS = 0.03f;
 
 // ── La bouche du tube : un pôle et un zéro par angle, ajustés sur la fonction de gain de Levine et Schwinger (1948) ──
 // En 1/ka : le gain monte au-delà du zéro et descend au-delà du pôle. Ajustement à moins de 2 dB jusqu'à ka = 3.
@@ -45,6 +50,8 @@ constexpr float kShadowFloor = 0.316f;
 constexpr float kShadowJetMs = 2.0f;
 
 constexpr float kUnderCarHeight = 0.7f;
+// Le dessous du capot, au-dessus du milieu du bloc (m).
+constexpr float kBonnetM = 0.32f;
 constexpr float kInsideGlideS = 0.2f;
 // Le temps que met l'ombre de la caisse à s'effacer ou à venir, quand la tête en franchit le bord.
 constexpr float kMaskGlideS = 0.015f;
@@ -458,6 +465,7 @@ SoundField::SoundField(float rate) : rate_(rate) {
     while (static_cast<float>(size) < kMaxDelayS * rate + 8.0f) size *= 2;
     mask_ = size - 1;
     for (Emitter& emitter : emitters_) emitter.ring.assign(static_cast<std::size_t>(size), 0.0f);
+    echoRing_.assign(static_cast<std::size_t>(size), 0.0f);
     airPerMetre8k_ = static_cast<float>(airAbsorptionDbPerM(8000.0));
     // Mêmes retards que l'ancienne pièce à gauche, d'autres à droite : les deux oreilles ne se ressemblent plus.
     ambientLeft_[0].init(rate, 0.0031f, 0.55f);
@@ -488,6 +496,7 @@ void SoundField::setCar(const CarAcoustics& car, bool hasExhaust) {
 void SoundField::setTarget(const Point3& at, float facing, float maxSpeed) {
     target_ = at;
     tracking_ = false;
+    posed_ = false;
     earGiven_ = false;
     cutPending_ = false;
     facesCar_ = std::isnan(facing);
@@ -506,6 +515,7 @@ void SoundField::setPose(const Point3& at, const Point3& leftEar, float seconds)
     earFrom_ = earGiven_ ? ear_ : Point3{-sine, cosine, 0.0f};
     earTo_ = given ? ear : earFrom_;
     if (given && !earGiven_) ear_ = earFrom_;
+    posed_ = true;
     earGiven_ = given;
     facesCar_ = !given;
     target_ = at;
@@ -544,6 +554,9 @@ void SoundField::cut(int controlSamples) {
     for (auto& outlet : jetGain_) {
         for (JetGain& gain : outlet) gain.old = gain.value;
     }
+    oldEcho_ = echo_;
+    oldEcho_.delayStep = 0.0f;
+    oldEcho_.gainStep = 0.0f;
     head_ = target_;
     if (earGiven_) ear_ = earTo_;
     fadeLeft_ = std::max(1, static_cast<int>(kCutFadeS * rate_ + 0.5f));
@@ -623,6 +636,8 @@ void SoundField::control(int controlSamples) {
         for (auto& outlet : jetGain_) {
             for (JetGain& gain : outlet) gain.step = 0.0f;
         }
+        echo_.delayStep = 0.0f;
+        echo_.gainStep = 0.0f;
         outsideStep_ = 0.0f;
     }
     // Une source déplacée (une roue que l'hôte place) : seule sa géométrie se refait si la tête n'a pas bougé ; sinon, c'est fait.
@@ -652,7 +667,7 @@ void SoundField::updateGeometry(int controlSamples, bool snap, bool cut) {
     const float halfWidth = car_.widthM * 0.5f - 0.05f;
     const float beyond = km::max(km::max(km::max(x1 - head_.x, head_.x - x2), km::abs(head_.y) - halfWidth), km::max(0.35f - head_.z, head_.z - (car_.heightM - 0.03f)));
     const float t = km::coerceIn((0.05f - beyond) / 0.15f, 0.0f, 1.0f);
-    const float wantedInside = t * t * (3.0f - 2.0f * t);
+    const float wantedInside = openAir(car_) ? 0.0f : t * t * (3.0f - 2.0f * t);
     // On ne traverse pas une portière en un instant : le passage prend au moins ce temps, même à toute vitesse.
     // Un saut de caméra traverse la caisse le temps de son fondu, pas plus.
     const float insideGlide = cut || fadeLeft_ > 0 ? kCutFadeS / 3.0f : kInsideGlideS;
@@ -663,8 +678,10 @@ void SoundField::updateGeometry(int controlSamples, bool snap, bool cut) {
 
     // Tout près du bloc, on est sous le capot : la source n'est plus l'ouverture, mais le moteur.
     const float toEngine = length3(head_.x - car_.engine.x, head_.y - car_.engine.y, head_.z - car_.engine.z);
-    const float open = km::coerceIn((1.05f - toEngine) / 0.45f, 0.0f, 1.0f);
-    bayOpen_ = open * open * (3.0f - 2.0f * open);
+    float open = km::coerceIn((1.05f - toEngine) / 0.45f, 0.0f, 1.0f);
+    // La position toute prête est au-dessus du moteur, capot levé. La caméra d'un jeu, elle, roule capot fermé : posée dessus, elle est dehors.
+    if (posed_) open = km::min(open, km::coerceIn((car_.engine.z + kBonnetM - head_.z) / 0.1f, 0.0f, 1.0f));
+    bayOpen_ = openAir(car_) ? 1.0f : open * open * (3.0f - 2.0f * open);
 
     // La tête regarde la voiture, ou la route depuis son siège. Un jeu peut aussi donner l'axe de ses oreilles (`setPose`).
     if (facesCar_ && !earGiven_) {
@@ -682,6 +699,7 @@ void SoundField::updateGeometry(int controlSamples, bool snap, bool cut) {
     }
 
     for (int i = 0; i < kSources; ++i) updateEmitter(emitters_[static_cast<std::size_t>(i)], i, controlSamples, snap);
+    updateEcho(controlSamples, snap);
     jetExposed_ = false;
     for (const auto& outlet : jetGain_) {
         for (const JetGain& gain : outlet) jetExposed_ = jetExposed_ || gain.value > 1e-4f || gain.step > 0.0f || (fadeLeft_ > 0 && gain.old > 1e-4f);
@@ -840,6 +858,46 @@ void SoundField::updateEmitter(Emitter& e, int index, int controlSamples, bool s
     }
 }
 
+void SoundField::updateEcho(int controlSamples, bool snap) {
+    const float metres = length3(head_.x, head_.y, head_.z), far = metres / kEchoReachM;
+    const float delay = km::coerceIn(km::min(metres, kMaxDistanceM) / soundSpeed_ * rate_, kMinDelaySamples, kMaxDelayS * rate_);
+    const float gain = km::sqrt(2.0f / (1.0f + far * far));
+    echo_.delayStep = snap ? 0.0f : (delay - echo_.delay) / static_cast<float>(controlSamples);
+    echo_.gainStep = snap ? 0.0f : (gain - echo_.gain) / static_cast<float>(controlSamples);
+    if (!snap) return;
+    echo_.delay = delay;
+    echo_.gain = gain;
+    // Rien encore à l'écoute : l'écho est d'emblée celui de cette façon d'écouter. En route, il y glisse.
+    if (fadeLeft_ == 0) echoShare_ = posed_ ? 1.0f : 0.0f;
+}
+
+float SoundField::placeEcho(float sent, float fade) {
+    echoAt_ = (echoAt_ + 1) & mask_;
+    echoRing_[static_cast<std::size_t>(echoAt_)] = sent;
+    const float wanted = posed_ ? 1.0f : 0.0f;
+    if (echoShare_ == 0.0f && !posed_) return sent * ambient_;
+    if (echoShare_ != wanted) echoShare_ = km::coerceIn(echoShare_ + (posed_ ? 1.0f : -1.0f) / (kEchoGlideS * rate_), 0.0f, 1.0f);
+    const auto tap = [this](float delay) {
+        const int whole = static_cast<int>(delay);
+        const float t = delay - static_cast<float>(whole);
+        const int newest = echoAt_ - whole + 1;
+        const float xm1 = echoRing_[static_cast<std::size_t>(newest & mask_)];
+        const float x0 = echoRing_[static_cast<std::size_t>((newest - 1) & mask_)];
+        const float x1 = echoRing_[static_cast<std::size_t>((newest - 2) & mask_)];
+        const float x2 = echoRing_[static_cast<std::size_t>((newest - 3) & mask_)];
+        const float a = t - 1.0f, b = t - 2.0f, c = t + 1.0f;
+        return (-t * a * b / 6.0f) * xm1 + (c * a * b / 2.0f) * x0 + (-c * t * b / 2.0f) * x1 + (c * t * a / 6.0f) * x2;
+    };
+    float y = tap(echo_.delay) * echo_.gain;
+    if (fade < 1.0f) {
+        const float old = tap(oldEcho_.delay) * oldEcho_.gain;
+        y = old + (y - old) * fade;
+    }
+    echo_.delay += echo_.delayStep;
+    echo_.gain += echo_.gainStep;
+    return (sent + (y - sent) * echoShare_) * ambient_;
+}
+
 void SoundField::setJet(float metresPerSecond, float hot) {
     jetSpeed_ = metresPerSecond;
     jetPull_ = (1.0f - 1.0f / hot) * km::min(metresPerSecond / kShadowJetMs, 1.0f) + metresPerSecond / (soundSpeed_ * km::sqrt(hot));
@@ -921,7 +979,7 @@ void SoundField::process(const std::array<float, kSources>& in, float& left, flo
             else outR += y;
         }
     }
-    send *= ambient_;
+    send = placeEcho(send, 1.0f);
     float wetL = send;
     for (auto& room : ambientLeft_) wetL = room.process(wetL);
     outL += wetL;
@@ -1000,7 +1058,7 @@ void SoundField::processFading(const std::array<float, kSources>& in, float& lef
             else outR += y;
         }
     }
-    send *= ambient_;
+    send = placeEcho(send, share);
     float wetL = send;
     for (auto& room : ambientLeft_) wetL = room.process(wetL);
     outL += wetL;
@@ -1098,6 +1156,11 @@ void CabinPath::design(int group, const CarAcoustics& car) {
 }
 
 void CabinPath::setCar(const CarAcoustics& car) {
+    // Pas de parois, donc rien à calculer : la tête n'y entre jamais.
+    if (openAir(car)) {
+        reset();
+        return;
+    }
     for (int group = 0; group < kGroups; ++group) design(group, car);
     const CabinSpec& spec = cabinSpec(car.insulation);
     // Les modes de la caisse : c/2L dans chaque direction, plus francs quand rien n'absorbe.

@@ -101,15 +101,21 @@ export const W_CYLINDERS = ENTRIES.filter((item) => item.layout === 'w').map((it
 export const oddFire = (config: { layout: Layout; cylinders: number; sharedPins?: boolean; cycle?: string }): boolean =>
   config.sharedPins === true && config.layout === 'v' && config.cycle !== 'two_stroke' && [2, 6, 10].includes(config.cylinders);
 
+/** Recopie de `crossInline` : un deux ou un quatre cylindres en ligne à manetons croisés. */
+export const crossInline = (config: { layout: Layout; cylinders: number; crossPins?: boolean; cycle?: string }): boolean =>
+  config.crossPins === true && config.layout === 'inline' && config.cycle !== 'two_stroke' && [2, 4].includes(config.cylinders);
+
 const cache = new Map<string, Architecture>();
 
 /** Recopie de `architectureOf`. Un rotatif n'en a pas : `cylinders` vaut 0. Le résultat est partagé : ne pas le modifier. */
-export function architectureOf(config: Pick<EngineConfig, 'layout' | 'cylinders'> & { sharedPins?: boolean; cycle?: string }): Architecture {
+export function architectureOf(config: Pick<EngineConfig, 'layout' | 'cylinders'> & { sharedPins?: boolean; crossPins?: boolean; cycle?: string }): Architecture {
   const odd = oddFire(config);
-  const key = `${config.layout}|${config.cylinders}|${odd}`;
+  const crossed = crossInline(config);
+  const key = `${config.layout}|${config.cylinders}|${odd}|${crossed}`;
   const known = cache.get(key);
   if (known) return known;
-  const built = odd ? shared(build(config.layout, config.cylinders)) : build(config.layout, config.cylinders);
+  const plain = build(config.layout, config.cylinders);
+  const built = odd ? shared(plain) : crossed ? crossedPins(plain) : plain;
   cache.set(key, built);
   return built;
 }
@@ -124,6 +130,11 @@ function shared(a: Architecture): Architecture {
     firingDeg: pairs.flatMap((_, k) => [(1440 * k) / a.cylinders, (1440 * k) / a.cylinders + 90 + (a.cylinders === 2 ? 360 : 0)]),
     axisDeg: a.head.map((head) => (head === 0 ? -45 : 45)),
   };
+}
+
+/** Manetons croisés : 1 et 2 à 90° d'un côté, 4 et 3 en face. Chacun allume quand son maneton passe en haut, une fois sur deux. */
+function crossedPins(a: Architecture): Architecture {
+  return { ...a, even: false, order: a.cylinders === 2 ? [1, 2] : [1, 3, 2, 4], firingDeg: [0, 270, 450, 540].slice(0, a.cylinders) };
 }
 
 function build(wanted: Layout, count: number): Architecture {
@@ -212,7 +223,7 @@ function build(wanted: Layout, count: number): Architecture {
 }
 
 /** L'ordre d'allumage de ce moteur : celui de son architecture, celui d'un VR ou d'un W compris. */
-export const firingOrderOf = (config: Pick<EngineConfig, 'layout' | 'cylinders'> & { sharedPins?: boolean; cycle?: string }): number[] =>
+export const firingOrderOf = (config: Pick<EngineConfig, 'layout' | 'cylinders'> & { sharedPins?: boolean; crossPins?: boolean; cycle?: string }): number[] =>
   config.layout === 'rotary' ? firingOrder(config.cylinders) : architectureOf(config).order;
 
 /** L'intervalle après chaque rang de l'ordre (°). */

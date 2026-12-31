@@ -175,7 +175,8 @@ TEST_CASE("boîte, roues d'un hôte : l'aller et le retour d'un passage gardent 
                     CAPTURE(std::string(all[k].id));
                     CAPTURE(gear);
                     CAPTURE(demand);
-                    CHECK(band > 1.02);
+                    // Les derniers rapports d'une moto se suivent à 7 % : la bande y est plus étroite.
+                    CHECK(band > (bodySpec(p.car.body).open.open ? 1.01 : 1.02));
                     // Monté, on est au-dessus du plancher, toute l'hystérésis comprise ; redescendu, sous le point de montée d'autant.
                     CHECK(up / m.stepAt(gear) >= floor * band * (1.0 - 1e-12));
                     CHECK(up >= upshiftPoint(m, mode, gear, demand));

@@ -6,7 +6,6 @@
   import ChartsPanel from './components/ChartsPanel.svelte';
   import Choices from './components/Choices.svelte';
   import ConsumptionPanel from './components/ConsumptionPanel.svelte';
-  import ClutchView from './components/ClutchView.svelte';
   import DrivingChoices from './components/DrivingChoices.svelte';
   import Dynamics from './components/Dynamics.svelte';
   import EngineSettings from './components/EngineSettings.svelte';
@@ -15,7 +14,6 @@
   import ExhaustView from './components/ExhaustView.svelte';
   import GaugeBank from './components/GaugeBank.svelte';
   import GearboxPanel from './components/GearboxPanel.svelte';
-  import GearboxView from './components/GearboxView.svelte';
   import LevelMeter from './components/LevelMeter.svelte';
   import ListenerPanel, { type Place } from './components/ListenerPanel.svelte';
   import Panel from './components/Panel.svelte';
@@ -25,8 +23,8 @@
   import Spectrum from './components/Spectrum.svelte';
   import Tachometer from './components/Tachometer.svelte';
   import Trends from './components/Trends.svelte';
-  import { oddFire } from './lib/architecture';
-  import { AIR_FILTERS, BODIES, BOX_KINDS, CUSTOM_ID, DRIVES, EXHAUSTS, HEADERS, PRESETS, ROUTINGS, decodeConfig, encodeConfig, findPreset, strokeMm, type EngineConfig, type ShiftModeId, ANTI_LAGS, CAMSHAFTS, SUPERCHARGER_KINDS, FUEL_SYSTEMS, TYRES, isRotary } from './lib/config';
+  import { crossInline, oddFire } from './lib/architecture';
+  import { AIR_FILTERS, BODIES, BOX_KINDS, CUSTOM_ID, DRIVES, EXHAUSTS, HEADERS, PRESETS, ROUTINGS, decodeConfig, encodeConfig, findPreset, strokeMm, type EngineConfig, type ShiftModeId, ANTI_LAGS, CAMSHAFTS, SUPERCHARGER_KINDS, FUEL_SYSTEMS, TYRES, isOpenBody, isRotary, usesTwinTurbo } from './lib/config';
   import { BOOST_CONTROLS, DIESEL_INJECTIONS, FUEL_GRADES, INTERCOOLERS, REV_LIMITERS, TRACTION_CONTROLS, TUNING_FIELDS, TURBO_LAYOUTS, VALVE_TIMINGS, tuningArgs } from './lib/config';
   import { SITE_START_TEMP, START_TEMPS } from './lib/config';
   import { OIL_GRADES, hasMuffler, launchRpmFor } from './lib/config';
@@ -471,7 +469,21 @@
   let view = $state<ViewId>(storedView());
   let mounted = $state<Record<ViewId, boolean>>({ engine: false, clutch: false, gearbox: false, gas: false, [storedView()]: true });
 
+  // L'embrayage et la boîte se téléchargent la première fois qu'on les demande, comme three.js : à elles deux, un cinquième du
+  // paquet principal. Un échec (le réseau) se dit à leur place, et se retente au clic suivant.
+  let ClutchView = $state.raw<typeof import('./components/ClutchView.svelte').default | null>(null);
+  let GearboxView = $state.raw<typeof import('./components/GearboxView.svelte').default | null>(null);
+  let missing = $state<Partial<Record<ViewId, boolean>>>({});
+  function fetchView(id: ViewId) {
+    missing[id] = false;
+    const failed = () => (missing[id] = true);
+    if (id === 'clutch' && !ClutchView) import('./components/ClutchView.svelte').then((module) => (ClutchView = module.default), failed);
+    if (id === 'gearbox' && !GearboxView) import('./components/GearboxView.svelte').then((module) => (GearboxView = module.default), failed);
+  }
+  fetchView(storedView());
+
   function chooseView(next: ViewId) {
+    fetchView(next);
     mounted[next] = true;
     view = next;
     try {
@@ -545,17 +557,20 @@
         // Le socle moteur : architecture et cycle, combustion, distribution, alimentation, suralimentation, calculateur.
         part(!rotary && c.cycle !== 'four_stroke' && t('summary.twoStroke')),
         part(oddFire(c) && t('summary.sharedPins')),
+        part(crossInline(c) && t('summary.crossPins')),
+        part(c.flywheelPercent !== 100 && t('summary.flywheel', { percent: c.flywheelPercent })),
         part(c.compressionRatio !== 0 && t('summary.compression', { ratio: decimal(c.compressionRatio) })),
         part(!diesel && c.fuelGrade !== 'ron95' && label(FUEL_GRADES, c.fuelGrade)),
         part(valves && c.camDurationDeg !== 0 && t('summary.camDuration', { deg: c.camDurationDeg })),
         part(valves && c.camLiftMm !== 0 && t('summary.camLift', { mm: decimal(c.camLiftMm) })),
         part(valves && c.lobeSeparationDeg !== 0 && t('summary.lsa', { deg: c.lobeSeparationDeg })),
         part(valves && c.valveTiming !== 'fixed' && label(VALVE_TIMINGS, c.valveTiming)),
-        part(valves && c.valveSprings !== 'stock' && t('summary.stiffSprings')),
+        part(valves && c.valveSprings !== 'stock' && t(c.valveSprings === 'pneumatic' ? 'summary.pneumaticSprings' : 'summary.stiffSprings')),
         part(diesel && c.dieselInjection !== 'mechanical' && label(DIESEL_INJECTIONS, c.dieselInjection)),
         part(!rotary && c.egr && t('summary.egr')),
         part((diesel || c.fuelSystem === 'direct') && c.particulateFilter && t('summary.dpf')),
         part(turbo && c.turboLayout !== 'single' && label(TURBO_LAYOUTS, c.turboLayout)),
+        part(turbo && !usesTwinTurbo(c) && c.electricTurboKw !== 0 && t('summary.electricTurbo', { kw: c.electricTurboKw })),
         part(turbo && c.twinScroll && t('summary.twinScroll')),
         part(turbo && c.variableGeometry && t('summary.vgt')),
         part(turbo && !c.variableGeometry && c.openWastegate && t('summary.openWastegate')),
@@ -565,6 +580,7 @@
         part(!diesel && c.nitrousKw !== 0 && t('summary.nitrous', { kw: c.nitrousKw })),
         part(!diesel && c.ignitionOffsetDeg !== 0 && t('summary.advance', { deg: c.ignitionOffsetDeg > 0 ? `+${c.ignitionOffsetDeg}` : c.ignitionOffsetDeg })),
         part(!diesel && c.fullLoadLambda !== 0 && t('summary.lambda', { lambda: fixed(c.fullLoadLambda, 2) })),
+        part(c.idleRpm !== 0 && t('summary.idle', { rpm: c.idleRpm })),
         part(c.revLimiter !== 'stock' && t('summary.limiter', { kind: label(REV_LIMITERS, c.revLimiter) })),
         part(c.launchRpm !== 0 && t('summary.launch', { rpm: c.launchRpm })),
         part(c.flatShift && t('summary.flatShift')),
@@ -574,7 +590,7 @@
       gearbox: spec.gears === 1 ? t('spec.gears.one') : t('summary.gearbox', { gears: t('spec.gears.many', { gears: spec.gears }), kind: label(BOX_KINDS, c.boxKind) }),
       // Les conditions, rangées dans le volet de la voiture : l'air, l'altitude, le moteur au démarrage.
       car: [
-        t('summary.car', { body: label(BODIES, c.body), mass: c.massKg, drive: label(DRIVES, c.drive) }),
+        isOpenBody(c) ? t('summary.openCar', { body: label(BODIES, c.body), mass: c.massKg }) : t('summary.car', { body: label(BODIES, c.body), mass: c.massKg, drive: label(DRIVES, c.drive) }),
         part(c.tyre !== 'touring' && t('summary.tyre', { tyre: label(TYRES, c.tyre) })),
         part(c.ambientC !== 20 && t('summary.ambient', { c: c.ambientC })),
         part(c.altitudeM !== 0 && t('summary.altitude', { m: whole(c.altitudeM) })),
@@ -582,7 +598,7 @@
         part(!c.electric && c.startTemp !== SITE_START_TEMP && t('summary.startTemp', { state: label(START_TEMPS, c.startTemp) })),
         part(!c.electric && c.oilGrade !== '5w30' && t('summary.oil', { oil: label(OIL_GRADES, c.oilGrade) })),
       ].join(''),
-      listener: [typeof listener === 'number' ? t(POSITION_LABEL[listener]) : t('listener.free'), roadNoise.wind ? '' : t('listener.noWind'), roadNoise.tyres ? '' : t('listener.noTyres')].filter(Boolean).join(' · '),
+      listener: [typeof listener === 'number' ? t(isOpenBody(c) && listener === Listener.Cabin ? 'listener.pos.rider' : isOpenBody(c) && listener === Listener.EngineBay ? 'listener.pos.engine' : POSITION_LABEL[listener]) : t('listener.free'), roadNoise.wind ? '' : t('listener.noWind'), roadNoise.tyres ? '' : t('listener.noTyres')].filter(Boolean).join(' · '),
       share: preset?.name ?? t('builder.custom'),
       display: animated ? t('summary.display', { lang: t('display.languageName'), speed: t(`speed.${speed}` as MessageKey) }) : t('summary.displayOff', { lang: t('display.languageName') }),
     };
@@ -774,12 +790,20 @@
         {/if}
         {#if mounted.clutch}
           <section class="pane" hidden={view !== 'clutch'} aria-label={t('section.clutch')}>
-            <ClutchView config={shown} telemetry={feed('clutch')} {motion} peakTorque={spec.peakTorque} ratios={spec.ratios} />
+            {#if ClutchView}
+              <ClutchView config={shown} telemetry={feed('clutch')} {motion} peakTorque={spec.peakTorque} ratios={spec.ratios} />
+            {:else}
+              <p class="fetching" role="status">{t(missing.clutch ? 'view.missing' : 'view.fetching')}</p>
+            {/if}
           </section>
         {/if}
         {#if mounted.gearbox}
           <section class="pane" hidden={view !== 'gearbox'} aria-label={t('section.gearbox.aria')}>
-            <GearboxView config={shown} telemetry={feed('gearbox')} {motion} slow={speed} box={spec.box} starterRing={spec.starter.ring} />
+            {#if GearboxView}
+              <GearboxView config={shown} telemetry={feed('gearbox')} {motion} slow={speed} box={spec.box} starterRing={spec.starter.ring} />
+            {:else}
+              <p class="fetching" role="status">{t(missing.gearbox ? 'view.missing' : 'view.fetching')}</p>
+            {/if}
           </section>
         {/if}
         {#if mounted.gas}
@@ -927,6 +951,8 @@
   .views { gap: 8px; }
   .pane { min-width: 0; }
   .pane[hidden] { display: none; }
+  /* La place d'une vue qui arrive : la page ne saute pas quand elle se pose. */
+  .fetching { display: grid; place-items: center; min-height: 22rem; margin: 0; color: var(--text-quiet); }
   .tabs { display: flex; flex-wrap: wrap; gap: 4px 20px; }
   .tabs button { min-height: 36px; padding: 0 2px; border: 0; background: transparent; color: var(--text-quiet); font-family: var(--display); font-size: 1.375rem; font-weight: 700; text-transform: uppercase; line-height: 1; cursor: pointer; }
   .tabs button:hover { color: var(--text); }

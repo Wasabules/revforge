@@ -329,6 +329,7 @@ TurboSpec turboSpecFor(const EngineConfig& e, double breathingAtRated) {
     s.wastegateK = kWastegateOverTurbine * s.turbineK;
     s.tipLimit = 1.1 * tipSpeed > kTipLimit ? 1.1 * tipSpeed : kTipLimit;
 
+    s.electricW = 1000.0 * (e.electricTurboKw > 0 ? e.electricTurboKw : 0);
     // Le tube jusqu'à la turbine. Déporté plus loin, le compresseur part avec elle : l'air revient d'autant vers le papillon.
     s.pipe = turboPipeSpecFor(e.turboPipeMm, s.displacementM3, e.firingsPerTwoTurns());
     if (s.pipe.extraM > 0.0) {
@@ -366,7 +367,7 @@ double tipSpeedFor(const TurboSpec& spec, double inletK, double flow, double hea
 }
 
 /** Ce qu'il reste sur l'arbre si la pression avant le papillon vaut `chargePa` à ce régime, soupape de décharge ouverte à `gate`. */
-Balance balanceAt(const TurboSpec& spec, double rpm, double breathing, double chargePa, double gate) {
+Balance balanceAt(const TurboSpec& spec, double rpm, double breathing, double chargePa, double gate, double electricW = 0.0) {
     Balance b;
     // Point fixe sur la température : l'air chauffe avec la compression, et sa densité en dépend. Deux passes suffisent.
     double coolK = spec.ambientK;
@@ -405,7 +406,7 @@ Balance balanceAt(const TurboSpec& spec, double rpm, double breathing, double ch
     const double pulsePa = kPulsePa * (1.0 - clamp(rpm / spec.redlineRpm, 0.0, 1.0));
     const double power = turbinePower(spec, through, hotK, inPa, outPa, omega, spec.pipe.active ? pulsePa * turboPipePulseShare(spec.pipe, rpm, inPa, outPa, hotK, passage) : pulsePa);
     const double compressor = (head > 0.0 ? flow * head / compressorEta(x) : 0.0) + windagePower(spec, tip);
-    b.surplusW = power - compressor - bearingPower(spec, omega);
+    b.surplusW = power - compressor - bearingPower(spec, omega) + electricW;
     // Sous la limite de pompage, le compresseur ne tient pas cette pression, quelle que soit l'énergie disponible.
     if (x < kHoldX) b.surplusW = -1.0;
     // Ni au-delà de la vitesse que supportent les roues : le calculateur ouvre la soupape pour les protéger.
@@ -446,19 +447,19 @@ TurboSteady turboSteady(const TurboSpec& spec, double rpm, double breathing) {
         }
         found = balanceAt(spec, rpm, breathing, target, gate);
     } else {
-        // Sinon, l'arbre s'équilibre plus bas. Sans rien à l'atmosphère, il reste à l'arrêt ou presque.
+        // Sinon, l'arbre s'équilibre plus bas, aidé de son moteur électrique s'il en a un. Sans rien à l'atmosphère, il reste à l'arrêt ou presque.
         double low = spec.ambientPa;
         double high = target;
-        found = balanceAt(spec, rpm, breathing, low, 0.0);
+        found = balanceAt(spec, rpm, breathing, low, 0.0, spec.electricW);
         if (found.surplusW <= 0.0) {
             chargePa = spec.ambientPa;
         } else {
             for (int i = 0; i < 12; ++i) {
                 const double middle = 0.5 * (low + high);
-                (balanceAt(spec, rpm, breathing, middle, 0.0).surplusW > 0.0 ? low : high) = middle;
+                (balanceAt(spec, rpm, breathing, middle, 0.0, spec.electricW).surplusW > 0.0 ? low : high) = middle;
             }
             chargePa = 0.5 * (low + high);
-            found = balanceAt(spec, rpm, breathing, chargePa, 0.0);
+            found = balanceAt(spec, rpm, breathing, chargePa, 0.0, spec.electricW);
             // Ce sont les roues qui bornent la pression, pas l'énergie : la soupape s'ouvre juste assez pour les tenir à leur
             // vitesse limite, comme au pas de temps. Fermée, elle enverrait tout le gaz à la turbine, et une contre-pression que
             // l'arbre ne peut pas absorber. Fusion des finitions : le milieu du dernier intervalle peut tomber au-delà de la limite
@@ -467,21 +468,21 @@ TurboSteady turboSteady(const TurboSpec& spec, double rpm, double breathing) {
             // la turbine, à 3000 m sous régulation électronique, une fois l'air-air ε-NTU de série).
             if (found.tipLimited) {
                 chargePa = low;
-                found = balanceAt(spec, rpm, breathing, chargePa, 0.0);
+                found = balanceAt(spec, rpm, breathing, chargePa, 0.0, spec.electricW);
             }
-            if (balanceAt(spec, rpm, breathing, high, 0.0).tipLimited && found.surplusW > 0.0) {
+            if (balanceAt(spec, rpm, breathing, high, 0.0, spec.electricW).tipLimited && found.surplusW > 0.0) {
                 double shut = 0.0;
                 double open = 1.0;
-                if (balanceAt(spec, rpm, breathing, chargePa, 1.0).surplusW > 0.0) {
+                if (balanceAt(spec, rpm, breathing, chargePa, 1.0, spec.electricW).surplusW > 0.0) {
                     gate = 1.0;
                 } else {
                     for (int i = 0; i < 10; ++i) {
                         const double middle = 0.5 * (shut + open);
-                        (balanceAt(spec, rpm, breathing, chargePa, middle).surplusW > 0.0 ? shut : open) = middle;
+                        (balanceAt(spec, rpm, breathing, chargePa, middle, spec.electricW).surplusW > 0.0 ? shut : open) = middle;
                     }
                     gate = 0.5 * (shut + open);
                 }
-                found = balanceAt(spec, rpm, breathing, chargePa, gate);
+                found = balanceAt(spec, rpm, breathing, chargePa, gate, spec.electricW);
             }
         }
     }
@@ -597,6 +598,26 @@ TurboDrive TurboCharger::drive() const {
     }
     return d;
 }
+
+namespace {
+
+/**
+ * Le moteur électrique de l'arbre. Gaz ouverts, il pousse tant que la pression manque, et s'efface dans les derniers centièmes. Pied levé, moteur encore
+ * haut, il tient l'arbre à une part de sa vitesse nominale : la pression est là quand on remet les gaz. Au ralenti, il se repose.
+ */
+double electricAssistW(const TurboSpec& spec, double chargePa, double fill, double rpm, double shaftShare) {
+    constexpr double kOpenFill = 0.3, kChargeBand = 0.08;           // la pression est réputée tenue à 8 % près, où il commence à céder
+    constexpr double kHoldShare = 0.62, kHoldBand = 0.05;           // la vitesse d'arbre tenue pied levé (supposé)
+    constexpr double kHoldFrom = 0.3, kHoldFull = 0.45;             // le régime du moteur où il se met à la tenir, en part de la zone rouge
+    const double target = spec.targetBar * 1e5;
+    const double missing = (spec.ambientPa + target - chargePa) / (kChargeBand * target);
+    const double open = clamp((fill - kOpenFill) / 0.2, 0.0, 1.0);
+    const double turning = clamp((rpm / spec.redlineRpm - kHoldFrom) / (kHoldFull - kHoldFrom), 0.0, 1.0);
+    const double hold = turning * clamp((kHoldShare - shaftShare) / kHoldBand, 0.0, 1.0);
+    return spec.electricW * std::max(open * clamp(missing, 0.0, 1.0), (1.0 - open) * hold);
+}
+
+}  // namespace
 
 void TurboCharger::step(double dt, const TurboInput& input) {
     TurboState& s = state_;
@@ -752,7 +773,12 @@ void TurboCharger::step(double dt, const TurboInput& input) {
     const double compressor = (flowNext > 0.0 && headNew > 0.0 ? flowNext * headNew / eta : reverseFlowPower(flowNext, tip)) + windagePower(spec, tip);
     s.turbinePowerW = power;
     s.compressorPowerW = compressor;
-    omegaSquared_ += 2.0 * (power - compressor - bearingPower(spec, s.shaftOmega)) / spec.inertia * dt;
+    double net = power - compressor - bearingPower(spec, s.shaftOmega);
+    if (spec.electricW > 0.0) {
+        s.electricPowerW = electricAssistW(spec, anticipated, fill, rpm, s.shaftShare);
+        net += s.electricPowerW;
+    }
+    omegaSquared_ += 2.0 * net / spec.inertia * dt;
     if (omegaSquared_ < 0.0) omegaSquared_ = 0.0;
     s.shaftOmega = std::sqrt(omegaSquared_);
     s.shaftShare = s.shaftOmega / spec.referenceOmega;

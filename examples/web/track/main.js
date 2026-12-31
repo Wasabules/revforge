@@ -13,9 +13,10 @@ import { TrackScene } from './scene.js';
 import { fixed, i18n, presetName, t, translatePage } from './i18n.js';
 
 const STEP = 1 / 120;
-const PRESETS = ['hot_hatch_turbo', 'city_14', 'inline_six', 'flat_six', 'v8_cross_plane', 'v10_open', 'retro_coupe', 'diesel_four', 'electric', 'twin_rotor_13'];
-const BODIES = ['car', 'city', 'compact', 'coupe', 'supercar', 'van', 'retro'];
-const TYRES = ['body', 'touring', 'summer', 'sport', 'semislick', 'drag'];
+const PRESETS = ['hot_hatch_turbo', 'city_14', 'inline_six', 'flat_six', 'v8_cross_plane', 'v10_open', 'retro_coupe', 'diesel_four', 'electric', 'twin_rotor_13',
+  'bike_four', 'bike_crossplane', 'bike_supercharged', 'formula_v6', 'formula_v10'];
+const BODIES = ['car', 'city', 'compact', 'coupe', 'supercar', 'van', 'retro', 'motorcycle', 'formula'];
+const TYRES = ['body', 'touring', 'summer', 'sport', 'semislick', 'drag', 'slick'];
 const ZONES = ['start', 'slalom', 'skidpad', 'braking', 'surfaces'];
 
 const $ = (id) => document.getElementById(id);
@@ -242,6 +243,7 @@ async function main() {
   let wallTime = 0;
   const commands = { steeringWheelRad: 0, throttle: 0, brake: 0, handbrake: 0 };
 
+  let fallenS = 0;
   function stepPhysics() {
     previous = { position: out.body.position, orientation: out.body.orientation };
     // Les aides de la brique : le stick ou les touches deviennent un angle de volant (coupées : droit au bout de course).
@@ -251,6 +253,8 @@ async function main() {
     commands.handbrake = controls.handbrake;
     vehicle.stepAlone(STEP, commands, terrain);
     out = vehicle.output(out);
+    // Une moto tombée ne se relève pas seule : on la remet debout, là où la zone commence.
+    fallenS = out.rider?.fallen ? fallenS + STEP : 0;
     sound?.follow(vehicle);
     const [along, across] = planeAcceleration(out);
     overlay.record(out.time, { steering: out.steeringWheelRad / (vehicle.mount.maxSteerRad * vehicle.mount.steeringRatio), throttle: commands.throttle, brake: commands.brake, gear: carState.gear, along, across });
@@ -282,6 +286,10 @@ async function main() {
       stepPhysics();
       accumulator -= STEP;
       steps++;
+    }
+    if (fallenS > 2.5) {
+      fallenS = 0;
+      place(settings.zone);
     }
     carState = vehicle.carState();
     if (steps > 0) physicsMeter.add(now, performance.now() - physicsStart, steps);
@@ -358,6 +366,7 @@ async function main() {
         rpm: carState.rpm,
         gear: carState.gear,
         steeringWheelRad: out.steeringWheelRad,
+        lean: out.rider?.lean ?? null,
         surfaces: out.wheels.map((wheel) => GROUNDS[wheel.surface]),
         loads: out.wheels.map((wheel) => wheel.loadN),
         aids: { abs: out.abs, traction: out.traction, stability: out.stability },

@@ -224,7 +224,7 @@ add_torque(body, out.torque);
 | `body` | the game's body at the start of its step. Revforge integrates a copy of it at 1 ms, re-synchronised at each step: its tyres see the body move. If a wall hits the body, the copy is wrong for one step, then catches up |
 | `gravity` | the copy applies it; zero means (0, 0, −9.81). The game applies it alone to its body |
 | `ground[i]` | `hit`, the plane under the wheel during the step (`point`, `normal`), its `velocity` (a moving platform), `surface` (`REVFORGE_GROUND_*`: its grip, rolling resistance and relief: the wheel follows a kerb's waves), a grip factor of the game's; `distance_m` is informative |
-| `controls` | steering wheel angle (left positive), throttle, brake, handbrake, ignition. The lever and gears by `revforge_vehicle_set_selector`, `revforge_vehicle_shift`, the clutch by `revforge_vehicle_set_clutch` |
+| `controls` | steering wheel angle (left positive), throttle, brake, handbrake, ignition. The lever and gears by `revforge_vehicle_set_selector`, `revforge_vehicle_shift`, the clutch by `revforge_vehicle_set_clutch`. A gearbox refuses a gear against the motion above 2.5 km/h; `revforge_vehicle_set_counter_engage` raises that limit, to engage reverse while rolling forward |
 | `wind` | optional, world frame |
 
 | Output (`revforge_vehicle_output`) | Note |
@@ -236,6 +236,7 @@ add_torque(body, out.torque);
 | `steering_torque_nm` | what the road sends back to the steering wheel, assistance deducted, steering friction included: force feedback |
 | `aids_active`, `yaw_target`, `sideslip` | what ABS (`REVFORGE_AID_ABS`), traction control and stability control are doing, the yaw target and the sideslip angle |
 | `steering_wheel_rad`, `time_s` | the angle the step received, the physics time |
+| `rider` | the rider of a motorcycle (`revforge_rider_state`); zeros on a car |
 
 `revforge_vehicle_get_car_state` reads the engine and gearbox as for a car. `revforge_vehicle_set_aids` switches ABS, traction
 control (by the brakes; the engine's is a setting of the ECU, `tractionControl`) and stability control on or off;
@@ -244,6 +245,22 @@ turn: `revforge_vehicle_assist_steering` for a stick (0.3 to 0.4 g at half, the 
 (a short press corrects by 0.1 to 0.2 g; held, it turns ever more, up to the limit in 1.5 to 2 s), the steer angle bounded by the slip
 angle of the front wheels and the rear caught when it slides (docs/model.md, "The steering aids"). Nothing allocates during a step, and a step returns the same result each
 time. `revforge_vehicle_configure` puts another car under the same handle, at rest where the body was.
+
+**A motorcycle, a Formula 1 car.** `REVFORGE_BODY_MOTORCYCLE` and `REVFORGE_BODY_FORMULA` (or the `bike_*` and `formula_*` presets) go
+through the same calls. The Formula 1 car is a car. The motorcycle has a rider, without whom it would fall (docs/model.md, "The
+motorcycle on the road"), and five things change for the host:
+
+- `steering_wheel_rad` is then a **lean** (rad, positive to the left), not a steering wheel angle. The two assist functions already
+  return it; without them, the game gives the lean it wants, and the rider limits it to what grip allows (`rider.lean_limit`);
+- its two wheels are contacts 0 (front left) and 2 (rear left), in the plane of the body. Contacts 1 and 3 follow them, without
+  load: neither draw them nor take a sound from them;
+- the body really leans: its rigid body must be able to roll by 60° without its collision shape touching the ground, and nothing
+  in the game should straighten it up;
+- `rider` says where the rider is (upper body, foot on the ground, tucked in), the lean, the pitch and the bar angle: enough to draw
+  them. `revforge_vehicle_set_rider_shift` moves their weight, back to wheelie, forward to lift the rear wheel;
+- `REVFORGE_RIDER_FALLEN` in `rider.flags`: they fell, and nothing holds it any more. The game lets it slide, then stands it up
+  again with `revforge_vehicle_place`. Switching `REVFORGE_AID_STABILITY` off makes it possible to go over backwards at full
+  throttle, or over the bars under full braking.
 
 **An integration with a physics engine.** The contract asks three things of the engine: a rigid body whose mass and inertia it
 accepts as given (no shape-derived inertia), a force and a torque applied at its centre of mass during the coming step, and a ray
@@ -299,6 +316,17 @@ camera of the world gets there by the inverse of the car's pose.
   the real one, Doppler included, with no ceiling (`setListenerPosition` glides at 15 m/s at most). A trackside camera hears a
   pass at 200 km/h with its Doppler. A null `forward`: the head looks at the car, as in ready-made positions. The orientation
   places the ears in three dimensions: turning the head swaps them.
+- **A player's volumes** (`revforge_sound_set_mix`, `setMix` in the npm package): a gain from 0 to 4 for each family of sounds
+  (exhaust, intake, turbo, engine, transmission, tyres and wheels, wind), with a 50 ms fade. At 1, the default, the sound is the
+  model's, bit for bit; any other value is a matter of taste, and the dB(A) level follows it.
+- **Irregular frames**: a page or a game does not send its poses at perfect intervals, and an ear that arrives before the next one
+  stops: the Doppler pitch trembles. Giving three times the frame's duration as `seconds` smooths it: at constant speed, the ear
+  follows at the right speed, two frames behind.
+- **Perspective** (`revforge_sound_set_perspective`, `setPerspective`), from 0 to 1. The output narrows the gap between an idle and
+  full throttle, which a loudspeaker cannot render. At 0, the default, it narrows what the head hears: a camera moving from 6 to
+  17 m behind the car loses 7 dB(A) in reality, and 2 at the output. At 1, it narrows what the car makes, 1 m from it: distance,
+  side and body are heard in full, several cars keep their levels relative to each other, and lowering a family does not raise the
+  others. A game takes 0.7 to 1.
 - **A camera cut** (`seconds` 0): a 30 ms crossfade between the former listening point and the new one, without a click;
   crossing into the cabin takes the same 30 ms. A cut is never lost, even if another pose follows it before the render.
 
@@ -434,7 +462,7 @@ to 12.7 % of one core at 48 kHz in stereo (the car's sound alone, 5.5 to 8 %). T
 worklet's sound 10 % (Firefox) to 26 % (Chromium) of real time, inflated by the software renderer sharing the cores. A vehicle
 takes about 54 KB of the module, its sound the 1.4 MB of any sound.
 
-Memory per car: about 1.4 MB with its sound (the delay lines of the ten sources take 640 KB at 48 kHz; the cabin and exhaust
+Memory per car: about 1.4 MB with its sound (the delay lines of the ten sources and of the echo take 704 KB at 48 kHz; the cabin and exhaust
 convolutions most of the rest), about 30 KB without sound (physics only), plus its memo when the engine has expensive tables
 (a few to a few tens of kilobytes). The library's WebAssembly module has a fixed memory of 16 MB, without growth: eleven
 cars with sound, or hundreds without (`REVFORGE_LIBRARY_MEMORY_MB` at configure time to change it). Configuring a car (creating
@@ -446,6 +474,8 @@ the audio thread when you can.
 - The vehicle brick's tyre has no pressure, temperature or wear; no wet, snow or ice; no enveloping of a short obstacle; the
   ground under a wheel is held flat during the game's step. Its validation table (docs/model.md) shows where it stays from the
   measurements: grip-limited tests 5 to 18 % below.
+- A motorcycle falls if pushed far enough: a kerb taken while leaning, full braking on ice. The gains of its rider were searched, not
+  measured on anyone.
 - A vehicle cannot change car without starting at rest (`revforge_vehicle_configure`); the host's wheels have no ABS.
 - The decoupled sound is one physics state late, by design; at a 128-sample physics step it is exact.
 - The sound-only brick reconstructs the gearbox shafts from rpm, gear and speed: no synchro, no gear impacts beyond the

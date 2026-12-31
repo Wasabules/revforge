@@ -18,12 +18,24 @@ import { carburetorOf, type CarbGeometry } from './carburetor';
 import type { EngineConfig, SuperchargerKind } from './config';
 import { TURBO_SCALE } from './exhaustLines';
 import { EVC, EVO, ignitionAdvance, IVC, IVO } from './fluidGas';
-import { architectureOf, oddFire, type Architecture } from './architecture';
+import { architectureOf, crossInline, oddFire, type Architecture } from './architecture';
 import { EXHAUST_WIDTH, INLET_WIDTH, isTwoStroke, ROD_OVER_STROKE, TRANSFER_WIDTH, twoStrokePorts, type TwoStrokePorts } from './twoStroke';
 import { valveSizes } from './valves';
 import { camKey, camShift } from './cam';
+import { type EngineFamily, familyOf, raceRodMm } from './machine';
+import { raceGeometry, type RaceGeometry } from './raceLayout';
 
 export const DEG = Math.PI / 180;
+
+/**
+ * Part de la hauteur d'une bobine crayon de voiture que garde une culasse basse, de moto ou de monoplace : elle dépasse du
+ * couvre-culasse d'autant. 1 sur une voiture, un diesel et un deux-temps.
+ */
+export function plugScale(layout: Pick<EngineLayout, 'family' | 'fuel' | 'twoStroke' | 'valve' | 'deck' | 'bore'>): number {
+  const { bore, deck, valve } = layout;
+  if (layout.family === 'car' || layout.fuel === 'diesel' || layout.twoStroke) return 1;
+  return Math.min(Math.max((valve.coverTop - (deck + valve.roofRise - bore * 0.03) + bore * 0.12) / (bore * 1.56), 0.5), 1);
+}
 
 /** Fin de l'injection d'essence : directe, pendant l'admission, bien avant la compression. */
 const PETROL_INJECTION_DEG = IVO + 40;
@@ -111,8 +123,29 @@ export interface MainJournal {
   width: number;
 }
 
+/**
+ * Le côté de la culasse, en repère de rangée et depuis le plan de joint : sa demi-largeur, la hauteur de son épaulement, et où
+ * les deux conduits en sortent, avec leur direction (en unités de côté : +1 vers l'extérieur).
+ */
+export interface HeadShape {
+  half: number;
+  shoulder: number;
+  inX: number;
+  inY: number;
+  inDir: readonly [number, number];
+  exX: number;
+  exY: number;
+  exDir: readonly [number, number];
+}
+
 export interface EngineLayout {
   key: string;
+  /** La machine qui porte le moteur, d'après sa carrosserie. `race` : ce qu'une moto ou une monoplace a en propre, `null` sur une voiture. */
+  family: EngineFamily;
+  race: RaceGeometry | null;
+  head: HeadShape;
+  /** Le rayon des contrepoids du vilebrequin. */
+  weightRadius: number;
   count: number;
   order: number[];
   /** 1 ou 2 rangées. */
@@ -228,6 +261,10 @@ export interface TwoStrokeGeometry {
 }
 
 export interface ValveGeometry {
+  /** Un linguet entre la came et la soupape, à la place du poussoir : sa longueur, et de quel côté est son axe (+1 vers l'extérieur). `null` ailleurs. */
+  finger: { arm: number; side: number } | null;
+  /** Un rappel pneumatique : un piston dans sa chambre d'azote, à la place du ressort. */
+  pneumatic: boolean;
   /** Inclinaison de chaque soupape sur l'axe (degrés). */
   tiltDeg: number;
   /** Position en travers et le long du vilebrequin, à l'assise. */
@@ -415,7 +452,13 @@ export function layoutKey(config: EngineConfig): string {
   const filter = config.airFilter === 'stacks' ? `stacks${config.redlineRpm}` : config.airFilter ?? 'stock';
   // Sur un deux-temps, la hauteur des lumières suit aussi le régime maximal.
   const cycle = isTwoStroke(config) ? `two_stroke${config.redlineRpm}` : 'four_stroke';
-  return `${config.cylinders}|${config.layout}|${oddFire(config)}|${config.displacementCc}|${config.boreMm}|${config.fuel}|${config.aspiration}|${config.turboSize}|${config.turboRelease}|${config.boxFlywheel}|${filter}|${config.turboPipeMm}|${config.camshaft ?? 'dohc'}|${config.superchargerKind}|${carburetorOf(config)?.kind ?? ''}|${carburetorOf(config) ? config.redlineRpm : ''}|${config.intercooler ?? 'air_to_air'}${twinCharged(config) ? `|${config.turboLayout}|${config.variableGeometry ? 'vgt' : ''}` : ''}|${camKey(config)}|${cycle}`;
+  return `${config.cylinders}|${config.layout}|${oddFire(config)}|${crossInline(config)}|${config.displacementCc}|${config.boreMm}|${config.fuel}|${config.aspiration}|${config.turboSize}|${config.turboRelease}|${config.boxFlywheel}|${filter}|${config.turboPipeMm}|${config.camshaft ?? 'dohc'}|${config.superchargerKind}|${carburetorOf(config)?.kind ?? ''}|${carburetorOf(config) ? config.redlineRpm : ''}|${config.intercooler ?? 'air_to_air'}${twinCharged(config) ? `|${config.turboLayout}|${config.variableGeometry ? 'vgt' : ''}` : ''}|${camKey(config)}|${cycle}${raceKey(config)}`;
+}
+
+/** Ce que lisent en plus les pièces d'une moto ou d'une monoplace (`raceGeometry`). Rien sur une voiture : sa clé reste la même. */
+function raceKey(config: EngineConfig): string {
+  if (familyOf(config) === 'car') return '';
+  return `|${config.body}|${config.redlineRpm}|${config.valveSprings ?? 'stock'}|${config.electricTurboKw > 0 ? 'ehst' : ''}|${config.routing}|${config.boostBar}|${config.boxGears}|${config.boxRatios}|${config.boxFinal}`;
 }
 
 /**
@@ -425,6 +468,8 @@ export function layoutKey(config: EngineConfig): string {
 function twoStrokeHead(bore: number, deck: number): ValveGeometry {
   const headTop = deck + bore * 0.42;
   return {
+    finger: null,
+    pneumatic: false,
     tiltDeg: 0,
     x: 0,
     zOffset: 0,
@@ -468,6 +513,8 @@ function twinCamValves(bore: number, deck: number, liftScale = 1): ValveGeometry
   const camX = valveX + Math.sin(tilt) * camFromSeat;
   const camY = deck + seatRise + Math.cos(tilt) * camFromSeat;
   return {
+    finger: null,
+    pneumatic: false,
     tiltDeg,
     x: valveX,
     zOffset: bore * 0.24,
@@ -495,6 +542,40 @@ function twinCamValves(bore: number, deck: number, liftScale = 1): ValveGeometry
     rocker: null,
     inline: false,
     pushrod: null,
+  };
+}
+
+/**
+ * La culasse d'une moto sportive ou d'une monoplace : deux arbres, des soupapes presque droites, des queues courtes, et un linguet
+ * entre chaque came et sa soupape. La came reste dans l'axe de la soupape : le patin du linguet y pousse la queue de sa levée.
+ * Angles et longueurs supposés, d'après l'ordre de grandeur publié d'une culasse de course (20 à 28° entre les soupapes).
+ */
+function raceCamValves(bore: number, deck: number, liftScale: number, formula: boolean, pneumatic: boolean): ValveGeometry {
+  const base = twinCamValves(bore, deck, liftScale);
+  const tiltDeg = formula ? 13 : 11.5;
+  const tilt = tiltDeg * DEG;
+  const stem = bore * (formula ? 0.86 : 0.98);
+  const camBase = bore * 0.145;
+  const camFromSeat = stem + bore * 0.05 + camBase;
+  const seatRise = (bore * 0.5 - base.x) * Math.tan(tilt);
+  const camX = base.x + Math.sin(tilt) * camFromSeat;
+  const camY = deck + seatRise + Math.cos(tilt) * camFromSeat;
+  return {
+    ...base,
+    finger: { arm: bore * 0.36, side: 1 },
+    pneumatic,
+    tiltDeg,
+    seatRise,
+    stem,
+    camBase,
+    camFromSeat,
+    camX,
+    camY,
+    roofRise: bore * 0.5 * Math.tan(tilt),
+    followerDeg: tiltDeg,
+    headTop: camY + camBase * 0.2,
+    coverW: camX + camBase + bore * 0.08,
+    coverTop: camY + camBase + base.camLift + bore * 0.05,
   };
 }
 
@@ -529,6 +610,8 @@ function singleCamValves(bore: number, deck: number, liftScale = 1): ValveGeomet
   // Ce qui reste à la queue, le long de son axe, depuis l'assise : `rockerAngle` en a besoin pour résoudre l'angle exact.
   const seatAlong = stem - tipArm * Math.sin(halfTurn * DEG);
   return {
+    finger: null,
+    pneumatic: false,
     tiltDeg,
     x: valveX,
     zOffset: bore * 0.085,
@@ -620,6 +703,8 @@ function pushrodValves(bore: number, deck: number, cam: { x: number; y: number; 
   const seatAlong = stem - tipArm * Math.sin(halfTurn * DEG);
   const reach = Math.max(Math.abs(tipX), Math.abs(padX));
   return {
+    finger: null,
+    pneumatic: false,
     tiltDeg,
     x: valveX,
     // En ligne le long du vilebrequin : les deux têtes, et le pont qui les sépare.
@@ -700,9 +785,12 @@ export function engineLayout(config: EngineConfig): EngineLayout {
   const stroke = Math.min(bore * 2.2, Math.max(bore * 0.36, strokeReal));
   const crank = stroke / 2;
   // Le deux-temps a la bielle du gaz et du C++ (`ROD_OVER_STROKE`) : les lumières s'ouvrent ainsi aux angles de `twoStrokePorts`.
-  const rod = stroke * (twoStroke ? ROD_OVER_STROKE : 1.6);
-  const pistonTop = bore * 0.36;
-  const pistonBottom = twoStroke ? Math.max(bore * 0.3, stroke * TWO_STROKE_PISTON - pistonTop) : bore * 0.3;
+  // Une moto ou une monoplace a ses propres proportions : bielle longue pour la course, piston bas, paliers et flasques minces.
+  const family = familyOf(config);
+  const racing = family !== 'car';
+  const rod = twoStroke ? stroke * ROD_OVER_STROKE : racing ? raceRodMm(bore, stroke) : stroke * 1.6;
+  const pistonTop = bore * (racing && !twoStroke ? 0.29 : 0.36);
+  const pistonBottom = twoStroke ? Math.max(bore * 0.3, stroke * TWO_STROKE_PISTON - pistonTop) : bore * (racing ? 0.17 : 0.3);
   const deck = crank + rod + pistonTop;
 
   const placement: Placement = placementOf(architecture);
@@ -711,12 +799,17 @@ export function engineLayout(config: EngineConfig): EngineLayout {
   const halfDeg = placement.halfDeg;
 
   // ── Longueur : ce qui se suit le long de l'arbre ──
-  const mainRadius = bore * 0.29;
-  const pinRadius = bore * 0.24;
+  const mainRadius = racing ? Math.min(bore * 0.25, Math.max(stroke * 0.48, bore * 0.2)) : bore * 0.29;
+  const pinRadius = racing ? Math.min(bore * 0.225, Math.max(stroke * 0.42, bore * 0.17)) : bore * 0.24;
   let rowPitch: number;
   let mainWidth: number;
   let webWidth: number;
-  if (inline) {
+  if (racing && !flat && !narrow) {
+    // L'entraxe d'un moteur de course : 106,5 mm pour 98 d'alésage sur les V8 du règlement de 2006, soit 1,087. Une moto, 1,09.
+    rowPitch = bore * (inline ? 1.09 : 1.087);
+    mainWidth = bore * (inline ? 0.27 : 0.2);
+    webWidth = bore * (inline ? 0.18 : 0.125);
+  } else if (inline) {
     rowPitch = bore * 1.17;
     mainWidth = bore * 0.3;
     webWidth = bore * 0.2;
@@ -848,6 +941,9 @@ export function engineLayout(config: EngineConfig): EngineLayout {
   const pinionRadius = (teeth.pinion * RING_MODULE) / 2;
   const ringZ = rearZ - bore * 0.22;
   const pinionAngle = 205 * DEG;
+  // Les contrepoids s'arrêtent avant de toucher une jupe de piston au point mort bas.
+  const clear = rod - crank - pistonBottom - bore * 0.04;
+  const weightRadius = racing ? Math.min(Math.max(crank + pinRadius * 0.55, mainRadius * 1.5), clear) : Math.min(Math.max(crank * 1.22, mainRadius * 1.5), clear);
   const pinionDistance = ringRadius + pinionRadius;
 
   // ── Distribution : deux arbres à cames en tête, quatre soupapes par cylindre ; un seul, deux soupapes et des culbuteurs ; ou un
@@ -860,7 +956,17 @@ export function engineLayout(config: EngineConfig): EngineLayout {
     ? twoStrokeHead(bore, deck)
     : pushrods
       ? pushrodValves(bore, deck, blockCamPosition(bore, crank, deck, stroke, banks, halfDeg), cam.lift)
-      : config.camshaft === 'sohc' ? singleCamValves(bore, deck, cam.lift) : twinCamValves(bore, deck, cam.lift);
+      : config.camshaft === 'sohc'
+        ? singleCamValves(bore, deck, cam.lift)
+        : racing
+          ? raceCamValves(bore, deck, cam.lift, family === 'formula', config.valveSprings === 'pneumatic')
+          : twinCamValves(bore, deck, cam.lift);
+  if (racing && !twoStroke && config.valveSprings === 'pneumatic') valve.pneumatic = true;
+  // Où les conduits sortent de la culasse. Celle d'une moto ou d'une monoplace est étroite, et son admission plonge.
+  const narrowHead = racing && !twoStroke && !valve.sohc;
+  const head: HeadShape = narrowHead
+    ? { half: Math.max(valve.coverW + bore * 0.02, bore * 0.72), shoulder: bore * 0.5, inX: Math.max(valve.coverW + bore * 0.02, bore * 0.72), inY: bore * 0.7, inDir: [0.77, 0.64], exX: Math.max(valve.coverW + bore * 0.02, bore * 0.72), exY: bore * 0.4, exDir: [0.97, -0.24] }
+    : { half: bore * 1.04, shoulder: bore * 0.85, inX: bore * 1.04, inY: bore * 0.62, inDir: [1, 0.05], exX: bore * 1.04, exY: bore * 0.62, exDir: [1, 0.05] };
 
   // ── Les lumières d'un deux-temps, à la hauteur que leur donne le régime maximal ──
   let ported: TwoStrokeGeometry | null = null;
@@ -898,7 +1004,12 @@ export function engineLayout(config: EngineConfig): EngineLayout {
 
   const crankTeeth = 19;
   const camTeeth = 38;
-  const crankSprocket = bore * 0.28;
+  // Sous une culasse étroite, les pignons de came se touchent presque : ils donnent leur taille à celui du vilebrequin.
+  const crankSprocket = narrowHead ? Math.min(bore * 0.28, valve.camX * 0.47) : bore * 0.28;
+  // La roue libre du démarreur d'une moto, derrière l'alternateur : elle prend la place de la couronne.
+  const freewheel = family === 'motorcycle';
+  const freewheelTeeth = 58;
+  const freewheelRadius = Math.min(Math.max(bore * 0.6, 38), 52);
 
   const byBank: Cylinder[][] = [];
   for (let b = 0; b < banks; b++) byBank.push(cylinders.filter((c) => c.bank === b).sort((p, q) => q.z - p.z));
@@ -906,8 +1017,11 @@ export function engineLayout(config: EngineConfig): EngineLayout {
   const firstDeg = throws[0].pins[0].deg;
   const throwAngles = throws.map((item) => Math.round(wrap360(item.pins[0].deg - firstDeg)));
 
-  return {
+  const layout: Omit<EngineLayout, 'race'> = {
     key: layoutKey(config),
+    family,
+    head,
+    weightRadius,
     count,
     order,
     banks,
@@ -931,7 +1045,7 @@ export function engineLayout(config: EngineConfig): EngineLayout {
     releaseValve: config.turboRelease !== 'flutter',
     airFilter: config.airFilter ?? 'stock',
     stackMm: stackLengthMm(config.boreMm, config.redlineRpm),
-    dualMass: config.boxFlywheel === 'dual_mass',
+    dualMass: !racing && config.boxFlywheel === 'dual_mass',
     bore,
     stroke,
     strokeReal,
@@ -955,7 +1069,7 @@ export function engineLayout(config: EngineConfig): EngineLayout {
     throwAngles,
     valve,
     timing: { evo: EVO + cam.evo, evc: EVC + cam.evc, ivo: IVO + cam.ivo, ivc: IVC + cam.ivc },
-    ring: { z: ringZ, width: bore * 0.14, teeth: teeth.ring, radius: ringRadius },
+    ring: freewheel ? { z: rearZ - 10, width: 8, teeth: freewheelTeeth, radius: freewheelRadius } : { z: ringZ, width: bore * 0.14, teeth: teeth.ring, radius: ringRadius },
     pinion: { teeth: teeth.pinion, radius: pinionRadius, angle: pinionAngle, x: Math.cos(pinionAngle) * pinionDistance, y: Math.sin(pinionAngle) * pinionDistance },
     // Un seul arbre dans le bloc : une seule chaîne, courte.
     sprocket: { crankTeeth, camTeeth, crankRadius: crankSprocket, camRadius: crankSprocket * 2, z: twoStroke ? [] : banks === 2 && !pushrods ? [frontZ + bore * 0.3, frontZ + bore * 0.12] : [frontZ + bore * 0.18] },
@@ -963,6 +1077,7 @@ export function engineLayout(config: EngineConfig): EngineLayout {
     cycleDeg,
     twoStroke: ported,
   };
+  return { ...layout, race: racing ? raceGeometry(layout, config) : null };
 }
 
 /**
@@ -976,8 +1091,8 @@ export function portMouth(out: { [i: number]: number }, layout: EngineLayout, ex
     out[1] = exhaust ? ported.exhaustMouthY : ported.inletMouthY;
     return;
   }
-  out[0] = layout.bore * 1.04;
-  out[1] = layout.deck + layout.bore * 0.62;
+  out[0] = exhaust ? layout.head.exX : layout.head.inX;
+  out[1] = layout.deck + (exhaust ? layout.head.exY : layout.head.inY);
 }
 
 /** D'un repère de rangée (x en travers, y sur l'axe) vers la vue de face. `out[0]`, `out[1]` : x, y. */
@@ -1144,6 +1259,9 @@ export interface PoseClock {
   turbineAngle: number;
   /** Angle de l'arbre du compresseur mécanique (radians). */
   chargerAngle?: number;
+  /** Les arbres de la boîte, tels que la simulation les compte (rapportés au vilebrequin) : une moto les a dans le même carter. */
+  boxInputTotal?: number;
+  boxOutputTotal?: number;
   /** Le second arbre d'un biturbo (radians), sa soupape (0 à 1) ; l'ouverture des aubes (0 fermées, 1 grandes ouvertes) ; l'embrayage d'un twincharger. */
   turbine2Angle?: number;
   wastegate2?: number;
@@ -1265,6 +1383,8 @@ export class EnginePose {
   pinionAngle = 0;
   turbineAngle = 0;
   chargerAngle = 0;
+  boxInput = 0;
+  boxOutput = 0;
   turbineBlur = 0;
   wastegate = 0;
   /** Le second arbre d'un biturbo, sa soupape ; les aubes de chacun ; l'embrayage du compresseur d'un twincharger. */
@@ -1378,6 +1498,8 @@ export class EnginePose {
     this.chainTurns = clock.turns * 2;
     this.turbineAngle = clock.turbineAngle;
     this.chargerAngle = clock.chargerAngle ?? 0;
+    this.boxInput = clock.boxInputTotal ?? 0;
+    this.boxOutput = clock.boxOutputTotal ?? 0;
     this.turbineBlur = clock.turbineBlur ?? 0;
     this.wastegate = clock.wastegate ?? 0;
     this.blowoff = clock.blowoff ?? 0;

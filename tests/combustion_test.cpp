@@ -155,10 +155,10 @@ TEST_CASE("au défaut, la combustion garde son chemin d'origine : aucune carte d
         const Powertrain p = all[i].powertrain();
         const std::string id = all[i].id;
         CAPTURE(id);
-        // Intégration : la Cadillac prend son taux publié (5,35, Old Cars Weekly), les deux six en ligne fonte les leurs (8,5 et 10) ; leur combustion
-        // n'est plus au défaut. Eux seuls.
+        // Intégration : la Cadillac prend son taux publié (5,35, Old Cars Weekly), les deux six en ligne fonte les leurs (8,5 et 10), les motos et les
+        // Formule 1 ceux de la course ; leur combustion n'est plus au défaut. Eux seuls.
         if (p.engine.compressionRatio != 0.0f) {
-            CHECK((id == "v16_cadillac" || id == "iron_six_biturbo" || id == "iron_six_warhorse"));
+            CHECK((id == "v16_cadillac" || id == "iron_six_biturbo" || id == "iron_six_warhorse" || bodySpec(p.car.body).open.open));
             continue;
         }
         CHECK(combustionStock(p.engine));
@@ -220,7 +220,8 @@ TEST_CASE("aucun préréglage ne cliquette à ses réglages : marges listées en
         const std::string id = all[i].id;
         CAPTURE(id);
         KnockMap map;
-        map.build(p);
+        // Un moteur dont la combustion n'est plus au défaut lit ses vraies conditions (injection, came, air de charge), comme en conduite.
+        map.build(p, combustionStock(p.engine) ? KnockMap::Inputs{} : knockInputsOf(p));
         REQUIRE(map.valid());
         double margin = 1e9, marginRpm = 0.0, retard = 0.0, retardRpm = 0.0;
         const double idle = idleRpmOf(p);
@@ -260,7 +261,11 @@ TEST_CASE("le meilleur couple et ce que coûte un écart viennent du cycle, pert
         map.build(p);
         // Un rotatif compte son avance en degrés d'arbre, une fois et demie ceux de son cycle.
         const double perCycle = isRotary(p.engine) ? 1.5 : 1.0;
+        // Un moteur qui prend plus de 9500 tr/min : ses petits cylindres très comprimés perdent plus aux parois en tournant lentement.
+        const bool racing = redlineRpmOf(p) > 9500.0;
         for (double rpm = 1500.0; rpm <= redlineRpmOf(p); rpm += 1500.0) {
+            // Sous le ralenti d'un moteur de course, la carte ne va pas.
+            if (rpm < idleRpmOf(p)) continue;
             CAPTURE(rpm);
             const double mbt = map.at(rpm, 1.0).mbtDeg;
             EndGasSetup setup;
@@ -269,7 +274,7 @@ TEST_CASE("le meilleur couple et ce que coûte un écart viennent du cycle, pert
             const double ca50 = endGasCycle(setup, mbt / perCycle).ca50Deg;
             CHECK(ca50 > 3.0);
             // Plus tard à bas régime, où les parois ont le temps de prendre leur chaleur ; plus encore sur un rotatif.
-            CHECK(ca50 < (isRotary(p.engine) ? 17.0 : 13.0));
+            CHECK(ca50 < (isRotary(p.engine) || (racing && rpm < 0.15 * redlineRpmOf(p)) ? 17.0 : 13.0));
             // Le sommet est bien là : rien de mieux de part et d'autre.
             CHECK(map.torqueShare(rpm, mbt + 2.0 * perCycle, mbt) < 1.0);
             CHECK(map.torqueShare(rpm, mbt - 2.0 * perCycle, mbt) < 1.0);
@@ -287,7 +292,7 @@ TEST_CASE("le meilleur couple et ce que coûte un écart viennent du cycle, pert
             for (double late = 5.0; late <= 25.0; late += 5.0) {
                 const double gap = std::fabs(map.torqueShare(rpm, mbt - late, mbt) - sparkTorqueShare(late));
                 worstGap = std::max(worstGap, gap);
-                CHECK(gap < (late <= 15.0 ? 0.01 : 0.02));
+                CHECK(gap < (late <= 15.0 ? 0.01 : 0.02) * (racing ? 1.8 : 1.0));
             }
         }
     }
@@ -369,7 +374,7 @@ TEST_CASE("le cliquetis lit l'eau réelle : froide, la limite recule ; la carte 
         const std::string id = all[i].id;
         CAPTURE(id);
         KnockMap m;
-        m.build(p);
+        m.build(p, combustionStock(p.engine) ? KnockMap::Inputs{} : knockInputsOf(p));
         double onset = 140.0;
         for (double r = idleRpmOf(p); r <= redlineRpmOf(p); r += 250.0) {
             for (double water = 90.0; water < onset; water += 0.5) {

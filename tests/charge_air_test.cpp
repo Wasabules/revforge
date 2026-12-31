@@ -113,7 +113,12 @@ TEST_CASE("air de charge : au défaut, aucun préréglage n'est touché") {
     const Preset* all = presets(count);
     for (std::size_t i = 0; i < count; ++i) {
         const Powertrain p = all[i].powertrain();
-        CAPTURE(all[i].id);
+        CAPTURE(std::string(all[i].id));
+        // Une moto à compresseur n'a pas la place d'un échangeur : son air part chaud au moteur, et c'est ce calcul qui le dit.
+        if (p.engine.intercooler != Intercooler::AirToAir) {
+            CHECK(chargeAirActive(p));
+            continue;
+        }
         CHECK_FALSE(chargeAirActive(p));
         CHECK_FALSE(chargeAirSetupOf(p).active);
         if (p.engine.aspiration == Aspiration::Turbo) CHECK(turboSpecOf(p).cooler.kind == Intercooler::AirToAir);

@@ -47,7 +47,7 @@ void usage() {
         "                    step-steer: ISO 7401 step of --steer-deg (30) at --kmh (100): response times, overshoot, gains;\n"
         "                    brake: brake to the floor from --kmh (100): distance, deceleration, ABS cycles;\n"
         "                    slalom: ten cones 18 m apart at --kmh (55): cones hit, average speed. All print the brick's cost.\n"
-        "                    --tyre touring|summer|sport|semislick|drag  the tyre's grip (default: the body's), --abs on|off, --esp on|off,\n"
+        "                    --tyre touring|summer|sport|semislick|drag|slick  the tyre's grip (default: the body's), --abs on|off, --esp on|off,\n"
         "                    --tcs on|off  the aids (brake-based traction control), --host on  under a test host at --host-hz (60)\n"
         "  --out none        drive the model without rendering any sound: for the figures of --fuel\n"
         "  --list            list the presets\n"
@@ -73,29 +73,32 @@ void usage() {
         "          --supercharger, --antilag, --turbo-pipe, --cam, --filter and --fuel-system do. A number at 0 keeps the engine's own value.\n"
         "          Architecture: --cycle four_stroke|two_stroke\n"
         "                        --shared-pins 0|1 (a 90-degree V2, V6 or V10 with common crankpins: uneven firing)\n"
+        "                        --cross-pins 0|1 (an inline 2 or 4 with crankpins at 90 degrees: uneven firing)\n"
+        "                        --flywheel-mass 15..200 (what turns with the crankshaft, in % of a car engine of this size)\n"
         "          Exhaust:      --headers stock|equal|long|cast|cast_center (the manifold: tubes of equal length, or a cast log)\n"
         "                        --muffler-size 30..200 (the rear silencer's volume, in % of the one this exhaust comes with)\n"
         "          Combustion:   --compression X (6 to 24) --grade ron95|ron98|race102|e85|methanol\n"
         "          Valvetrain:   --cam-duration DEG --cam-lift MM --lsa DEG --vvt fixed|phased|two_step|phased_two_step\n"
-        "                        --springs stock|stiff\n"
+        "                        --springs stock|stiff|pneumatic\n"
         "          Fueling:      --diesel-injection mechanical|common_rail --egr 0|1 --dpf 0|1\n"
         "          Charging:     --turbo-layout single|twin_parallel|twin_sequential|twincharger --vgt 0|1\n"
         "                        --twin-scroll 0|1 (a turbine with two inlets, each fed by every other cylinder)\n"
         "                        --boost-control spring|electronic|by_gear --intercooler air|water|none --water 0|1 --nitrous KW\n"
         "                        --open-wastegate 0|1 (a turbo's wastegate vents through its own pipe, not into the exhaust)\n"
+        "                        --electric-turbo KW (a motor on a single turbo's shaft: it spools it up, and keeps it spinning off throttle)\n"
         "          ECU:          --advance DEG --lambda X --limiter stock|soft|ignition_cut --launch RPM --flat-shift 0|1\n"
-        "                        --traction off|sport|full\n"
+        "                        --traction off|sport|full --idle RPM (0: the engine's own)\n"
         "          Conditions:   --ambient C --altitude M --start warm|half_hour|two_hours|cold\n"
         "                        (warm: just driven; half_hour, two_hours: parked that long, cooled by the thermal network;\n"
         "                        cold: overnight, everything at the ambient air)\n"
         "          Starting:     --oil 5w30|0w20|10w40|15w40|20w50|sae30 (the preset's oil otherwise)\n"
         "                        --battery PCT (state of charge, 100) --crank-max S (key held at most, 10)\n"
         "                        --attempts N (with --scenario start: retries after 30 s, 1) --crank FILE (CSV every 10 ms)\n"
-        "Car:      --body city|compact|coupe|supercar|van|retro --mass KG --rim INCHES --drive front|rear|all\n"
+        "Car:      --body city|compact|coupe|supercar|van|retro|motorcycle|formula --mass KG --rim INCHES --drive front|rear|all\n"
         "          --placement front|mid|rear --insulation stripped|light|standard|comfort|luxury --windows open|closed\n"
         "          --front-diff|--rear-diff|--center-diff open|locked|clutch|torsen|viscous --center-split FRONT_SHARE (0.5)\n"
         "          (the differentials: read only by the wheels of a host, --scenario host)\n"
-        "          --tyre touring|summer|sport|semislick|drag  how much of the engine the road lets through (touring); also over a --preset\n"
+        "          --tyre touring|summer|sport|semislick|drag|slick  how much of the engine the road lets through (touring); also over a --preset\n"
         "Gearbox:  --gearbox synchro|dog|sequential|dual_clutch|converter --gears N --family matched|short|close|long\n"
         "          --ratios 3.2,2.0,1.4,1.1,0.9 --final X --teeth helical|spur --helix DEG --module MM --limit NM\n"
         "          --flywheel single|dual_mass\n"
@@ -119,7 +122,7 @@ void printValves(const Powertrain& powertrain) {
         return;
     }
     const Camshaft kind = e.valvetrain();
-    const ValvetrainParts parts = valvetrainParts(kind, static_cast<double>(e.boreMm), static_cast<double>(e.strokeMm()));
+    const ValvetrainParts parts = valvetrainPartsOf(e);
     const CamLobe cam = camLobeOf(e);
     const ValveSpring spring = valveSpringOf(e);
     const double floatRpm = valveFloatRpm(e);
@@ -133,7 +136,7 @@ void printValves(const Powertrain& powertrain) {
     std::printf("Cam: %.2f mm over %.0f deg; nose deceleration %.0f m/s^2 at the redline\n", cam.liftMm, cam.durationDeg, noseDecelerationMs2(cam, redline));
     std::printf("Spring: %.0f N seated, %.0f N at full lift, %.1f N/mm\n", spring.preloadN, spring.forceN(cam.liftMm), spring.rateNPerMm);
     std::printf("Valve float: %.0f rpm, %+.1f %% from the redline\n", floatRpm, (floatRpm / redline - 1.0) * 100.0);
-    std::printf("Cam friction at the redline: %.3f bar, of which stiff springs %.3f bar\n", followerFrictionBar(e, redline), springFrictionDeltaBar(e, redline));
+    std::printf("Cam friction at the redline: %.3f bar, of which the springs %.3f bar\n", followerFrictionBar(e, redline), springFrictionDeltaBar(e, redline));
 }
 
 template <typename T>
@@ -907,6 +910,7 @@ void vehicleDrive(EngineSound& sound, Output& out, int rate, const Powertrain& p
 
     const double wheel = (trial.steerDeg != 0.0 ? trial.steerDeg : 30.0) * 3.141592653589793 / 180.0;
     double t = 0.0, best = 0.0, sum = 0.0, throttle = 0.0;
+    bool held = false;  // sur le cercle à la dernière seconde de l'essai
     int samples = 0, cones = 0, hitCone = -1;
     double brakeFrom = -1.0, x0 = 0.0, enter = -1.0, leave = -1.0, stopped = -1.0;
     double rss = 0.0, ass = 0.0, rMax = 0.0, aMax = 0.0, tr = -1.0, ta = -1.0, tpr = 0.0, tpa = 0.0;
@@ -964,7 +968,8 @@ void vehicleDrive(EngineSound& sound, Output& out, int rate, const Powertrain& p
             sum += ay;
             ++samples;
             if (t - static_cast<double>(static_cast<long>(t)) < dt) {
-                if (std::fabs(driver.lateralError()) < 1.0) best = std::max(best, sum / samples / 9.81);
+                held = std::fabs(driver.lateralError()) < 1.0;
+                if (held) best = std::max(best, sum / samples / 9.81);
                 sum = 0.0;
                 samples = 0;
             }
@@ -1017,6 +1022,7 @@ void vehicleDrive(EngineSound& sound, Output& out, int rate, const Powertrain& p
     }
 
     if (skidpad) std::printf("Skidpad %.2f m: %.3f g held within 1 m of the circle (stability control off)\n", radius, best);
+    if (skidpad && held) std::printf("Still on the circle when the trial ended: a longer one (--seconds) would find more\n");
     if (braking) {
         const RigidState& s = trial.host ? host.state() : vehicle.state();
         if (stopped > 0.0) std::printf("Braking from %.0f km/h: %.2f m in %.2f s, %.2f m/s2 on average, ABS %.1f cycles/s\n", kmh, s.position.x - x0, stopped - brakeFrom, kmh / 3.6 / (stopped - brakeFrom), absCycles / (stopped - brakeFrom));
@@ -1226,7 +1232,7 @@ int main(int argc, char** argv) {
         else if (arg == "--placement") { car.placement = pick<EnginePlacement>(value, {{"front", EnginePlacement::Front}, {"mid", EnginePlacement::Mid}, {"rear", EnginePlacement::Rear}}); customCar = true; }
         else if (arg == "--insulation") { car.insulation = pick<Insulation>(value, {{"stripped", Insulation::Stripped}, {"light", Insulation::Light}, {"standard", Insulation::Standard}, {"comfort", Insulation::Comfort}, {"luxury", Insulation::Luxury}}); customCar = true; }
         else if (arg == "--windows") { car.windowsOpen = value == "open"; customCar = true; }
-        else if (arg == "--body") { car.body = pick<Body>(value, {{"city", Body::City}, {"compact", Body::Compact}, {"coupe", Body::Coupe}, {"supercar", Body::Supercar}, {"van", Body::Van}, {"retro", Body::Retro}}); customCar = true; }
+        else if (arg == "--body") { car.body = pick<Body>(value, {{"city", Body::City}, {"compact", Body::Compact}, {"coupe", Body::Coupe}, {"supercar", Body::Supercar}, {"van", Body::Van}, {"retro", Body::Retro}, {"motorcycle", Body::Motorcycle}, {"formula", Body::Formula}}); customCar = true; }
         else if (arg == "--mass") { car.massKg = std::atoi(value.c_str()); customCar = true; }
         else if (arg == "--rim") { car.rimInch = std::atoi(value.c_str()); customCar = true; }
         else if (arg == "--drive") { car.drive = pick<Drive>(value, {{"front", Drive::Front}, {"rear", Drive::Rear}, {"all", Drive::All}}); customCar = true; }
@@ -1237,7 +1243,7 @@ int main(int argc, char** argv) {
         else if (arg == "--host-hz") hostHz = std::max(whole(value), 1);
         else if (arg == "--host-brake") hostBrakeS = std::atof(value.c_str());
         else if (arg == "--tyre") {
-            vehicleTrial.grade = pick<TyreGrade>(value, {{"touring", TyreGrade::Touring}, {"summer", TyreGrade::Summer}, {"sport", TyreGrade::Sport}, {"semislick", TyreGrade::SemiSlick}, {"drag", TyreGrade::Drag}});
+            vehicleTrial.grade = pick<TyreGrade>(value, {{"touring", TyreGrade::Touring}, {"summer", TyreGrade::Summer}, {"sport", TyreGrade::Sport}, {"semislick", TyreGrade::SemiSlick}, {"drag", TyreGrade::Drag}, {"slick", TyreGrade::Slick}});
             vehicleTrial.gradeSet = true;
             tyreChoice = vehicleTrial.grade;
         }
@@ -1306,6 +1312,10 @@ int main(int argc, char** argv) {
             else if (arg == "--open-wastegate") later(&EngineConfig::openWastegate, value != "0");
             else if (arg == "--twin-scroll") later(&EngineConfig::twinScroll, value != "0");
             else if (arg == "--shared-pins") later(&EngineConfig::sharedPins, value != "0");
+            else if (arg == "--cross-pins") later(&EngineConfig::crossPins, value != "0");
+            else if (arg == "--idle") later(&EngineConfig::idleRpm, whole(value));
+            else if (arg == "--flywheel-mass") later(&EngineConfig::flywheelPercent, whole(value));
+            else if (arg == "--electric-turbo") later(&EngineConfig::electricTurboKw, whole(value));
             else if (arg == "--muffler-size") later(&EngineConfig::mufflerPercent, whole(value));
             else if (arg == "--headers") later(&EngineConfig::headers, pick<Headers>(value, {{"stock", Headers::Stock}, {"equal", Headers::Equal}, {"long", Headers::Long}, {"cast", Headers::Cast}, {"cast_center", Headers::CastCenter}}));
             else if (arg == "--traction") later(&EngineConfig::tractionControl, pick<TractionControl>(value, {{"off", TractionControl::Off}, {"sport", TractionControl::Sport}, {"full", TractionControl::Full}}));
@@ -1316,7 +1326,7 @@ int main(int argc, char** argv) {
             else if (arg == "--cam-lift") later(&EngineConfig::camLiftMm, number(value));
             else if (arg == "--lsa") later(&EngineConfig::lobeSeparationDeg, whole(value));
             else if (arg == "--vvt") later(&EngineConfig::valveTiming, pick<ValveTiming>(value, {{"fixed", ValveTiming::Fixed}, {"phased", ValveTiming::Phased}, {"two_step", ValveTiming::TwoStep}, {"phased_two_step", ValveTiming::PhasedTwoStep}}));
-            else if (arg == "--springs") later(&EngineConfig::valveSprings, pick<ValveSprings>(value, {{"stock", ValveSprings::Stock}, {"stiff", ValveSprings::Stiff}}));
+            else if (arg == "--springs") later(&EngineConfig::valveSprings, pick<ValveSprings>(value, {{"stock", ValveSprings::Stock}, {"stiff", ValveSprings::Stiff}, {"pneumatic", ValveSprings::Pneumatic}}));
             else if (arg == "--turbo-layout") later(&EngineConfig::turboLayout, pick<TurboLayout>(value, {{"single", TurboLayout::Single}, {"twin_parallel", TurboLayout::TwinParallel}, {"twin_sequential", TurboLayout::TwinSequential}, {"twincharger", TurboLayout::Twincharger}}));
             else if (arg == "--vgt") later(&EngineConfig::variableGeometry, value != "0");
             else if (arg == "--boost-control") later(&EngineConfig::boostControl, pick<BoostControl>(value, {{"spring", BoostControl::Spring}, {"electronic", BoostControl::Electronic}, {"by_gear", BoostControl::ByGear}}));
@@ -1483,6 +1493,11 @@ int main(int argc, char** argv) {
     } else if (scenario == "host") {
         hostDrive(sound, model, output, rate, powertrain, hostHz, hostBrakeS);
     } else if (scenario == "skidpad" || scenario == "step-steer" || scenario == "brake" || scenario == "slalom") {
+        // Ces essais sont ceux d'une voiture (son volant, son gradient de sous-virage) : une moto n'y répondrait à rien de comparable.
+        if (bodySpec(powertrain.car.body).open.twoWheels) {
+            std::fprintf(stderr, "These trials are for cars: a motorcycle has no steering wheel to step\n");
+            return 2;
+        }
         vehicleTrial.test = scenario;
         vehicleTrial.hostHz = hostHz;
         vehicleTrial.kmh = kmhGiven ? kmh : 0.0;

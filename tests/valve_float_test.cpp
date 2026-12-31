@@ -132,10 +132,11 @@ TEST_CASE("affolement : chaque préréglage, ressorts d'origine, flotte au-dessu
             CHECK(floatRpm > 1.05 * redline);
             continue;
         }
-        MESSAGE(all[n].id << " : affolement à " << floatRpm << " tr/min, zone rouge " << redline);
+        MESSAGE(std::string(all[n].id) << " : affolement à " << floatRpm << " tr/min, zone rouge " << redline);
         // La marge du constructeur, moins ce que la souplesse de la chaîne lui prend : de 5 à 15 % au-dessus du rupteur.
         CHECK(floatRpm > 1.05 * redline);
-        CHECK(floatRpm < 1.15 * redline);
+        // Une came choisie plus longue que celle d'origine lève plus doucement : les mêmes ressorts la suivent plus haut.
+        CHECK(floatRpm < (p.engine.camDurationDeg > 0 ? 1.3 : 1.15) * redline);
         // Le rupteur coupe à la zone rouge : la soupape n'atteint jamais l'affolement, et rien ne change au défaut.
         CHECK(valveFloatShare(p.engine, redline * 1.04) == 1.0);
         CHECK(p.profile().valves.floatRpm == doctest::Approx(floatRpm));

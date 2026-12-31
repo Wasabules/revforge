@@ -370,6 +370,27 @@ REVFORGE_API int32_t revforge_sound_set_input(revforge_sound* sound, const revfo
 
 /** 0 à 1 (0,7 par défaut) ; agit tout de suite, de n'importe quel fil. */
 REVFORGE_API void revforge_sound_set_volume(revforge_sound* sound, float volume);
+/* Les familles de sons qu'un joueur règle à son goût (`revforge_sound_set_mix`), par cause et non par place. */
+#define REVFORGE_MIX_EXHAUST 0      /* l'échappement et ses détonations */
+#define REVFORGE_MIX_INTAKE 1       /* l'air aspiré, le carburateur */
+#define REVFORGE_MIX_TURBO 2        /* turbo, décharge, compresseur mécanique */
+#define REVFORGE_MIX_ENGINE 3       /* le bloc, la distribution, l'injection, le démarreur ; un moteur électrique */
+#define REVFORGE_MIX_TRANSMISSION 4 /* la boîte */
+#define REVFORGE_MIX_TYRES 5        /* les roues et le sol : roulement, cri, vibreurs, gravier, suspension */
+#define REVFORGE_MIX_WIND 6         /* le vent */
+#define REVFORGE_MIX_PARTS 7
+/**
+ * Le gain d'une famille (`REVFORGE_MIX_*`), de 0 à 4, en fondu de 50 ms ; agit de n'importe quel fil. 1, le défaut : le son du modèle, au bit
+ * près. Toute autre valeur est un goût : le niveau n'est alors plus physique. Il vaut aussi pour les pistes sèches (`revforge_sound_render_sources`).
+ */
+REVFORGE_API void revforge_sound_set_mix(revforge_sound* sound, int32_t part, float gain);
+/**
+ * La perspective, de 0 à 1 ; agit de n'importe quel fil. La sortie resserre l'écart entre un ralenti et un plein gaz, qu'un haut-parleur ne rend
+ * pas. À 0, le défaut, elle resserre ce que la tête entend : une caméra qui s'éloigne ne s'entend presque pas. À 1, ce que fait la voiture : la
+ * distance, le côté et la caisse s'entendent en entier, et baisser une famille (`revforge_sound_set_mix`) ne remonte pas les autres. Un jeu, où
+ * la caméra bouge et où plusieurs voitures se mêlent, prend 0,7 à 1.
+ */
+REVFORGE_API void revforge_sound_set_perspective(revforge_sound* sound, float share);
 /** `REVFORGE_LISTENER_*` : une position toute prête, rejointe en glissant. */
 REVFORGE_API void revforge_sound_set_listener(revforge_sound* sound, int32_t listener);
 
@@ -517,6 +538,10 @@ typedef struct revforge_terrain revforge_terrain;
 #define REVFORGE_BODY_SUPERCAR 3
 #define REVFORGE_BODY_VAN 4
 #define REVFORGE_BODY_RETRO 5
+/* Une moto, que son pilote tient en équilibre, et une monoplace. La moto ne va que sous un moteur de moto (un préréglage dont c'est la carrosserie), et
+   un tel moteur ne va que sous une moto. */
+#define REVFORGE_BODY_MOTORCYCLE 6
+#define REVFORGE_BODY_FORMULA 7
 
 /** Les pneus (λ_μ : 1 ; 1,12 ; 1,18 ; 1,30 ; 1,70 en long seulement) ; `REVFORGE_TYRE_BODY` : ceux du fichier JSON (`tyre`), sinon de la carrosserie. */
 #define REVFORGE_TYRE_BODY (-1)
@@ -525,6 +550,7 @@ typedef struct revforge_terrain revforge_terrain;
 #define REVFORGE_TYRE_SPORT 2
 #define REVFORGE_TYRE_SEMISLICK 3
 #define REVFORGE_TYRE_DRAG 4
+#define REVFORGE_TYRE_SLICK 5
 
 /** Les aides, chacune désactivable (`revforge_vehicle_set_aids`), et ce qu'elles font (`revforge_vehicle_output.aids_active`). */
 #define REVFORGE_AID_ABS 0x1u
@@ -581,7 +607,7 @@ typedef struct revforge_ground_contact {
 
 /** Les commandes. Le levier et les rapports passent par `revforge_vehicle_set_selector` et `revforge_vehicle_shift`. */
 typedef struct revforge_vehicle_controls {
-    double steering_wheel_rad; /* l'angle du volant, positif à gauche (`revforge_vehicle_assist_steering` pour une manette) */
+    double steering_wheel_rad; /* l'angle du volant, positif à gauche (`revforge_vehicle_assist_steering` pour une manette) ; une moto : l'inclinaison demandée (rad) */
     double throttle;           /* 0 à 1 */
     double brake;              /* 0 à 1 */
     double handbrake;          /* 0 à 1 */
@@ -634,6 +660,28 @@ typedef struct revforge_wheel_state {
     int32_t reserved;
 } revforge_wheel_state;
 
+/** Ce que dit `revforge_rider_state.flags`. */
+#define REVFORGE_RIDER_ABOARD 0x1u    /* c'est une moto, et il la tient */
+#define REVFORGE_RIDER_FALLEN 0x2u    /* il est tombé : plus rien ne la tient, jusqu'à `revforge_vehicle_place` */
+#define REVFORGE_RIDER_WHEELIE 0x4u   /* l'aide `REVFORGE_AID_STABILITY` retient la roue avant… */
+#define REVFORGE_RIDER_STOPPIE 0x8u   /* …ou l'arrière, au freinage */
+
+/** Le pilote d'une moto, et comment elle se tient : pour la dessiner, pour la caméra. Angles et décalages positifs à gauche. */
+typedef struct revforge_rider_state {
+    double lean;            /* l'inclinaison de la moto, depuis la verticale (rad)… */
+    double lean_target;     /* …celle qu'il cherche… */
+    double lean_limit;      /* …et la plus grande qu'il se permet : l'adhérence du moment, le repose-pied */
+    double pitch;           /* son assiette, depuis la route (rad, positive roue avant levée) */
+    double bar_angle;       /* l'angle du guidon (rad) */
+    double bar_nm;          /* le couple qu'il y met (N·m) : pour partir à gauche, il pousse d'abord à droite */
+    double lateral_m;       /* où est son buste, en travers (m)… */
+    double forward_m;       /* …et en long (m, positif vers l'avant) */
+    double tuck;            /* couché sur le réservoir : 0 à 1 */
+    double foot;            /* un pied à terre : +1 le gauche, −1 le droit, 0 les deux sur les repose-pieds */
+    uint32_t flags;         /* REVFORGE_RIDER_* */
+    uint32_t reserved;
+} revforge_rider_state;
+
 /** Ce que rend un pas. L'appelant met `size` à `sizeof(revforge_vehicle_output)`. */
 typedef struct revforge_vehicle_output {
     uint32_t size;
@@ -647,7 +695,8 @@ typedef struct revforge_vehicle_output {
     double yaw_target;             /* le lacet de consigne de l'ESP (rad/s) */
     double sideslip;               /* l'angle de dérive au centre de gravité (rad) */
     double steering_wheel_rad;     /* l'angle du volant du dernier pas */
-    revforge_wheel_state wheels[REVFORGE_WHEELS];
+    revforge_wheel_state wheels[REVFORGE_WHEELS]; /* une moto : ses deux roues sont l'avant et l'arrière gauches ; les droites les suivent, sans charge */
+    revforge_rider_state rider;    /* une moto : son pilote ; des zéros sur une voiture */
 } revforge_vehicle_output;
 
 /**
@@ -675,10 +724,17 @@ REVFORGE_API uint32_t revforge_vehicle_aids(const revforge_vehicle* vehicle);
  * `revforge_vehicle_assist_keys`, pour des touches (−1 droite, 0, 1 gauche) : une pression brève corrige, une touche tenue tourne de plus
  * en plus, jusqu'à la limite. L'une ou l'autre, une fois par pas de `dt` secondes ; coupées (`enabled` 0, pour un volant), la
  * commande va droit au bout de course.
+ *
+ * Sur une moto, les deux rendent une inclinaison (rad), à passer telle quelle dans `steering_wheel_rad` : le pilote fait le reste, au guidon.
  */
 REVFORGE_API void revforge_vehicle_set_steering_assist(revforge_vehicle* vehicle, int32_t enabled);
 REVFORGE_API double revforge_vehicle_assist_steering(revforge_vehicle* vehicle, double input, double dt);
 REVFORGE_API double revforge_vehicle_assist_keys(revforge_vehicle* vehicle, double key, double dt);
+/**
+ * Le poids du pilote d'une moto, de −1 (jeté sur l'avant) à 1 (tiré en arrière), 0 au défaut : en arrière, gaz ouverts, l'aide laisse la roue avant se
+ * lever, puis la tient en l'air ; en avant, elle la garde au sol, et laisse l'arrière se lever au freinage. Sans effet sur une voiture.
+ */
+REVFORGE_API void revforge_vehicle_set_rider_shift(revforge_vehicle* vehicle, double shift);
 
 /** Pose la caisse à cet état, suspensions à l'équilibre, roues et moteur embrayé à sa vitesse, pneus détendus : elle peut apparaître en roulant, et se remettre en place. */
 REVFORGE_API int32_t revforge_vehicle_place(revforge_vehicle* vehicle, const revforge_body_state* body);
@@ -699,6 +755,11 @@ REVFORGE_API void revforge_vehicle_set_transmission(revforge_vehicle* vehicle, i
 REVFORGE_API void revforge_vehicle_shift(revforge_vehicle* vehicle, int32_t direction);
 /** `REVFORGE_SELECTOR_*`, pour une automatique ou une électrique. */
 REVFORGE_API void revforge_vehicle_set_selector(revforge_vehicle* vehicle, int32_t selector);
+/**
+ * Jusqu'à quelle vitesse (m/s) la boîte accepte un rapport qui va contre la marche : la marche arrière en avançant, la marche avant en reculant. 0,7 par
+ * défaut, presque arrêté. Au-delà, l'embrayage tire les roues motrices à contresens : de quoi faire un demi-tour en marche arrière.
+ */
+REVFORGE_API void revforge_vehicle_set_counter_engage(revforge_vehicle* vehicle, float metres_per_second);
 /** La pédale d'embrayage, 0 relâchée à 1 enfoncée : manuelle sans assistance. */
 REVFORGE_API void revforge_vehicle_set_clutch(revforge_vehicle* vehicle, float pedal);
 REVFORGE_API void revforge_vehicle_set_clutch_assist(revforge_vehicle* vehicle, int32_t assisted);

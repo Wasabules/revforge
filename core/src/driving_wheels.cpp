@@ -338,7 +338,8 @@ void DrivingModel::wheelSubstep(const WheelControls& controls, const std::array<
     const bool piloted = !manual_ && !powertrain_.electric && gearing_.box.kind != GearboxKind::Converter && meshed_ && gear_ != 0;
     engineRate_ += ((omega_ - omegaSeen_) / kStep - engineRate_) * (kStep / (kDragFilterS + kStep));
     omegaSeen_ = omega_;
-    const bool dragged = piloted && step_ == ShiftStep::None && engineRate_ < -toOmega(kDragRpmPerS) &&
+    // Un moteur léger que son propre rupteur coupe tombe aussi vite, sans que rien ne le tire : ce n'est pas un calage.
+    const bool dragged = piloted && step_ == ShiftStep::None && !limiterCut_ && engineRate_ < -toOmega(kDragRpmPerS) &&
                          toRpm(omega_ + engineRate_ * kDragLeadS) < idle_ * 0.8;
     wheelsHeld_ = piloted && (dragged || (braking && toRpm(std::fabs(wheelOmega_ * ratio(gear_))) < idle_ * 0.8));
     updateClutch(pedal > 0.02);

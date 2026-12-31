@@ -696,3 +696,172 @@ TEST_CASE("véhicule : le volant revient au centre, l'aide contre-braque, et la 
         CHECK(highest < 0.85);
     }
 }
+
+TEST_CASE("véhicule : un rapport contre la marche, refusé par défaut, s'enclenche et retourne la voiture quand l'hôte l'accepte") {
+    // La compacte et la six en ligne ont des cônes, la supercar un double embrayage : un cône n'arrête pas un arbre pour le relancer à l'envers.
+    for (const char* id : {"hot_hatch_turbo", "inline_six", "v10_open"}) {
+        const Preset* preset = findPreset(id);
+        REQUIRE(preset != nullptr);
+        for (const double way : {1.0, -1.0}) {
+            for (const bool counter : {false, true}) {
+                Vehicle car(preset->powertrain());
+                FlatGround ground;
+                if (counter) car.model().setCounterEngage(30.0);
+                RigidState s;
+                s.position = {0.0, 0.0, car.rideHeightM()};
+                s.velocity = {way * 12.0, 0.0, 0.0};
+                car.model().setSelector(way > 0.0 ? Selector::Drive : Selector::Reverse);
+                car.place(s);
+                VehicleControls ctl;
+                ctl.throttle = 0.3;
+                for (int i = 0; i < 500; ++i) car.stepAlone(0.001, ctl, ground);
+                car.model().setSelector(way > 0.0 ? Selector::Reverse : Selector::Drive);
+                ctl.throttle = 1.0;
+                for (int i = 0; i < 1200; ++i) car.stepAlone(0.001, ctl, ground);
+                const double v = car.state().velocity.x * way;
+                CAPTURE(std::string(id));
+                CAPTURE(way);
+                CAPTURE(counter);
+                CHECK(v > 1.0);
+                CHECK((car.model().gear() * way < 0.0) == counter);
+                double turned = 0.0;
+                for (int i = 0; i < 5000; ++i) {
+                    car.stepAlone(0.001, ctl, ground);
+                    if (turned == 0.0 && car.state().velocity.x * way < -2.0) turned = 1.2 + 0.001 * i;
+                }
+                MESSAGE(std::string(id) << std::string(way > 0.0 ? ", en avançant" : ", en reculant") << std::string(counter ? ", accepté" : ", refusé") << " : 43 km/h, " << v * 3.6 << " après 1,2 s, repart à l'envers à "
+                                        << turned << " s");
+                CHECK(car.model().rpm() > 500.0);
+                CHECK((turned > 0.0) == counter);
+            }
+        }
+    }
+}
+
+namespace {
+
+/** Un virage relevé : un cône autour de l'origine, `radius` au milieu de la piste, qui penche de `bank` (rad) vers la corde. */
+class BankedRing : public Terrain {
+public:
+    BankedRing(double radius, double bank) : radius_(radius), slope_(portable::tan(bank)) {}
+    double heightAt(double x, double y) const { return (std::sqrt(x * x + y * y) - radius_) * slope_; }
+    GroundContact probe(const Vec3& origin, const Vec3& direction, double reach) const override {
+        const double r = std::sqrt(origin.x * origin.x + origin.y * origin.y);
+        GroundContact c;
+        c.normal = normalized(Vec3{-slope_ * origin.x / r, -slope_ * origin.y / r, 1.0});
+        c.point = {origin.x, origin.y, heightAt(origin.x, origin.y)};
+        c.distanceM = dot(c.point - origin, c.normal) / dot(direction, c.normal);
+        c.hit = c.distanceM <= reach;
+        return c;
+    }
+
+private:
+    double radius_, slope_;
+};
+
+struct Lap {
+    double widest = 0.0;      // écart à la ligne du milieu (m)
+    double brakedS = 0.0;     // temps où une roue est freinée, pied levé du frein (s)
+    double kmh = 0.0;         // sa vitesse, à la fin
+};
+
+/** L'anneau, vers la gauche, vitesse tenue : un pilote au stick qui revient vers la ligne, les aides de Revforge entre lui et le volant. */
+Lap ringLap(const char* id, double kmh, double radius, double bank, double seconds) {
+    Vehicle car(findPreset(id)->powertrain());
+    BankedRing ring(radius, bank);
+    SteeringAssist assist;
+    RigidState s;
+    s.position = {0.0, -radius, car.rideHeightM() / portable::cos(bank)};
+    s.velocity = {kmh / 3.6, 0.0, 0.0};
+    // La gauche descend vers la corde.
+    s.orientation = {portable::cos(0.5 * bank), -portable::sin(0.5 * bank), 0.0, 0.0};
+    car.place(s);
+    Lap lap;
+    VehicleControls ctl;
+    double integral = 0.0;
+    for (int i = 0; i < static_cast<int>(seconds * 1000.0); ++i) {
+        const RigidState& at = car.state();
+        const double r = std::sqrt(at.position.x * at.position.x + at.position.y * at.position.y);
+        if (i % 8 == 0) {
+            const double outward = (at.position.x * at.velocity.x + at.position.y * at.velocity.y) / r;
+            ctl.steeringWheelRad = assist.apply(std::clamp(0.35 + 0.25 * (r - radius) + 0.25 * outward, -1.0, 1.0), 0.008, car);
+        }
+        const double e = kmh / 3.6 - speedOf(car);
+        integral = std::clamp(integral + e * 0.001, -5.0, 5.0);
+        ctl.throttle = std::clamp(0.4 * e + 0.15 * integral + 0.1, 0.0, 1.0);
+        car.stepAlone(0.001, ctl, ring);
+        lap.widest = std::max(lap.widest, std::fabs(r - radius));
+        bool braked = false;
+        for (const WheelState& w : car.output().wheels) braked = braked || w.brakePressure > 0.01;
+        if (braked && i > 1500) lap.brakedS += 0.001;
+        lap.kmh = speedOf(car) * 3.6;
+        if (lap.widest > 30.0) break;
+    }
+    return lap;
+}
+
+}  // namespace
+
+TEST_CASE("véhicule : un virage relevé se tient à la vitesse que son dévers permet, et l'ESP ne l'y contrarie pas") {
+    // L'anneau du jeu : 170 m, 0,5 rad. À 180 km/h il faut 1,5 g, que des pneus de route ne donnent pas à plat ; le dévers en fait une part, et
+    // la charge qu'il ajoute, une autre.
+    for (const char* id : {"hot_hatch_turbo", "v12"}) {
+        CAPTURE(id);
+        for (const double kmh : {130.0, 180.0}) {
+            CAPTURE(kmh);
+            const Lap lap = ringLap(id, kmh, 170.0, 0.5, 20.0);
+            MESSAGE(std::string(id) << " à " << lap.kmh << " km/h : " << lap.widest << " m de la ligne au plus, freinée par l'ESP " << lap.brakedS << " s");
+            CHECK(lap.kmh > kmh - 5.0);
+            CHECK(lap.widest < 4.0);
+            CHECK(lap.brakedS < 0.2);
+        }
+        // À plat, la même vitesse sort de la piste : c'est bien le dévers qui tient la voiture.
+        CHECK(ringLap(id, 180.0, 170.0, 0.0, 20.0).widest > 10.0);
+    }
+}
+
+TEST_CASE("véhicule : dans un virage relevé, l'aide demande plus vers la corde et moins vers l'extérieur") {
+    const auto asked = [](double bank, double side) {
+        Vehicle car(findPreset("v12")->powertrain());
+        BankedRing ring(170.0, bank);
+        SteeringAssist assist;
+        RigidState s;
+        s.position = {0.0, -170.0, car.rideHeightM() / portable::cos(bank)};
+        s.velocity = {130.0 / 3.6, 0.0, 0.0};
+        s.orientation = {portable::cos(0.5 * bank), -portable::sin(0.5 * bank), 0.0, 0.0};
+        car.place(s);
+        VehicleControls ctl;
+        double most = 0.0;
+        for (int i = 0; i < 700; ++i) {
+            if (i % 8 == 0) ctl.steeringWheelRad = assist.apply(side, 0.008, car);
+            car.stepAlone(0.001, ctl, ring);
+            most = std::max(most, side * assist.demandMs2());
+        }
+        return most;
+    };
+    const double flat = asked(0.0, 1.0), inward = asked(0.5, 1.0), outward = asked(0.5, -1.0);
+    MESSAGE("demande à plat " << flat << ", vers la corde " << inward << ", vers l'extérieur " << outward << " m/s²");
+    CHECK(asked(0.0, -1.0) == doctest::Approx(flat).epsilon(0.05));
+    // 9,81·sin 0,5 = 4,7 m/s² : ce que la pesanteur fait du virage à la place des pneus.
+    CHECK(inward > flat + 4.0);
+    CHECK(outward < flat - 2.0);
+}
+
+TEST_CASE("véhicule : à plat, le dévers que lit l'aide est exactement nul") {
+    Vehicle car(findPreset("city_14")->powertrain());
+    FlatGround ground;
+    RigidState s;
+    s.position = {0.0, 0.0, car.rideHeightM()};
+    s.velocity = {25.0, 0.0, 0.0};
+    car.place(s);
+    VehicleControls ctl;
+    ctl.steeringWheelRad = 0.6;
+    double lateral = 0.0;
+    for (int i = 0; i < 2000; ++i) {
+        car.stepAlone(0.001, ctl, ground);
+        lateral = std::max(lateral, std::fabs(car.lean().lateralMs2));
+        REQUIRE(car.lean().loadShare == 1.0);
+    }
+    CHECK(lateral == 0.0);
+    CHECK(lateralG(car) > 0.2);
+}

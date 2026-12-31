@@ -22,6 +22,7 @@ const NEW: Partial<EngineConfig>[] = [
   { cylinders: 16, layout: 'w', displacementCc: 7993, boreMm: 86 }, { cylinders: 14, layout: 'v', displacementCc: 7000, boreMm: 86 },
   { cylinders: 16, layout: 'v', displacementCc: 7413, boreMm: 76 },
 ];
+const CROSSED: Partial<EngineConfig>[] = [{ cylinders: 4, crossPins: true, displacementCc: 998, boreMm: 79 }, { cylinders: 2, crossPins: true, displacementCc: 689, boreMm: 80 }];
 const wrap360 = (deg: number) => ((deg % 360) + 360) % 360;
 const RUNNING: GasInputs = { rpm: 4000, load: 1, boost: 0, release: 0, burning: true, heat: 0.6 };
 const FRAME = 1 / 60 / 12;
@@ -39,8 +40,21 @@ test.describe('architectures, sans navigateur', () => {
     expect(rows).toEqual(ENTRIES.map((entry) => ({ ...entry })));
   });
 
+  test('les manetons croisés : l’ordre et les angles du C++, sur un deux et un quatre cylindres', () => {
+    const source = readFileSync(new URL('../../core/src/architecture.cpp', import.meta.url), 'utf-8');
+    const numbers = (name: string) => source.match(new RegExp(`> ${name}\\{([\\d., ]+)\\};`))![1].split(',').map(Number);
+    const four = architectureOf({ layout: 'inline', cylinders: 4, crossPins: true });
+    expect(four.order).toEqual(numbers('order'));
+    expect(four.firingDeg).toEqual(numbers('at'));
+    const two = architectureOf({ layout: 'inline', cylinders: 2, crossPins: true });
+    expect(two.order).toEqual([1, 2]);
+    expect(two.firingDeg).toEqual(numbers('at').slice(0, 2));
+    // Ailleurs, le réglage ne change rien.
+    for (const over of [{ layout: 'inline', cylinders: 6 }, { layout: 'v', cylinders: 4 }] as const) expect(architectureOf({ ...over, crossPins: true })).toEqual(architectureOf(over));
+  });
+
   test('chaque cylindre passe au point mort haut à son angle d\'allumage, désaxage compris', () => {
-    for (const over of NEW) {
+    for (const over of [...NEW, ...CROSSED]) {
       const layout = engineLayout(make(over));
       const pose = new EnginePose(layout);
       expect(layout.order).toEqual(firingOrderOf(make(over)));

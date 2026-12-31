@@ -63,7 +63,10 @@ struct GroundContact {
 
 /** Les commandes, à chaque pas. Le levier et les rapports d'une manuelle passent par `model()` (`setSelector`, `requestShift`). */
 struct VehicleControls {
-    /** Angle du volant (rad), positif à gauche : la démultiplication et l'Ackermann en tirent le braquage des roues. */
+    /**
+     * Angle du volant (rad), positif à gauche : la démultiplication et l'Ackermann en tirent le braquage des roues. Sur un deux-roues,
+     * l'inclinaison demandée au pilote (`Vehicle::twoWheels`).
+     */
     double steeringWheelRad = 0.0;
     double throttle = 0.0;
     double brake = 0.0;
@@ -228,6 +231,27 @@ public:
     void stepAlone(double dt, const VehicleControls& controls, const Terrain& ground, const Vec3& gravity = {0.0, 0.0, -9.81});
     /** La copie de la caisse, maintenant. */
     const RigidState& state() const { return body_; }
+    /**
+     * Ce que la pente de la route sous la voiture change à un virage. `lateralMs2` : la part de la pesanteur le long de la route, en travers de
+     * la voiture (positive vers sa gauche ; un virage relevé tire vers sa corde). `loadShare` : ce que la route porte face à une route plate,
+     * le virage relevé y ajoutant ce qu'il faut pour tourner. Sur une route plate, exactement 0 et 1.
+     */
+    struct RoadLean {
+        double lateralMs2 = 0.0;
+        double loadShare = 1.0;
+    };
+    const RoadLean& lean() const { return lean_; }
+    // ── Un deux-roues (motorcycle.hpp) ──
+    /**
+     * Une moto n'a pas de volant : `VehicleControls::steeringWheelRad` y est l'inclinaison demandée au pilote (rad, positive à gauche), et
+     * c'est lui qui la prend, au guidon. Au pas, où l'on ne penche pas, la même demande tourne le guidon.
+     */
+    bool twoWheels() const { return spec_.moto.fitted; }
+    const RiderState& rider() const { return bike_.out; }
+    /** L'inclinaison (rad, depuis la route) que ses pneus et ses repose-pieds lui laissent sur ce sol. */
+    double leanLimit() const;
+    /** Le poids du pilote en arrière (1 : il cabre, et tient la roue avant en l'air) ou en avant (−1 : il la plaque). */
+    void setRiderShift(double shift);
     /** L'accélération de la caisse au dernier sous-pas (m/s², repère du monde, gravité comprise). */
     const Vec3& acceleration() const { return accel_; }
 
@@ -277,6 +301,23 @@ private:
         double grip = 1.0;
     };
 
+    /** Le contact d'une roue pendant un sous-pas : où, dans quel repère, ce que voit et ce que rend le pneu. */
+    struct Contact {
+        Vec3 center;      // centre de la roue (caisse)
+        Vec3 contact;     // point de contact (caisse)
+        Vec3 ex, ey, n;   // repère du contact (monde)
+        Vec3 axle;        // axe de la roue (caisse)
+        double load = 0.0;
+        double vx = 0.0, vy = 0.0;
+        double camber = 0.0;
+        double lambda = 1.0;
+        double relief = 0.0;
+        double rolling = 0.0;
+        double fx = 0.0;  // la force en long, une fois la roue avancée (N)
+        bool contact_ = false;
+        TyreSubstep tyre;
+    };
+
     void configure();
     void begin(double dt);
     void substep(const VehicleControls& controls, const Vec3& gravity, const Terrain* ground);
@@ -284,6 +325,43 @@ private:
     void steerAngles(double steeringWheel, std::array<double, kWheels>& steer) const;
     void updateBrakes(const VehicleControls& controls, const std::array<double, kWheels>& sx, const std::array<double, kWheels>& vx);
     Vec3 cornerBody(int wheel) const;
+    /** L'état d'une roue en fin de sous-pas, pour l'hôte et pour le son : `r` son rayon de roulement, `stop` la force de ses butées. */
+    void recordWheel(int wheel, int slot, const Quat& q, const Contact& contact, double r, double steer, double stop);
+
+    // ── Un deux-roues (motorcycle.cpp) ──
+    /** Ce que le pilote voit de la route et de sa moto, et ce qu'il décide : son couple au guidon, ses freins, sa poignée, son pied, son buste. */
+    struct RiderView;
+    struct RiderAction;
+    /** Ce qui s'ajoute à l'état d'une voiture. */
+    struct Bike {
+        double steer = 0.0, steerRate = 0.0;            // le guidon, autour du pivot (rad, rad/s)
+        Vec3 upper, upperRate, upperAccel;              // le buste du pilote, depuis sa place (caisse)
+        double leanRef = 0.0, leanRefRate = 0.0;        // l'inclinaison qu'il s'est fixée pour maintenant
+        double leanIntegral = 0.0;
+        double steerWanted = 0.0;
+        double feelNm = 0.0;                            // ce que la route rend au guidon, tel qu'il le sent
+        double restNm = 0.0;                            // …hors la force latérale du pneu avant, à la longue
+        double footSide = 1.0, foot = 0.0;
+        double ridingS = 0.0;                           // depuis quand il roule (s)
+        double trail = 1.0;                             // ce que le frein laisse d'inclinaison (1 : tout)
+        double wrist = 0.0;                             // l'ouverture de la poignée, telle que sa main la tient (0 à 1)
+        double lever = 0.0;                             // ce qu'il serre des freins, de même
+        double carry = 0.0;                             // le filet de gaz qu'il remet pour se relever, au pas (0 à 1)
+        double landing = 0.0;                           // roue avant en l'air, ou tout juste reposée (0 à 1)
+        double pitchAim = 0.0;                          // l'assiette qu'il vise, roue avant en l'air, amenée sans à-coup (rad)
+        double dragCut = 0.0;                           // le frein moteur que le calculateur efface, roue arrière qui glisse (0 à 1)
+        double grip = 1.0;                              // l'adhérence en travers (sommet sur charge), lissée
+        double shift = 0.0;                             // le poids porté en arrière que l'hôte demande
+        double crankRadS = 0.0;
+        Vec3 road{0.0, 0.0, 1.0};
+        RiderState out;
+    };
+    void configureMotorcycle();
+    void placeRider();
+    void feelBlow(const RigidState& body);
+    Vec3 bikeWheel(bool front) const;
+    void ride(const VehicleControls& asked, const RiderView& view, RiderAction& action);
+    void substepMotorcycle(const VehicleControls& controls, const Vec3& gravity, const Terrain* ground);
     /** Le roulis de l'essieu de cette roue : (c_gauche − c_droite)/voie, les débattements comptés en compression. */
     double axleRoll(int wheel) const;
 
@@ -307,6 +385,8 @@ private:
     double clock_ = 0.0;
     // L'ESP : son intégrale et sa roue.
     double yawTarget_ = 0.0;
+    RoadLean lean_;
+    Bike bike_;
     bool stabilityActive_ = false;
     // L'impulsion du pas, et la dernière force, prolongée sur le reste (comme les roues d'un hôte, driving_wheels.cpp).
     Vec3 impulse_, angular_, lastForce_, lastTorque_;
