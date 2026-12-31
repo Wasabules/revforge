@@ -6,6 +6,9 @@
   import { buildGearbox, GearboxMotion, newFrame, type GearboxLayout } from '../lib/gearboxModel';
   import { GearboxPainter } from '../lib/gearboxPaint2d';
   import { disposeOwnMaterials, GearboxScene, makeOwnMaterials } from '../lib/gearboxScene';
+  import { engineLayout } from '../lib/engineLayout';
+  import { raceBox } from '../lib/raceBox';
+  import { isRotary } from '../lib/rotary';
   import { speedLabel, t, whole, type MessageKey } from '../lib/i18n.svelte';
   import { SLOW_MOTION, type Motion } from '../lib/motion';
   import { createStage3D, probeWebGL2, type Stage3D } from '../lib/render3d';
@@ -50,6 +53,16 @@
   let glGeneration = $state(0);
   let hover = -1;
 
+  /** L'entraxe de la réduction primaire est celui de la vue du moteur. */
+  function primaryCentre(): number {
+    if (config.body !== 'motorcycle' || config.electric || isRotary(config)) return 0;
+    const primary = engineLayout(config).race?.primary;
+    return primary ? Math.round((primary[0].radius + primary[1].radius) * 10) / 10 : 0;
+  }
+  const race = $derived(raceBox(box, config, primaryCentre()));
+  /** Sur une moto, les arbres de la boîte tournent moins vite que ce que dit la simulation, ramenée au vilebrequin. */
+  const turns = $derived(1 / (race?.reduction ?? 1));
+
   let layout: GearboxLayout = buildGearbox(box, options());
   let kin = new GearboxMotion(layout);
   let painter = new GearboxPainter(layout, translate);
@@ -59,6 +72,7 @@
   let builtFlywheel = config.boxFlywheel;
   let builtDrive = config.drive;
   let builtRing = starterRing;
+  let builtRace = race;
   let lastBuild = 0;
   let missingWheel: number | undefined;
   let lastEngaged = 0;
@@ -76,11 +90,11 @@
   }
 
   function options() {
-    return { flywheel: config.boxFlywheel, drive: config.drive, starterRing };
+    return { flywheel: config.boxFlywheel, drive: config.drive, starterRing, race };
   }
 
   function keyOf(): string {
-    return JSON.stringify([box, config.boxFlywheel, config.drive, starterRing]);
+    return JSON.stringify([box, config.boxFlywheel, config.drive, starterRing, race && [race.family, race.clutch.size, race.clutch.primary, race.chain]]);
   }
 
   function rebuild() {
@@ -174,12 +188,14 @@
 
   function readFrame() {
     const f = frame;
-    f.inputTotal = motion.boxInputTotal;
-    f.outputTotal = motion.boxOutputTotal;
-    f.flywheelTotal = motion.flywheelTotal;
-    f.inputRpm = motion.inputRpm;
-    f.outputRpm = motion.outputRpm;
-    f.rpm = motion.rpm;
+    // L'arbre primaire d'une moto tourne à l'envers des roues, moins vite que le vilebrequin qui l'entraîne.
+    const way = race?.primary ? -turns : 1;
+    f.inputTotal = motion.boxInputTotal * way;
+    f.outputTotal = motion.boxOutputTotal * way;
+    f.flywheelTotal = motion.flywheelTotal * way;
+    f.inputRpm = motion.inputRpm * turns;
+    f.outputRpm = motion.outputRpm * turns;
+    f.rpm = motion.rpm * turns;
     f.gear = telemetry.gear;
     f.meshed = telemetry.meshed !== 0;
     f.step = telemetry.shiftStep;
@@ -221,12 +237,13 @@
     motion.update(now, telemetry, config);
     const began = timing ? performance.now() : 0;
     // La fiche n'est un nouvel objet que si elle a été recalculée : on ne sérialise rien à chaque image.
-    if (now - lastBuild > REBUILD_EVERY_MS && (box !== builtBox || config.boxFlywheel !== builtFlywheel || config.drive !== builtDrive || starterRing !== builtRing)) {
+    if (now - lastBuild > REBUILD_EVERY_MS && (box !== builtBox || config.boxFlywheel !== builtFlywheel || config.drive !== builtDrive || starterRing !== builtRing || race !== builtRace)) {
       lastBuild = now;
       builtBox = box;
       builtFlywheel = config.boxFlywheel;
       builtDrive = config.drive;
       builtRing = starterRing;
+      builtRace = race;
       if (keyOf() !== builtKey) rebuild();
     }
     noteBreakage();
@@ -255,7 +272,7 @@
     } else {
       painter.draw(ctx, theme, kin, frame, width, height, flags);
       drawLabels2d(ctx, theme);
-      drawStatus(ctx, theme, painter.section.x, Math.max(painter.casingTop() - 5, 12), painter.section.x + painter.section.w);
+      drawStatus(ctx, theme, painter.statusLeft(), Math.max(painter.casingTop() - 5, 12), painter.section.x + painter.section.w);
     }
     if (timing) {
       // Lire un pixel oblige le rendu logiciel à finir : sans cela, on ne mesure que les appels.
@@ -336,7 +353,7 @@
     ctx.fillStyle = theme.dim;
     ctx.textAlign = 'left';
     ctx.font = '11px "Inter Tight", system-ui, sans-serif';
-    ctx.fillText(t('box.view.speeds', { input: whole(motion.inputRpm), output: whole(motion.outputRpm), unit: t('unit.rpm') }), 10, 16, width - 20);
+    ctx.fillText(t('box.view.speeds', { input: whole(motion.inputRpm * turns), output: whole(motion.outputRpm * turns), unit: t('unit.rpm') }), 10, 16, width - 20);
     drawStatus(ctx, theme, 8, 32, width);
     ctx.fillStyle = theme.dim;
     ctx.textAlign = 'right';
@@ -399,7 +416,8 @@
       const a = anchors[i];
       if (!(i === hover || (labels && (!a.minor || width > 700)))) continue;
       painter.anchorAt(i, anchorPoint);
-      drawLabel(ctx, theme, t(a.key, a.params), anchorPoint.x, anchorPoint.y, width, overlay.clientHeight);
+      // Les noms d'une moto ou d'une monoplace, plus nombreux, ne débordent pas sur les vues de face.
+      drawLabel(ctx, theme, t(a.key, a.params), anchorPoint.x, anchorPoint.y, race ? painter.section.x + painter.section.w : width, overlay.clientHeight);
     }
   }
 
@@ -448,7 +466,8 @@
     };
   });
 
-  const current = $derived(box.gears[Math.max(Math.min((telemetry.gear > 0 ? telemetry.gear : 1) - 1, box.gears.length - 1), 0)]);
+  const shownGears = $derived(race?.box.gears ?? box.gears);
+  const current = $derived(shownGears[Math.max(Math.min((telemetry.gear > 0 ? telemetry.gear : 1) - 1, shownGears.length - 1), 0)]);
   const caption = $derived.by(() => {
     if (!current) return '';
     const parts: string[] = [];
@@ -459,8 +478,9 @@
     else parts.push(t('box.caption.pair', { driver: current.driver, driven: current.driven, cut: config.boxTeeth === 'spur' ? t('box.caption.spur') : t('box.helix', { angle: whole(box.helix) }) }));
     const step = STEP_NAMES[telemetry.shiftStep];
     if (step) parts.push(t(step));
-    parts.push(t('box.caption.input', { rpm: whole(telemetry.clutchInputRpm) }), t('box.caption.output', { rpm: whole(telemetry.outputRpm) }));
-    if (telemetry.meshed && telemetry.gear > 0 && !current.direct) {
+    parts.push(t('box.caption.input', { rpm: whole(telemetry.clutchInputRpm * turns) }), t('box.caption.output', { rpm: whole(telemetry.outputRpm * turns) }));
+    // Les dents d'une moto ou d'une monoplace ne sont que du dessin : la fréquence entendue est celle des dents du C++.
+    if (telemetry.meshed && telemetry.gear > 0 && !current.direct && !race) {
       const hz = (telemetry.clutchInputRpm / 3000) * current.meshHz;
       parts.push(t('box.caption.mesh', { hz: whole(hz) }));
     }

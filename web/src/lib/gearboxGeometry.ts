@@ -4,8 +4,11 @@
  *
  * Une roue est décrite autour de son axe +x : (y, z) = (r cos a, r sin a), sa dent 0 à l'angle de sa phase.
  */
-import { MeshBuilder, m34, type Mat34, type MeshData } from './mesh3d';
-import { trackAt, type Bearing, type GearboxLayout, type Selector, type Shaft, type Wheel } from './gearboxModel';
+import { CHAIN_PITCH_MM } from './machine';
+import { MeshBuilder, m34, revolve, type Mat34, type MeshData } from './mesh3d';
+import { emptyRaceFrame, raceDiaphragmX, type RaceClutchPart, type RaceMaterial } from './raceClutch';
+import { crankEndData, diaphragmData, mirrorX, raceClutchPieces } from './raceClutchMesh';
+import { OUTSIDE, trackAt, type Bearing, type GearboxLayout, type Selector, type Shaft, type Wheel } from './gearboxModel';
 
 const TAU = Math.PI * 2;
 const PRESSURE_ANGLE = (20 * Math.PI) / 180;
@@ -14,7 +17,7 @@ export const TOOTH_SHARE = 0.44;
 
 export type MaterialKey = 'steel' | 'forged' | 'casting' | 'alloy' | 'rubber' | 'brass' | 'ghost' | 'oil' | 'hub' | 'cutForged' | 'cutSteel' | 'cutAlloy' | 'cutCasting';
 
-export type PartKind = 'wheel' | 'body' | 'sleeve' | 'ring' | 'fork' | 'balls' | 'static' | 'drum' | 'pawl' | 'idlerFork' | 'casing';
+export type PartKind = 'wheel' | 'body' | 'sleeve' | 'ring' | 'fork' | 'balls' | 'static' | 'drum' | 'pawl' | 'idlerFork' | 'casing' | 'chain';
 
 export interface Part {
   kind: PartKind;
@@ -321,7 +324,7 @@ export function buildParts(layout: GearboxLayout, options: { missingTooth?: numb
         ring(b, wheel.x, outer - 0.3, outer + wheel.moduleN * 0.9, wheel.width, 36);
       } else {
         const shaft = shafts.find((s) => s.body === wheel.body);
-        const bore = wheel.free ? hubShaftR + 0.8 : shaft ? shaft.radius * 0.9 : wheel.role === 'finalRing' ? wheel.radius * 0.42 : wheel.role === 'reverseIdler' ? 4 : wheel.role === 'planet' ? 3 : 0;
+        const bore = wheel.role === 'primaryWheel' ? layout.race!.clutch.shaftR + 11 : wheel.role === 'crossPinion' || wheel.role === 'primaryPinion' ? 0 : wheel.free ? hubShaftR + 0.8 : shaft ? shaft.radius * 0.9 : wheel.role === 'finalRing' ? wheel.radius * 0.42 : wheel.role === 'reverseIdler' ? 4 : wheel.role === 'planet' ? 3 : 0;
         wheelBody(b, wheel, bore);
       }
     }
@@ -331,7 +334,7 @@ export function buildParts(layout: GearboxLayout, options: { missingTooth?: numb
         if (side && side.wheel === wheel.id) dogFace(b, layout, selector, sign, wheel.x, wheel.width);
       }
     }
-    parts.push({ kind: 'wheel', name: `${wheel.role}-${wheel.gear}-${wheel.id}`, body: wheel.body, material: wheel.role === 'annulus' ? 'cutForged' : wheel.free || wheel.role === 'finalRing' ? 'forged' : 'steel', data: b.build(), wheel: wheel.id });
+    parts.push({ kind: 'wheel', name: `${wheel.role}-${wheel.gear}-${wheel.id}`, body: wheel.body, material: wheel.role === 'annulus' ? 'cutForged' : layout.race && OUTSIDE.has(wheel.role) ? 'casting' : wheel.free || wheel.role === 'finalRing' ? 'forged' : 'steel', data: b.build(), wheel: wheel.id });
   }
 
   // Les arbres, épaulés, et ce qui leur est fixé.
@@ -427,6 +430,7 @@ export function buildParts(layout: GearboxLayout, options: { missingTooth?: numb
 
   // Le différentiel, fixé à la couronne, et les arbres de roue qui en sortent.
   if (layout.final) finalParts(parts, layout);
+  if (layout.race?.sprocket) sprocketParts(parts, layout);
 
   if (layout.transfer) {
     const transfer = layout.transfer;
@@ -586,13 +590,102 @@ function finalParts(parts: Part[], layout: GearboxLayout): void {
   const stubR = Math.max(r * 0.24, 6);
   ring(b, cx - w - stub / 2, 0, stubR, stub, 16);
   ring(b, cx + w + stub / 2, 0, stubR, stub, 16);
-  parts.push({ kind: 'body', name: 'differentiel', body: final.ringBody, material: 'casting', data: b.build() });
+  parts.push({ kind: 'body', name: 'differentiel', body: final.cross?.body ?? final.ringBody, material: 'casting', data: b.build() });
+  if (final.cross) {
+    // L'arbre qui porte la roue conique et le pignon droit, entre ses deux roulements.
+    const pinion = layout.wheels[final.cross.pinion];
+    const ringWheel = layout.wheels[final.ring];
+    const shaft = new MeshBuilder();
+    const low = -ringWheel.radius * 0.75;
+    const high = pinion.x + pinion.width / 2 + 12;
+    ring(shaft, (low + high) / 2, 0, Math.max(pinion.radius * 0.5, 8), high - low, 20);
+    ring(shaft, low + 6, 0, ringWheel.radius * 0.5, 10, 32);
+    parts.push({ kind: 'body', name: 'arbre-transversal', body: final.ringBody, material: 'steel', data: shaft.build() });
+  }
+}
+
+/** Un pignon de chaîne d'axe x : le creux de chaque dent reçoit un rouleau. */
+export function sprocketOutline(teeth: number, radius: number): OutlinePoint[] {
+  const outline: OutlinePoint[] = [];
+  const pitch = TAU / teeth;
+  const roller = CHAIN_PITCH_MM * 0.31;
+  for (let k = 0; k < teeth; k++) {
+    // Un creux par rouleau, centré sur k × pas, puis la dent, épointée.
+    for (let i = 0; i <= 4; i++) {
+      const u = (i / 4 - 0.5) * 2;
+      outline.push({ a: k * pitch + (u * roller) / radius, r: radius - roller * Math.sqrt(1 - 0.72 * u * u) });
+    }
+    outline.push({ a: (k + 0.4) * pitch, r: radius + roller * 0.75 }, { a: (k + 0.6) * pitch, r: radius + roller * 0.75 });
+  }
+  return outline;
+}
+
+/** Combien de maillons on montre d'un brin : assez pour lire une chaîne qui part vers la roue arrière. */
+const CHAIN_LINKS = 7;
+
+/** Le pignon de sortie d'une moto et ses deux brins de chaîne, vers l'arrière. */
+function sprocketParts(parts: Part[], layout: GearboxLayout): void {
+  const s = layout.race!.sprocket!;
+  const b = new MeshBuilder();
+  const x0 = s.x - s.width / 2;
+  b.add(extrudeOutline(sprocketOutline(s.teeth, s.radius), x0, x0 + s.width, 0, s.radius * 0.84));
+  ring(b, s.x, layout.shafts[layout.shafts.length - 1].radius, s.radius * 0.86, s.width, 40);
+  // L'écrou et sa rondelle frein.
+  ring(b, s.x + s.width / 2 + 2.5, 0, s.radius * 0.4, 5, 6);
+  parts.push({ kind: 'body', name: 'pignon-chaine', body: s.body, material: 'casting', data: b.build() });
+  for (const side of [1, -1] as const) {
+    const plates = new MeshBuilder();
+    const rollers = new MeshBuilder();
+    for (let k = -1; k < CHAIN_LINKS; k++) {
+      const z = -k * CHAIN_PITCH_MM;
+      for (const edge of [-1, 1]) {
+        plates.transform(m34.translation(m34.create(), s.x + edge * (s.width * 0.62 + 1), s.y + side * s.radius, s.z + z - CHAIN_PITCH_MM / 2));
+        plates.box(2.2, 11.5, CHAIN_PITCH_MM * 1.42);
+      }
+      rollers.transform(aroundX(s.x, s.y + side * s.radius, s.z + z));
+      rollers.cylinder(CHAIN_PITCH_MM * 0.3, s.width * 1.24, 10);
+    }
+    parts.push({ kind: 'chain', name: `chaine-${side}`, body: s.body, material: 'alloy', data: plates.transform(null).build(), side });
+    parts.push({ kind: 'chain', name: `rouleaux-${side}`, body: s.body, material: 'casting', data: rollers.transform(null).build(), side });
+  }
+}
+
+const PIECE_MATERIAL: Partial<Record<RaceMaterial, MaterialKey>> = { alloy: 'alloy', steel: 'steel', ring: 'forged', race: 'steel', brass: 'brass', friction: 'brass', carbon: 'rubber', crank: 'forged', shaft: 'steel' };
+
+/** L'embrayage d'une moto ou d'une monoplace, entier, à sa place au bout de l'arbre primaire. */
+function raceInputParts(parts: Part[], layout: GearboxLayout): void {
+  const race = layout.race!;
+  const l = race.clutch;
+  const bike = race.way < 0;
+  const place = (data: MeshData): MeshData => (bike ? mirrorX(data, race.at) : moved(data, race.at, 0, 0));
+  // L'arbre, le carter et la commande sont ceux de la boîte, ou restent à la vue de l'embrayage.
+  const wanted = (part: RaceClutchPart) => ['basket', 'hub', 'plate', 'pack', 'crank'].includes(part.group) && part.id !== 'shaft' && part.id !== 'primaryGear';
+  for (const piece of raceClutchPieces(l, 56, wanted)) {
+    const onHub = piece.group === 'hub' || (piece.group === 'plate' && piece.drive !== 'basket') || (piece.group === 'pack' && piece.drive === 'hub');
+    parts.push({ kind: 'body', name: `embrayage-${piece.group}-${piece.material}`, body: onHub ? layout.input : layout.flywheelBody, material: PIECE_MATERIAL[piece.material] ?? 'casting', data: place(piece.data) });
+  }
+  if (l.diaphragm) {
+    const data = diaphragmData(l);
+    const rest = emptyRaceFrame();
+    const positions = Float32Array.from(data.positions);
+    for (let k = 0; k < positions.length; k += 3) positions[k] += raceDiaphragmX(l, rest, Math.hypot(positions[k + 1], positions[k + 2]));
+    parts.push({ kind: 'body', name: 'diaphragme', body: layout.flywheelBody, material: 'steel', data: place({ ...data, positions }) });
+  }
+  if (race.primary) parts.push({ kind: 'body', name: 'vilebrequin', body: race.primary.crankBody, material: 'casting', data: place(crankEndData()) });
+  // Le couvercle, ou la cloche : translucide, comme le reste du carter.
+  const cover = l.parts.find((part) => part.id === (bike ? 'cover' : 'bell'))!;
+  const shell = place(revolve(cover.points, 0, TAU, 56));
+  parts.push({ kind: 'casing', name: 'couvercle', body: -1, material: 'ghost', data: moved(shell, 0, layout.flywheelGeom.y, 0) });
 }
 
 /** Ce qui est en amont de l'arbre primaire : volant, double volant, embrayages, convertisseur, moteur électrique. */
 function inputParts(parts: Part[], layout: GearboxLayout): void {
   const geom = layout.flywheelGeom;
   const y = geom.y;
+  if (layout.race) {
+    raceInputParts(parts, layout);
+    return;
+  }
   if (layout.form === 'reducer') {
     const rotor = new MeshBuilder();
     const r = geom.radius * 0.52;
@@ -798,6 +891,14 @@ function casingParts(parts: Part[], layout: GearboxLayout): void {
       m[8] = 0; m[9] = 1; m[10] = 0; m[11] = 0;
       dome.transform(m);
       dome.add(latheData(aroundZero(r, wheel.width * 3)));
+      if (final.cross) {
+        const big = layout.wheels[final.cross.wheel];
+        m[3] = final.cross.x;
+        m[7] = final.cross.y;
+        m[11] = big.x;
+        dome.transform(m);
+        dome.add(latheData(aroundZero(big.radius + big.moduleN * 3, big.width * 2.2)));
+      }
       dome.transform(null);
     } else {
       dome.transform(m34.translation(m34.create(), final.x, final.y, final.z));

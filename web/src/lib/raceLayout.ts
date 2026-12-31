@@ -12,7 +12,7 @@
  */
 import type { EngineConfig } from './config';
 import { bankToFront, DEG, type EngineLayout } from './engineLayout';
-import { cassetteCentreMm, cassetteRatios, clutchStackMm, chainTeeth, formulaCrankHeightMm, PRIMARY_RATIO, PRIMARY_TEETH, raceClutchSize, type RaceClutchSize, sizingTorqueNm, sprocketRadiusMm } from './machine';
+import { cassetteCentreMm, cassetteOrder, cassetteRatios, clutchStackMm, chainTeeth, formulaCrankHeightMm, pairTeeth, PRIMARY_RATIO, PRIMARY_TEETH, raceClutchSize, type RaceClutchSize, sizingTorqueNm, sprocketRadiusMm } from './machine';
 
 export type P2R = [number, number];
 export type P3R = [number, number, number];
@@ -388,15 +388,13 @@ export function raceGeometry(layout: Omit<EngineLayout, 'race'>, config: EngineC
     // La boîte à cassette : ses deux arbres derrière l'embrayage, le pignon de chaîne à l'autre bout.
     const ratios = cassetteRatios(config);
     const n = ratios.length;
-    const order = n === 6 ? [1, 5, 4, 3, 6, 2] : Array.from({ length: n }, (_, k) => k + 1);
+    const order = cassetteOrder(n);
     const width = centre * 0.235;
     const pitch = width + centre * 0.085;
     const first = zGear - gearWidth / 2 - 18;
     const pairs = order.map((gear, k) => {
       const ratio = Math.max(ratios[gear - 1], 0.4);
-      const sum = 58;
-      const inTeeth = Math.max(11, Math.round(sum / (1 + ratio)));
-      const outTeeth = Math.round(inTeeth * ratio);
+      const { driver: inTeeth, driven: outTeeth } = pairTeeth(ratio);
       const inRadius = (centre * inTeeth) / (inTeeth + outTeeth);
       return { gear, z: first - width / 2 - k * pitch, width, inRadius, outRadius: centre - inRadius, inTeeth, outTeeth };
     });

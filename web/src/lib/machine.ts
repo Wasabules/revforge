@@ -102,6 +102,40 @@ export function cassetteRatios(config: Pick<EngineConfig, 'boxGears'> & { boxRat
 }
 
 /**
+ * Les dents d'une paire pour un rapport donné, entre un arbre primaire et un arbre secondaire qui se suffisent : la somme
+ * reste près de `sum`, celle que l'entraxe et le module permettent, et le rapport tombe au plus près.
+ */
+export function pairTeeth(ratio: number, sum = 49, low = 11): { driver: number; driven: number } {
+  let best = { driver: low, driven: Math.max(Math.round(low * ratio), low) };
+  let error = Infinity;
+  for (let total = sum - 3; total <= sum + 3; total++) {
+    const driver = Math.max(low, Math.round(total / (1 + ratio)));
+    const driven = Math.max(total - driver, 1);
+    const off = Math.abs(driven / driver / ratio - 1) + 0.0015 * Math.abs(total - sum);
+    if (off < error) {
+      error = off;
+      best = { driver, driven };
+    }
+  }
+  return best;
+}
+
+/** L'ordre des rapports dans une boîte à cassette, de l'embrayage vers la chaîne : six rapports, trois fourchettes, comme on les range. */
+export const cassetteOrder = (count: number): number[] => (count === 6 ? [1, 5, 4, 3, 6, 2] : Array.from({ length: count }, (_, k) => k + 1));
+
+/**
+ * Le pont d'une monoplace en deux temps : un couple conique qui tourne le mouvement d'équerre, puis un couple droit jusqu'au
+ * différentiel. La simulation n'en donne que le produit ; le partage est supposé.
+ */
+export function formulaFinalTeeth(finalRatio: number): { bevel: { driver: number; driven: number }; cross: { driver: number; driven: number } } {
+  const ratio = clamp(finalRatio, 1.2, 14);
+  // Le couple droit ne dépasse guère 4 : au-delà, le conique prend sa part.
+  const bevel = pairTeeth(clamp(Math.max(Math.sqrt(ratio) * 0.62, ratio / 4.1), 1.05, 3.4), 40, 11);
+  const cross = pairTeeth((ratio * bevel.driver) / bevel.driven, 62, 12);
+  return { bevel, cross };
+}
+
+/**
  * La hauteur du vilebrequin d'une monoplace au-dessus du plan de référence (mm) : 58 au moins sur un V8 atmosphérique
  * (règlement de 2006), 90 sur un V6 turbo (règlement de 2014). On étend chaque règle à sa suralimentation.
  */

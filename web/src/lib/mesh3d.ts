@@ -544,6 +544,67 @@ function flatNormals(positions: ArrayLike<number>, indices: ArrayLike<number>): 
   return normals;
 }
 
+// ── Un profil tourné ──
+
+/** Un contour (x, r) tourné de `from` à `to` : plein, fermé à ses deux bouts si ce n'est pas un tour complet. */
+export function revolve(points: readonly number[], from: number, to: number, segments: number): MeshData {
+  // Contour dans le sens trigonométrique en (r, x) : les faces extérieures regardent dehors.
+  let area = 0;
+  const n = points.length / 2;
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n;
+    area += points[i * 2 + 1] * points[j * 2] - points[j * 2 + 1] * points[i * 2];
+  }
+  const ordered: number[] = [];
+  for (let i = 0; i < n; i++) {
+    const k = area >= 0 ? i : n - 1 - i;
+    ordered.push(points[k * 2], points[k * 2 + 1]);
+  }
+  const positions: number[] = [];
+  const normals: number[] = [];
+  const indices: number[] = [];
+  for (let e = 0; e < n; e++) {
+    const f = (e + 1) % n;
+    const x0 = ordered[e * 2], r0 = ordered[e * 2 + 1], x1 = ordered[f * 2], r1 = ordered[f * 2 + 1];
+    const len = Math.hypot(x1 - x0, r1 - r0) || 1;
+    // Une arête qui monte (x croissant) en r : sa normale regarde vers l'extérieur.
+    const nr = (x1 - x0) / len;
+    const nx = -(r1 - r0) / len;
+    const base = positions.length / 3;
+    for (let s = 0; s <= segments; s++) {
+      const a = from + ((to - from) * s) / segments;
+      const c = Math.cos(a);
+      const si = Math.sin(a);
+      positions.push(x0, r0 * c, r0 * si, x1, r1 * c, r1 * si);
+      normals.push(nx, nr * c, nr * si, nx, nr * c, nr * si);
+    }
+    for (let s = 0; s < segments; s++) {
+      const a = base + s * 2;
+      indices.push(a, a + 2, a + 3, a, a + 3, a + 1);
+    }
+  }
+  if (to - from < Math.PI * 2 - 1e-6) {
+    const outline: [number, number][] = [];
+    for (let i = 0; i < n; i++) outline.push([ordered[i * 2 + 1], ordered[i * 2]]);
+    const tris = triangulate(outline);
+    for (const [angle, flip] of [[from, false], [to, true]] as const) {
+      const c = Math.cos(angle);
+      const si = Math.sin(angle);
+      const base = positions.length / 3;
+      const nn = flip ? 1 : -1;
+      for (const [r, x] of outline) {
+        positions.push(x, r * c, r * si);
+        normals.push(0, -si * nn, c * nn);
+      }
+      for (let t = 0; t < tris.length; t += 3) {
+        if (flip) indices.push(base + tris[t], base + tris[t + 2], base + tris[t + 1]);
+        else indices.push(base + tris[t], base + tris[t + 1], base + tris[t + 2]);
+      }
+    }
+  }
+  return { positions, normals, indices };
+}
+
 // ── Couleurs ──
 
 /** '#rrggbb' ou 'rgb(r, g, b)' vers [r, g, b] en 0..1. Une couleur illisible donne du gris. */
