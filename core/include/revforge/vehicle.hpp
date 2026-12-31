@@ -228,6 +228,16 @@ public:
     void stepAlone(double dt, const VehicleControls& controls, const Terrain& ground, const Vec3& gravity = {0.0, 0.0, -9.81});
     /** La copie de la caisse, maintenant. */
     const RigidState& state() const { return body_; }
+    /**
+     * Ce que la pente de la route sous la voiture change à un virage. `lateralMs2` : la part de la pesanteur le long de la route, en travers de
+     * la voiture (positive vers sa gauche ; un virage relevé tire vers sa corde). `loadShare` : ce que la route porte face à une route plate,
+     * le virage relevé y ajoutant ce qu'il faut pour tourner. Sur une route plate, exactement 0 et 1.
+     */
+    struct RoadLean {
+        double lateralMs2 = 0.0;
+        double loadShare = 1.0;
+    };
+    const RoadLean& lean() const { return lean_; }
     /** L'accélération de la caisse au dernier sous-pas (m/s², repère du monde, gravité comprise). */
     const Vec3& acceleration() const { return accel_; }
 
@@ -307,6 +317,7 @@ private:
     double clock_ = 0.0;
     // L'ESP : son intégrale et sa roue.
     double yawTarget_ = 0.0;
+    RoadLean lean_;
     bool stabilityActive_ = false;
     // L'impulsion du pas, et la dernière force, prolongée sur le reste (comme les roues d'un hôte, driving_wheels.cpp).
     Vec3 impulse_, angular_, lastForce_, lastTorque_;

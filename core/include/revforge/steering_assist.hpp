@@ -73,13 +73,14 @@ public:
     double apply(double input, double dt, const Vehicle& vehicle);
     /** Le même pour des touches : −1 (droite), 0 ou 1 (gauche). Le temps de la pression remplace la course d'un stick. */
     double applyKeys(double key, double dt, const Vehicle& vehicle);
-    /** L'angle rendu au dernier pas (rad), et l'accélération latérale demandée (m/s²). */
+    /** L'angle rendu au dernier pas (rad), et l'accélération latérale demandée (m/s², celle de la trajectoire, dévers compris). */
     double angle() const { return angle_; }
     double demandMs2() const { return demand_; }
     void reset() {
         angle_ = 0.0;
         demand_ = 0.0;
         grip_ = 1.0;
+        load_ = 1.0;
     }
 
 private:
@@ -92,17 +93,22 @@ private:
         double rearSlip = 0.0;     // dérive de l'arrière (rad, positive en virage à gauche)
         double frontPeak = 0.0;    // dérive au sommet des pneus avant, arrière (rad)
         double rearPeak = 0.0;
-        double limitMs2 = 0.0;     // ce que tient l'essieu avant
+        double limitMs2 = 0.0;     // ce que tient l'essieu avant, à la charge du moment
+        double lateralMs2 = 0.0;   // ce que la pente de la route tire vers la gauche (m/s², Vehicle::lean)
+        double load = 1.0;         // ce que portent les roues, face au poids sur une route plate
     };
     Road read(const Vehicle& vehicle, double dt);
     /** Le braquage moyen des roues avant (rad) qui donne cette accélération latérale en régime établi. */
     double roadAngle(const Vehicle& vehicle, const Road& road, double demandMs2) const;
+    /** Le virage le plus serré de ce côté (m/s², sans signe) : `limitShare` de ce que tiennent les pneus, et la part de la route relevée. */
+    double sideLimit(const Road& road, double side) const;
     double steer(const Vehicle& vehicle, const Road& road, double counterSteer, double wheelRateDegPerS, double dt);
 
     SteeringAssistSpec spec_;
     double angle_ = 0.0;
     double demand_ = 0.0;
     double grip_ = 1.0;
+    double load_ = 1.0;
 };
 
 }  // namespace revforge

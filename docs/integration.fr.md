@@ -227,7 +227,7 @@ ajouter_couple(caisse, out.torque);
 | `body` | la caisse du jeu au début de son pas. Revforge en intègre une copie à 1 ms, recalée à chaque pas : ses pneus voient la caisse bouger. Si un mur touche la caisse, la copie se trompe pendant un pas, puis se recale |
 | `gravity` | la copie l'applique ; nulle, elle vaut (0, 0, −9,81). Le jeu l'applique seul à sa caisse |
 | `ground[i]` | `hit`, le plan sous la roue pendant le pas (`point`, `normal`), sa vitesse (`velocity`, une plateforme), son revêtement (`surface`, `REVFORGE_GROUND_*` : son adhérence, sa résistance au roulement et son relief, que la roue suit sur un vibreur), un facteur d'adhérence du jeu ; `distance_m` est informatif |
-| `controls` | angle du volant (positif à gauche), accélérateur, frein, frein à main, contact. Le levier et les rapports par `revforge_vehicle_set_selector`, `revforge_vehicle_shift`, l'embrayage par `revforge_vehicle_set_clutch` |
+| `controls` | angle du volant (positif à gauche), accélérateur, frein, frein à main, contact. Le levier et les rapports par `revforge_vehicle_set_selector`, `revforge_vehicle_shift`, l'embrayage par `revforge_vehicle_set_clutch`. Une boîte refuse un rapport contre la marche au-dessus de 2,5 km/h ; `revforge_vehicle_set_counter_engage` lève cette limite, pour enclencher la marche arrière en avançant |
 | `wind` | facultatif, repère du monde |
 
 | Sortie (`revforge_vehicle_output`) | Note |
@@ -303,6 +303,17 @@ z vers le haut. Une caméra du monde s'y ramène par l'inverse de la pose de la 
   vraie, Doppler compris, sans plafond (`setListenerPosition` glisse à 15 m/s au plus). Une caméra de bord de piste entend un
   passage à 200 km/h avec son Doppler. Un `forward` nul : la tête regarde la voiture, comme aux positions toutes prêtes.
   L'orientation place les oreilles dans l'espace : tourner la tête les échange.
+- **Les volumes d'un joueur** (`revforge_sound_set_mix`, `setMix` du paquet npm) : un gain de 0 à 4 par famille de sons (échappement,
+  admission, turbo, moteur, transmission, pneus et roues, vent), en fondu de 50 ms. À 1, le défaut, le son est celui du modèle, au
+  bit près ; toute autre valeur est un goût, et le niveau en dB(A) la suit.
+- **Des images irrégulières** : une page ou un jeu n'envoie pas ses poses à intervalle parfait, et une oreille qui arrive avant la
+  suivante s'arrête : la note du Doppler tremble. Donner trois fois la durée de l'image à `seconds` la lisse : à vitesse constante,
+  l'oreille suit à la bonne vitesse, deux images derrière.
+- **La perspective** (`revforge_sound_set_perspective`, `setPerspective`), de 0 à 1. La sortie resserre l'écart entre un ralenti et
+  un plein gaz, qu'un haut-parleur ne rend pas. À 0, le défaut, elle resserre ce que la tête entend : une caméra qui passe de 6 à
+  17 m derrière la voiture perd 7 dB(A) en vrai, et 2 à la sortie. À 1, elle resserre ce que fait la voiture, à 1 m d'elle : la
+  distance, le côté et la caisse s'entendent en entier, plusieurs voitures gardent leurs niveaux entre elles, et baisser une famille
+  ne remonte pas les autres. Un jeu prend 0,7 à 1.
 - **Un saut de caméra** (`seconds` à 0) : un fondu enchaîné de 30 ms entre l'ancien point d'écoute et le nouveau, sans clic ;
   entrer dans l'habitacle prend les mêmes 30 ms. Un saut ne se perd jamais, même si une autre pose le suit avant le rendu.
 
@@ -445,7 +456,7 @@ dans le navigateur (Playwright, sans écran, rendu logiciel) : la physique de 0,
 par image, et le son du worklet de 10 % (Firefox) à 26 % (Chromium) du temps réel, gonflé par le rendu logiciel qui partage les
 cœurs. Un véhicule prend environ 54 ko du module, son son les 1,4 Mo de tout son.
 
-Mémoire par voiture : environ 1,4 Mo avec son son (les lignes à retard des dix sources prennent 640 ko à 48 kHz, les convolutions
+Mémoire par voiture : environ 1,4 Mo avec son son (les lignes à retard des dix sources et de l'écho prennent 704 ko à 48 kHz, les convolutions
 de l'habitacle et de l'échappement l'essentiel du reste), environ 30 ko sans son (la physique seule), plus son mémo quand le moteur
 a des tables coûteuses (de quelques ko à quelques dizaines). Le module WebAssembly de la bibliothèque a une mémoire fixe de 16 Mo,
 sans croissance : onze voitures avec son, ou des centaines sans (`REVFORGE_LIBRARY_MEMORY_MB` à la configuration pour

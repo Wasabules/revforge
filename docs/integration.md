@@ -224,7 +224,7 @@ add_torque(body, out.torque);
 | `body` | the game's body at the start of its step. Revforge integrates a copy of it at 1 ms, re-synchronised at each step: its tyres see the body move. If a wall hits the body, the copy is wrong for one step, then catches up |
 | `gravity` | the copy applies it; zero means (0, 0, −9.81). The game applies it alone to its body |
 | `ground[i]` | `hit`, the plane under the wheel during the step (`point`, `normal`), its `velocity` (a moving platform), `surface` (`REVFORGE_GROUND_*`: its grip, rolling resistance and relief: the wheel follows a kerb's waves), a grip factor of the game's; `distance_m` is informative |
-| `controls` | steering wheel angle (left positive), throttle, brake, handbrake, ignition. The lever and gears by `revforge_vehicle_set_selector`, `revforge_vehicle_shift`, the clutch by `revforge_vehicle_set_clutch` |
+| `controls` | steering wheel angle (left positive), throttle, brake, handbrake, ignition. The lever and gears by `revforge_vehicle_set_selector`, `revforge_vehicle_shift`, the clutch by `revforge_vehicle_set_clutch`. A gearbox refuses a gear against the motion above 2.5 km/h; `revforge_vehicle_set_counter_engage` raises that limit, to engage reverse while rolling forward |
 | `wind` | optional, world frame |
 
 | Output (`revforge_vehicle_output`) | Note |
@@ -299,6 +299,17 @@ camera of the world gets there by the inverse of the car's pose.
   the real one, Doppler included, with no ceiling (`setListenerPosition` glides at 15 m/s at most). A trackside camera hears a
   pass at 200 km/h with its Doppler. A null `forward`: the head looks at the car, as in ready-made positions. The orientation
   places the ears in three dimensions: turning the head swaps them.
+- **A player's volumes** (`revforge_sound_set_mix`, `setMix` in the npm package): a gain from 0 to 4 for each family of sounds
+  (exhaust, intake, turbo, engine, transmission, tyres and wheels, wind), with a 50 ms fade. At 1, the default, the sound is the
+  model's, bit for bit; any other value is a matter of taste, and the dB(A) level follows it.
+- **Irregular frames**: a page or a game does not send its poses at perfect intervals, and an ear that arrives before the next one
+  stops: the Doppler pitch trembles. Giving three times the frame's duration as `seconds` smooths it: at constant speed, the ear
+  follows at the right speed, two frames behind.
+- **Perspective** (`revforge_sound_set_perspective`, `setPerspective`), from 0 to 1. The output narrows the gap between an idle and
+  full throttle, which a loudspeaker cannot render. At 0, the default, it narrows what the head hears: a camera moving from 6 to
+  17 m behind the car loses 7 dB(A) in reality, and 2 at the output. At 1, it narrows what the car makes, 1 m from it: distance,
+  side and body are heard in full, several cars keep their levels relative to each other, and lowering a family does not raise the
+  others. A game takes 0.7 to 1.
 - **A camera cut** (`seconds` 0): a 30 ms crossfade between the former listening point and the new one, without a click;
   crossing into the cabin takes the same 30 ms. A cut is never lost, even if another pose follows it before the render.
 
@@ -434,7 +445,7 @@ to 12.7 % of one core at 48 kHz in stereo (the car's sound alone, 5.5 to 8 %). T
 worklet's sound 10 % (Firefox) to 26 % (Chromium) of real time, inflated by the software renderer sharing the cores. A vehicle
 takes about 54 KB of the module, its sound the 1.4 MB of any sound.
 
-Memory per car: about 1.4 MB with its sound (the delay lines of the ten sources take 640 KB at 48 kHz; the cabin and exhaust
+Memory per car: about 1.4 MB with its sound (the delay lines of the ten sources and of the echo take 704 KB at 48 kHz; the cabin and exhaust
 convolutions most of the rest), about 30 KB without sound (physics only), plus its memo when the engine has expensive tables
 (a few to a few tens of kilobytes). The library's WebAssembly module has a fixed memory of 16 MB, without growth: eleven
 cars with sound, or hundreds without (`REVFORGE_LIBRARY_MEMORY_MB` at configure time to change it). Configuring a car (creating

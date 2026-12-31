@@ -370,6 +370,27 @@ REVFORGE_API int32_t revforge_sound_set_input(revforge_sound* sound, const revfo
 
 /** 0 à 1 (0,7 par défaut) ; agit tout de suite, de n'importe quel fil. */
 REVFORGE_API void revforge_sound_set_volume(revforge_sound* sound, float volume);
+/* Les familles de sons qu'un joueur règle à son goût (`revforge_sound_set_mix`), par cause et non par place. */
+#define REVFORGE_MIX_EXHAUST 0      /* l'échappement et ses détonations */
+#define REVFORGE_MIX_INTAKE 1       /* l'air aspiré, le carburateur */
+#define REVFORGE_MIX_TURBO 2        /* turbo, décharge, compresseur mécanique */
+#define REVFORGE_MIX_ENGINE 3       /* le bloc, la distribution, l'injection, le démarreur ; un moteur électrique */
+#define REVFORGE_MIX_TRANSMISSION 4 /* la boîte */
+#define REVFORGE_MIX_TYRES 5        /* les roues et le sol : roulement, cri, vibreurs, gravier, suspension */
+#define REVFORGE_MIX_WIND 6         /* le vent */
+#define REVFORGE_MIX_PARTS 7
+/**
+ * Le gain d'une famille (`REVFORGE_MIX_*`), de 0 à 4, en fondu de 50 ms ; agit de n'importe quel fil. 1, le défaut : le son du modèle, au bit
+ * près. Toute autre valeur est un goût : le niveau n'est alors plus physique. Il vaut aussi pour les pistes sèches (`revforge_sound_render_sources`).
+ */
+REVFORGE_API void revforge_sound_set_mix(revforge_sound* sound, int32_t part, float gain);
+/**
+ * La perspective, de 0 à 1 ; agit de n'importe quel fil. La sortie resserre l'écart entre un ralenti et un plein gaz, qu'un haut-parleur ne rend
+ * pas. À 0, le défaut, elle resserre ce que la tête entend : une caméra qui s'éloigne ne s'entend presque pas. À 1, ce que fait la voiture : la
+ * distance, le côté et la caisse s'entendent en entier, et baisser une famille (`revforge_sound_set_mix`) ne remonte pas les autres. Un jeu, où
+ * la caméra bouge et où plusieurs voitures se mêlent, prend 0,7 à 1.
+ */
+REVFORGE_API void revforge_sound_set_perspective(revforge_sound* sound, float share);
 /** `REVFORGE_LISTENER_*` : une position toute prête, rejointe en glissant. */
 REVFORGE_API void revforge_sound_set_listener(revforge_sound* sound, int32_t listener);
 
@@ -699,6 +720,11 @@ REVFORGE_API void revforge_vehicle_set_transmission(revforge_vehicle* vehicle, i
 REVFORGE_API void revforge_vehicle_shift(revforge_vehicle* vehicle, int32_t direction);
 /** `REVFORGE_SELECTOR_*`, pour une automatique ou une électrique. */
 REVFORGE_API void revforge_vehicle_set_selector(revforge_vehicle* vehicle, int32_t selector);
+/**
+ * Jusqu'à quelle vitesse (m/s) la boîte accepte un rapport qui va contre la marche : la marche arrière en avançant, la marche avant en reculant. 0,7 par
+ * défaut, presque arrêté. Au-delà, l'embrayage tire les roues motrices à contresens : de quoi faire un demi-tour en marche arrière.
+ */
+REVFORGE_API void revforge_vehicle_set_counter_engage(revforge_vehicle* vehicle, float metres_per_second);
 /** La pédale d'embrayage, 0 relâchée à 1 enfoncée : manuelle sans assistance. */
 REVFORGE_API void revforge_vehicle_set_clutch(revforge_vehicle* vehicle, float pedal);
 REVFORGE_API void revforge_vehicle_set_clutch_assist(revforge_vehicle* vehicle, int32_t assisted);

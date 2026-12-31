@@ -361,6 +361,13 @@ public:
     void setSelector(Selector selector) { selector_ = selector; }
     Selector selector() const { return selector_; }
     /**
+     * Jusqu'à quelle vitesse (m/s) le levier accepte un rapport qui va contre la marche : la marche arrière en avançant, la marche avant en reculant.
+     * `kReverseEngageMs` par défaut, presque arrêté. Au-delà, l'embrayage tire les roues motrices à contresens, comme sur une vraie voiture qu'on
+     * force : un demi-tour en marche arrière, un arrêt en travers. Les roues d'un hôte et la brique véhicule seulement.
+     */
+    void setCounterEngage(double metresPerSecond) { counterEngageMs_ = metresPerSecond > kReverseEngageMs ? metresPerSecond : kReverseEngageMs; }
+    double counterEngageMs() const { return counterEngageMs_; }
+    /**
      * Un pas de l'hôte (de 1/60 à 1/240 s en pratique), découpé en sous-pas fixes de 1 ms, appelé avant son propre pas physique : il
      * applique les forces rendues dans ce même pas. `body` : sa caisse, dont Revforge suit une copie pendant les sous-pas ;
      * `wheels` : le sol et le revêtement sous chaque roue. Voir le contrat dans docs/modele.md.
@@ -717,6 +724,7 @@ private:
     Driveline driveline_;
     bool drivelineSet_ = false;
     Selector selector_ = Selector::Drive;
+    double counterEngageMs_ = kReverseEngageMs;
     bool electricReverse_ = false;
     double carMs_ = 0.0;
     std::array<double, kWheels> contact_{};

@@ -26,6 +26,11 @@ export type ScenarioName = keyof typeof SCENARIO;
 export type StartName = keyof typeof START;
 export type ListenerName = keyof typeof LISTENER;
 export type SourceName = (typeof SOURCES)[number];
+/** Les familles de sons d'un mélange, par cause ; chacune à 1 par défaut : le son du modèle, au bit près. */
+export declare const MIX: { readonly exhaust: 0; readonly intake: 1; readonly turbo: 2; readonly engine: 3; readonly transmission: 4; readonly tyres: 5; readonly wind: 6 };
+export type MixName = keyof typeof MIX;
+/** Le gain de chaque famille (0 à 4) ; une absente garde le sien. */
+export type Mix = Partial<Record<MixName, number>>;
 export type Vec3 = [number, number, number];
 /** Un quaternion w, x, y, z : de la caisse vers le monde. */
 export type Quat = [number, number, number, number];
@@ -344,6 +349,9 @@ export declare class Revforge {
 
 declare abstract class Voice {
   setVolume(volume: number): void;
+  setMix(mix: Mix): void;
+  /** La part (0 à 1) de l'effet de la place d'écoute que garde la sortie ; 0 par défaut, 0,7 à 1 pour un jeu. */
+  setPerspective(share: number): void;
   setListener(listener: ListenerName | number): void;
   setListenerPose(pose: ListenerPose): void;
   readonly levelDbA: number;
@@ -440,6 +448,8 @@ export declare class RevforgeVehicle {
   setManual(manual: boolean): void;
   shift(direction: number): void;
   setSelector(selector: SelectorName | number): void;
+  /** Jusqu'à quelle vitesse (m/s) la boîte accepte un rapport contre la marche ; 0,7 par défaut. */
+  setCounterEngage(metresPerSecond: number): void;
   setClutch(pedal: number): void;
   setClutchAssist(assisted: boolean): void;
   setShiftMode(mode: ShiftModeName | number): void;
@@ -480,6 +490,8 @@ export declare class RevforgeNode {
   configure(options: { preset?: string; json?: CarJson }): void;
   setConditions(conditions: Conditions): void;
   setVolume(volume: number): void;
+  setMix(mix: Mix): void;
+  setPerspective(share: number): void;
   setListener(listener: ListenerName | number): void;
   setListenerPose(pose: ListenerPose): void;
   /** Le dernier coût du rendu reçu (`measure`). */

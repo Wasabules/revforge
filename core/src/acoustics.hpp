@@ -226,6 +226,9 @@ private:
     void updateGeometry(int controlSamples, bool snap, bool cut = false);
     void updateEmitter(Emitter& emitter, int index, int controlSamples, bool snap);
     void updateShadow(Emitter& emitter);
+    void updateEcho(int controlSamples, bool snap);
+    /** Ce que le lieu renvoie de `sent` ; `fade` : la part du nouveau point d'écoute, pendant un saut. */
+    float placeEcho(float sent, float fade);
     /** `process` pendant le fondu d'un saut : l'ancien chemin et le nouveau, mêlés. */
     void processFading(const std::array<float, kSources>& in, float& left, float& right);
     /** Le saut lui-même : les chemins d'avant figés, puis la tête à sa nouvelle place. */
@@ -251,6 +254,11 @@ private:
     float soundSpeed_ = kSoundSpeed;
     std::array<dsp::AllPass, 3> ambientLeft_, ambientRight_;
     float ambient_ = 0.0f;
+    /** L'écho du lieu pour la caméra d'un jeu : ce que la voiture envoie, son trajet, celui d'avant un saut, et sa part (0 : l'écho sans distance). */
+    std::vector<float> echoRing_;
+    int echoAt_ = 0;
+    Path echo_, oldEcho_;
+    float echoShare_ = 0.0f;
     float outsideGain_ = 1.0f;
     float outsideStep_ = 0.0f;
     float jetSpeed_ = 0.0f;
@@ -273,6 +281,8 @@ private:
     Point3 trackFrom_{}, trackTo_{};
     float trackDone_ = 0.0f;
     float trackTotal_ = 0.0f;
+    // La place vient d'une caméra (`setPose`), et non d'une position toute prête.
+    bool posed_ = false;
     bool earGiven_ = false;
     Point3 ear_{}, earFrom_{}, earTo_{};
     // Le saut : demandé, puis le fondu en cours (échantillons restants, part du nouveau chemin).

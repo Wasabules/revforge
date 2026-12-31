@@ -86,6 +86,8 @@ static_assert(sizeof(revforge_error) == 268 && offsetof(revforge_error, message)
 // Les pistes sèches : une par `Source`, dans le même ordre (engine_config.hpp).
 static_assert(REVFORGE_SOURCES == kSources && REVFORGE_SOURCE_ROAD == static_cast<int>(Source::Road) &&
               REVFORGE_SOURCE_WHEEL_FRONT_LEFT == static_cast<int>(Source::WheelFrontLeft) && REVFORGE_SOURCE_WHEEL_REAR_RIGHT == static_cast<int>(Source::WheelRearRight));
+static_assert(REVFORGE_MIX_PARTS == kMixParts && REVFORGE_MIX_EXHAUST == static_cast<int>(MixPart::Exhaust) && REVFORGE_MIX_TURBO == static_cast<int>(MixPart::Turbo) &&
+              REVFORGE_MIX_TRANSMISSION == static_cast<int>(MixPart::Transmission) && REVFORGE_MIX_WIND == static_cast<int>(MixPart::Wind));
 // Les énumérations que recopient les constantes de revforge.h, et packages/revforge après elles.
 static_assert(REVFORGE_WHEELS == kWheels && REVFORGE_WHEEL_FRONT_LEFT == kFrontLeft && REVFORGE_WHEEL_FRONT_RIGHT == kFrontRight &&
               REVFORGE_WHEEL_REAR_LEFT == kRearLeft && REVFORGE_WHEEL_REAR_RIGHT == kRearRight);
@@ -496,6 +498,7 @@ struct revforge_vehicle {
     bool clutchAssist = true;
     ShiftMode shiftMode = ShiftMode::Normal;
     Selector selector = Selector::Drive;
+    double counterEngageMs = 0.0;
 
     /** La voiture : sa carrosserie (`REVFORGE_BODY_CAR` : la sienne) et ses pneus (`REVFORGE_TYRE_BODY` : ceux du fichier, ou de la carrosserie). */
     void build(const Powertrain& given, const CarFile::Vehicle& file, int32_t body, int32_t tyre) {
@@ -523,6 +526,7 @@ struct revforge_vehicle {
         m.setClutchAssist(clutchAssist);
         m.setShiftMode(shiftMode);
         m.setSelector(selector);
+        m.setCounterEngage(counterEngageMs);
         assist.reset();
     }
 
@@ -929,6 +933,14 @@ void revforge_sound_set_volume(revforge_sound* sound, float volume) {
     if (sound != nullptr) sound->sound->setVolume(volume < 0.0f ? 0.0f : volume);
 }
 
+void revforge_sound_set_mix(revforge_sound* sound, int32_t part, float gain) {
+    if (sound != nullptr && part >= 0 && part < REVFORGE_MIX_PARTS) sound->sound->setMix(static_cast<MixPart>(part), gain);
+}
+
+void revforge_sound_set_perspective(revforge_sound* sound, float share) {
+    if (sound != nullptr) sound->sound->setPerspective(share);
+}
+
 void revforge_sound_set_listener(revforge_sound* sound, int32_t listener) {
     if (sound == nullptr || listener < REVFORGE_LISTENER_OUTSIDE || listener > REVFORGE_LISTENER_MIC) return;
     if (sound->car != nullptr) {
@@ -1333,6 +1345,12 @@ void revforge_vehicle_set_selector(revforge_vehicle* vehicle, int32_t selector) 
     if (vehicle == nullptr || selector < REVFORGE_SELECTOR_DRIVE || selector > REVFORGE_SELECTOR_REVERSE) return;
     vehicle->selector = static_cast<Selector>(selector);
     vehicle->vehicle->model().setSelector(vehicle->selector);
+}
+
+void revforge_vehicle_set_counter_engage(revforge_vehicle* vehicle, float metres_per_second) {
+    if (vehicle == nullptr || !std::isfinite(metres_per_second)) return;
+    vehicle->counterEngageMs = static_cast<double>(metres_per_second);
+    vehicle->vehicle->model().setCounterEngage(vehicle->counterEngageMs);
 }
 
 void revforge_vehicle_set_clutch(revforge_vehicle* vehicle, float pedal) {

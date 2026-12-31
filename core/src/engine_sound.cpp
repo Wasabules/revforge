@@ -354,6 +354,9 @@ constexpr float kLoudnessQ = 0.5f;
 constexpr float kToneStartDb = 70.0f;
 // Un moteur en a d'ordinaire 8 dB de plus que ses dB(A) : de quoi partir, et ce que suppose `toneGainOf`.
 constexpr float kToneBassDb = 8.0f;
+// Où s'accorde la sortie d'un jeu (`setPerspective`) : le niveau de la voiture à 1 m d'elle, moins cela, est ce qu'entend une caméra de poursuite. Calé sur les
+// 26 préréglages : à 6 m derrière, le volume d'avant à 1 dB près en moyenne en roulant (de −10 à +5 selon le moteur), 4 de plus au ralenti.
+constexpr float kNearDb = 14.0f;
 // Le gain se pose en un quart de seconde quand le son monte : un coup de gaz enfle ensuite avec le régime, au lieu de rester au plafond. Il ne remonte
 // qu'en deux secondes : au lever de pied, le son tombe de tout son écart, et les détonations en sortent.
 constexpr float kToneAttackS = 0.25f;
@@ -463,6 +466,22 @@ struct EngineSound::State {
     float tyreLevel = 0.0f, windLevel = 0.0f;
     /** Ce qu'on a choisi d'entendre de la route (`setRoadNoise`), et où l'on en est du fondu. */
     float windWanted = 1.0f, rollWanted = 1.0f, windMix = 1.0f, rollMix = 1.0f;
+    /** Le mélange (`setMix`) : ce qu'on veut, où l'on en est, et le pas du fondu d'ici au prochain contrôle. */
+    std::array<std::atomic<float>, kMixParts> mixWanted;
+    std::array<float, kMixParts> mix{}, mixAt{}, mixStep{};
+    bool mixMoves = false;
+    /**
+     * La perspective (`setPerspective`) : la part de l'effet de la place d'écoute qui reste dans la sortie. Le niveau de la voiture elle-même, à
+     * 1 m d'elle, avant le mélange du joueur : `dry`, et son sonomètre. Rien n'en tourne à 0.
+     */
+    std::atomic<float> perspectiveWanted{0.0f};
+    float perspective = 0.0f;
+    float dry = 0.0f;
+    acoustics::LevelMeter dryMeter;
+    Svf dryLoudness;
+    float dryEnergy = 0.0f;
+    float dryDb = kToneStartDb + kNearDb;
+    float dryLoudDb = kToneStartDb + kNearDb + kToneBassDb;
     std::uint32_t roadRng = 0x51A7E;
     Svf windBand, tyreBand, roadTone;
     // Les pneus du modèle à une dimension (`setRoad`) : la même synthèse que ceux du châssis (tyre_sound.hpp), sur les roues motrices,
@@ -797,6 +816,10 @@ struct EngineSound::State {
           knock(static_cast<float>(sampleRate)),
           surge(static_cast<float>(sampleRate)),
           openGate(static_cast<float>(sampleRate)) {
+        for (std::size_t k = 0; k < mix.size(); ++k) {
+            mixWanted[k].store(1.0f, std::memory_order_relaxed);
+            mix[k] = mixAt[k] = 1.0f;
+        }
         gateCoef = 1.0f - km::exp(-1.0f / (kGateS * sr));
         intakeResponse.init(kIntakePartition, IntakePath::kLength / kIntakePartition);
         valveDecay = km::exp(-1.0f / (0.0009f * sr));
@@ -828,6 +851,8 @@ struct EngineSound::State {
         outputCoef = 1.0f - km::exp(-1.0f / (0.06f * sr));
         loudnessLeft.set(kLoudnessHz, kLoudnessQ, sr);
         loudnessRight.set(kLoudnessHz, kLoudnessQ, sr);
+        dryLoudness.set(kLoudnessHz, kLoudnessQ, sr);
+        dryMeter.init(sr);
         gasNoisePitch = 1.0f;
         for (GasPath& path : gas) {
             path.line.init(128, ExhaustLine::kImpulseLength / 128);
@@ -1616,6 +1641,7 @@ struct EngineSound::State {
             tyreLevel *= roadRolling;
         }
         // Un dixième de seconde pour ôter ou rendre le vent et le roulement ; au défaut, exactement 1.
+        controlMix();
         windMix += (windWanted - windMix) * smoothing(0.05f);
         rollMix += (rollWanted - rollMix) * smoothing(0.05f);
         tyreLevel *= rollMix;
@@ -1652,11 +1678,21 @@ struct EngineSound::State {
             const float follow = smoothing(heardDb > toneDb ? attack : kToneReleaseS);
             toneDb += (heardDb - toneDb) * follow;
             toneLoudDb += (94.0f + 10.0f * km::log10(km::max(outputEnergy, 1e-10f)) - toneLoudDb) * follow;
+            if (perspective > 0.0f) {
+                const float carDb = dryMeter.db();
+                const float carFollow = smoothing(carDb > dryDb ? kToneAttackS : kToneReleaseS);
+                dryDb += (carDb - dryDb) * carFollow;
+                dryLoudDb += (94.0f + 10.0f * km::log10(km::max(dryEnergy, 1e-10f)) - dryLoudDb) * carFollow;
+            }
         }
+        perspective = perspectiveWanted.load(std::memory_order_relaxed);
         // La marge : le gain ne laisse pas le niveau efficace dépasser ce que supporte la sortie. Le limiteur, lui,
         // ne s'occupe plus que des crêtes, et ne travaille plus en continu à pleine charge.
         const float effective = km::sqrt(km::max(outputEnergy, 1e-10f));
-        const float wanted = km::min(toneGain(toneDb, toneLoudDb), kOutputRmsMax / effective) * volume;
+        float tone = toneGain(toneDb, toneLoudDb);
+        // La correspondance accordée à la voiture, et non à ce que la tête en reçoit : s'éloigner, passer de côté ou monter à bord s'entend alors en entier.
+        if (perspective > 0.0f) tone *= km::pow(toneGain(dryDb - kNearDb, dryLoudDb - kNearDb) / tone, perspective);
+        const float wanted = km::min(tone, kOutputRmsMax / effective) * volume;
         const float nextOut = outGain + (wanted - outGain) * smoothing(kOutFadeS);
         outGainStep = (nextOut - outGain) / static_cast<float>(kControlSamples);
     }
@@ -2324,8 +2360,8 @@ struct EngineSound::State {
         if (p.supercharged) {
             float casing = 0.0f, inlet = 0.0f;
             supercharger.sample(phaseInc * acyclism, phase * static_cast<float>(cylinders), casing, inlet);
-            stem(Source::Bay) += casing * eventGain;
-            stem(Source::Intake) += inlet * eventGain;
+            put(Source::Bay, casing * eventGain, MixPart::Turbo);
+            put(Source::Intake, inlet * eventGain, MixPart::Turbo);
         }
 
         // Ce que le bloc rayonne : la combustion, et un fond mécanique large.
@@ -2357,15 +2393,19 @@ struct EngineSound::State {
         // La ligne a déjà retenu sa part dans `popSample` : une seule fois.
         const float pops = popTop * kPopPa * eventGain;
         const bool twoOutlets = twoPaths || active.routing != ExhaustRouting::Single;
-        stem(Source::ExhaustA) += (gasA + (twoOutlets ? tail * 0.7f : tail)) * gain + (twoOutlets ? pops * 0.5f : pops);
-        stem(Source::ExhaustB) += twoOutlets ? (gasB + tail * 0.7f) * gain + pops * 0.5f : 0.0f;
+        const float intakeMix = mixOf(MixPart::Intake), turboMix = mixOf(MixPart::Turbo), engineMix = mixOf(MixPart::Engine);
+        put(Source::ExhaustA, (gasA + (twoOutlets ? tail * 0.7f : tail)) * gain + (twoOutlets ? pops * 0.5f : pops), MixPart::Exhaust);
+        if (twoOutlets) put(Source::ExhaustB, (gasB + tail * 0.7f) * gain + pops * 0.5f, MixPart::Exhaust);
         // Le pompage sort par la bouche d'admission : son timbre et ce qu'en garde la boîte à air sont déjà dans `SurgeSound`.
-        stem(Source::Intake) += surge.sample() * eventGain;
+        put(Source::Intake, surge.sample() * eventGain, MixPart::Turbo);
         // La wastegate à l'air libre sort sous le plancher, sans silencieux.
-        if (gateOpens) stem(Source::Underfloor) += openGate.sample(vented * gasUnit) * eventGain;
+        if (gateOpens) put(Source::Underfloor, openGate.sample(vented * gasUnit) * eventGain, MixPart::Turbo);
         // Le compresseur et sa décharge sont sur le conduit d'admission : ils sortent avec lui.
-        const float inletStem = (inducted * cutGate * kIntakePa + inletTone.bp * inletLevel * cutGate) * gain + turboBus * kTurboPa * eventGain;
-        const float carbHiss = carbActive ? carburetorSample(intake, carbSixth) * gain : 0.0f;
+        const float inducing = (inducted * cutGate * kIntakePa + inletTone.bp * inletLevel * cutGate) * gain, blowing = turboBus * kTurboPa * eventGain;
+        const float hissing = carbActive ? carburetorSample(intake, carbSixth) * gain : 0.0f;
+        const float inletStem = inducing * intakeMix + blowing * turboMix;
+        const float carbHiss = hissing * intakeMix;
+        dry += inducing + blowing + hissing;
         if (otherFilter) {
             // Le col d'un carburateur unique est derrière le filtre : son souffle remonte le même chemin que l'aspiration. Chaque corps
             // d'un carburateur par cylindre a sa bouche à lui : son souffle n'a que l'air devant lui, et sort là où ces bouches s'ouvrent.
@@ -2388,21 +2428,22 @@ struct EngineSound::State {
             engineNoise += rockerTop * rockerLevel * crankHush * gain;
         }
         if (clatter != 0.0f) engineNoise += clatter * kMechanicalPa * blockLevel * gain;
-        stem(Source::Bay) += engineNoise;
+        put(Source::Bay, engineNoise, MixPart::Engine);
         // Le cliquetis : la chambre résonne, et le bloc la rayonne. Pas par la caisse, qui ne rayonne pas ces aigus.
-        if (knockOn || knock.ringing()) stem(Source::Bay) += knock.sample() * gain;
+        if (knockOn || knock.ringing()) put(Source::Bay, knock.sample() * gain, MixPart::Engine);
         // Les injecteurs et la pompe, sur la culasse : ils rayonnent sous le capot. Rien n'est injecté pendant une coupure.
         if (direct) {
             const float fuelGate = cutGate > 0.5f && overrun < 0.5f ? 1.0f : 0.0f;
-            stem(Source::Bay) += injectors.sample(phase, cylinders, p.firing, timing, fuelGate) * gain;
+            put(Source::Bay, injectors.sample(phase, cylinders, p.firing, timing, fuelGate) * gain, MixPart::Engine);
         }
         // Le moteur fait vibrer toute la caisse : elle en rayonne une part, de partout, mais pas les aigus.
         bodyDamp += (engineNoise - bodyDamp) * bodyDampCoef;
-        stem(Source::Underfloor) += bodyDamp * bodyShare;
-        stem(Source::Bay) += starter.sample(rpm, driveCrank, starterLevel) * kStarterPa * eventGain;
+        put(Source::Underfloor, bodyDamp * bodyShare, MixPart::Engine);
+        put(Source::Bay, starter.sample(rpm, driveCrank, starterLevel) * kStarterPa * eventGain, MixPart::Engine);
         // Les supports moteur : la force des explosions, dont seuls les bas ordres passent.
         structure = (collector[0] + collector[1]) * kStructurePa * gain;
         if (p.rotary) structure *= kRotaryStructure;
+        structure *= engineMix;
     }
 
     /**
@@ -2418,7 +2459,7 @@ struct EngineSound::State {
             const float u = km::max(jetMean + jetFlow[static_cast<std::size_t>(outlet)] / outletArea, 0.0f);
             const float dynamic = 0.5f * jetDensity * (u * u - jetMean * jetMean);
             const float wind = 0.146f * 0.5f * jetDensity * jetMean * jetMean * turbulence;
-            field.setJetSignal(outlet, (dynamic + wind) * gain);
+            field.setJetSignal(outlet, (dynamic + wind) * gain * mixOf(MixPart::Exhaust));
         }
     }
 
@@ -2476,7 +2517,7 @@ struct EngineSound::State {
         const float noise = random();
         turbulence.process(noise);
         tone.process((body * (0.5f + 0.5f * load) + turbulence.lp * 0.03f * (0.4f + 0.6f * load)) * kEvLevel);
-        stem(Source::Bay) += tone.lp * kElectricPa * gain;
+        put(Source::Bay, tone.lp * kElectricPa * gain, MixPart::Engine);
     }
 
     /** Limiteur à gain variable, le même pour les deux oreilles : garde la forme d'onde et l'image. */
@@ -2526,7 +2567,8 @@ struct EngineSound::State {
 
     /** Vent et pneus : ils ne viennent pas du moteur, et n'ont pas son niveau. */
     void surroundings() {
-        stem(Source::Underfloor) += underfloorSample() * kUnderfloorPa * eventGain;
+        const float tyreMix = mixOf(MixPart::Tyres);
+        put(Source::Underfloor, underfloorSample() * kUnderfloorPa * eventGain, MixPart::Transmission);
         if (roadLevel > 1e-3f) {
             const float windDraw = roadRandom();
             windBand.process(windDraw);
@@ -2535,13 +2577,14 @@ struct EngineSound::State {
             // Le pneu suit 34·lg(v) (CNOSSOS, à 7,5 m : 72 dB(A) à 70 km/h sur revêtement d'essai), l'air 60·lg(v) : il passe devant vers 130 km/h.
             // Peu d'énergie vers le haut (CNOSSOS : 13 dB de moins à 4 kHz qu'à 1 kHz, 23 dB à 8 kHz). Trop riche en aigus,
             // ce bruit couvrait tout, comme une pluie, dès que la voiture roulait.
-            roadTone.process(tyreBand.bp * tyreLevel + windBand.bp * windLevel);
+            roadTone.process(tyreBand.bp * tyreLevel * tyreMix + windBand.bp * windLevel * mixOf(MixPart::Wind));
             stem(Source::Road) += roadTone.lp * eventGain;
+            dry += roadTone.lp * eventGain;
         }
         if (roadTyresOn) {
             for (int k = 0; k < kWheelSources; ++k) {
                 if (!(k < 2 ? active.car.frontDriven : active.car.rearDriven)) continue;
-                stem(wheelSource(k)) += roadTyres[static_cast<std::size_t>(k)].sample() * eventGain;
+                put(wheelSource(k), roadTyres[static_cast<std::size_t>(k)].sample() * eventGain, MixPart::Tyres);
             }
         }
         // Les sons du châssis : chacun à sa roue, et ce que la caisse fait entendre dans l'habitacle. Sur le bus d'événements,
@@ -2549,12 +2592,31 @@ struct EngineSound::State {
         if (chassisOn) {
             std::array<float, kWheels> wheels{};
             chassis.sample(wheels, chassisCabin);
-            for (int k = 0; k < kWheels; ++k) stem(wheelSource(k)) += wheels[static_cast<std::size_t>(k)] * eventGain;
-            chassisCabin *= eventGain;
+            for (int k = 0; k < kWheels; ++k) put(wheelSource(k), wheels[static_cast<std::size_t>(k)] * eventGain, MixPart::Tyres);
+            chassisCabin *= eventGain * tyreMix;
         }
     }
 
     float& stem(Source source) { return stems[static_cast<std::size_t>(source)]; }
+    /** Un bruit rejoint sa source, au goût du joueur ; `dry` garde ce que la voiture en fait, quel que soit ce goût. */
+    void put(Source source, float pa, MixPart part) {
+        stem(source) += pa * mixOf(part);
+        dry += pa;
+    }
+    float mixOf(MixPart part) const { return mix[static_cast<std::size_t>(part)]; }
+
+    /** Où va chaque famille d'ici au prochain contrôle ; au bout du fondu, exactement ce qu'on a demandé. */
+    void controlMix() {
+        mixMoves = false;
+        for (std::size_t k = 0; k < mix.size(); ++k) {
+            const float wanted = mixWanted[k].load(std::memory_order_relaxed);
+            mix[k] = mixAt[k];
+            const float left = wanted - mixAt[k];
+            mixAt[k] = km::abs(left) < 1e-4f ? wanted : mixAt[k] + left * smoothing(0.05f);
+            mixStep[k] = (mixAt[k] - mix[k]) / static_cast<float>(kControlSamples);
+            mixMoves = mixMoves || mixAt[k] != mix[k];
+        }
+    }
 
     /** Les sources de cet échantillon, en pascals à 1 m, dans l'air du jour : `stems` et `structure`. */
     void generateFrame(float wantedRpm, float volume) {
@@ -2565,16 +2627,27 @@ struct EngineSound::State {
         --controlLeft;
         stems.fill(0.0f);
         structure = 0.0f;
+        dry = 0.0f;
         chassisCabin = 0.0f;
         if (active.electric) electricSample();
         else combustionSample();
         surroundings();
         eventGain += eventGainStep;
         gain += gainStep;
+        if (mixMoves) {
+            for (std::size_t k = 0; k < mix.size(); ++k) mix[k] += mixStep[k];
+        }
 
         // Tout rayonne dans l'air du jour (voir `airDensity`). Les supports moteur, eux, ne passent pas par l'air.
         if (airDensity != 1.0f) {
             for (float& s : stems) s *= airDensity;
+        }
+        if (perspective > 0.0f) {
+            const float source = dry * airDensity;
+            dryMeter.addMono(source);
+            dryLoudness.process(source);
+            const float a = source - dryLoudness.k * dryLoudness.bp - dryLoudness.lp;
+            dryEnergy += (a * a - dryEnergy) * outputCoef;
         }
     }
 
@@ -2711,6 +2784,15 @@ void EngineSound::setStart(const StartDrive& drive) { s_->startIn = drive; }
 void EngineSound::setRoadNoise(bool wind, bool tyres) {
     s_->windWanted = wind ? 1.0f : 0.0f;
     s_->rollWanted = tyres ? 1.0f : 0.0f;
+}
+
+void EngineSound::setMix(MixPart part, float gain) {
+    if (part < MixPart::Exhaust || part >= MixPart::Count || !(gain >= 0.0f)) return;
+    s_->mixWanted[static_cast<std::size_t>(part)].store(km::min(gain, 4.0f), std::memory_order_relaxed);
+}
+
+void EngineSound::setPerspective(float share) {
+    if (share >= 0.0f) s_->perspectiveWanted.store(km::min(share, 1.0f), std::memory_order_relaxed);
 }
 
 void EngineSound::setRoad(float speedMs, float slipMs) {

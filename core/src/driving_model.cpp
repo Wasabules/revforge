@@ -351,9 +351,9 @@ void DrivingModel::requestShift(int direction) {
     }
     if (next > 0 && rpmInGear(next) > redline_ * 0.98) return;
     // La marche arrière ne s'engage qu'à l'arrêt : assisté, le levier refuse ; au pied, elle craque (pignon droit, sans synchro).
-    if (next < 0 && speedMs_ > 0.7 && assisted()) return;
+    if (next < 0 && speedMs_ > (wheels_ ? counterEngageMs_ : 0.7) && assisted()) return;
     // Les roues d'un hôte peuvent reculer : un rapport de marche avant attend, de même, qu'elles ne reculent plus.
-    if (wheels_ && next > 0 && carMs_ < -kReverseEngageMs && assisted()) return;
+    if (wheels_ && next > 0 && carMs_ < -counterEngageMs_ && assisted()) return;
     beginShift(next);
 }
 
@@ -776,7 +776,7 @@ void DrivingModel::autoGear(bool wantsToMove) {
         }
         if (gear_ == 0) {
             const double toward = reverse ? -carMs_ : carMs_;
-            if (!wantsToMove || toward < -kReverseEngageMs) return;
+            if (!wantsToMove || toward < -counterEngageMs_) return;
             if (reverse) {
                 beginShift(-1);
                 return;
@@ -1090,7 +1090,9 @@ void DrivingModel::advanceShift() {
             break;
         case ShiftStep::Sync: {
             // Le baladeur reste bloqué tant que le cône n'a pas égalisé les vitesses (Socin et Walters).
-            const bool cones = box.coneTorqueNm > 0.0 && pendingGear_ > 0;
+            // Un rapport qu'on force contre la marche (`setCounterEngage`) : aucun cône n'arrête un arbre pour le relancer à l'envers. Les crabots craquent.
+            const bool forced = wheels_ && counterEngageMs_ > kReverseEngageMs && pendingGear_ > 0 && carMs_ < -kReverseEngageMs;
+            const bool cones = box.coneTorqueNm > 0.0 && pendingGear_ > 0 && !forced;
             const double window = cones ? kSyncToleranceRad : (pendingGear_ < 0 ? kSyncToleranceRad * 4.0 : (matching_ ? kDogMatchRad : kDogWindowRad));
             coneSlip_ = cones ? gap : 0.0;
             const double patience = cones ? kBlockedPatienceS : 0.0;
@@ -1211,7 +1213,9 @@ void DrivingModel::updateClutch(bool wantsToMove) {
             rate = 2.5;
         } else if (gear_ < 0 && speedKmh() < 15.0) {
             // Marche arrière : même démarrage, plus doux.
-            const double launch = idle_ * (1.0 + 0.5 * throttle_);
+            // Forcée en avançant (`setCounterEngage`), elle prend le régime d'un départ : au ralenti, le moteur n'aurait pas de quoi retourner les roues.
+            const bool forced = wheels_ && counterEngageMs_ > kReverseEngageMs && carMs_ > kReverseEngageMs;
+            const double launch = forced ? idle_ + (std::max(peakTorqueRpm_ * 0.8, idle_ * 1.6) - idle_) * throttle_ : idle_ * (1.0 + 0.5 * throttle_);
             wanted = clamp((toRpm(omega_) - launch * 0.85) / (launch * 0.3), 0.0, 1.0);
             if (!wantsToMove && speedMs_ < 0.5) wanted = 0.0;
             // Les roues d'un hôte : le robot ne serre pas plus qu'en marche avant, au-delà du couple que le moteur annonce. Serré selon

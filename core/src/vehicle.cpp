@@ -555,10 +555,29 @@ void Vehicle::substep(const VehicleControls& controls, const Vec3& gravity, cons
         const double v = std::fabs(speedAlong);
         const double rack = clamp(controls.steeringWheelRad / spec_.steering.ratio, -spec_.steering.maxRoadAngle, spec_.steering.maxRoadAngle);
         const double vch2 = 9.81 * L / kEspGradientRadPerG;
-        double target = v * rack / (L * (1.0 + v * v / vch2));
+        // Le dévers : la pesanteur le long de la route fait une part du virage, que les pneus n'ont pas à donner, et la route relevée charge
+        // davantage les roues. Sans cela, l'ESP prend un anneau de vitesse pour un survirage et freine la roue extérieure.
+        lean_ = RoadLean{};
+        {
+            Vec3 normal{0.0, 0.0, 0.0};
+            for (const Work& wk : work) {
+                if (wk.contact_) normal += wk.n;
+            }
+            const double g = length(gravity);
+            if (dot(normal, normal) > 0.25 && g > 0.0) {
+                normal = normalized(normal);
+                const Vec3 up = gravity * (-1.0 / g);
+                const Vec3 left = normalized(cross(normal, rotate(q, {1.0, 0.0, 0.0})));
+                const double turn = dot(rotate(q, w), up);
+                lean_.lateralMs2 = dot(gravity, left);
+                lean_.loadShare = clamp((dot(up, normal) * g + turn * dot(cross(up, body_.velocity), normal)) / g, 0.3, 4.0);
+            }
+        }
+        const double held = lean_.loadShare;
+        double target = v * (rack + kEspGradientRadPerG * lean_.lateralMs2 / (9.81 * held)) / (L * (1.0 + v * v / (vch2 * held)));
         // La borne de l'adhérence : 0,85·μ·g/v, μ celui du pneu au revêtement sous les roues avant.
         const double mu = work[0].lambda > 0.0 ? 0.85 * work[0].lambda * spec_.front.tyre.y[0].peak * 9.81 : 0.85 * 9.81;
-        if (v > 0.5) target = clamp(target, -mu / v, mu / v);
+        if (v > 0.5) target = clamp(target, std::fmin(-mu * held + lean_.lateralMs2, 0.0) / v, std::fmax(mu * held + lean_.lateralMs2, 0.0) / v);
         if (speedAlong < 0.0) target = -target;
         yawTarget_ = target;
         if (aids_.stability && v > kEspMinSpeedMs) {

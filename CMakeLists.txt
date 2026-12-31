@@ -176,9 +176,12 @@ else()
   # La bouffée calculée : le son des cinq. Les états contiennent le niveau sonore (`level_dba`), qui suffit à changer ceux de wheels_tyre_city ;
   # la physique ne bouge que là où elle le devait : l'air qui revient par le compresseur (`reverseFlowPower`, host60_hot_hatch et
   # wheels_torque_hot_hatch), la montée de rapport en bout de plage (`upshiftDue`) et la ligne à clapets ouverts du V8 (la supercar).
-  library_trial(alone_city_cabin 9d1a50f3 c002dd56)
+  # Le virage relevé : l'aide au volant lit la charge mesurée des roues avant, l'ESP le dévers. Le son et les états d'alone_city_cabin et de
+  # host60_hot_hatch. La caméra d'un jeu : l'écho du lieu part de la voiture, avec sa distance et son Doppler ;
+  # le son de host60_hot_hatch, seul essai à en poser une (e107bdd4 avant), ses états restent.
+  library_trial(alone_city_cabin 9b2755c9 27403abd)
   library_trial(alone_supercar_noaids 23ad5e90 664781b6)
-  library_trial(host60_hot_hatch e107bdd4 c9e61f86)
+  library_trial(host60_hot_hatch 5bb0924a 8357573c)
   # Pneu de TNO : 7f5415df b28e2bb9 -> 3a98b594 33b85ecc. Les roues de l'hôte sont sur le pneu de Revforge (tyre.hpp).
   library_trial(wheels_tyre_city 16b58078 5ec27bf9)
   # Pneu de TNO : 7f5ca3b2 415ea4bd -> e9d37d72 1f354562. Les pneus sont ceux de l'hôte, mais les freins de Revforge se dimensionnent

@@ -1,5 +1,6 @@
 // La bibliothèque : plusieurs voitures sans état partagé, l'état du son en une valeur, l'interface C, l'écoute d'un jeu.
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cmath>
 #include <cstddef>
@@ -13,6 +14,7 @@
 #include "doctest.h"
 #include "revforge.h"
 #include "revforge/c_bridge.hpp"
+#include "revforge/chassis_bench.hpp"
 #include "revforge/mailbox.hpp"
 #include "revforge/memo.hpp"
 #include "revforge/presets.hpp"
@@ -663,4 +665,199 @@ TEST_CASE("les pistes sèches : chaque source en pascals à 1 m, avant tout traj
     // Une seule sortie : la seconde se tait.
     CHECK(rmsPa(REVFORGE_SOURCE_EXHAUST_B) == 0.0);
     revforge_car_destroy(car);
+}
+
+namespace {
+
+/** Le turbo plein gaz puis pied levé, en roulant, une roue dans un vibreur ; `gains`, le mélange. Les pistes sèches bout à bout. */
+std::vector<float> mixedTracks(const std::array<float, REVFORGE_MIX_PARTS>& gains, bool chassis) {
+    revforge_car* car = revforge_car_create("hot_hatch_turbo", kRate, nullptr);
+    revforge_sound* sound = revforge_car_sound(car);
+    for (int k = 0; k < REVFORGE_MIX_PARTS; ++k) revforge_sound_set_mix(sound, k, gains[static_cast<std::size_t>(k)]);
+    revforge_car_set_driver(car, REVFORGE_DRIVER_PEDALS);
+    revforge_car_crank(car);
+    revforge_car_release_key(car);
+    ChassisBench bench(ChassisBenchKind::Kerb, revforge::carOf(car).profile().car);
+    std::vector<std::vector<float>> tracks(REVFORGE_SOURCES, std::vector<float>(kBlock));
+    float* pointers[REVFORGE_SOURCES];
+    for (int k = 0; k < REVFORGE_SOURCES; ++k) pointers[k] = tracks[static_cast<std::size_t>(k)].data();
+    std::vector<float> all;
+    const int blocks = 5 * kRate / kBlock;
+    for (int i = 0; i < blocks; ++i) {
+        const double t = static_cast<double>(i) * kBlock / kRate;
+        revforge_car_set_controls(car, t < 0.8 ? 0.0f : (t < 4.0 ? 1.0f : 0.0f), 0.0f, 0.0f);
+        revforge_car_step(car, static_cast<double>(kBlock) / kRate);
+        if (chassis) {
+            for (int k = 0; k < 6; ++k) bench.step();
+            revforge::carOf(car).sound().setChassis(bench.drive());
+        }
+        revforge_sound_render_sources(sound, pointers, kBlock);
+        // Le fondu du mélange est fini.
+        if (t < 0.7) continue;
+        for (const std::vector<float>& track : tracks) all.insert(all.end(), track.begin(), track.end());
+    }
+    revforge_car_destroy(car);
+    return all;
+}
+
+double powerOf(const std::vector<float>& x) {
+    double sum = 0.0;
+    for (const float v : x) sum += static_cast<double>(v) * v;
+    return sum / static_cast<double>(x.size());
+}
+
+}  // namespace
+
+TEST_CASE("le mélange : chaque famille se règle seule, et leur somme refait le son du modèle") {
+    for (const bool chassis : {false, true}) {
+        CAPTURE(chassis);
+        std::array<float, REVFORGE_MIX_PARTS> ones;
+        ones.fill(1.0f);
+        const std::vector<float> whole = mixedTracks(ones, chassis);
+        std::vector<double> sum(whole.size(), 0.0);
+        for (int k = 0; k < REVFORGE_MIX_PARTS; ++k) {
+            CAPTURE(k);
+            std::array<float, REVFORGE_MIX_PARTS> only{};
+            only[static_cast<std::size_t>(k)] = 1.0f;
+            const std::vector<float> part = mixedTracks(only, chassis);
+            // Aucune famille n'est muette sur cette voiture : un réglage qui ne ferait rien serait un curseur de trop.
+            CHECK(powerOf(part) > 1e-9);
+            for (std::size_t i = 0; i < part.size(); ++i) sum[i] += part[i];
+        }
+        double error = 0.0;
+        for (std::size_t i = 0; i < whole.size(); ++i) error += (sum[i] - whole[i]) * (sum[i] - whole[i]);
+        // Un bruit oublié par toutes les familles, ou compté deux fois, se verrait ici.
+        CHECK(error / static_cast<double>(whole.size()) < 1e-8 * powerOf(whole));
+        std::array<float, REVFORGE_MIX_PARTS> none{};
+        CHECK(powerOf(mixedTracks(none, chassis)) == 0.0);
+    }
+}
+
+TEST_CASE("le mélange : un gain change en fondu, sans clic, et une valeur qui n'a pas de sens s'ignore") {
+    revforge_car* car = revforge_car_create("city_14", kRate, nullptr);
+    revforge_car* same = revforge_car_create("city_14", kRate, nullptr);
+    std::vector<float> a(kBlock), b(kBlock);
+    for (revforge_car* c : {car, same}) {
+        revforge_car_set_driver(c, REVFORGE_DRIVER_PEDALS);
+        revforge_car_crank(c);
+        revforge_car_release_key(c);
+    }
+    float last = 0.0f, step = 0.0f, usual = 0.0f;
+    bool identical = true;
+    for (int i = 0; i < 3 * kRate / kBlock; ++i) {
+        if (i == 50) {
+            revforge_sound_set_mix(revforge_car_sound(car), REVFORGE_MIX_ENGINE, -1.0f);
+            revforge_sound_set_mix(revforge_car_sound(car), REVFORGE_MIX_ENGINE, std::nanf(""));
+            revforge_sound_set_mix(revforge_car_sound(car), REVFORGE_MIX_PARTS, 0.0f);
+            revforge_sound_set_mix(revforge_car_sound(car), -1, 0.0f);
+        }
+        if (i == 2 * kRate / kBlock) {
+            CHECK(identical);
+            for (int k = 0; k < REVFORGE_MIX_PARTS; ++k) revforge_sound_set_mix(revforge_car_sound(car), k, 0.0f);
+        }
+        revforge_car_process(car, a.data(), nullptr, kBlock);
+        revforge_car_process(same, b.data(), nullptr, kBlock);
+        const bool muted = i >= 2 * kRate / kBlock;
+        if (!muted) identical = identical && std::memcmp(a.data(), b.data(), sizeof(float) * kBlock) == 0;
+        for (const float v : a) {
+            (muted ? step : usual) = std::max(muted ? step : usual, std::fabs(v - last));
+            last = v;
+        }
+    }
+    CHECK(step <= usual);
+    double left = 0.0;
+    for (const float v : a) left = std::max(left, static_cast<double>(std::fabs(v)));
+    CHECK(left < 1e-4);
+    revforge_car_destroy(car);
+    revforge_car_destroy(same);
+}
+
+namespace {
+
+/** Une compacte qui tient 3000 tr/min, écoutée d'une caméra : la sortie des trois dernières secondes, et le niveau à l'oreille (dB(A)). */
+struct Heard {
+    std::vector<float> out;
+    double levelDbA = 0.0;
+    double db() const { return 10.0 * std::log10(std::max(powerOf(out), 1e-20)); }
+};
+Heard heardFrom(std::array<float, 3> at, float perspective, std::array<float, REVFORGE_MIX_PARTS> gains = {1, 1, 1, 1, 1, 1, 1}, const char* id = "hot_hatch_turbo") {
+    revforge_sound* sound = revforge_sound_create(id, kRate, nullptr);
+    for (int k = 0; k < REVFORGE_MIX_PARTS; ++k) revforge_sound_set_mix(sound, k, gains[static_cast<std::size_t>(k)]);
+    revforge_sound_set_perspective(sound, perspective);
+    revforge_listener_pose pose{};
+    pose.size = sizeof pose;
+    for (int k = 0; k < 3; ++k) pose.position[k] = at[static_cast<std::size_t>(k)];
+    revforge_sound_set_listener_pose(sound, &pose);
+    std::vector<float> block(kBlock);
+    Heard h;
+    double energy = 0.0;
+    int count = 0;
+    const int blocks = 6 * kRate / kBlock;
+    for (int i = 0; i < blocks; ++i) {
+        revforge_sound_input in{};
+        in.size = sizeof in;
+        in.time_s = static_cast<double>(i) * kBlock / kRate;
+        in.rpm = 3000.0f;
+        in.throttle = 0.4f;
+        in.load = 0.4f;
+        in.gear = 4;
+        in.clutch = 1.0f;
+        in.speed_ms = 27.0f;
+        revforge_sound_set_input(sound, &in);
+        revforge_sound_render(sound, block.data(), nullptr, kBlock);
+        if (i < blocks / 2) continue;
+        h.out.insert(h.out.end(), block.begin(), block.end());
+        energy += std::pow(10.0, revforge_sound_level_dba(sound) / 10.0);
+        ++count;
+    }
+    h.levelDbA = 10.0 * std::log10(energy / count);
+    revforge_sound_destroy(sound);
+    return h;
+}
+
+constexpr std::array<float, 3> kChaseCamera{-6.2f, 0.0f, 2.3f}, kDrone{-15.0f, 0.0f, 9.0f}, kFarAway{-60.0f, 6.0f, 1.9f}, kBonnet{1.0f, 0.0f, 1.05f};
+
+}  // namespace
+
+TEST_CASE("la perspective : la distance d'une caméra s'entend en entier, là où la sortie la gommait") {
+    const Heard chase = heardFrom(kChaseCamera, 0.0f), drone = heardFrom(kDrone, 0.0f), away = heardFrom(kFarAway, 0.0f);
+    const Heard chase1 = heardFrom(kChaseCamera, 1.0f), drone1 = heardFrom(kDrone, 1.0f), away1 = heardFrom(kFarAway, 1.0f);
+    MESSAGE("à l'oreille, dB(A) : poursuite " << chase.levelDbA << ", drone " << drone.levelDbA << ", à 60 m " << away.levelDbA);
+    MESSAGE("à la sortie, sans : " << chase.db() << ", " << drone.db() << ", " << away.db() << " ; avec : " << chase1.db() << ", " << drone1.db() << ", " << away1.db());
+    // Le niveau à l'oreille ne dépend pas du réglage : la perspective n'agit que sur la sortie.
+    CHECK(chase1.levelDbA == doctest::Approx(chase.levelDbA).epsilon(1e-6));
+    CHECK(chase.levelDbA - drone.levelDbA > 5.0);
+    CHECK(chase.levelDbA - away.levelDbA > 8.0);
+    CHECK(chase.db() - drone.db() < 3.0);
+    CHECK(chase.db() - away.db() < 9.0);
+    CHECK(chase1.db() - drone1.db() > 5.0);
+    CHECK(chase1.db() - away1.db() > 15.0);
+    // À la caméra de poursuite, le réglage garde le volume, à ce que chaque moteur a de plus ou de moins dans l'axe de sa sortie (`kNearDb`).
+    CHECK(std::fabs(chase1.db() - chase.db()) < 6.0);
+}
+
+TEST_CASE("la perspective : baisser une famille ne remonte pas les autres") {
+    const std::array<float, REVFORGE_MIX_PARTS> mute{0, 1, 1, 1, 1, 1, 1}, solo{1, 0, 0, 0, 0, 0, 0};
+    for (const float share : {0.0f, 1.0f}) {
+        CAPTURE(share);
+        const Heard whole = heardFrom(kChaseCamera, share), without = heardFrom(kChaseCamera, share, mute), only = heardFrom(kChaseCamera, share, solo);
+        double error = 0.0;
+        for (std::size_t i = 0; i < whole.out.size(); ++i) {
+            const double e = static_cast<double>(without.out[i]) + only.out[i] - whole.out[i];
+            error += e * e;
+        }
+        error /= static_cast<double>(whole.out.size());
+        MESSAGE("perspective " << share << " : écart à la somme, " << 10.0 * std::log10(error / powerOf(whole.out)) << " dB");
+        // Au même gain, les deux parts refont le tout ; sans la perspective, chacune est remontée.
+        if (share > 0.5f) CHECK(error < 1e-2 * powerOf(whole.out));
+        else CHECK(error > 0.1 * powerOf(whole.out));
+    }
+}
+
+TEST_CASE("la caméra d'un jeu, posée sur le capot, n'entend pas le moteur capot ouvert") {
+    const std::array<float, REVFORGE_MIX_PARTS> engine{0, 0, 0, 1, 0, 0, 0};
+    const Heard bonnet = heardFrom(kBonnet, 1.0f, engine), chase = heardFrom(kChaseCamera, 1.0f, engine);
+    MESSAGE("le moteur seul : sur le capot " << bonnet.levelDbA << " dB(A), en poursuite " << chase.levelDbA);
+    CHECK(bonnet.levelDbA > chase.levelDbA + 5.0);
+    CHECK(bonnet.levelDbA < chase.levelDbA + 24.0);
 }

@@ -10,6 +10,8 @@ export const SCENARIO = Object.freeze({ city: 0, stop_and_go: 1, country: 2, mot
 export const START = Object.freeze({ warm: 0, cold: 1, half_hour: 2, two_hours: 3 });
 export const LISTENER = Object.freeze({ outside: 0, cabin: 1, bay: 2, front: 3, side: 4, far: 5, pipe: 6, mic: 7 });
 export const SOURCES = Object.freeze(['exhaustA', 'exhaustB', 'intake', 'bay', 'underfloor', 'road', 'wheelFrontLeft', 'wheelFrontRight', 'wheelRearLeft', 'wheelRearRight']);
+/** Les familles de sons d'un mélange (`setMix`), par cause : chacune à 1 par défaut, le son du modèle. */
+export const MIX = Object.freeze({ exhaust: 0, intake: 1, turbo: 2, engine: 3, transmission: 4, tyres: 5, wind: 6 });
 export const STATE_FLAGS = Object.freeze({
   running: 0x1, cranking: 0x2, stalled: 0x4, cut: 0x8, shifting: 0x10, electric: 0x20, boxBroken: 0x40, startFailed: 0x80, lugging: 0x100,
   wheels: 0x200, reversing: 0x400,
@@ -265,11 +267,30 @@ function writePose(revforge, pose) {
   return revforge.scratch;
 }
 
+/** Un mélange en paires `[famille, gain]` ; un nom inconnu se dit. */
+function mixOf(mix) {
+  return Object.entries(mix).filter(([, gain]) => gain !== undefined).map(([name, gain]) => {
+    if (!(name in MIX)) throw new RangeError(`revforge: mix ${name}`);
+    return [MIX[name], gain];
+  });
+}
+
 /** L'écoute, le volume et le niveau : communs à la voiture et au son. */
 class Voice {
   /** 0 à 1 (0,7 par défaut). */
   setVolume(volume) {
     this.revforge.rf.revforge_sound_set_volume(this.voice, volume);
+  }
+  /** Le mélange au goût du joueur : `{ wind: 0.5, tyres: 0 }`, chaque famille de `MIX` de 0 à 4. À 1, le son du modèle, au bit près. */
+  setMix(mix) {
+    for (const [part, gain] of mixOf(mix)) this.revforge.rf.revforge_sound_set_mix(this.voice, part, gain);
+  }
+  /**
+   * La part (0 à 1) de l'effet de la place d'écoute que garde la sortie. À 0, le défaut, une caméra qui s'éloigne ne s'entend presque pas : la
+   * sortie resserre les écarts. Un jeu prend 0,7 à 1.
+   */
+  setPerspective(share) {
+    this.revforge.rf.revforge_sound_set_perspective(this.voice, share);
   }
   /** Une position toute prête : `LISTENER.outside`, `'cabin'`… */
   setListener(listener) {
@@ -672,6 +693,8 @@ export class RevforgeNode {
 
   // Les deux modes : l'écoute et le volume.
   setVolume(volume) { this.send({ type: 'volume', volume }); }
+  setMix(mix) { this.send({ type: 'mix', mix: mixOf(mix) }); }
+  setPerspective(share) { this.send({ type: 'perspective', share }); }
   setListener(listener) { this.send({ type: 'listener', listener: typeof listener === 'string' ? LISTENER[listener] : listener }); }
   setListenerPose(pose) { this.send({ type: 'pose', pose }); }
 
@@ -969,6 +992,10 @@ export class RevforgeVehicle {
   /** Automatique ou électrique : `SELECTOR`. */
   setSelector(selector) {
     this.revforge.rf.revforge_vehicle_set_selector(this.handle, typeof selector === 'string' ? SELECTOR[selector] : selector);
+  }
+  /** Jusqu'à quelle vitesse (m/s) la boîte accepte un rapport contre la marche (marche arrière en avançant, et l'inverse) ; 0,7 par défaut. */
+  setCounterEngage(metresPerSecond) {
+    this.revforge.rf.revforge_vehicle_set_counter_engage(this.handle, metresPerSecond);
   }
   setClutch(pedal) {
     this.revforge.rf.revforge_vehicle_set_clutch(this.handle, pedal);

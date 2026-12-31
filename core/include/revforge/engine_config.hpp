@@ -170,6 +170,14 @@ inline constexpr bool isWheelSource(Source source) {
 }
 inline constexpr int kSources = static_cast<int>(Source::Count);
 
+/**
+ * Ce qu'un auditeur peut vouloir plus ou moins fort (`EngineSound::setMix`), par cause et non par place : le turbo souffle par l'admission,
+ * la boîte sous le plancher. L'échappement comprend ses détonations ; le turbo, sa décharge et le compresseur mécanique ; le moteur, le bloc, le
+ * démarreur et ce qu'en rayonne la caisse ; les pneus, tout ce qui vient des roues et du sol.
+ */
+enum class MixPart { Exhaust, Intake, Turbo, Engine, Transmission, Tyres, Wind, Count };
+inline constexpr int kMixParts = static_cast<int>(MixPart::Count);
+
 struct SourcePlace {
     Point3 at;
     /** Taille de la source (m) : on ne peut pas s'approcher plus près d'elle que cette distance. */
