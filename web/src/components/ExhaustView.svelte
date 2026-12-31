@@ -102,6 +102,8 @@
   let readoutLine = '';
   let readoutPlenum = '';
   let readoutLength = '';
+  let plenumWide = 0;
+  let lengthWide = 0;
   let readoutCharge = '';
   let wallStyles: string[] = [];
   let densityStyles: string[] = [];
@@ -1240,9 +1242,10 @@
         label(ctx, theme, t('gas.tempOut', { deg: hot }), view.coolerX1 - 3, coolerTop - 3);
         label(ctx, theme, t('gas.chargeHot'), view.coolerX1 - 3, coolerTop - 15);
         ctx.textAlign = 'left';
-        if (hasCooler) label(ctx, theme, t('gas.tempOut', { deg: Math.round(net.temp[net.coolerOutCell] - 273.15) }), view.coolerX0 + 2, coolerTop - 3);
-        const coldAt = coldCell.first - net.intakeFirst + (coldCell.count >> 2);
-        if (hasCooler) label(ctx, theme, t('gas.chargeCold'), view.intakeX[coldAt] - view.tube * 0.5 - 2 > view.plenumRight ? view.plenumRight + 2 : view.plenumRight + 2, coolerBelow);
+        // Un échangeur étroit n'a la place que d'un nom et d'une température : ceux qui comptent, l'échangeur et ce qui y entre.
+        const roomy = view.coolerX1 - view.coolerX0 > 78;
+        if (hasCooler && roomy) label(ctx, theme, t('gas.tempOut', { deg: Math.round(net.temp[net.coolerOutCell] - 273.15) }), view.coolerX0 + 2, coolerTop - 3);
+        if (hasCooler && roomy) label(ctx, theme, t('gas.chargeCold'), view.plenumRight + 2, coolerBelow);
         if (net.releaseCell >= 0 && config.turboRelease !== 'flutter') {
           const i = net.releaseCell - net.intakeFirst;
           label(ctx, theme, t('gas.blowoff'), view.intakeX[i] + view.tube * 2.2, hasCooler ? coolerTop - 16 : view.intakeYs[i] - 8);
@@ -1315,15 +1318,17 @@
     }
 
     // Une lecture en clair, rafraîchie sans fabriquer de texte à chaque image.
+    ctx.font = '11px "Inter Tight", system-ui, sans-serif';
     const now = performance.now();
     if (now - readoutAt > 200) {
       readoutAt = now;
       readoutLine = t('gas.manifold', { bar: fixed(net.zP[net.hasTwin ? 0 : net.zoneJoin] / 1e5, 2) });
       readoutLength = t('gas.length', { metres: fixed(net.lineLength, 2), mm: whole(net.pipeDiameter * 1000) });
       readoutPlenum = t(view.bodiesTall > 0 ? 'gas.afterThrottles' : 'gas.plenum', { bar: fixed(net.zP[net.zonePlenum] / 1e5, 2) });
+      plenumWide = ctx.measureText(readoutPlenum).width;
+      lengthWide = ctx.measureText(readoutLength).width;
       if (net.compressorCell >= 0) readoutCharge = t('gas.charge', { bar: fixed(net.p[net.intakeFirst + net.intakeCount - 1] / 1e5, 2) });
     }
-    ctx.font = '11px "Inter Tight", system-ui, sans-serif';
     ctx.textBaseline = 'alphabetic';
     ctx.textAlign = 'left';
     ctx.fillStyle = theme.dim;
@@ -1334,13 +1339,13 @@
       ctx.fillText(readoutPlenum, view.exitX, view.intakeTraceY + 10);
       ctx.textAlign = 'left';
     } else {
-      ctx.fillText(readoutPlenum, Math.min(view.filterX + 18, view.width - 3 - ctx.measureText(readoutPlenum).width), view.intakeTraceY + 4);
+      ctx.fillText(readoutPlenum, Math.min(view.filterX + 18, view.width - 3 - plenumWide), view.intakeTraceY + 4);
     }
     ctx.fillText(readoutLine, view.joinX, Math.min(base + range + 11, view.height - 2));
     // La vraie longueur de la ligne, du collecteur à l'air libre : à l'écran, elle prend toujours la même place.
     const from = view.lineX[0];
     const span = view.exitX - from;
-    const textW = ctx.measureText(readoutLength).width;
+    const textW = lengthWide;
     const dimY = view.lineY + view.lineGap + view.height * (net.split ? 0.085 : 0.165);
     const textX = view.exitX - Math.min(span * 0.5, textW * 0.5 + 40);
     ctx.textAlign = 'center';

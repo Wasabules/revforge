@@ -78,9 +78,16 @@ export function raceFrontLabels(race: RaceGeometry, layout: EngineLayout): { key
   const lean = race.leanDeg * (Math.PI / 180);
   const c = Math.cos(lean);
   const s = Math.sin(lean);
+  const turn = (x: number, y: number): [number, number] => [x * c + y * s, y * c - x * s];
   return raceLabels(race, layout)
     .filter((item) => !NAMED_ALONGSIDE.has(item.key) && !(item.key === 'engine.part.raceClutch' && !race.gearbox))
-    .map((item) => ({ key: item.key, at: [item.at[0] * c + item.at[1] * s, item.at[1] * c - item.at[0] * s] }));
+    .map((item) => {
+      if (item.key !== 'engine.part.pan') return { key: item.key, at: turn(item.at[0], item.at[1]) };
+      // Le collecteur passe sous le carter d'huile d'une moto, et son nom au point le plus bas tomberait sur le tube.
+      const points = race.sump.outline.map(([x, y]) => turn(x, y));
+      const [xs, ys] = [points.map((p) => p[0]), points.map((p) => p[1])];
+      return { key: item.key, at: [Math.min(...xs) * 0.36 + Math.max(...xs) * 0.64, (Math.min(...ys) + Math.max(...ys)) / 2] };
+    });
 }
 
 /** Les noms à poser sur la coupe le long du vilebrequin : la place le long de l'arbre, et la hauteur sur la coupe. */
