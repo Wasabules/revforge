@@ -396,6 +396,8 @@ public:
      * dose la poignée et l'embrayage pour la tenir ; infinie, il ne dose rien. Sans appel, celle qui lèverait la roue avant d'une moto à plat.
      */
     void setRiderForceN(double newtons) { riderForceN_ = newtons; }
+    /** Un deux-roues : la part de l'embrayage qui lâche quand le frein moteur ferait glisser la roue arrière (0 à 1), comme un embrayage à glissement. */
+    void setSlipperClutch(double open) { slipperClutch_ = open; }
     /** L'inertie de ce qui tourne avec le vilebrequin (kg·m²). */
     double engineInertiaKgM2() const { return inertia_; }
     /** Pour le son (`EngineSound::setRoad`) : la vitesse de la caisse, et le plus fort glissement des quatre roues (m/s, signé). */
@@ -500,6 +502,7 @@ private:
     double radius_ = 0.28;
     double tyreGrip_ = 1.0;        // μ au sommet de ses pneus, sur le sec
     double launchKmh_ = 25.0;      // jusqu'où l'embrayage patine au départ, en première
+    double slipperClutch_ = 0.0;  // ce que lâche l'embrayage à glissement d'une moto (0 à 1)
     double riderForceN_ = -1.0;    // sa limite à la roue arrière (N) ; négative : celle du cabrage à plat
     bool twoWheels_ = false;       // une moto : son pilote dose pour ne pas cabrer
     double idle_ = 850.0;

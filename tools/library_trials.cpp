@@ -5,6 +5,7 @@
 // Tout ce qui est calculé ici (commandes, hôte, caméra) n'emploie que des sommes, des produits, des divisions et `sqrt` : JavaScript
 // rend les mêmes bits. L'ordre des opérations est celui de check_library.mjs : changer l'un, c'est changer l'autre.
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -13,6 +14,9 @@
 #include "revforge.h"
 
 namespace {
+
+/** La sortie d'une voiture, sans le pilote d'une moto qui la suit : les empreintes et check_library.mjs n'en lisent pas plus. */
+constexpr std::uint32_t kCarOutputBytes = static_cast<std::uint32_t>(offsetof(revforge_vehicle_output, rider));
 
 constexpr int kRate = 48000;
 
@@ -123,11 +127,11 @@ void alone(const char* name, const char* preset, int32_t body, int32_t tyre, uin
         revforge_sound_push_vehicle(sound, v);
         revforge_sound_render(sound, left, right, frames);
         heard.sound(left, right, frames);
-        out.size = sizeof out;
+        out.size = kCarOutputBytes;
         revforge_vehicle_get_output(v, &out);
         car.size = sizeof car;
         revforge_vehicle_get_car_state(v, &car);
-        states.bytes(&out, sizeof out);
+        states.bytes(&out, kCarOutputBytes);
         states.bytes(&car, 116);
     }
     std::printf("%s %08x %08x x=%.3f v=%.3f rpm=%.0f gear=%d\n", name, heard.value, states.value, out.body.position[0], out.body.velocity[0], car.rpm, car.gear);
@@ -178,7 +182,7 @@ void hosted(const char* name, const char* preset, int hz, double seconds) {
             revforge_terrain_probe(terrain, origin, direction, mount.ray_length_m, &in.ground[w]);
         }
         revforge_vehicle_step(v, &in);
-        out.size = sizeof out;
+        out.size = kCarOutputBytes;
         revforge_vehicle_get_output(v, &out);
         // Le pas de l'hôte : les vitesses d'abord, puis la position et l'orientation (Euler semi-implicite).
         const double m = mount.sprung_mass_kg;
@@ -220,7 +224,7 @@ void hosted(const char* name, const char* preset, int hz, double seconds) {
         heard.sound(left, right, frames);
         car.size = sizeof car;
         revforge_vehicle_get_car_state(v, &car);
-        states.bytes(&out, sizeof out);
+        states.bytes(&out, kCarOutputBytes);
         states.bytes(&body, sizeof body);
         states.bytes(&car, 116);
     }
@@ -276,7 +280,7 @@ void wheels(const char* name, const char* preset, int link, double massKg, doubl
             }
         }
         revforge_car_step_wheels(car, &step);
-        out.size = sizeof out;
+        out.size = kCarOutputBytes;
         revforge_car_wheel_torques(car, &out);
         // La caisse de l'hôte : la force rendue, et une traînée simple.
         const double drag = 0.4 * speed * (speed < 0.0 ? -speed : speed);
@@ -286,7 +290,7 @@ void wheels(const char* name, const char* preset, int link, double massKg, doubl
         heard.sound(left, right, frames);
         s.size = sizeof s;
         revforge_car_get_state(car, &s);
-        states.bytes(&out, sizeof out);
+        states.bytes(&out, kCarOutputBytes);
         states.bytes(&s, 116);  // sans les 4 octets d'alignement de la fin
     }
     std::printf("%s %08x %08x v=%.3f rpm=%.0f gear=%d\n", name, heard.value, states.value, speed, s.rpm, s.gear);

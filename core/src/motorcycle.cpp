@@ -44,6 +44,12 @@ constexpr double kLeanIntegralMax = 4.0;
 constexpr double kBarForRoll = 0.6;
 /** Couché à la limite des pneus, il se relève quand même, à cette accélération (rad/s²). */
 constexpr double kRiseLeast = 1.2;
+/** La part de l'adhérence qu'il met à coucher la moto. */
+constexpr double kLayShare = 0.6;
+/** L'inclinaison où il est décalé autant qu'il le peut (rad). */
+constexpr double kHangLean = 0.75;
+/** La part de ce qu'il sait relever qu'il compte pour arrêter le mouvement. */
+constexpr double kStopShare = 0.5;
 /** Et celle qu'il garde pour retenir le guidon que le freinage braque, en virage. */
 constexpr double kBarForBrake = 0.6;
 /** À basse vitesse : sa vitesse de roulis, face au temps que la moto met à parcourir son empattement. */
@@ -73,7 +79,17 @@ constexpr double kBodySpeed = 1.1;
 constexpr double kTightShare = 0.8;
 /** Ce qu'il prend de l'adhérence latérale pour s'incliner, ce qu'il en prend au plus pour se rattraper, et ce qu'il laisse sous le repose-pied (rad). */
 constexpr double kGripShare = 0.88;
+constexpr double kGripSpare = 0.09;
+constexpr double kGripLeast = 0.02;
+/** Ce qu'il réserve au frein, serré à fond, de ce que tient un pneu : le reste le tient penché. */
+constexpr double kTrailShare = 0.65;
 constexpr double kGripMost = 0.99;
+/** Le guidon qu'il rend quand la roue avant glisse (N·m par unité de dérive au-delà du sommet). */
+constexpr double kSlideBar = 500.0;
+/** La part d'inclinaison qu'il garde en réserve, lentement, et les vitesses où elle s'efface (m/s). */
+constexpr double kSlowMargin = 0.2;
+constexpr double kSlowMs = 7.0;
+constexpr double kFastMs = 12.0;
 constexpr double kPegMargin = 0.05;
 /** L'aide en tangage (1/s², 1/s) : une roue qui se lève à 5,5 rad/s. */
 constexpr double kPitchGain = 30.0;
@@ -93,7 +109,8 @@ constexpr double kCarriedFull = 2.2;
 constexpr double kSlipShare = 0.75;
 /** Au freinage : le glissement de la roue arrière, en part de celui du sommet, qu'il laisse, et les gaz que le calculateur rouvre au plus. */
 constexpr double kDragSlipShare = 0.6;
-constexpr double kDragThrottle = 0.25;
+constexpr double kSlipperOpenS = 0.010;
+constexpr double kSlipperCloseS = 0.15;
 /** Au-delà de ces angles depuis la route, il est par terre (rad) : 68° sur le côté, 80° en arrière, 62° par-dessus le guidon. */
 constexpr double kFallLean = 1.187;
 constexpr double kFallBack = 1.396;
@@ -200,7 +217,7 @@ void Vehicle::feelBlow(const RigidState& body) {
 }
 
 double Vehicle::leanLimit() const {
-    return std::fmin(portable::atan(kGripShare * bike_.grip), spec_.moto.clearance - kPegMargin);
+    return std::fmin(portable::atan(std::fmax(kGripShare * bike_.grip - kGripSpare, kGripLeast)), spec_.moto.clearance - kPegMargin);
 }
 
 Vec3 Vehicle::bikeWheel(bool front) const {
@@ -237,7 +254,9 @@ void Vehicle::ride(const VehicleControls& asked, const RiderView& view, RiderAct
         for (const Contact* c : {view.front, view.rear}) {
             if (c->contact_ && c->load > 50.0) grip = std::fmin(grip, c->tyre.steady.peakY / c->load);
         }
-        if (grip < 10.0) b.grip += (grip - b.grip) * (kStep / 0.15);
+        // Il l'apprend en un septième de seconde ; posé sur la route, il la connaît.
+        if (grip < 10.0) b.grip += (grip - b.grip) * (b.ridingS < 0.05 ? 1.0 : kStep / 0.15);
+        b.ridingS += kStep;
     }
     const double sinSide = dot(side, up);
     s.lean = arcsin(-sinSide);
@@ -264,7 +283,12 @@ void Vehicle::ride(const VehicleControls& asked, const RiderView& view, RiderAct
 
     // ── La demande : une inclinaison. Au pas, une moto ne se couche pas : la même demande tourne le guidon ──
     const double v = view.speed, v2 = v * v;
-    const double limit = leanLimit();
+    // Le frein prend sa part du pneu : plus il freine, moins il peut pencher.
+    const double shared = kTrailShare * clamp(asked.brake, 0.0, 1.0);
+    b.trail += (std::sqrt(1.0 - shared * shared) - b.trail) * (kStep / 0.12);
+    // Lentement, la roue arrière met un quart de seconde à suivre l'avant : il garde de quoi se relever à temps.
+    const double slowly = 1.0 - kSlowMargin * (1.0 - smooth(v, kSlowMs, kFastMs));
+    const double limit = std::fmin(portable::atan(portable::tan(leanLimit()) * b.trail * slowly), leanLimit());
     const double wanted = clamp(asked.steeringWheelRad, -limit, limit);
     const double cr = portable::cos(m.rake);
     const double wheelbase = spec_.wheelbaseM;
@@ -288,10 +312,16 @@ void Vehicle::ride(const VehicleControls& asked, const RiderView& view, RiderAct
     const double accelMost = m.maxRollAccel * rollMost / m.maxRollRate;
     // Et pour se relever il faut tourner plus fort encore que l'inclinaison ne le demande : ce que les pneus ont en réserve en décide.
     const double height = std::fmax(spec_.cgHeightM * cosLean, 0.2);
-    const double spare = (kGripMost * b.grip - std::fabs(portable::tan(relative))) * view.g * view.massKg * height / (spec_.inertia.x + view.massKg * spec_.cgHeightM * spec_.cgHeightM);
-    const double riseMost = std::fmin(std::fmax(spare, kRiseLeast), accelMost);
-    const double refAccel = clamp(rate * rate * (target - b.leanRef) - 2.0 * rate * b.leanRefRate, relative > 0.0 ? -riseMost : -accelMost, relative > 0.0 ? accelMost : riseMost);
-    b.leanRefRate = clamp(b.leanRefRate + refAccel * kStep, -rollMost, rollMost);
+    const double perG = view.g * view.massKg * height / (spec_.inertia.x + view.massKg * spec_.cgHeightM * spec_.cgHeightM);
+    const double leant = std::fabs(portable::tan(relative));
+    const double riseMost = std::fmin(std::fmax((kGripMost * b.grip - leant) * perG, kRiseLeast * std::fmin(b.grip, 1.0)), accelMost);
+    // La coucher demande aussi au pneu : la moto sort d'abord de sous elle-même.
+    const double layMost = std::fmin(kLayShare * (b.grip + leant) * perG, accelMost);
+    const double refAccel = clamp(rate * rate * (target - b.leanRef) - 2.0 * rate * b.leanRefRate, relative > 0.0 ? -riseMost : -layMost, relative > 0.0 ? layMost : riseMost);
+    // Et il ne la couche pas plus vite qu'il ne saura l'arrêter : sur un sol glissant, une moto lancée dépasse son inclinaison, et ne revient pas.
+    const double remaining = target - b.leanRef;
+    const double stoppable = remaining * relative > 0.0 ? std::fmin(rollMost, std::sqrt(2.0 * kStopShare * riseMost * std::fabs(remaining)) + 0.01) : rollMost;
+    b.leanRefRate = clamp(b.leanRefRate + refAccel * kStep, -stoppable, stoppable);
     b.leanRef += b.leanRefRate * kStep;
     // Ce qu'il n'arrive pas à suivre, il ne le demande plus.
     b.leanRef += clamp(s.lean - b.leanRef, -1.0, 1.0) * (kStep / 0.35);
@@ -341,7 +371,10 @@ void Vehicle::ride(const VehicleControls& asked, const RiderView& view, RiderAct
         // Moins la roue avant porte, moins elle répond : il appuie d'autant plus.
         const double lever = clamp(spec_.front.staticLoadN / std::fmax(f.load, 1.0), 1.0, 4.0);
         const double push = -b.restNm - view.steerPerN * (f.tyre.forceY + lever * (force - f.tyre.forceY)) - m.armDamping * b.steerRate;
-        bar += quick * (push - bar);
+        // Au-delà de son sommet, le pneu avant ne donne plus rien de plus : il rend l'angle au lieu de braquer encore.
+        const double beyond = std::fmax(std::fabs(f.tyre.sy) - tmeasyPoints(spec_.front.tyre, true, f.load, f.lambda).peakSlip, 0.0);
+        const double back = -kSlideBar * std::fmin(beyond, 0.35) * (f.tyre.forceY > 0.0 ? 1.0 : -1.0);
+        bar += quick * (push + back - bar);
     }
     act.barNm = clamp(bar, -m.barMaxNm, m.barMaxNm);
     s.barNm = act.barNm;
@@ -357,8 +390,9 @@ void Vehicle::ride(const VehicleControls& asked, const RiderView& view, RiderAct
     }
     s.foot = approach(s.foot, down > 0.35 ? b.footSide : 0.0, 5.0 * kStep);
 
+    // Il se décale autant que la moto penche : sur un sol glissant, où elle penche peu, son poids de côté coûterait l'adhérence qui manque.
     // ── Son buste : dans le virage, en avant à l'accélération, en arrière au freinage, couché sur le réservoir à grande vitesse ──
-    const double lateral = clamp(target - bank, -1.0, 1.0) / std::fmax(limit, 0.1);
+    const double lateral = clamp((target - bank) / kHangLean, -1.0, 1.0);
     act.upper.y = m.hangM * clamp(lateral, -1.0, 1.0) * balance;
     // Roue avant en l'air, le guidon ne sert plus à rien : il ne lui reste que son poids. Il le déplace sans hâte, car chaque geste pousse d'abord
     // la moto de l'autre côté ; le pneu arrière, rond, fait le reste, en la faisant tourner du côté où elle penche.
@@ -436,13 +470,14 @@ void Vehicle::ride(const VehicleControls& asked, const RiderView& view, RiderAct
         act.frontShare *= carried;
         act.rearShare *= carried;
     }
-    if (rearOn && aids_.tractionBrakes && act.throttle < 0.05 && v > kFootUpMs) {
-        // La roue arrière, délestée, ne porte même plus le frein moteur : il lâche le frein arrière, puis le calculateur rouvre un peu les gaz.
+    if (rearOn && aids_.tractionBrakes && v > kFootUpMs) {
+        // La roue arrière, délestée ou sur un sol glissant, ne porte même plus le frein moteur : il lâche le frein arrière, puis l'embrayage à glissement
+        // s'ouvre, et elle roule.
         const double peak = tmeasyPoints(spec_.rear.tyre, false, view.rear->load, view.rear->lambda).peakSlip;
         const double over = clamp(-view.rear->tyre.sx / std::fmax(peak, 1e-3) - kDragSlipShare, 0.0, 2.0);
         act.rearShare = std::fmin(act.rearShare, std::fmax(1.0 - 2.0 * over, 0.0));
-        b.dragCut += (clamp(over - 0.4, 0.0, 1.0) - b.dragCut) * (kStep / 0.03);
-        act.throttle = std::fmax(act.throttle, kDragThrottle * b.dragCut);
+        const double open = clamp(2.5 * over, 0.0, 1.0);
+        b.dragCut += (open - b.dragCut) * (kStep / (open > b.dragCut ? kSlipperOpenS : kSlipperCloseS));
     } else {
         b.dragCut = 0.0;
     }
@@ -610,6 +645,7 @@ void Vehicle::substepMotorcycle(const VehicleControls& controls, const Vec3& gra
     const double omegaBefore[2] = {line.omega(kFrontWheel), line.omega(kRearWheel)};
     WheelControls wc;
     wc.pedal = act.throttle;
+    model_.setSlipperClutch(b.dragCut > 0.02 ? b.dragCut : 0.0);
     wc.brake = act.brake;
     wc.handbrake = handbrake_;
     wc.ignitionOff = controls.ignitionOff;
@@ -692,21 +728,23 @@ void Vehicle::substepMotorcycle(const VehicleControls& controls, const Vec3& gra
         moment += cross(at, push);
     }
     if (ground != nullptr) {
-        const Plane& p = planes_[kRearWheel].hit ? planes_[kRearWheel] : planes_[kFrontWheel];
+        // Couchée, les rayons des roues partent à l'horizontale : le sol se cherche ici à la verticale.
+        const GroundContact p = ground->probe(body_.position + view.up, view.up * -1.0, 3.0);
         const double cg = spec_.sprungCgHeightM;
         const Vec3 hull[9] = {{-0.05, 0.28, 0.356 - cg}, {-0.05, -0.28, 0.356 - cg}, {0.45, 0.36, 0.86 - cg}, {0.45, -0.36, 0.86 - cg}, {-0.75, 0.14, 0.84 - cg},
                               {-0.75, -0.14, 0.84 - cg}, {0.68, 0.0, 0.95 - cg}, {-0.98, 0.0, 0.80 - cg}, {0.10, 0.0, 1.02 - cg}};
+        const Vec3 normal = normalized(p.normal);
         for (const Vec3& at : hull) {
             if (!p.hit) break;
             const Vec3 where = body_.position + rotate(q, at);
-            const double depth = dot(p.point - where, p.normal);
+            const double depth = dot(p.point - where, normal);
             if (depth <= 0.0) continue;
             const Vec3 speed = body_.velocity + rotate(q, cross(w, at)) - p.velocity;
-            const double sinking = -dot(speed, p.normal);
+            const double sinking = -dot(speed, normal);
             const double push = std::fmax(kHullNPerM * std::fmin(depth, 0.15) + kHullNsPerM * sinking, 0.0);
-            const Vec3 sliding = speed + p.normal * sinking;
+            const Vec3 sliding = speed + normal * sinking;
             const Vec3 rub = sliding * (-kHullFriction * push / std::fmax(length(sliding), 0.3));
-            const Vec3 total = unrotate(q, p.normal * push + rub);
+            const Vec3 total = unrotate(q, normal * push + rub);
             force += total;
             moment += cross(at, total);
         }

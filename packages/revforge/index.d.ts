@@ -185,8 +185,30 @@ export interface VehicleMount {
   seat: Vec3;
 }
 
+/** Le pilote d'une moto (revforge_rider_state) : angles en radians, décalages en mètres, positifs à gauche. */
+export interface RiderState {
+  lean: number;
+  leanTarget: number;
+  /** La plus grande inclinaison qu'il se permet : l'adhérence du moment, le repose-pied. */
+  leanLimit: number;
+  /** Positive, la roue avant levée. */
+  pitch: number;
+  barAngle: number;
+  barNm: number;
+  /** Où est son buste : en travers, et vers l'avant ; couché sur le réservoir, de 0 à 1. */
+  lateralM: number;
+  forwardM: number;
+  tuck: number;
+  /** Un pied à terre : +1 le gauche, −1 le droit. */
+  foot: number;
+  /** Il est tombé : `place` remet la moto debout. */
+  fallen: boolean;
+  wheelieHeld: boolean;
+  stoppieHeld: boolean;
+}
+
 export interface VehicleControls {
-  /** L'angle du volant (rad), positif à gauche. */
+  /** L'angle du volant (rad), positif à gauche ; sur une moto, l'inclinaison demandée (rad). */
   steeringWheelRad?: number;
   throttle?: number;
   brake?: number;
@@ -265,7 +287,10 @@ export interface VehicleOutput {
   yawTarget: number;
   sideslip: number;
   steeringWheelRad: number;
+  /** Sur une moto, les deux roues sont la première et la troisième (avant et arrière gauches) ; les autres les suivent, sans charge. */
   wheels: WheelState[];
+  /** Le pilote d'une moto ; `null` sur une voiture. */
+  rider: RiderState | null;
 }
 
 export interface Aids {
@@ -437,6 +462,8 @@ export declare class RevforgeVehicle {
   assistSteering(input: number, dt: number): number;
   /** Le même pour des touches (−1 droite, 0, 1 gauche) : brève, elle corrige ; tenue, elle tourne de plus en plus, jusqu'à la limite. */
   assistKeys(key: number, dt: number): number;
+  /** Le poids du pilote d'une moto, de −1 (sur l'avant) à 1 (en arrière : elle cabre) ; 0 au défaut. */
+  setRiderShift(shift: number): void;
   place(body: BodyState): void;
   step(input: VehicleInput, into?: VehicleOutput): VehicleOutput;
   stepAlone(dt: number, controls: VehicleControls, terrain: Terrain): void;

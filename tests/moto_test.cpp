@@ -249,18 +249,6 @@ TEST_CASE("à ciel ouvert : ni isolation ni vitres, et le pilote entend ce qu'on
     CHECK(light.cabinFullDb > soundSheet(closed).cabinFullDb + 10.0);
 }
 
-TEST_CASE("à ciel ouvert : la brique véhicule refuse une moto et une monoplace, au lieu de les poser sur quatre roues de voiture") {
-    revforge_error error{};
-    for (const char* id : {"bike_four", "formula_v6"}) {
-        CHECK(revforge_vehicle_create(id, REVFORGE_BODY_CAR, REVFORGE_TYRE_BODY, &error) == nullptr);
-        CHECK(error.code == REVFORGE_ERROR_ARGUMENT);
-        // Leur moteur, lui, se monte dans une voiture.
-        revforge_vehicle* car = revforge_vehicle_create(id, REVFORGE_BODY_SUPERCAR, REVFORGE_TYRE_BODY, &error);
-        CHECK(car != nullptr);
-        revforge_vehicle_destroy(car);
-    }
-}
-
 // ── Les fiches, face à celles des constructeurs ──
 
 TEST_CASE("moto et monoplace : la puissance et le régime des préréglages, face aux chiffres publiés") {

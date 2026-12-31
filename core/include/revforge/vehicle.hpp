@@ -342,6 +342,8 @@ private:
         double feelNm = 0.0;                            // ce que la route rend au guidon, tel qu'il le sent
         double restNm = 0.0;                            // …hors la force latérale du pneu avant, à la longue
         double footSide = 1.0, foot = 0.0;
+        double ridingS = 0.0;                           // depuis quand il roule (s)
+        double trail = 1.0;                             // ce que le frein laisse d'inclinaison (1 : tout)
         double dragCut = 0.0;                           // le frein moteur que le calculateur efface, roue arrière qui glisse (0 à 1)
         double grip = 1.0;                              // l'adhérence en travers (sommet sur charge), lissée
         double shift = 0.0;                             // le poids porté en arrière que l'hôte demande

@@ -1280,6 +1280,8 @@ void DrivingModel::updateClutch(bool wantsToMove) {
     // V10 de course freiné à fond suivait ses roues jusqu'à caler.
     if (!manual_ && meshed_ && gear_ != 0 && !cut_ && !crankingNow() && toRpm(omega_) < kAntiStallShare * idle_) wanted = 0.0;
     clutch_ = approach(clutch_, std::min(wanted, 1.0 - clutchPedal_), rate * kStep);
+    // L'embrayage à glissement d'une moto s'ouvre de lui-même, d'un coup : une rampe, et non le robot.
+    if (slipperClutch_ > 0.0) clutch_ = std::min(clutch_, 1.0 - slipperClutch_);
     if (clutch_ <= 0.01) locked_ = false;
 }
 

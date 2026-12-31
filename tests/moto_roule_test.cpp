@@ -1,0 +1,413 @@
+#include "doctest.h"
+
+#include <algorithm>
+#include <atomic>
+#include <cmath>
+#include <string>
+
+#include "revforge.h"
+#include "revforge/presets.hpp"
+#include "revforge/proving_ground.hpp"
+#include "revforge/steering_assist.hpp"
+#include "test_support.hpp"
+
+extern std::atomic<long> g_allocations;
+
+// La moto qui roule (« La moto qui roule » dans docs/modele.md) : rien ne la tient debout que son pilote, au guidon. Ces essais disent ce qu'elle doit
+// faire (tenir l'inclinaison que demande son virage, partir en contre-braquant, cabrer, lever l'arrière) et ce qu'elle doit pouvoir rater (tomber).
+
+using namespace revforge;
+using namespace test;
+
+namespace {
+
+constexpr double kG = 9.81;
+constexpr double kDegrees = 180.0 / 3.141592653589793;
+
+/** Une route mouillée, verglacée : la même, à une part de son adhérence. */
+struct SlipperyGround final : FlatGround {
+    double grip;
+    explicit SlipperyGround(double share) : grip(share) {}
+    GroundContact probe(const Vec3& origin, const Vec3& direction, double reach) const override {
+        GroundContact c = FlatGround::probe(origin, direction, reach);
+        c.grip *= grip;
+        return c;
+    }
+};
+
+struct Ride {
+    Powertrain powertrain;
+    Vehicle bike;
+    FlatGround ground;
+    RigidHost host;
+    double t = 0.0;
+    double hz;
+
+    Ride(const char* id, double kmh, double hostHz = 120.0) : powertrain(findPreset(id)->powertrain()), bike(powertrain), host(bike, ground, hostHz), hz(hostHz) {
+        RigidState s;
+        s.position = {0.0, 0.0, bike.rideHeightM()};
+        s.velocity = {kmh / 3.6, 0.0, 0.0};
+        host.place(s);
+        bike.model().crank();
+    }
+    void step(double leanRad, double throttle, double brake) {
+        VehicleControls c;
+        c.steeringWheelRad = leanRad;
+        c.throttle = throttle;
+        c.brake = brake;
+        host.step(c);
+        t += 1.0 / hz;
+    }
+    double speed() const { return unrotate(host.state().orientation, host.state().velocity).x; }
+    double hold(double kmh) const { return std::clamp((kmh / 3.6 - speed()) * 0.5 + 0.08, 0.0, 1.0); }
+    /** Le virage que suit la moto (m/s²) : sa vitesse, et la rotation de sa trajectoire, moyennées sur `seconds`. */
+    double turn(double leanRad, double kmh, double seconds) {
+        const Vec3 before = host.state().velocity;
+        const double from = std::atan2(before.y, before.x);
+        double speeds = 0.0;
+        const int steps = static_cast<int>(seconds * hz);
+        for (int i = 0; i < steps; ++i) {
+            step(leanRad, hold(kmh), 0.0);
+            speeds += speed();
+        }
+        const Vec3 after = host.state().velocity;
+        const double angle = std::remainder(std::atan2(after.y, after.x) - from, 2.0 * 3.141592653589793);
+        return angle / seconds * speeds / steps;
+    }
+};
+
+}  // namespace
+
+TEST_CASE("moto : elle tient droite et penchée, de 8 à 300 km/h, sous un hôte à 60 et à 120 pas par seconde") {
+    for (const char* id : {"bike_four", "bike_crossplane", "bike_supercharged"}) {
+        for (const double hz : {60.0, 120.0}) {
+            for (const double kmh : {8.0, 20.0, 50.0, 100.0, 200.0, 300.0}) {
+                for (const double lean : {0.0, 25.0, 45.0}) {
+                    Ride r(id, kmh, hz);
+                    double shake = 0.0;
+                    for (int i = 0; i < static_cast<int>(6.0 * hz) && !r.bike.rider().fallen; ++i) {
+                        const double before = r.bike.rider().steer;
+                        r.step(r.t < 1.0 ? 0.0 : lean / kDegrees, r.hold(kmh), 0.0);
+                        if (r.t > 5.0) shake = std::max(shake, std::fabs(r.bike.rider().steer - before) * hz);
+                    }
+                    CAPTURE(std::string(id));
+                    CAPTURE(hz);
+                    CAPTURE(kmh);
+                    CAPTURE(lean);
+                    CHECK_FALSE(r.bike.rider().fallen);
+                    // À 300 km/h et couchée, à fond de sa puissance, elle louvoie un peu : quelques dixièmes de degré au guidon.
+                    CHECK(shake * kDegrees < (kmh < 250.0 ? 5.0 : 60.0));
+                }
+            }
+        }
+    }
+}
+
+TEST_CASE("moto : l'inclinaison est celle de son virage, tan φ = v²/(g·R), pneus ronds et pilote compris") {
+    // En régime établi, la résultante du poids et de la force centrifuge passe par la ligne des contacts. Un pneu rond déplace le contact vers l'intérieur : il
+    // faut pencher un peu plus ; un pilote qui se décale du même côté, un peu moins. Ensemble, moins d'un sixième du virage.
+    for (const double kmh : {60.0, 100.0, 160.0}) {
+        for (const double lean : {15.0, 30.0, 42.0}) {
+            Ride r("bike_four", kmh);
+            for (int i = 0; i < 480; ++i) r.step(r.t < 0.5 ? 0.0 : lean / kDegrees, r.hold(kmh), 0.0);
+            const double measured = r.bike.rider().lean;
+            const double turn = r.turn(lean / kDegrees, kmh, 1.0);
+            CAPTURE(kmh);
+            CAPTURE(lean);
+            CHECK(measured * kDegrees == doctest::Approx(lean).epsilon(0.06));
+            CHECK(turn == doctest::Approx(kG * std::tan(measured)).epsilon(0.17));
+        }
+    }
+}
+
+TEST_CASE("moto : pour partir à gauche, le guidon va d'abord à droite") {
+    for (const double kmh : {60.0, 120.0}) {
+        for (const double side : {1.0, -1.0}) {
+            Ride r("bike_four", kmh);
+            for (int i = 0; i < 120; ++i) r.step(0.0, r.hold(kmh), 0.0);
+            double counter = 0.0, leanWhenItTurnsIn = 0.0;
+            bool turnedIn = false;
+            for (int i = 0; i < 120; ++i) {
+                r.step(side * 35.0 / kDegrees, r.hold(kmh), 0.0);
+                const RiderState& now = r.bike.rider();
+                counter = std::min(counter, side * now.steer);
+                if (!turnedIn && side * now.lean * kDegrees > 5.0) {
+                    turnedIn = true;
+                    leanWhenItTurnsIn = side * now.steer;
+                }
+            }
+            CAPTURE(kmh);
+            CAPTURE(side);
+            CHECK(turnedIn);
+            CHECK(counter * kDegrees < -0.2);
+            // Le contre-braquage a déjà eu lieu quand elle penche : c'est lui qui la fait pencher.
+            CHECK(leanWhenItTurnsIn < 0.02);
+        }
+    }
+}
+
+TEST_CASE("moto : arrêtée, le pilote pose un pied, et le relève en partant") {
+    Ride r("bike_four", 0.0);
+    for (int i = 0; i < 360; ++i) r.step(0.0, 0.0, 0.0);
+    CHECK_FALSE(r.bike.rider().fallen);
+    CHECK(std::fabs(r.bike.rider().foot) == doctest::Approx(1.0).epsilon(0.05));
+    CHECK(std::fabs(r.speed()) < 0.2);
+    for (int i = 0; i < 360; ++i) r.step(0.0, 0.35, 0.0);
+    CHECK_FALSE(r.bike.rider().fallen);
+    CHECK(r.speed() > 5.0);
+    CHECK(std::fabs(r.bike.rider().foot) < 0.05);
+}
+
+TEST_CASE("moto : pleins gaz, elle cabre. L'aide retient la roue avant ; sans elle, le pilote en arrière la fait passer par-dessus") {
+    // L'aide, au départ et en première : la roue avant se déleste, sans jamais emporter la moto.
+    double highest = 0.0;
+    Ride held("bike_four", 0.0);
+    for (int i = 0; i < 360; ++i) held.step(0.0, 0.0, 0.0);
+    for (int i = 0; i < 600; ++i) {
+        held.step(0.0, 1.0, 0.0);
+        highest = std::max(highest, held.bike.rider().pitch);
+    }
+    CHECK_FALSE(held.bike.rider().fallen);
+    CHECK(highest * kDegrees < 15.0);
+    CHECK(held.speed() * 3.6 > 100.0);
+
+    // Demandée, elle se tient en l'air.
+    Ride wheelie("bike_four", 50.0);
+    wheelie.bike.setRiderShift(1.0);
+    double least = 1e9;
+    for (int i = 0; i < 504; ++i) {
+        wheelie.step(0.0, 1.0, 0.0);
+        // Partie de 50 km/h, trop bas dans les tours, elle ne se lève pour de bon que vers 100 km/h.
+        if (wheelie.t > 3.2) least = std::min(least, wheelie.bike.rider().pitch);
+    }
+    CHECK_FALSE(wheelie.bike.rider().fallen);
+    CHECK(least * kDegrees > 15.0);
+
+    // Sans l'aide, le même geste finit par terre : c'est bien elle qui tenait la moto.
+    Ride loop("bike_four", 50.0);
+    VehicleAids none;
+    none.abs = none.tractionBrakes = none.stability = false;
+    loop.bike.setAids(none);
+    loop.bike.setRiderShift(1.0);
+    for (int i = 0; i < 480 && !loop.bike.rider().fallen; ++i) loop.step(0.0, 1.0, 0.0);
+    CHECK(loop.bike.rider().fallen);
+}
+
+TEST_CASE("moto : freinée à fond, elle s'arrête droite ; sans les aides, l'arrière se lève et passe par-dessus") {
+    // Publié : 0,80 à 0,86 g de moyenne au bord du retournement (essais de motos de sport, SAE 2019-01-0426), 1,35 g de pointe au mieux sur route.
+    for (const double kmh : {60.0, 100.0, 200.0}) {
+        Ride r("bike_four", kmh);
+        for (int i = 0; i < 60; ++i) r.step(0.0, r.hold(kmh), 0.0);
+        const double v = r.speed(), x = r.host.state().position.x;
+        double lowest = 0.0;
+        while (r.speed() > 0.3 && r.t < 12.0) {
+            r.step(0.0, 0.0, 1.0);
+            lowest = std::min(lowest, r.bike.rider().pitch);
+        }
+        const double mean = v * v / (2.0 * (r.host.state().position.x - x)) / kG;
+        CAPTURE(kmh);
+        CHECK_FALSE(r.bike.rider().fallen);
+        CHECK(mean > 0.78);
+        CHECK(mean < 1.25);
+        CHECK(lowest * kDegrees > -15.0);
+    }
+    Ride over("bike_four", 100.0);
+    VehicleAids none;
+    none.abs = none.tractionBrakes = none.stability = false;
+    over.bike.setAids(none);
+    for (int i = 0; i < 480 && !over.bike.rider().fallen; ++i) over.step(0.0, 0.0, 1.0);
+    CHECK(over.bike.rider().fallen);
+}
+
+TEST_CASE("moto : sur un sol glissant, il penche moins, et ne tombe pas de le demander") {
+    // Le virage le plus serré qu'on lui demande, sur la neige tassée (0,3), l'herbe mouillée (0,4) et le gravier (0,7) : il se borne à ce que tiennent ses pneus.
+    double previous = 0.0;
+    for (const double grip : {0.15, 0.3, 0.4, 0.7, 1.0}) {
+        for (const double kmh : {25.0, 40.0, 90.0}) {
+            const Powertrain p = findPreset("bike_four")->powertrain();
+            Vehicle bike(p);
+            SlipperyGround ground(grip);
+            RigidHost host(bike, ground, 120.0);
+            RigidState s;
+            s.position = {0.0, 0.0, bike.rideHeightM()};
+            s.velocity = {kmh / 3.6, 0.0, 0.0};
+            host.place(s);
+            bike.model().crank();
+            VehicleControls c;
+            for (int i = 0; i < 720; ++i) {
+                const double v = unrotate(host.state().orientation, host.state().velocity).x;
+                c.steeringWheelRad = i < 60 ? 0.0 : (i / 240) % 2 == 0 ? 0.9 : -0.9;
+                c.throttle = std::clamp((kmh / 3.6 - v) * 0.1 + 0.05, 0.0, 1.0);
+                host.step(c);
+            }
+            CAPTURE(grip);
+            CAPTURE(kmh);
+            CHECK_FALSE(bike.rider().fallen);
+            if (kmh == 40.0) {
+                CHECK(bike.leanLimit() > previous);
+                CHECK(std::tan(bike.leanLimit()) < 1.35 * grip);
+                previous = bike.leanLimit();
+            }
+        }
+    }
+    CHECK(previous * kDegrees > 44.0);
+    CHECK(previous * kDegrees < 58.0);
+}
+
+TEST_CASE("moto : le stick et les touches demandent une inclinaison, jusqu'à la limite, et la rendent") {
+    Ride r("bike_four", 80.0);
+    for (int i = 0; i < 60; ++i) r.step(0.0, r.hold(80.0), 0.0);
+    SteeringAssist assist;
+    double lean = 0.0;
+    for (int i = 0; i < 240; ++i) {
+        lean = assist.apply(1.0, 1.0 / 120.0, r.bike);
+        r.step(lean, r.hold(80.0), 0.0);
+    }
+    CHECK(lean == doctest::Approx(r.bike.leanLimit()).epsilon(0.02));
+    CHECK(r.bike.rider().lean * kDegrees > 40.0);
+    // Une touche brève corrige, tenue elle couche, lâchée la moto se redresse ; à droite comme à gauche.
+    for (const double side : {1.0, -1.0}) {
+        SteeringAssist keys;
+        double brief = 0.0;
+        for (int i = 0; i < 18; ++i) brief = keys.applyKeys(side, 1.0 / 120.0, r.bike);
+        CHECK(side * brief * kDegrees > 3.0);
+        CHECK(side * brief * kDegrees < 22.0);
+        for (int i = 0; i < 240; ++i) brief = keys.applyKeys(side, 1.0 / 120.0, r.bike);
+        CHECK(side * brief == doctest::Approx(r.bike.leanLimit()).epsilon(0.02));
+        for (int i = 0; i < 180; ++i) brief = keys.applyKeys(0.0, 1.0 / 120.0, r.bike);
+        CHECK(brief == 0.0);
+    }
+}
+
+TEST_CASE("moto : un pas de l'hôte n'alloue rien, et rend le même résultat à chaque fois") {
+    auto run = [] {
+        Ride r("bike_crossplane", 90.0, 60.0);
+        for (int i = 0; i < 60; ++i) r.step(0.4, 0.4, 0.0);
+        const long before = g_allocations.load();
+        for (int i = 0; i < 180; ++i) r.step(i < 90 ? -0.6 : 0.2, i < 120 ? 0.8 : 0.0, i < 120 ? 0.0 : 0.7);
+        CHECK(g_allocations.load() == before);
+        return r.host.state().position;
+    };
+    const Vec3 a = run();
+    const Vec3 b = run();
+    CHECK(a.x == b.x);
+    CHECK(a.y == b.y);
+    CHECK(a.z == b.z);
+}
+
+TEST_CASE("moto : l'interface C la crée, dit son pilote, et la garde sous un moteur de moto") {
+    revforge_error error{};
+    revforge_vehicle* bike = revforge_vehicle_create("bike_four", REVFORGE_BODY_CAR, REVFORGE_TYRE_BODY, &error);
+    REQUIRE(bike != nullptr);
+    revforge_vehicle_mount mount{};
+    mount.size = sizeof mount;
+    REQUIRE(revforge_vehicle_get_mount(bike, &mount) == REVFORGE_OK);
+    CHECK(mount.body == REVFORGE_BODY_MOTORCYCLE);
+    CHECK(mount.half_track_m[0] == 0.0);
+    revforge_terrain* flat = revforge_terrain_create_flat(0.0, REVFORGE_GROUND_ASPHALT, &error);
+    REQUIRE(flat != nullptr);
+    revforge_body_state at{};
+    at.position[2] = mount.ride_height_m;
+    at.orientation[0] = 1.0;
+    at.velocity[0] = 20.0;
+    revforge_vehicle_place(bike, &at);
+    revforge_vehicle_controls c{};
+    c.throttle = 0.15;
+    revforge_vehicle_output out{};
+    for (int i = 0; i < 240; ++i) {
+        c.steering_wheel_rad = revforge_vehicle_assist_steering(bike, i < 60 ? 0.0 : 0.7, 1.0 / 120.0);
+        revforge_vehicle_step_alone(bike, 1.0 / 120.0, &c, flat);
+    }
+    out.size = sizeof out;
+    REQUIRE(revforge_vehicle_get_output(bike, &out) == REVFORGE_OK);
+    CHECK((out.rider.flags & REVFORGE_RIDER_ABOARD) != 0u);
+    CHECK((out.rider.flags & REVFORGE_RIDER_FALLEN) == 0u);
+    CHECK(out.rider.lean > 0.3);
+    CHECK(out.rider.lean_limit > 0.7);
+    CHECK(out.rider.lateral_m > 0.0);
+    CHECK(out.wheels[0].load_n > 0.0);
+    CHECK(out.wheels[1].load_n == 0.0);
+    // Ni une moto sous une carrosserie de voiture, ni l'inverse.
+    CHECK(revforge_vehicle_configure(bike, "bike_four", REVFORGE_BODY_COUPE, REVFORGE_TYRE_BODY, &error) == REVFORGE_ERROR_ARGUMENT);
+    CHECK(revforge_vehicle_create("city_14", REVFORGE_BODY_MOTORCYCLE, REVFORGE_TYRE_BODY, &error) == nullptr);
+    CHECK(error.code == REVFORGE_ERROR_ARGUMENT);
+    revforge_terrain_destroy(flat);
+    revforge_vehicle_destroy(bike);
+
+    // Une voiture n'a pas de pilote à montrer.
+    revforge_vehicle* car = revforge_vehicle_create("city_14", REVFORGE_BODY_CAR, REVFORGE_TYRE_BODY, &error);
+    REQUIRE(car != nullptr);
+    out = {};
+    out.size = sizeof out;
+    revforge_vehicle_get_output(car, &out);
+    CHECK(out.rider.flags == 0u);
+    revforge_vehicle_destroy(car);
+}
+
+// ── La monoplace, dans la même brique ──
+
+TEST_CASE("monoplace : ses ailes la plaquent, elle freine et tourne de plus en plus fort avec la vitesse") {
+    for (const char* id : {"formula_v6", "formula_v10"}) {
+        CAPTURE(id);
+        const Powertrain p = findPreset(id)->powertrain();
+        FlatGround ground;
+        double previousStop = 0.0, previousTurn = 0.0;
+        for (const double kmh : {80.0, 160.0, 240.0}) {
+            CAPTURE(kmh);
+            Vehicle car(p);
+            RigidState s;
+            s.position = {0.0, 0.0, car.rideHeightM()};
+            s.velocity = {kmh / 3.6, 0.0, 0.0};
+            car.place(s);
+            car.model().crank();
+            SteeringAssist assist;
+            VehicleControls c;
+            double turn = 0.0;
+            for (int i = 0; i < 480; ++i) {
+                const double v = unrotate(car.state().orientation, car.state().velocity).x;
+                c.throttle = std::clamp((kmh / 3.6 - v) * 0.5 + 0.35, 0.0, 1.0);
+                c.steeringWheelRad = assist.apply(i < 60 ? 0.0 : 1.0, 1.0 / 120.0, car);
+                car.stepAlone(1.0 / 120.0, c, ground);
+                if (i >= 240 && i < 300) turn += unrotate(car.state().orientation, car.acceleration()).y / 60.0;
+            }
+            Vehicle straight(p);
+            straight.place(s);
+            straight.model().crank();
+            VehicleControls stop;
+            stop.brake = 1.0;
+            double best = 0.0;
+            for (int i = 0; i < 60; ++i) {
+                straight.stepAlone(1.0 / 120.0, stop, ground);
+                best = std::max(best, -straight.acceleration().x);
+            }
+            CHECK(turn > previousTurn);
+            CHECK(best > previousStop);
+            previousTurn = turn;
+            previousStop = best;
+        }
+        CHECK(previousTurn > 2.2 * kG);
+        CHECK(previousStop > 3.2 * kG);
+    }
+}
+
+TEST_CASE("monoplace : son robot d'embrayage ne prend pas une coupure du rupteur pour un calage") {
+    // Le V6 perd 100 tr/min par milliseconde quand son rupteur coupe : lu comme un moteur que ses roues calent, l'embrayage s'ouvrait à chaque fois, et le 0 à
+    // 100 prenait cinq secondes au lieu de trois.
+    const Powertrain p = findPreset("formula_v6")->powertrain();
+    Vehicle car(p);
+    FlatGround ground;
+    RigidState s;
+    s.position = {0.0, 0.0, car.rideHeightM()};
+    car.place(s);
+    car.model().crank();
+    VehicleControls c;
+    for (int i = 0; i < 200; ++i) car.stepAlone(0.01, c, ground);
+    c.throttle = 1.0;
+    double t = 0.0;
+    while (car.state().velocity.x * 3.6 < 100.0 && t < 8.0) {
+        car.stepAlone(0.01, c, ground);
+        t += 0.01;
+    }
+    CHECK(t < 3.6);
+    CHECK(t > 2.0);
+}

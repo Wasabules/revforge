@@ -238,8 +238,9 @@ ChassisChoice chassisChoiceOf(Body body) {
             c.tyreVerticalFront = 260000.0;
             c.tyreVerticalRear = 280000.0;
             c.inertiaShares = {0.40, 0.42, 0.44};
-            c.tyreLoadFront = 4000.0;
-            c.tyreLoadRear = 5200.0;
+            // Des pneus faits pour porter l'appui, pas la voiture : leur charge nominale est celle d'un virage rapide (de mémoire, un choix).
+            c.tyreLoadFront = 6500.0;
+            c.tyreLoadRear = 8500.0;
             c.grade = TyreGrade::Slick;
             c.steeringRatio = 11.0;
             c.maxRoadAngleDeg = 22.0;

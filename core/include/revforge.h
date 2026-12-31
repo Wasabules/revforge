@@ -538,7 +538,8 @@ typedef struct revforge_terrain revforge_terrain;
 #define REVFORGE_BODY_SUPERCAR 3
 #define REVFORGE_BODY_VAN 4
 #define REVFORGE_BODY_RETRO 5
-/* Une moto et une monoplace : pour le son et la transmission. La brique véhicule, sur quatre roues suspendues, les refuse. */
+/* Une moto, que son pilote tient en équilibre, et une monoplace. La moto ne va que sous un moteur de moto (un préréglage dont c'est la carrosserie), et
+   un tel moteur ne va que sous une moto. */
 #define REVFORGE_BODY_MOTORCYCLE 6
 #define REVFORGE_BODY_FORMULA 7
 
@@ -606,7 +607,7 @@ typedef struct revforge_ground_contact {
 
 /** Les commandes. Le levier et les rapports passent par `revforge_vehicle_set_selector` et `revforge_vehicle_shift`. */
 typedef struct revforge_vehicle_controls {
-    double steering_wheel_rad; /* l'angle du volant, positif à gauche (`revforge_vehicle_assist_steering` pour une manette) */
+    double steering_wheel_rad; /* l'angle du volant, positif à gauche (`revforge_vehicle_assist_steering` pour une manette) ; une moto : l'inclinaison demandée (rad) */
     double throttle;           /* 0 à 1 */
     double brake;              /* 0 à 1 */
     double handbrake;          /* 0 à 1 */
@@ -659,6 +660,28 @@ typedef struct revforge_wheel_state {
     int32_t reserved;
 } revforge_wheel_state;
 
+/** Ce que dit `revforge_rider_state.flags`. */
+#define REVFORGE_RIDER_ABOARD 0x1u    /* c'est une moto, et il la tient */
+#define REVFORGE_RIDER_FALLEN 0x2u    /* il est tombé : plus rien ne la tient, jusqu'à `revforge_vehicle_place` */
+#define REVFORGE_RIDER_WHEELIE 0x4u   /* l'aide `REVFORGE_AID_STABILITY` retient la roue avant… */
+#define REVFORGE_RIDER_STOPPIE 0x8u   /* …ou l'arrière, au freinage */
+
+/** Le pilote d'une moto, et comment elle se tient : pour la dessiner, pour la caméra. Angles et décalages positifs à gauche. */
+typedef struct revforge_rider_state {
+    double lean;            /* l'inclinaison de la moto, depuis la verticale (rad)… */
+    double lean_target;     /* …celle qu'il cherche… */
+    double lean_limit;      /* …et la plus grande qu'il se permet : l'adhérence du moment, le repose-pied */
+    double pitch;           /* son assiette, depuis la route (rad, positive roue avant levée) */
+    double bar_angle;       /* l'angle du guidon (rad) */
+    double bar_nm;          /* le couple qu'il y met (N·m) : pour partir à gauche, il pousse d'abord à droite */
+    double lateral_m;       /* où est son buste, en travers (m)… */
+    double forward_m;       /* …et en long (m, positif vers l'avant) */
+    double tuck;            /* couché sur le réservoir : 0 à 1 */
+    double foot;            /* un pied à terre : +1 le gauche, −1 le droit, 0 les deux sur les repose-pieds */
+    uint32_t flags;         /* REVFORGE_RIDER_* */
+    uint32_t reserved;
+} revforge_rider_state;
+
 /** Ce que rend un pas. L'appelant met `size` à `sizeof(revforge_vehicle_output)`. */
 typedef struct revforge_vehicle_output {
     uint32_t size;
@@ -672,7 +695,8 @@ typedef struct revforge_vehicle_output {
     double yaw_target;             /* le lacet de consigne de l'ESP (rad/s) */
     double sideslip;               /* l'angle de dérive au centre de gravité (rad) */
     double steering_wheel_rad;     /* l'angle du volant du dernier pas */
-    revforge_wheel_state wheels[REVFORGE_WHEELS];
+    revforge_wheel_state wheels[REVFORGE_WHEELS]; /* une moto : ses deux roues sont l'avant et l'arrière gauches ; les droites les suivent, sans charge */
+    revforge_rider_state rider;    /* une moto : son pilote ; des zéros sur une voiture */
 } revforge_vehicle_output;
 
 /**
@@ -700,10 +724,17 @@ REVFORGE_API uint32_t revforge_vehicle_aids(const revforge_vehicle* vehicle);
  * `revforge_vehicle_assist_keys`, pour des touches (−1 droite, 0, 1 gauche) : une pression brève corrige, une touche tenue tourne de plus
  * en plus, jusqu'à la limite. L'une ou l'autre, une fois par pas de `dt` secondes ; coupées (`enabled` 0, pour un volant), la
  * commande va droit au bout de course.
+ *
+ * Sur une moto, les deux rendent une inclinaison (rad), à passer telle quelle dans `steering_wheel_rad` : le pilote fait le reste, au guidon.
  */
 REVFORGE_API void revforge_vehicle_set_steering_assist(revforge_vehicle* vehicle, int32_t enabled);
 REVFORGE_API double revforge_vehicle_assist_steering(revforge_vehicle* vehicle, double input, double dt);
 REVFORGE_API double revforge_vehicle_assist_keys(revforge_vehicle* vehicle, double key, double dt);
+/**
+ * Le poids du pilote d'une moto, de −1 (jeté sur l'avant) à 1 (tiré en arrière), 0 au défaut : en arrière, gaz ouverts, l'aide laisse la roue avant se
+ * lever, puis la tient en l'air ; en avant, elle la garde au sol, et laisse l'arrière se lever au freinage. Sans effet sur une voiture.
+ */
+REVFORGE_API void revforge_vehicle_set_rider_shift(revforge_vehicle* vehicle, double shift);
 
 /** Pose la caisse à cet état, suspensions à l'équilibre, roues et moteur embrayé à sa vitesse, pneus détendus : elle peut apparaître en roulant, et se remettre en place. */
 REVFORGE_API int32_t revforge_vehicle_place(revforge_vehicle* vehicle, const revforge_body_state* body);

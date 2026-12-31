@@ -75,7 +75,8 @@ static_assert(sizeof(revforge_vehicle_input) == 592 && offsetof(revforge_vehicle
 static_assert(sizeof(revforge_wheel_state) == 264 && offsetof(revforge_wheel_state, spin_angle) == 72 && offsetof(revforge_wheel_state, load_n) == 136 &&
               offsetof(revforge_wheel_state, peak_force_x) == 160 && offsetof(revforge_wheel_state, travel_m) == 192 &&
               offsetof(revforge_wheel_state, brake_pressure) == 240 && offsetof(revforge_wheel_state, contact) == 248);
-static_assert(sizeof(revforge_vehicle_output) == 1280 && offsetof(revforge_vehicle_output, force) == 16 && offsetof(revforge_vehicle_output, body) == 64 &&
+static_assert(sizeof(revforge_rider_state) == 88 && offsetof(revforge_vehicle_output, rider) == 1280 && offsetof(revforge_rider_state, flags) == 80);
+static_assert(sizeof(revforge_vehicle_output) == 1368 && offsetof(revforge_vehicle_output, force) == 16 && offsetof(revforge_vehicle_output, body) == 64 &&
               offsetof(revforge_vehicle_output, acceleration) == 168 && offsetof(revforge_vehicle_output, steering_wheel_rad) == 216 &&
               offsetof(revforge_vehicle_output, wheels) == 224);
 static_assert(sizeof(revforge_sound_input) == 48 && offsetof(revforge_sound_input, time_s) == 8 && offsetof(revforge_sound_input, gear) == 32 &&
@@ -1094,11 +1095,11 @@ void revforge_car_set_selector(revforge_car* car, int32_t selector) {
 
 // ── Le véhicule (étape 3) ──
 
-/** La brique véhicule a quatre roues suspendues et une caisse : une moto et une monoplace n'y sont pas décrites. Leur moteur va sur une autre carrosserie. */
+/** Une moto pèse 200 kg et n'entraîne qu'une roue, par une chaîne : rien de ce qu'un préréglage dit d'une voiture (masse, roues motrices, pont) ne lui va. */
 static bool vehicleBody(const Powertrain& powertrain, int32_t body) {
-    return !bodySpec(body == REVFORGE_BODY_CAR ? powertrain.car.body : static_cast<Body>(body)).open.open;
+    return body == REVFORGE_BODY_CAR || bodySpec(powertrain.car.body).open.twoWheels == bodySpec(static_cast<Body>(body)).open.twoWheels;
 }
-constexpr const char* kNoChassis = "a motorcycle or a formula car has no vehicle model: choose another body for its engine";
+constexpr const char* kNoChassis = "a motorcycle body needs a motorcycle preset, and a motorcycle preset needs a motorcycle body";
 
 static revforge_vehicle* createVehicle(const Powertrain& powertrain, const CarFile::Vehicle& file, int32_t body, int32_t tyre, revforge_error* error) {
     if (body < REVFORGE_BODY_CAR || body > REVFORGE_BODY_FORMULA || tyre < REVFORGE_TYRE_BODY || tyre > REVFORGE_TYRE_SLICK) {
@@ -1245,6 +1246,10 @@ double revforge_vehicle_assist_keys(revforge_vehicle* vehicle, double key, doubl
     return vehicle->assist.applyKeys(key, dt, *vehicle->vehicle);
 }
 
+void revforge_vehicle_set_rider_shift(revforge_vehicle* vehicle, double shift) {
+    if (vehicle != nullptr && std::isfinite(shift)) vehicle->vehicle->setRiderShift(shift);
+}
+
 int32_t revforge_vehicle_place(revforge_vehicle* vehicle, const revforge_body_state* body) {
     if (vehicle == nullptr || body == nullptr) return REVFORGE_ERROR_ARGUMENT;
     vehicle->vehicle->place(rigidOf(*body));
@@ -1324,6 +1329,11 @@ int32_t revforge_vehicle_get_output(const revforge_vehicle* vehicle, revforge_ve
         s.contact = w.contact ? 1 : 0;
         s.surface = static_cast<int32_t>(w.surface);
         s.abs_active = w.absActive ? 1 : 0;
+    }
+    if (v.twoWheels()) {
+        const RiderState& r = v.rider();
+        o.rider = {r.lean, r.leanTarget, v.leanLimit(), r.pitch, r.steer, r.barNm, r.lateralM, r.forwardM, r.tuck, r.foot,
+                   (r.fallen ? REVFORGE_RIDER_FALLEN : REVFORGE_RIDER_ABOARD) | (r.wheelieHeld ? REVFORGE_RIDER_WHEELIE : 0u) | (r.stoppieHeld ? REVFORGE_RIDER_STOPPIE : 0u), 0u};
     }
     const std::size_t bytes = output->size < sizeof o ? output->size : sizeof o;
     std::memcpy(output, &o, bytes);

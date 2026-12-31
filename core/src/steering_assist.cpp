@@ -174,7 +174,38 @@ double SteeringAssist::steer(const Vehicle& vehicle, const Road& road, double co
     return angle_;
 }
 
+double SteeringAssist::leanStick(double input, double dt, const Vehicle& vehicle) {
+    const double x = clamp(input, -1.0, 1.0);
+    const double limit = vehicle.leanLimit();
+    if (!spec_.enabled) {
+        angle_ = x * limit;
+    } else {
+        const double magnitude = clamp((std::fabs(x) - spec_.deadzone) / (1.0 - spec_.deadzone), 0.0, 1.0);
+        const double wanted = limit * (magnitude <= 0.0 ? 0.0 : portable::pow(magnitude, spec_.leanGamma));
+        angle_ = clamp(approach(angle_, x < 0.0 ? -wanted : wanted, limit / spec_.leanStickS * dt), -limit, limit);
+    }
+    demand_ = kGravity * portable::tan(angle_);
+    return angle_;
+}
+
+double SteeringAssist::leanKeys(double key, double dt, const Vehicle& vehicle) {
+    const double sense = key > 0.0 ? 1.0 : (key < 0.0 ? -1.0 : 0.0);
+    const double limit = vehicle.leanLimit();
+    const bool opposite = angle_ * sense < 0.0;
+    if (sense == 0.0 || opposite) {
+        angle_ = approach(angle_, 0.0, (opposite ? spec_.keyOpposite : 1.0) * std::fmax(std::fabs(angle_), 0.35 * limit) / spec_.leanReturnS * dt);
+    } else {
+        const double ease = clamp(spec_.keyEase, 0.0, 0.99);
+        const double longest = ease > 0.0 ? -portable::log(1.0 - ease) / ease : 1.0;
+        angle_ = approach(angle_, sense * limit, limit * longest / spec_.leanKeyS * std::fmax(1.0 - ease * std::fabs(angle_) / limit, 1.0 - ease) * dt);
+    }
+    angle_ = clamp(angle_, -limit, limit);
+    demand_ = kGravity * portable::tan(angle_);
+    return angle_;
+}
+
 double SteeringAssist::apply(double input, double dt, const Vehicle& vehicle) {
+    if (vehicle.twoWheels()) return leanStick(input, dt, vehicle);
     const SteeringSpec& st = vehicle.spec().steering;
     const double x = clamp(input, -1.0, 1.0);
     if (!spec_.enabled) {
@@ -195,6 +226,7 @@ double SteeringAssist::apply(double input, double dt, const Vehicle& vehicle) {
 
 double SteeringAssist::applyKeys(double key, double dt, const Vehicle& vehicle) {
     if (!spec_.enabled) return apply(key, dt, vehicle);
+    if (vehicle.twoWheels()) return leanKeys(key, dt, vehicle);
     const Road road = read(vehicle, dt);
     const double sense = key > 0.0 ? 1.0 : (key < 0.0 ? -1.0 : 0.0);
     const double limit = sideLimit(road, sense != 0.0 ? sense : demand_);

@@ -47,7 +47,7 @@ const WHEEL_TORQUES_BYTES = 184;
 const BODY_BYTES = 104;
 const MOUNT_BYTES = 368;
 const VEHICLE_INPUT_BYTES = 592;
-const VEHICLE_OUTPUT_BYTES = 1280;
+const VEHICLE_OUTPUT_BYTES = 1368;
 
 /** Une erreur de la bibliothèque : `code` (revforge_status), `line` et `column` dans un JSON. */
 export class RevforgeError extends Error {
@@ -729,6 +729,28 @@ function writeVec(view, at, v) {
   view.setFloat64(at + 16, v?.[2] ?? 0, true);
 }
 
+/** Le pilote d'une moto (revforge_rider_state) ; `null` sur une voiture. */
+function readRider(view, at, into) {
+  const flags = view.getUint32(at + 80, true);
+  if ((flags & 0x3) === 0) return null;
+  into ??= {};
+  const d = (k) => view.getFloat64(at + 8 * k, true);
+  into.lean = d(0);
+  into.leanTarget = d(1);
+  into.leanLimit = d(2);
+  into.pitch = d(3);
+  into.barAngle = d(4);
+  into.barNm = d(5);
+  into.lateralM = d(6);
+  into.forwardM = d(7);
+  into.tuck = d(8);
+  into.foot = d(9);
+  into.fallen = (flags & 0x2) !== 0;
+  into.wheelieHeld = (flags & 0x4) !== 0;
+  into.stoppieHeld = (flags & 0x8) !== 0;
+  return into;
+}
+
 /** `{ position, orientation: [w, x, y, z], velocity, angularVelocity }` (monde) dans un revforge_body_state. */
 function writeBody(view, at, body) {
   writeVec(view, at, body.position);
@@ -893,13 +915,18 @@ export class RevforgeVehicle {
   setSteeringAssist(enabled) {
     this.revforge.rf.revforge_vehicle_set_steering_assist(this.handle, enabled ? 1 : 0);
   }
-  /** L'angle de volant (rad) pour une position de stick de −1 à 1 (positive à gauche), une fois par pas de `dt` secondes. */
+  /** L'angle de volant (rad) pour une position de stick de −1 à 1 (positive à gauche), une fois par pas de `dt` secondes. Sur une moto,
+   *  l'inclinaison demandée, qui se passe de même dans `steeringWheelRad`. */
   assistSteering(input, dt) {
     return this.revforge.rf.revforge_vehicle_assist_steering(this.handle, input, dt);
   }
   /** Le même pour des touches (−1 droite, 0, 1 gauche) : brève, elle corrige ; tenue, elle tourne de plus en plus, jusqu'à la limite. */
   assistKeys(key, dt) {
     return this.revforge.rf.revforge_vehicle_assist_keys(this.handle, key, dt);
+  }
+  /** Le poids du pilote d'une moto, de −1 (sur l'avant : elle garde sa roue au sol) à 1 (en arrière : elle cabre, et tient) ; 0 au défaut. */
+  setRiderShift(shift) {
+    this.revforge.rf.revforge_vehicle_set_rider_shift(this.handle, shift);
   }
 
   /** Pose la caisse : `{ position, orientation: [w, x, y, z], velocity, angularVelocity }` (monde, au centre de gravité suspendu). */
@@ -937,7 +964,7 @@ export class RevforgeVehicle {
 
   /**
    * Ce que rend le dernier pas : `{ time, aidsActive, abs, traction, stability, force, torque, body, acceleration, steeringTorqueNm,
-   * yawTarget, sideslip, steeringWheelRad, wheels }`. `into` : un objet rendu par un appel précédent, rempli à nouveau.
+   * yawTarget, sideslip, steeringWheelRad, wheels, rider }`, `rider` le pilote d'une moto ou `null`. `into` : un objet rendu par un appel précédent, rempli à nouveau.
    */
   output(into = { body: {}, wheels: [{}, {}, {}, {}] }) {
     const v = new DataView(this.revforge.memory, this.outputAt, VEHICLE_OUTPUT_BYTES);
@@ -959,6 +986,7 @@ export class RevforgeVehicle {
     into.steeringWheelRad = v.getFloat64(216, true);
     into.wheels ??= [{}, {}, {}, {}];
     for (let i = 0; i < 4; i++) readWheel(v, 224 + 264 * i, (into.wheels[i] ??= {}));
+    into.rider = readRider(v, 1280, into.rider);
     return into;
   }
 
