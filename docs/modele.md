@@ -3079,6 +3079,36 @@ Rien dans le démarreur ne lit l'étiquette du départ : la synchronisation en t
 
 L'écoute reste à faire, sur fichiers, sans les jouer (rendus dans `sons2/froid/ecoute`) : la citadine par −30 °C après une nuit, 2 h, puis chaude (`--preset city_14 --ambient -30 --start cold|two_hours|warm --scenario start --seconds 12`), le diesel par −20 °C (`--preset diesel_four --ambient -20 --start cold --seconds 14`), le deux-temps par −30 °C (`--preset two_stroke_triple --ambient -30 --start cold --seconds 10`), la Cadillac par −20 °C qui ne démarre pas (`--preset v16_cadillac --ambient -20 --start cold --seconds 14`), l'Alfa en 20W-50 par −30 °C (`--preset carb_twin_cam --ambient -30 --start cold --seconds 12`), tous avec `--scenario start`.
 
+## Les moteurs de moto et de monoplace à l'écran
+
+Une moto et une monoplace n'ont pas un moteur de voiture en plus petit : ni volant, ni couronne de démarreur, ni courroie, ni boîte derrière une cloche. Quand la carrosserie est `motorcycle` ou `formula` (`familyOf`, `web/src/lib/machine.ts`), les cinq vues dessinent d'autres pièces. C'est la carrosserie qui en décide, jamais un préréglage : un bicylindre en V dans une moto ou un V8 dans une monoplace suivent les mêmes règles. Tout cela est un dessin : rien n'en revient à la physique ni au son, et une voiture garde ses vues.
+
+| | Moto | Monoplace |
+|---|---|---|
+| Bloc | penché vers l'avant, carter et boîte d'un seul tenant, carter d'huile humide et court | très court et porteur, carter sec et plat, pompes le long du bloc |
+| Distribution | chaîne en bout, dans son puits | cascade de pignons, linguets, rappel pneumatique si réglé |
+| Admission | un papillon et un cornet par cylindre, sous la boîte à air | cornets sous la prise d'air ; un turbo passe par un plénum |
+| Échappement | un collecteur devant le bloc | un collecteur par rangée ; avec un turbo, une seule sortie centrale |
+| Turbo | devant le bloc (supposé) | dans le V, en bout de bloc, turbine et compresseur sur un long arbre, et le moteur électrique entre eux si `electricTurboKw` > 0 |
+| Compresseur | derrière les cylindres, entraîné par des pignons | idem |
+| Embrayage | multidisque humide, à ressorts, mené par la primaire | quatre disques de carbone à sec, diaphragme, en bout de vilebrequin |
+| Boîte | deux arbres, barillet et fourchettes, pignon de chaîne | deux arbres, couple conique, puis couple droit jusqu'au différentiel |
+
+**Les cotes publiées.** L'alésage et la course sont ceux du réglage ; le reste s'appuie sur ces chiffres :
+
+- règlement technique de la Formule 1, V8 de 2006 : entraxe des alésages de 106,5 mm pour 98 mm d'alésage, axe du vilebrequin à 58 mm au moins du plan de référence, 95 kg ; V6 de 2014 : axe à 90 mm, 145 kg ;
+- embrayage de Formule 1 : 97 mm et quatre disques garnis (Sachs, 1,2 kg) ; AP Racing donne 97 mm pour 900 ch à 18 000 tr/min, puis 115 et 140 mm ;
+- embrayage de moto : 9 disques garnis et 9 lisses de 138 mm (STM, superbike), de 112 à 157 mm et de 4 à 11 disques dans les catalogues, disques lisses de 1,5 à 2 mm ;
+- quatre cylindres d'un litre : bloc penché de 32°, bielles de 103 mm pour 80 × 49,7 mm (BMW S 1000 RR). `raceRodMm` (course + 0,65 alésage) en donne 102, et le gaz à l'écran prend la même bielle.
+
+**Ce qui est supposé**, faute de source : l'inclinaison des autres moteurs de moto (15° pour un monocylindre, 25° au plus pour un V), la primaire 46/76, le pignon de 17 dents, l'entraxe de 62 mm de la boîte d'un litre, la place des rapports sur les arbres, le nombre de dents (une somme d'environ 49, `pairTeeth`), le partage du rapport final d'une monoplace entre couple conique et couple droit (`formulaFinalTeeth`), la levée du plateau (environ 2,1 mm sur une moto, 1,3 mm sur une monoplace, dessinée trois fois plus grande et dit à l'écran), et la place de l'échangeur, ramené contre le moteur alors qu'il est dans un ponton. Les diamètres d'embrayage suivent la racine cubique d'un couple estimé (`sizingTorqueNm`), pas celui de la simulation.
+
+**L'échelle.** Un petit moteur cadré comme un grand paraît aussi gros. La vue du moteur porte donc, pour toutes les voitures, une règle, l'encombrement du moteur nu en centimètres (`engineEnvelope`, `engineSize.ts`) et une canette de 66 × 115 mm à la même échelle. L'embrayage a une règle de 50 mm, et le gaz, la vraie longueur et le diamètre de la ligne, qui prend toujours la même place à l'écran. Avec ces cotes, le quatre cylindres de moto tient dans 41 × 39 × 37 cm, boîte comprise, le V6 de monoplace dans 29 × 44 × 31, le V10 dans 56 × 49 × 30, et un V8 de voiture dans 50 × 66 × 48.
+
+**Le gaz.** `LINE_SCALE` (0,3) raccourcit la ligne comme en C++. Un V sans turbo, à deux sorties (`routing: dual`) et sans volume sur la ligne, a deux lignes séparées jusqu'à l'air libre (`separateLines`, `fluidGas.ts`), chacune au diamètre d'un demi-moteur ; ailleurs, les deux rangées se rejoignent à l'écran. Un seul panache est calculé, et dessiné aux deux sorties. Le calcul garde un papillon et un volume communs : les papillons par cylindre s'ouvrent donc ensemble.
+
+**Ce qui n'est pas fait.** Le C++ dimensionne une boîte de voiture (trois arbres, pont hypoïde, marche arrière) dont la vue ne reprend que les rapports : le sifflement suit ces dents-là, pas celles qu'on voit. Sur une moto, ce sont les pignons eux-mêmes qui coulissent ; la vue montre des crabots séparés. Une boîte à double embrayage ou à convertisseur garde les vues d'une voiture. Des dentures droites, comme sur ces machines, demandent `boxTeeth: spur` : le défaut est hélicoïdal.
+
 ## Les roues d'un hôte
 
 Pour qu'un jeu vidéo puisse s'en servir, Revforge a un second chemin : le moteur physique du jeu garde la caisse (un solide, avec ses collisions), et Revforge prend tout ce qui tourne et touche la route. Quatre roues séparées, leurs freins, leurs différentiels, et le pneu de « Le pneu, l'antipatinage et le départ », roue par roue ; le moteur, l'embrayage et la boîte sont ceux du modèle interne, avec leur propre façon de choisir les rapports et d'embrayer (« La boîte sur les roues d'un hôte »). C'est l'étape 2 ; l'étape 3 (pneu combiné, suspension, direction) suit l'étude `docs/vehicule.md` de la branche `etude/dynamique`, dont le § 1 a fixé le contrat ci-dessous. Code : `core/src/driving_wheels.cpp` (le chemin dans `DrivingModel`), `core/src/driveline.cpp` (roues et différentiels), `core/src/line_host.cpp` (un hôte de démonstration) ; tests : `tests/roues_test.cpp`.

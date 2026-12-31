@@ -125,7 +125,7 @@ test('téléphone : le choix de carrosserie ne déborde pas', async ({ page }) =
   await ouvrir(page, 'car');
   // Le volet défile et coupe ce qui dépasse : on regarde les boutons eux-mêmes, pas sa largeur.
   const buttons = page.getByRole('group', { name: 'Carrosserie', exact: true }).getByRole('button');
-  await expect(buttons).toHaveCount(6);
+  await expect(buttons).toHaveCount(8);
   for (const button of await buttons.all()) {
     const box = (await button.boundingBox())!;
     expect(box.x).toBeGreaterThanOrEqual(0);

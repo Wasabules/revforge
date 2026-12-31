@@ -6,7 +6,6 @@
   import ChartsPanel from './components/ChartsPanel.svelte';
   import Choices from './components/Choices.svelte';
   import ConsumptionPanel from './components/ConsumptionPanel.svelte';
-  import ClutchView from './components/ClutchView.svelte';
   import DrivingChoices from './components/DrivingChoices.svelte';
   import Dynamics from './components/Dynamics.svelte';
   import EngineSettings from './components/EngineSettings.svelte';
@@ -15,7 +14,6 @@
   import ExhaustView from './components/ExhaustView.svelte';
   import GaugeBank from './components/GaugeBank.svelte';
   import GearboxPanel from './components/GearboxPanel.svelte';
-  import GearboxView from './components/GearboxView.svelte';
   import LevelMeter from './components/LevelMeter.svelte';
   import ListenerPanel, { type Place } from './components/ListenerPanel.svelte';
   import Panel from './components/Panel.svelte';
@@ -471,7 +469,21 @@
   let view = $state<ViewId>(storedView());
   let mounted = $state<Record<ViewId, boolean>>({ engine: false, clutch: false, gearbox: false, gas: false, [storedView()]: true });
 
+  // L'embrayage et la boîte se téléchargent la première fois qu'on les demande, comme three.js : à elles deux, un cinquième du
+  // paquet principal. Un échec (le réseau) se dit à leur place, et se retente au clic suivant.
+  let ClutchView = $state.raw<typeof import('./components/ClutchView.svelte').default | null>(null);
+  let GearboxView = $state.raw<typeof import('./components/GearboxView.svelte').default | null>(null);
+  let missing = $state<Partial<Record<ViewId, boolean>>>({});
+  function fetchView(id: ViewId) {
+    missing[id] = false;
+    const failed = () => (missing[id] = true);
+    if (id === 'clutch' && !ClutchView) import('./components/ClutchView.svelte').then((module) => (ClutchView = module.default), failed);
+    if (id === 'gearbox' && !GearboxView) import('./components/GearboxView.svelte').then((module) => (GearboxView = module.default), failed);
+  }
+  fetchView(storedView());
+
   function chooseView(next: ViewId) {
+    fetchView(next);
     mounted[next] = true;
     view = next;
     try {
@@ -778,12 +790,20 @@
         {/if}
         {#if mounted.clutch}
           <section class="pane" hidden={view !== 'clutch'} aria-label={t('section.clutch')}>
-            <ClutchView config={shown} telemetry={feed('clutch')} {motion} peakTorque={spec.peakTorque} ratios={spec.ratios} />
+            {#if ClutchView}
+              <ClutchView config={shown} telemetry={feed('clutch')} {motion} peakTorque={spec.peakTorque} ratios={spec.ratios} />
+            {:else}
+              <p class="fetching" role="status">{t(missing.clutch ? 'view.missing' : 'view.fetching')}</p>
+            {/if}
           </section>
         {/if}
         {#if mounted.gearbox}
           <section class="pane" hidden={view !== 'gearbox'} aria-label={t('section.gearbox.aria')}>
-            <GearboxView config={shown} telemetry={feed('gearbox')} {motion} slow={speed} box={spec.box} starterRing={spec.starter.ring} />
+            {#if GearboxView}
+              <GearboxView config={shown} telemetry={feed('gearbox')} {motion} slow={speed} box={spec.box} starterRing={spec.starter.ring} />
+            {:else}
+              <p class="fetching" role="status">{t(missing.gearbox ? 'view.missing' : 'view.fetching')}</p>
+            {/if}
           </section>
         {/if}
         {#if mounted.gas}
@@ -931,6 +951,8 @@
   .views { gap: 8px; }
   .pane { min-width: 0; }
   .pane[hidden] { display: none; }
+  /* La place d'une vue qui arrive : la page ne saute pas quand elle se pose. */
+  .fetching { display: grid; place-items: center; min-height: 22rem; margin: 0; color: var(--text-quiet); }
   .tabs { display: flex; flex-wrap: wrap; gap: 4px 20px; }
   .tabs button { min-height: 36px; padding: 0 2px; border: 0; background: transparent; color: var(--text-quiet); font-family: var(--display); font-size: 1.375rem; font-weight: 700; text-transform: uppercase; line-height: 1; cursor: pointer; }
   .tabs button:hover { color: var(--text); }

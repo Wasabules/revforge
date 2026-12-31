@@ -3047,6 +3047,36 @@ Nothing in the starter reads the start label: the synchronisation in revolutions
 
 Listening remains to be done, on files, without playing them (rendered into `sons2/froid/ecoute`): the city car at −30 °C overnight, after 2 h, then warm (`--preset city_14 --ambient -30 --start cold|two_hours|warm --scenario start --seconds 12`), the diesel at −20 °C (`--preset diesel_four --ambient -20 --start cold --seconds 14`), the two-stroke at −30 °C (`--preset two_stroke_triple --ambient -30 --start cold --seconds 10`), the Cadillac at −20 °C that does not start (`--preset v16_cadillac --ambient -20 --start cold --seconds 14`), the Alfa on 20W-50 at −30 °C (`--preset carb_twin_cam --ambient -30 --start cold --seconds 12`), all with `--scenario start`.
 
+## Motorcycle and single-seater engines on screen
+
+A motorcycle or a single-seater does not have a small car engine: no flywheel, no starter ring, no belt, no gearbox behind a bellhousing. When the body is `motorcycle` or `formula` (`familyOf`, `web/src/lib/machine.ts`), the five views draw other parts. The body decides, never a preset: a V-twin in a motorcycle or a V8 in a single-seater follow the same rules. All of this is drawing: nothing returns to the physics or the sound, and a car keeps its views.
+
+| | Motorcycle | Single-seater |
+|---|---|---|
+| Block | leaning forward, crankcase and gearbox in one piece, short wet sump | very short and load-bearing, flat dry sump, pumps along the block |
+| Valve drive | chain at one end, in its tunnel | gear train, finger followers, pneumatic return if set |
+| Intake | one throttle and one trumpet per cylinder, under the airbox | trumpets under the air scoop; a turbo goes through a plenum |
+| Exhaust | one header in front of the block | one header per bank; with a turbo, a single central outlet |
+| Turbo | in front of the block (assumed) | in the V, at the end of the block, turbine and compressor on one long shaft, with the electric motor between them if `electricTurboKw` > 0 |
+| Supercharger | behind the cylinders, driven by gears | same |
+| Clutch | wet multiplate, coil springs, driven by the primary gears | four dry carbon plates, diaphragm, at the end of the crankshaft |
+| Gearbox | two shafts, drum and forks, chain sprocket | two shafts, bevel pair, then spur pair to the differential |
+
+**Published dimensions.** Bore and stroke are those of the settings; the rest relies on these figures:
+
+- Formula 1 technical regulations, 2006 V8: 106.5 mm bore spacing for a 98 mm bore, crankshaft axis at least 58 mm above the reference plane, 95 kg; 2014 V6: axis at 90 mm, 145 kg;
+- Formula 1 clutch: 97 mm and four friction plates (Sachs, 1.2 kg); AP Racing gives 97 mm for 900 bhp at 18,000 rpm, then 115 and 140 mm;
+- motorcycle clutch: 9 lined and 9 plain plates of 138 mm (STM, superbike), 112 to 157 mm and 4 to 11 plates in catalogues, plain plates of 1.5 to 2 mm;
+- one-litre inline four: block leaning by 32°, 103 mm rods for 80 × 49.7 mm (BMW S 1000 RR). `raceRodMm` (stroke + 0.65 bore) gives 102, and the on-screen gas uses the same rod.
+
+**What is assumed**, for lack of a source: the lean of the other motorcycle engines (15° for a single, 25° at most for a V), the 46/76 primary, the 17-tooth sprocket, the 62 mm centre distance of a one-litre gearbox, the place of the gears on the shafts, the tooth counts (a sum of about 49, `pairTeeth`), how the final drive of a single-seater splits between the bevel and spur pairs (`formulaFinalTeeth`), the plate lift (about 2.1 mm on a motorcycle, 1.3 mm on a single-seater, drawn three times larger, as the screen says), and the place of the intercooler, brought next to the engine although it sits in a sidepod. Clutch diameters follow the cube root of an estimated torque (`sizingTorqueNm`), not the simulated one.
+
+**The scale.** A small engine framed like a large one looks just as big. For every car, the engine view therefore carries a ruler, the size of the bare engine in centimetres (`engineEnvelope`, `engineSize.ts`) and a 66 × 115 mm drink can at the same scale. The clutch has a 50 mm ruler, and the gas view the real length and diameter of the line, which always takes the same room on screen. With these dimensions the motorcycle four fits in 41 × 39 × 37 cm, gearbox included, the single-seater V6 in 29 × 44 × 31, the V10 in 56 × 49 × 30, and a car V8 in 50 × 66 × 48.
+
+**The gas.** `LINE_SCALE` (0.3) shortens the line as in C++. A V without a turbo, with two outlets (`routing: dual`) and no volume on the line, has two separate lines all the way out (`separateLines`, `fluidGas.ts`), each with the diameter of half an engine; elsewhere the two banks merge on screen. A single plume is computed, and drawn at both outlets. The calculation keeps one common throttle and volume, so the throttles of the cylinders open together.
+
+**What is not done.** The C++ sizes a car gearbox (three shafts, hypoid final drive, reverse), of which the view only takes the ratios: the whine follows those teeth, not the ones on screen. On a motorcycle the gears themselves slide; the view shows separate dog rings. A dual-clutch or torque-converter gearbox keeps the car views. Straight-cut gears, as on these machines, need `boxTeeth: spur`: the default is helical.
+
 ## The wheels of a host
 
 So that a video game can use it, Revforge has a second path: the game's physics engine keeps the body (a rigid body, with its collisions), and Revforge takes everything that turns and touches the road. Four separate wheels, their brakes, their differentials, and the tyre of "The tyre, slip control and the start", wheel by wheel; the engine, clutch and gearbox are the internal model's, with their own way of choosing gears and of clutching ("The gearbox on the wheels of a host"). This is step 2; step 3 (combined-slip tyre, suspension, steering) follows the study `docs/vehicule.md` on the `etude/dynamique` branch, whose § 1 set the contract below. Code: `core/src/driving_wheels.cpp` (the path inside `DrivingModel`), `core/src/driveline.cpp` (wheels and differentials), `core/src/line_host.cpp` (a demonstration host); tests: `tests/roues_test.cpp`.

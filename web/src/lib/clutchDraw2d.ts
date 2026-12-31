@@ -24,12 +24,12 @@ export function frictionColor(celsius: number): string {
   return mix('#a8341c', GLOW, clamp((celsius - 300) / 150, 0, 1));
 }
 
-function steelColor(theme: Theme, celsius: number): string {
+export function steelColor(theme: Theme, celsius: number): string {
   if (celsius < 120) return theme.metal;
   return mix(theme.metal, RED_HOT, clamp((celsius - 120) / 280, 0, 1));
 }
 
-function toHex(color: string): string {
+export function toHex(color: string): string {
   // `mix` n'accepte que l'hexadécimal, et le thème peut donner autre chose.
   if (color.startsWith('#') && color.length === 7) return color;
   if (color.startsWith('#') && color.length === 4) return `#${color[1]}${color[1]}${color[2]}${color[2]}${color[3]}${color[3]}`;
@@ -70,7 +70,7 @@ export interface Box {
   h: number;
 }
 
-const HATCH_MATERIALS: Partial<Record<PartMaterial, 0 | 1>> = { cast: 0, sheet: 1, steel: 1, ring: 0, crank: 1, carrier: 1, housing: 0, shaft: 1 };
+export const HATCH_MATERIALS: Partial<Record<PartMaterial, 0 | 1>> = { cast: 0, sheet: 1, steel: 1, ring: 0, crank: 1, carrier: 1, housing: 0, shaft: 1 };
 
 export class ClutchPainter {
   private readonly layout: ClutchLayout;
@@ -1492,7 +1492,7 @@ const FACE_DASH = [2, 2];
 const NO_DASH: number[] = [];
 
 /** Un contour, et son reflet de l'autre côté de l'axe. En mm, avec y = -r. */
-function mirrored(points: readonly number[]): Path2D {
+export function mirrored(points: readonly number[]): Path2D {
   const path = new Path2D();
   for (const side of [-1, 1]) {
     for (let i = 0; i < points.length; i += 2) {
@@ -1520,7 +1520,7 @@ function hexagon(path: Path2D, x: number, y: number, radius: number, angle: numb
 }
 
 /** Les hachures d'une pièce coupée, comme sur un plan. Deux sens, pour que les pièces voisines se lisent. */
-function makeHatch(ctx: CanvasRenderingContext2D, color: string, direction: 0 | 1, scale: number): CanvasPattern | null {
+export function makeHatch(ctx: CanvasRenderingContext2D, color: string, direction: 0 | 1, scale: number): CanvasPattern | null {
   const size = 6;
   const tile = document.createElement('canvas');
   tile.width = size;

@@ -19,6 +19,7 @@ import { carburetorOf } from './carburetor';
 import type { EngineConfig, Exhaust, Layout } from './config';
 import { EXHAUST_LINES, exhaustPipeM, lengthensMuffler, TURBO_SCALE } from './exhaustLines';
 import { WALL_RISE_K } from './heat';
+import { familyOf, raceRodMm } from './machine';
 import { sohcSectionShare, twoValves } from './valves';
 import { camShift } from './cam';
 import { baseLineArea, CRANKCASE_COMPRESSION, EXHAUST_WIDTH, expansionLine, GEOMETRIC_COMPRESSION, INLET_WIDTH, isTwoStroke, ROD_OVER_STROKE, TRANSFER_WIDTH, twoStrokePorts } from './twoStroke';
@@ -135,6 +136,13 @@ export function expansionSections(config: EngineConfig, baseArea: number): LineS
 
 /** Longueur de ligne de chaque carrosserie : recopie de `BodySpec::exhaustScale`. */
 const LINE_SCALE: Record<EngineConfig['body'], number> = { city: 0.85, compact: 1, coupe: 1.1, supercar: 0.45, van: 1.25, retro: 0.98, motorcycle: 0.3, formula: 0.3 };
+
+/**
+ * Une ligne par rangée, jusqu'à l'air libre : celle d'une moto ou d'une monoplace en V à deux sorties, sans turbo ni volume.
+ * Ailleurs, le gaz à l'écran réunit les deux rangées dans une ligne commune.
+ */
+export const separateLines = (config: EngineConfig): boolean =>
+  familyOf(config) !== 'car' && config.routing === 'dual' && config.aspiration !== 'turbo' && !isRotary(config) && !isTwoStroke(config) && config.cylinders >= 4 && architectureOf(config).heads === 2 && LINE_SECTIONS[config.exhaust].every((section) => section.kind === 'tube' || section.kind === 'tail');
 
 /** Un tronçon placé sur la ligne. */
 export interface PlacedSection extends LineSection {
@@ -607,6 +615,8 @@ export class GasNetwork {
   /** Première cellule de la ligne commune, et leur nombre. */
   lineFirst = 0;
   lineCount = 0;
+  /** Une ligne par rangée (`separateLines`) : la seconde suit la première, aux mêmes tronçons. */
+  split = false;
   /** Tubes qui joignent chaque rangée à la ligne commune : première cellule. */
   bankFirst = new Int32Array(0);
   bankCells = 0;
@@ -723,7 +733,9 @@ export class GasNetwork {
     const volume = litres * 1e-3;
     const base = baseLineArea(litres);
     // La ligne suit la pleine charge (`exhaustPipeM`) ; le collecteur, le tube du turbo et l'admission gardent la mesure de la cylindrée.
-    this.pipeDiameter = exhaustPipeM(config);
+    this.split = separateLines(config);
+    // Une ligne par rangée : chacune pour la moitié du moteur, comme en C++.
+    this.pipeDiameter = exhaustPipeM(this.split ? { ...config, displacementCc: config.displacementCc / 2 } : config);
     const lineBase = (Math.PI * this.pipeDiameter * this.pipeDiameter) / 4;
     this.cylinders = count;
     const CELL_M = count >= 8 ? CELL_LARGE : CELL_SMALL;
@@ -765,7 +777,8 @@ export class GasNetwork {
     this.boreArea = (Math.PI * bore * bore) / 4;
     const stroke = cylinderVolume / this.boreArea;
     this.crank = stroke / 2;
-    this.rod = stroke * (twoStroke ? ROD_OVER_STROKE : 1.6);
+    // La bielle est celle que dessine la vue du moteur : plus longue, au regard de la course, sur une moto ou une monoplace.
+    this.rod = twoStroke ? stroke * ROD_OVER_STROKE : familyOf(config) === 'car' ? stroke * 1.6 : raceRodMm(config.boreMm, stroke * 1000) / 1000;
     // Un deux-temps lit aussi le taux réglé (comme `twoStrokePortsOf` en C++), 7,5 d'origine.
     const ratio = twoStroke ? compressionRatioOf(config, GEOMETRIC_COMPRESSION, 4, 24) : compressionRatioOf(config, this.diesel ? 18 : this.airChain ? 9.5 : 10.5, this.diesel ? 14 : 4, 24);
     this.clearance = cylinderVolume / (ratio - 1);
@@ -844,7 +857,7 @@ export class GasNetwork {
     this.runnerCells = runnerCells;
 
     // Les rangées d'un V se rejoignent après un court tube.
-    const bankCells = this.banks === 2 ? Math.round(0.4 / CELL_M) : 0;
+    const bankCells = this.banks === 2 && !this.split ? Math.round(0.4 / CELL_M) : 0;
     this.bankCells = bankCells;
     const bankFirst = new Int32Array(this.banks);
     const bankStart = cells;
@@ -868,6 +881,8 @@ export class GasNetwork {
     this.lineFirst = lineFirst;
     this.lineCount = cells - lineFirst;
     this.lineLength = at;
+    const lines = this.split ? 2 : 1;
+    if (this.split) cells += this.lineCount;
 
     // Ce que le tube a en plus de la référence : le gaz le parcourt, et le compresseur part avec la turbine.
     const pipeExtra = this.turbo && !this.twin ? ((config.turboPipeMm ?? 400) - 400) / 1000 : 0;
@@ -990,15 +1005,17 @@ export class GasNetwork {
       const sectionArea = lineBase * section.area;
       // Le nid d'abeille freine fort et de façon égale ; les laines et chicanes un peu moins.
       const drag = section.kind === 'cat' ? 2400 : section.kind === 'muffler' ? 1500 : section.kind === 'res' ? 150 : 0;
-      for (let k = 0; k < section.count; k++) {
-        const cell = section.first + k;
-        this.area[cell] = sectionArea;
-        this.dragRate[cell] = drag;
-        if (drag > 0) dragList.push(cell);
-        this.wallDecay[cell] = Math.exp(-(section.from + k * CELL_M) / 2.6) * 0.45;
-        const nextArea = k + 1 < section.count ? sectionArea : s + 1 < placed.length ? lineBase * placed[s + 1].area : 0;
-        if (nextArea === sectionArea) this.faceA[cell] = sectionArea;
-        else if (nextArea > 0) steps.push(cell);
+      for (let line = 0; line < lines; line++) {
+        for (let k = 0; k < section.count; k++) {
+          const cell = section.first + line * this.lineCount + k;
+          this.area[cell] = sectionArea;
+          this.dragRate[cell] = drag;
+          if (drag > 0) dragList.push(cell);
+          this.wallDecay[cell] = Math.exp(-(section.from + k * CELL_M) / 2.6) * 0.45;
+          const nextArea = k + 1 < section.count ? sectionArea : s + 1 < placed.length ? lineBase * placed[s + 1].area : 0;
+          if (nextArea === sectionArea) this.faceA[cell] = sectionArea;
+          else if (nextArea > 0) steps.push(cell);
+        }
       }
     });
     const shapeChain = (list: IntakePart[], compressorAt: number) => list.forEach((part, p) => {
@@ -1049,7 +1066,8 @@ export class GasNetwork {
     }
 
     // Volumes : collecteur par rangée, éventuelle jonction, plénum. Volute du turbo dans le dernier avant la ligne.
-    const shared = this.banks + (this.banks === 2 ? 1 : 0) + (pipeCells > 0 ? 1 : 0) + 1;
+    const joined = this.banks === 2 && !this.split;
+    const shared = this.banks + (joined ? 1 : 0) + (pipeCells > 0 ? 1 : 0) + 1;
     // Le carter de chaque cylindre d'un deux-temps, après tous les autres : à la référence, aucun volume ne change de numéro.
     const zones = shared + (twoStroke ? count : 0);
     this.crankZone = twoStroke ? shared : -1;
@@ -1062,7 +1080,7 @@ export class GasNetwork {
     this.zT = new Float64Array(zones);
     const zoneBank = new Int32Array(this.banks);
     for (let b = 0; b < this.banks; b++) zoneBank[b] = b;
-    this.zoneJoin = this.banks === 2 ? 2 : 0;
+    this.zoneJoin = joined ? 2 : 0;
     this.zonePlenum = shared - 1;
     this.zoneTurbine = pipeCells > 0 ? shared - 2 : this.zoneJoin;
     this.zV[this.zonePlenum] = Math.max(volume * 1.3, 0.8e-3);
@@ -1083,7 +1101,7 @@ export class GasNetwork {
       const b = this.banks === 2 ? (this.frontRear ? (i < runners / 2 ? 0 : 1) : architecture && architecture.heads === 2 ? architecture.head[i] : i % 2) : 0;
       link(runnerFirst[i] + runnerCells[i] - 1, zoneBank[b], 1, runnerArea);
     }
-    if (this.banks === 2) {
+    if (joined) {
       for (let b = 0; b < 2; b++) {
         // Deux turbos : la turbine de la rangée, et non un raccord, ouvre le collecteur sur son tube.
         if (!this.twin) link(bankFirst[b], zoneBank[b], -1, base);
@@ -1121,7 +1139,7 @@ export class GasNetwork {
       if (this.twin) this.turbineArea *= 0.5;
       this.crossArea = this.sequential ? base : 0;
     } else {
-      link(lineFirst, this.zoneJoin, -1, lineBase * placed[0].area);
+      for (let line = 0; line < lines; line++) link(lineFirst + line * this.lineCount, this.split ? zoneBank[line] : this.zoneJoin, -1, lineBase * placed[0].area);
     }
     this.linkCell = Int32Array.from(linkCell);
     this.linkZone = Int32Array.from(linkZone);
@@ -1147,6 +1165,7 @@ export class GasNetwork {
     // Les deux bouts à l'air libre.
     const lastCell = lineFirst + this.lineCount - 1;
     right[lastCell] = this.area[lastCell];
+    if (this.split) right[lastCell + this.lineCount] = this.area[lastCell];
     left[intakeFirst] = this.area[intakeFirst];
     // Le papillon : voir `stepOrgans`.
     right[intakeFirst + this.intakeCount - 1] = this.area[intakeFirst + this.intakeCount - 1];
@@ -1253,7 +1272,7 @@ export class GasNetwork {
    */
   prefill(heat: number): void {
     const hot = WALL_RISE_K * heat;
-    const last = this.lineFirst + this.lineCount;
+    const last = this.lineFirst + this.lineCount * (this.split ? 2 : 1);
     for (let i = 0; i < this.n; i++) {
       if (i >= last && i < this.pipeFirst) continue;
       const t = this.tAmb + 120 + hot * this.wallDecay[i];
@@ -2238,6 +2257,7 @@ export class GasNetwork {
 
     // Les deux bouts à l'air libre : l'extérieur impose sa pression, et son air si ça rentre.
     this.openEnd(this.lineFirst + this.lineCount - 1, 1);
+    if (this.split) this.openEnd(this.lineFirst + 2 * this.lineCount - 1, 1);
     this.openEnd(this.intakeFirst, -1);
     if (this.intake2Count > 0) this.openEnd(this.intake2First, -1);
   }
