@@ -2695,7 +2695,7 @@ The command is not a bar angle but **a lean** (`steeringWheelRad`, positive to t
 
 Nothing is written to make it wheelie: when the push passes above the centre of gravity with more moment than the weight, the front wheel rises. The `REVFORGE_AID_STABILITY` aid closes the throttle to keep it low, and holds the rear one the same way under braking. Switched off, a wide-open throttle goes over backwards, and full braking over the bars.
 
-`revforge_vehicle_set_rider_shift` moves their weight. **Back**, on the throttle, the aid lets the front wheel rise to about 30° and holds it there: 17° from a standing start, where the wheel does not yet turn fast enough to keep the bike upright, and 34° from 40 km/h. For this, the automatic box goes down to the gear that pushes the most (`setEager`): they can wheelie from 90 km/h. In the air they balance with their body and the gyroscope of the front wheel. **Forward**, they keep the wheel down, and let the rear one rise under braking.
+`revforge_vehicle_set_rider_shift` moves their weight. **Back**, on the throttle, the aid lets the front wheel rise to about 30° and holds it there: 17° from a standing start, where the wheel does not yet turn fast enough to keep the bike upright, and 34° from 40 km/h. For this, the automatic box goes down to the gear that pushes the most (`setEager`): they can wheelie from 90 km/h. Until they have the lean they want, they leave a quarter of the weight on the front wheel: a wheel that skims the road turns nothing. In the air they balance with their body and the gyroscope of the front wheel. **Forward**, they keep the wheel down, and let the rear one rise under braking.
 
 ### Falling
 
@@ -2712,8 +2712,9 @@ A player on a keyboard presses fully and lets go at once. The throttle and the b
 | 100 to 0 km/h, aids on | 42 m, 0.97 g once the brake is squeezed | 0.80 to 0.86 g on average on the front brake (SAE) |
 | 200 to 0 km/h | 145 m | — |
 | Balance | upright and leaning, 8 to 300 km/h, host at 60 and at 120 steps per second | — |
-| Random keys, 15 simulated hours on flat ground or on a slope | 3 falls | — |
-| The same, on a very bumpy road, 5 h | 2 falls | — |
+| Random keys, 15 simulated hours on flat ground or on a slope | no fall | — |
+| The same, on a very bumpy road, 10 h | 1 fall | — |
+| Turning fully, throttle wide open, just as the front wheel lifts (1,296 trials from 20 to 100 km/h) | keys: no fall; stick: 2 | — |
 | `formula_v6`, 290 to 0 km/h | 116 m | — |
 | `formula_v10`, 290 to 0 km/h | 101 m | — |
 | `formula_v6`, `formula_v10`: 45.72 m circle (`--scenario skidpad --seconds 240`) | 2.0 and 2.2 g | — |

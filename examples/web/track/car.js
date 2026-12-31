@@ -2,6 +2,7 @@
 // par les sorties de la brique : centre (débattement compris), braquage, rotation. La caisse prend la pose de la physique : roulis,
 // plongée, cabrage. Le volant tourne de l'angle que la brique a reçu.
 import * as THREE from 'three';
+import { buildFormula, buildMotorcycle } from './open.js';
 
 const PAINT = { 0: 0x2f7dd1, 1: 0xd94f2b, 2: 0xc9a227, 3: 0xe0e0e0, 4: 0xf2f2ee, 5: 0x8c2f39 };
 /**
@@ -112,7 +113,9 @@ export class CarModel {
       m.receiveShadow = true;
     }
     this.bodyParts = new THREE.Group();
-    this.bodyParts.add(lower, cabin, roof, lamps);
+    // Sans carrosserie (BODY : 6 la moto, 7 la monoplace), rien de tout cela : ses propres formes, menées par les sorties de la brique.
+    this.open = mount.body === 6 ? buildMotorcycle(mount, at) : mount.body === 7 ? buildFormula(mount, at) : null;
+    this.bodyParts.add(...(this.open ? [this.open.group] : [lower, cabin, roof, lamps]));
     g.add(this.bodyParts);
 
     // L'intérieur, pour la vue d'habitacle : la planche de bord et le volant, devant la tête du conducteur.
@@ -147,7 +150,7 @@ export class CarModel {
     const blurMaterial = new THREE.MeshStandardMaterial({ color: 0x8d939a, roughness: 0.5, metalness: 0.5, transparent: true, opacity: 0 });
     for (let i = 0; i < 4; i++) {
       const radius = mount.tyreRadiusM[i < 2 ? 0 : 1];
-      const width = 0.5 * radius + 0.06;
+      const width = mount.body === 6 ? (i < 2 ? 0.12 : 0.18) : 0.5 * radius + 0.06;
       const left = i % 2 === 0 ? 1 : -1;
       const steer = new THREE.Group();
       const spin = new THREE.Group();
@@ -178,6 +181,8 @@ export class CarModel {
       spin.add(tyre, rimDisc, face);
       steer.add(spin);
       g.add(steer);
+      // Les contacts 1 et 3 d'une moto n'existent pas.
+      steer.visible = mount.body !== 6 || left > 0;
       this.wheels.push({ steer, spin, spokes, marker, blur, radius });
     }
   }
@@ -203,7 +208,8 @@ export class CarModel {
     }
     // Le volant : l'angle que la brique a reçu, autour de sa colonne.
     this.steeringFace.rotation.z = out.steeringWheelRad;
-    this.interior.visible = cabinView;
+    this.interior.visible = cabinView && !this.open;
+    this.open?.update(out);
   }
 
   dispose() {

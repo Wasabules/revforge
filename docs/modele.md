@@ -2734,7 +2734,7 @@ La commande n'est pas un angle de guidon, mais **une inclinaison** (`steeringWhe
 
 Rien n'est écrit pour cabrer : quand la poussée passe au-dessus du centre de gravité avec plus de moment que le poids, la roue avant monte. L'aide `REVFORGE_AID_STABILITY` ferme les gaz pour qu'elle reste basse, et retient de même l'arrière au freinage. Coupée, une ouverture en grand passe par-dessus, et un freinage à fond aussi.
 
-`revforge_vehicle_set_rider_shift` déplace son poids. **En arrière**, gaz ouverts, l'aide laisse la roue avant monter à environ 30° et l'y tient : 17° au départ arrêté, où la roue ne tourne pas encore assez vite pour tenir la moto d'aplomb, et 34° en partant de 40 km/h. Pour cela, la boîte automatique descend jusqu'au rapport qui pousse le plus (`setEager`) : il cabre ainsi depuis 90 km/h. En l'air, il s'équilibre avec son buste et le gyroscope de la roue avant. **En avant**, il garde la roue au sol, et laisse l'arrière se lever au freinage.
+`revforge_vehicle_set_rider_shift` déplace son poids. **En arrière**, gaz ouverts, l'aide laisse la roue avant monter à environ 30° et l'y tient : 17° au départ arrêté, où la roue ne tourne pas encore assez vite pour tenir la moto d'aplomb, et 34° en partant de 40 km/h. Pour cela, la boîte automatique descend jusqu'au rapport qui pousse le plus (`setEager`) : il cabre ainsi depuis 90 km/h. Tant qu'il n'a pas l'inclinaison qu'il veut, il laisse un quart de son poids à la roue avant : une roue qui rase la route ne tourne rien. En l'air, il s'équilibre avec son buste et le gyroscope de la roue avant. **En avant**, il garde la roue au sol, et laisse l'arrière se lever au freinage.
 
 ### Tomber
 
@@ -2751,8 +2751,9 @@ Un joueur au clavier appuie à fond et lâche d'un coup. La poignée et le levie
 | 100 à 0 km/h, aides en marche | 42 m, 0,97 g une fois le frein serré | 0,80 à 0,86 g en moyenne au frein avant (SAE) |
 | 200 à 0 km/h | 145 m | — |
 | Équilibre | droite et penchée, de 8 à 300 km/h, hôte à 60 et à 120 pas par seconde | — |
-| Clavier au hasard, 15 h simulées sur sol plan ou en pente | 3 chutes | — |
-| Le même, sur une route très bosselée, 5 h | 2 chutes | — |
+| Clavier au hasard, 15 h simulées sur sol plan ou en pente | aucune chute | — |
+| Le même, sur une route très bosselée, 10 h | 1 chute | — |
+| Tourner à fond, gaz en grand, à l'instant où la roue avant se lève (1 296 essais de 20 à 100 km/h) | touches : aucune chute ; stick : 2 | — |
 | `formula_v6`, 290 à 0 km/h | 116 m | — |
 | `formula_v10`, 290 à 0 km/h | 101 m | — |
 | `formula_v6`, `formula_v10` : cercle de 45,72 m (`--scenario skidpad --seconds 240`) | 2,0 et 2,2 g | — |

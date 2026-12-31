@@ -169,3 +169,26 @@ test('le clavier : une touche tenue braque de plus en plus, le volant revient au
   await page.keyboard.up('ArrowUp');
   expect(errors).toEqual([]);
 });
+
+test('la moto et la monoplace : leurs formes à elles, et la moto penche', async ({ page }, info) => {
+  const errors = watchErrors(page);
+  await openTrack(page);
+  await page.locator('#preset').selectOption('bike_four');
+  await page.keyboard.down('ArrowUp');
+  await page.waitForFunction(() => window.__track.state().speedKmh > 40, null, { timeout: 60_000 });
+  await page.keyboard.down('ArrowLeft');
+  // Elle se couche à gauche, et les contacts droits n'existent pas.
+  await page.waitForFunction(() => window.__track.state().lean > 0.25, null, { timeout: 30_000 });
+  await page.screenshot({ path: info.outputPath('moto.png') });
+  const riding = await page.evaluate(() => window.__track.state());
+  expect(riding.loads[1]).toBe(0);
+  expect(riding.loads[3]).toBe(0);
+  await page.keyboard.up('ArrowLeft');
+  await page.keyboard.up('ArrowUp');
+  await page.locator('#preset').selectOption('formula_v6');
+  await page.waitForFunction(() => window.__track.state().loads.every((n) => n > 500), null, { timeout: 30_000 });
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: info.outputPath('monoplace.png') });
+  expect(await page.evaluate(() => window.__track.state().lean)).toBeNull();
+  expect(errors).toEqual([]);
+});

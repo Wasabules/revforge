@@ -86,6 +86,11 @@ constexpr double kSlowSpinMs = 2.0;
 constexpr double kSpinMs = 6.0;
 constexpr double kLiftMs = 9.0;
 constexpr double kSpinUpLoad = 0.12;
+/** La part de son poids qu'il laisse à la roue avant tant qu'il n'a pas l'inclinaison qu'il veut : une roue qui rase la route ne tourne rien.
+ *  Entre ces deux écarts (rad) ; une fois penchée, il la reprend pour accélérer. */
+constexpr double kTurnInLoad = 0.25;
+constexpr double kTurnInFrom = 0.08;
+constexpr double kTurnInFull = 0.25;
 /** L'assiette à partir de laquelle il referme les gaz en douceur (rad). */
 constexpr double kCarefulPitch = 0.12;
 /** Tout cela ne vaut que presque droite (rad) : couchée, une roue avant qui s'allège un instant garde son cap. */
@@ -369,6 +374,7 @@ void Vehicle::ride(const VehicleControls& asked, const RiderView& view, RiderAct
     const double slow = clamp(turning / full, 0.0, 1.0);
     double target = portable::atan(portable::tan(wanted) * slow);
     target = clamp(target, bank - limit, bank + limit);
+    const double toLean = std::fabs(target - s.lean);
     const double balance = smooth(v, kBalanceMs, kBalancedMs);
     // Roue avant en l'air, elle ne tourne qu'un peu, en penchant à peine : pour prendre un virage, il la repose d'abord (plus bas).
     const double light = (1.0 - smooth(view.front->load, 60.0, 400.0)) * balance;
@@ -508,7 +514,8 @@ void Vehicle::ride(const VehicleControls& asked, const RiderView& view, RiderAct
         // La roue avant garde le poids qu'il lui faut pour tenir sa part du virage.
         // Et de quoi se lancer : il ne la lève haut qu'une fois qu'elle tourne, car c'est elle qui le tient d'aplomb.
         const double spun = smooth(std::fabs(view.frontMs), kSpinMs, kLiftMs);
-        const double kept = (1.0 - std::fmin(leaning / std::fmax(b.grip, 0.05), 1.0)) * (1.0 - kSpinUpLoad * (1.0 - spun));
+        // Et pour se coucher, de quoi tourner.
+        const double kept = (1.0 - std::fmin(leaning / std::fmax(b.grip, 0.05), 1.0)) * (1.0 - kSpinUpLoad * (1.0 - spun)) * (1.0 - kTurnInLoad * smooth(toLean, kTurnInFrom, kTurnInFull));
         // Son poids en arrière, il la tient sur la roue arrière plus penchée : c'est voulu.
         const double wide = 1.0 + kHeldLean * std::fmax(b.shift, 0.0);
         const double crooked = smooth(std::fabs(relative), kLevelLean * wide, kCrookedLean * wide);

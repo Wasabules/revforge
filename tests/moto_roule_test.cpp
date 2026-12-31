@@ -317,6 +317,39 @@ TEST_CASE("moto et monoplace : pied au plancher, la boîte séquentielle descend
     }
 }
 
+TEST_CASE("moto : gaz en grand, la roue avant légère, elle se couche quand on le demande") {
+    // Sans le poids qu'il laisse à la roue avant pour tourner (`kTurnInLoad`), elle rase la route : 1,0 s en moyenne, et un virage manqué en sortie d'épingle.
+    double sum = 0.0;
+    int rides = 0;
+    for (double kmh : {25.0, 40.0}) {
+        for (double straightS : {0.45, 0.70}) {
+            for (double lean : {0.35, 0.9}) {
+                Vehicle v(findPreset("bike_four")->powertrain());
+                FlatGround ground;
+                RigidState s;
+                s.position = {0.0, 0.0, v.rideHeightM()};
+                s.velocity = {kmh / 3.6, 0.0, 0.0};
+                v.place(s);
+                v.model().crank();
+                double reached = 2.5;
+                for (int i = 0; i < 550; ++i) {
+                    const double t = 0.01 * (i - 250) - straightS;
+                    VehicleControls c;
+                    c.throttle = i < 250 ? std::clamp(0.05 * (kmh / 3.6 - length(v.state().velocity)) + 0.05, 0.0, 1.0) : 1.0;
+                    if (t > 0.0) c.steeringWheelRad = lean;
+                    v.stepAlone(0.01, c, ground);
+                    if (reached > 2.4 && v.rider().lean > 0.5 * lean) reached = t;
+                }
+                CHECK_FALSE(v.rider().fallen);
+                sum += reached;
+                ++rides;
+            }
+        }
+    }
+    MESSAGE("la moitié de l'inclinaison demandée en ", sum / rides, " s");
+    CHECK(sum / rides < 0.9);
+}
+
 TEST_CASE("moto : en marche arrière, elle recule au pas et reste debout, gaz ouverts en grand") {
     Ride r("bike_four", 0.0);
     r.bike.model().setSelector(Selector::Reverse);
