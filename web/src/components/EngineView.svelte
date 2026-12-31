@@ -6,6 +6,9 @@
   import { Engine2D, type Labels2D } from '../lib/engine2d';
   import { engineLayout, EnginePose, engineState, type EngineLayout, layoutKey } from '../lib/engineLayout';
   import type { ElectricScene, EngineScene } from '../lib/engineScene';
+  import { engineEnvelope, RULER_MM, START_VIEW } from '../lib/engineSize';
+  import { raceFrontLabels, raceSideLabels } from '../lib/raceLabels';
+  import { SIZE_REFERENCE } from '../lib/machine';
   import { isRotary, rotaryKey, rotaryLayout, RotaryPose, rotaryShape, type RotaryLayout } from '../lib/rotary';
   import { Rotary2D, type RotaryLabels } from '../lib/rotary2d';
   import type { RotaryScene } from '../lib/rotaryScene';
@@ -73,6 +76,7 @@
   let flatView: Engine2D | null = null;
   let labelsCache: Labels2D | null = null;
   let labelsPipe: number | undefined;
+  let labelsLayout: string | undefined;
   let labelsLang = '';
   let labelsFuel = '';
   let overlayUsed = false;
@@ -187,21 +191,28 @@
     } else {
       scene = engineScene = new scenes.EngineScene(s, layout);
     }
-    s.frameOn(scene.center[0], scene.center[1], scene.center[2], scene.radius, { yaw: electric ? 0.8 : 0.72, pitch: 0.3 });
+    s.frameOn(scene.center[0], scene.center[1], scene.center[2], scene.radius, { yaw: electric ? 0.8 : START_VIEW.yaw, pitch: START_VIEW.pitch });
   }
 
   function labels2d(): Labels2D {
     // Relu à chaque image pour suivre la langue, mais refait seulement quand quelque chose change.
     const fuel = pieces().fuel;
-    if (labelsCache && labelsLang === lang() && labelsCache.parts === names && labelsFuel === fuel && !!labelsCache.compressor === !!(layout?.turbo || layout?.charger) && !!labelsCache.carburetor === !!layout?.carb && labelsPipe === layout?.turboPipeMm) return labelsCache;
+    if (labelsCache && labelsLang === lang() && labelsCache.parts === names && labelsFuel === fuel && !!labelsCache.compressor === !!(layout?.turbo || layout?.charger) && !!labelsCache.carburetor === !!layout?.carb && labelsPipe === layout?.turboPipeMm && labelsLayout === layout?.key) return labelsCache;
     labelsLang = lang();
     labelsPipe = layout?.turboPipeMm;
+    labelsLayout = layout?.key;
+    const race = layout?.race;
     labelsFuel = fuel;
     labelsCache = {
-      front: t('engine.view.front'),
+      front: t(race?.gearbox ? 'engine.view.across' : 'engine.view.front'),
       // Un V ne montre qu'une rangée dans cette coupe : on le dit sur son titre.
-      side: layout && layout.banks > 1 && !layout.flat ? `${t('engine.view.side')} · ${t('engine.view.bank')}` : t('engine.view.side'),
+      side: race?.gearbox ? t('engine.view.unfolded') : layout && layout.banks > 1 && !layout.flat ? `${t('engine.view.side')} · ${t('engine.view.bank')}` : t('engine.view.side'),
       parts: names,
+      scale: t('engine.scale.bar'),
+      ...(layout && race ? {
+        race: raceFrontLabels(race, layout).map((item) => ({ text: t(item.key as MessageKey), x: item.at[0], y: item.at[1] })),
+        raceSide: raceSideLabels(race, layout).map((item) => ({ text: t(item.key as MessageKey), x: item.at[0], y: item.at[1] })),
+      } : {}),
       crank: t('engine.part.crank'),
       flywheel: t('engine.part.flywheel'),
       piston: t('engine.part.piston'),
@@ -458,6 +469,11 @@
     if (shape.strokeClamped) parts.push(t('engine.caption.clamped'));
     if (shape.valve.sohc) parts.push(t('engine.caption.sohc', { valves: shape.count * shape.valve.perCylinder }));
     if (shape.twoStroke) parts.push(t('engine.twoStroke.note'));
+    // La taille réelle, tirée des mêmes cotes que le dessin ; en 3D, ce que mesurent la règle et la canette.
+    const size = engineEnvelope(shape);
+    const cm = (mm: number) => Math.round(mm / 10);
+    parts.push(t(shape.race?.gearbox ? 'engine.caption.sizeUnit' : 'engine.caption.size', { l: cm(size.length), w: cm(size.width), h: cm(size.height) }));
+    if (mode === '3d' && live3d) parts.push(t('engine.caption.ruler', { ruler: RULER_MM / 10, can: fixed(SIZE_REFERENCE.height / 10, 1) }));
     return parts.join(' · ');
   });
   const caption = $derived(

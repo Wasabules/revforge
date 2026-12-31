@@ -5,11 +5,13 @@
  * construction ; dessiner une image n'alloue rien.
  */
 import { mix, type Theme } from './canvas';
-import { collectorPosition, DEG, type Cylinder, type EngineLayout, type EnginePose, lifterTop, lobeNoseDeg, lobeRadius, plenumPosition, rockerPad, stackOf, rockerOutline, hasOpenStacks, valveSide, bankToFront } from './engineLayout';
+import { collectorPosition, DEG, type Cylinder, type EngineLayout, type EnginePose, lifterTop, lobeNoseDeg, lobeRadius, plenumPosition, rockerPad, stackOf, rockerOutline, hasOpenStacks, valveSide, bankToFront, plugScale } from './engineLayout';
 import { chargerUnit, lobedOutline, type ChargerUnit } from './superchargerLayout';
 import { turboChain, type TurboChain, type TurboUnit } from './turboChain';
 import { heatColors } from './heat';
 import type { GasPainter } from './fluidRender';
+import { Race2D } from './race2d';
+import { spreadLabels } from './raceLabels';
 
 type P2 = [number, number];
 
@@ -19,6 +21,9 @@ const GLOW_STYLES: string[] = Array.from({ length: 17 }, (_, k) => {
   return `rgb(${Math.round(90 + 165 * g)}, ${Math.round(40 + 130 * g * g)}, ${Math.round(20 + 40 * g * g)})`;
 });
 const NO_DASH: number[] = [];
+/** Ce que montre de haut, au moins, la coupe de face d'une moto ou d'une monoplace (mm) : ce que prend un moteur de voiture. */
+const FRONT_SPAN_MM = 660;
+const SIDE_SPAN_MM = 700;
 const DASH: number[] = [3, 3];
 
 function polyPath(points: readonly P2[]): Path2D {
@@ -33,6 +38,12 @@ export interface Labels2D {
   front: string;
   side: string;
   parts: boolean;
+  /** Ce que vaut la barre d'échelle : « 100 mm ». */
+  scale: string;
+  /** Les pièces d'une moto ou d'une monoplace, à leur place sur la coupe de face (repère de la machine, mm). */
+  race?: readonly { text: string; x: number; y: number }[];
+  /** Les mêmes, le long du vilebrequin : z, et la hauteur sur la coupe. */
+  raceSide?: readonly { text: string; x: number; y: number }[];
   crank: string;
   flywheel: string;
   piston: string;
@@ -75,6 +86,39 @@ export interface Labels2D {
   transferDuct?: string;
 }
 
+/** Le linguet : l'œil de son axe à l'origine, le bras vers −x, le patin sur la queue de la soupape. Même contour qu'en 3D. */
+function fingerPath(bore: number, arm: number): Path2D {
+  const path = new Path2D();
+  path.moveTo(0, -bore * 0.075);
+  path.arc(0, -bore * 0.02, bore * 0.055, -Math.PI / 2, Math.PI / 2);
+  path.lineTo(-arm * 0.45, bore * 0.018);
+  path.quadraticCurveTo(-arm * 0.8, bore * 0.06, -arm, bore * 0.05);
+  path.lineTo(-arm * 1.2, 0);
+  path.lineTo(-arm * 0.8, -bore * 0.012);
+  path.lineTo(-arm * 0.45, -bore * 0.045);
+  path.closePath();
+  return path;
+}
+
+/** Le conduit d'une culasse étroite, du siège à sa sortie : l'admission plonge, l'échappement descend. Dessiné du côté +x. */
+function slantedPort(layout: EngineLayout, exhaust: boolean): Path2D {
+  const { valve, head, deck, bore } = layout;
+  const radius = (exhaust ? valve.radiusEx : valve.radiusIn) * 0.72;
+  const [x, y, dir] = exhaust ? [head.exX, deck + head.exY, head.exDir] : [head.inX, deck + head.inY, head.inDir];
+  const seatX = !exhaust && valve.inline ? -valve.x : valve.x;
+  const seatY = deck + valve.seatRise + radius * 0.2;
+  const nx = -dir[1] * radius;
+  const ny = dir[0] * radius;
+  const path = new Path2D();
+  const pull = bore * 0.24;
+  path.moveTo(x + nx, y + ny);
+  path.bezierCurveTo(x + nx - dir[0] * pull, y + ny - dir[1] * pull, seatX - radius, seatY + pull * 1.15, seatX - radius, seatY);
+  path.lineTo(seatX + radius, seatY);
+  path.bezierCurveTo(seatX + radius, seatY + pull * 0.5, x - nx - dir[0] * pull * 0.7, y - ny - dir[1] * pull * 0.7, x - nx, y - ny);
+  path.closePath();
+  return path;
+}
+
 export class Engine2D {
   /** Le chemin de l'air, sur un moteur qui a un turbo : `null` sinon, et rien à dessiner. */
   readonly chain: TurboChain | null = null;
@@ -83,6 +127,11 @@ export class Engine2D {
   private readonly web: Path2D;
   private readonly webPoints: P2[];
   private readonly rod: Path2D;
+  /** Ce qu'une moto ou une monoplace a en propre : `null` sur une voiture. */
+  private readonly race: Race2D | null;
+  private readonly placedLabels = new WeakMap<object, { scale: number; list: { text: string; x: number; y: number }[] }>();
+  /** Le linguet d'une de leurs culasses, son axe à l'origine, son patin vers −x. */
+  private readonly finger: Path2D | null;
   private readonly head: Path2D;
   private readonly block: Path2D;
   private readonly pan: Path2D;
@@ -126,8 +175,7 @@ export class Engine2D {
     // Le flasque : même contour que la 3D.
     const headR = pinRadius + bore * 0.06;
     const waist = mainRadius * 0.92;
-    const clear = rod - crank - layout.pistonBottom - bore * 0.04;
-    const weightR = Math.min(Math.max(crank * 1.22, mainRadius * 1.5), clear);
+    const weightR = layout.weightRadius;
     const web: P2[] = [];
     for (let k = 0; k <= 10; k++) {
       const a = (k / 10) * Math.PI;
@@ -158,12 +206,12 @@ export class Engine2D {
 
     // Ce qui est coupé, hachuré : la culasse, et le bloc avec ses chemises.
     const ported = layout.twoStroke;
-    const W = bore * 1.04;
+    const W = layout.head.half;
     const topY = valve.headTop;
     // Un deux-temps n'a qu'une plaque sur son cylindre : ni arbre, ni couvre-culasse.
     const headPath: P2[] = ported
       ? [[-valve.coverW, deck], [valve.coverW, deck], [valve.coverW, topY - bore * 0.1], [valve.coverW * 0.9, topY], [-valve.coverW * 0.9, topY], [-valve.coverW, topY - bore * 0.1]]
-      : [[-W, deck], [W, deck], [W, deck + bore * 0.85], [W * 0.92, topY], [-W * 0.92, topY], [-W, deck + bore * 0.85]];
+      : [[-W, deck], [W, deck], [W, deck + layout.head.shoulder], [W * 0.92, topY], [-W * 0.92, topY], [-W, deck + layout.head.shoulder]];
     this.head = polyPath(headPath);
     const coverW = valve.coverW;
     const coverTop = valve.coverTop;
@@ -239,8 +287,16 @@ export class Engine2D {
       return path;
     };
     // Un deux-temps n'a ni conduit dans sa culasse, ni came : ses conduits partent des lumières, voir `drawTwoStrokeBank`.
+    const race = layout.race;
+    this.race = race ? new Race2D(layout) : null;
+    this.finger = valve.finger ? fingerPath(bore, valve.finger.arm) : null;
+    if (race && !ported) {
+      this.portIn = slantedPort(layout, false);
+      this.portEx = slantedPort(layout, true);
+    } else {
     this.portIn = ported ? new Path2D() : port(valve.radiusIn * 0.68, valve.inline ? -valve.x : valve.x);
     this.portEx = ported ? new Path2D() : port(valve.radiusEx * 0.68, valve.x);
+    }
 
     // Les bossages de came, un par cylindre, tout autour de leur arbre.
     for (const cylinder of ported ? [] : layout.cylinders) {
@@ -259,7 +315,11 @@ export class Engine2D {
       }
     }
 
-    // Le cadre de la coupe de face.
+    // Le cadre de la coupe de face. Une moto et une monoplace ont le leur.
+    if (race) {
+      this.frontBounds = race.front;
+      return;
+    }
     const ringR = layout.ring.radius + bore * 0.06;
     let xMax = ringR;
     let yMax = 0;
@@ -390,8 +450,9 @@ export class Engine2D {
   private drawFront(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, pose: EnginePose, painter: GasPainter, theme: Theme, labels: Labels2D): void {
     const layout = this.layout;
     const b = this.frontBounds;
-    const scale = Math.min(w / (b.xMax - b.xMin), h / (b.yMax - b.yMin));
-    const ox = x + w / 2;
+    // Un moteur de moto ou de monoplace n'est pas grossi pour remplir le cadre : pas plus d'échelle qu'un moteur de voiture.
+    const scale = Math.min(w / (b.xMax - b.xMin), h / (b.yMax - b.yMin), this.race ? Math.min(w, h) / FRONT_SPAN_MM : Infinity);
+    const ox = this.race ? x + w / 2 - ((b.xMax + b.xMin) / 2) * scale : x + w / 2;
     const oy = y + h / 2 + ((b.yMax + b.yMin) / 2) * scale;
     const { bore } = layout;
     const px = 1 / scale;
@@ -404,6 +465,13 @@ export class Engine2D {
     ctx.scale(scale, -scale);
 
     const hatch = this.pattern(ctx, theme);
+    if (this.race) {
+      this.drawRaceFront(ctx, pose, painter, theme, hatch, px);
+      ctx.restore();
+      if (labels.parts) this.labelRace(ctx, labels.race, ox, oy, scale, theme);
+      this.scaleBar(ctx, x, y, w, h, scale, theme, labels);
+      return;
+    }
     // ── Le volant, derrière tout : sa couronne qui tourne, et le pignon du démarreur en prise ──
     const crankRad = pose.crankDeg * DEG;
     const { ring, pinion } = layout;
@@ -480,52 +548,7 @@ export class Engine2D {
     const sections = this.sections;
     for (const cylinder of sections) this.drawBank(ctx, cylinder, pose, painter, theme, hatch, px);
 
-    // ── L'attelage : la bielle la plus loin d'abord, puis la manivelle ──
-    const main = layout.mainRadius;
-    const first = layout.byBank[0][0];
-    const firstPin = first.pinDeg + pose.crankDeg;
-    for (const cylinder of sections) {
-      const i = cylinder.index;
-      ctx.save();
-      ctx.translate(pose.pinX[i], pose.pinY[i]);
-      ctx.rotate(-pose.rodAngle[i]);
-      ctx.fillStyle = theme.metal;
-      ctx.strokeStyle = theme.text;
-      ctx.lineWidth = 1.1 * px;
-      ctx.fill(this.rod);
-      ctx.stroke(this.rod);
-      ctx.restore();
-    }
-    ctx.save();
-    ctx.rotate(-firstPin * DEG);
-    ctx.fillStyle = theme.raised;
-    ctx.strokeStyle = theme.text;
-    ctx.lineWidth = 1.2 * px;
-    ctx.fill(this.web);
-    ctx.stroke(this.web);
-    ctx.restore();
-    // Les manetons de ce rang, et le tourillon.
-    ctx.fillStyle = theme.metal;
-    ctx.strokeStyle = theme.text;
-    ctx.lineWidth = px;
-    for (const cylinder of sections) {
-      const i = cylinder.index;
-      ctx.beginPath();
-      ctx.arc(pose.pinX[i], pose.pinY[i], layout.pinRadius, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-    }
-    ctx.beginPath();
-    ctx.arc(0, 0, main, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    // Le repère de rotation.
-    ctx.strokeStyle = theme.bg;
-    ctx.lineWidth = 2 * px;
-    ctx.beginPath();
-    ctx.moveTo(0, 0);
-    ctx.lineTo(Math.sin(firstPin * DEG) * main * 0.8, Math.cos(firstPin * DEG) * main * 0.8);
-    ctx.stroke();
+    this.drawCrankFront(ctx, pose, theme, px);
 
     this.drawNaturalFilter(ctx, painter, theme, px);
     this.drawTurboFront(ctx, pose, painter, theme, px);
@@ -595,6 +618,130 @@ export class Engine2D {
     }
     ctx.textAlign = 'left';
     ctx.font = '11px "Inter Tight", system-ui, sans-serif';
+    this.scaleBar(ctx, x, y, w, h, scale, theme, labels);
+  }
+
+  /** L'attelage d'un rang, vu de face : les bielles des cylindres coupés, le flasque, les manetons et le tourillon. */
+  private drawCrankFront(ctx: CanvasRenderingContext2D, pose: EnginePose, theme: Theme, px: number): void {
+    const layout = this.layout;
+    const sections = this.sections;
+    // ── L'attelage : la bielle la plus loin d'abord, puis la manivelle ──
+    const main = layout.mainRadius;
+    const first = layout.byBank[0][0];
+    const firstPin = first.pinDeg + pose.crankDeg;
+    for (const cylinder of sections) {
+      const i = cylinder.index;
+      ctx.save();
+      ctx.translate(pose.pinX[i], pose.pinY[i]);
+      ctx.rotate(-pose.rodAngle[i]);
+      ctx.fillStyle = theme.metal;
+      ctx.strokeStyle = theme.text;
+      ctx.lineWidth = 1.1 * px;
+      ctx.fill(this.rod);
+      ctx.stroke(this.rod);
+      ctx.restore();
+    }
+    ctx.save();
+    ctx.rotate(-firstPin * DEG);
+    ctx.fillStyle = theme.raised;
+    ctx.strokeStyle = theme.text;
+    ctx.lineWidth = 1.2 * px;
+    ctx.fill(this.web);
+    ctx.stroke(this.web);
+    ctx.restore();
+    // Les manetons de ce rang, et le tourillon.
+    ctx.fillStyle = theme.metal;
+    ctx.strokeStyle = theme.text;
+    ctx.lineWidth = px;
+    for (const cylinder of sections) {
+      const i = cylinder.index;
+      ctx.beginPath();
+      ctx.arc(pose.pinX[i], pose.pinY[i], layout.pinRadius, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.beginPath();
+    ctx.arc(0, 0, main, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    // Le repère de rotation.
+    ctx.strokeStyle = theme.bg;
+    ctx.lineWidth = 2 * px;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(Math.sin(firstPin * DEG) * main * 0.8, Math.cos(firstPin * DEG) * main * 0.8);
+    ctx.stroke();
+  }
+
+  /** La coupe de face d'une moto ou d'une monoplace : la même tranche de cylindre, dans son propre carter. */
+  private drawRaceFront(ctx: CanvasRenderingContext2D, pose: EnginePose, painter: GasPainter, theme: Theme, hatch: CanvasPattern | string, px: number): void {
+    const parts = this.race!;
+    // Le moteur d'une moto penche vers l'avant de la machine : toute la coupe tourne.
+    ctx.rotate(-parts.race.leanDeg * DEG);
+    parts.frontBehind(ctx, pose, theme, px);
+    for (const cylinder of this.sections) this.drawBank(ctx, cylinder, pose, painter, theme, hatch, px);
+    this.drawCrankFront(ctx, pose, theme, px);
+    parts.frontAhead(ctx, pose, painter, theme, px);
+  }
+
+  /** Les noms des pièces d'une moto ou d'une monoplace, sur l'une ou l'autre coupe. */
+  private labelRace(ctx: CanvasRenderingContext2D, list: Labels2D['race'], ox: number, oy: number, scale: number, theme: Theme): void {
+    if (!list) return;
+    ctx.font = '10.5px "Inter Tight", system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    // Écartés à l'échelle du dessin, et seulement quand elle change ou que les noms changent.
+    let placed = this.placedLabels.get(list);
+    if (!placed || placed.scale !== scale) {
+      placed = { scale, list: spreadLabels(list.map((item) => ({ ...item })), 5.6 / scale, 12.5 / scale) };
+      this.placedLabels.set(list, placed);
+    }
+    for (let k = 0; k < placed.list.length; k++) this.haloText(ctx, placed.list[k].text, ox + placed.list[k].x * scale, oy - placed.list[k].y * scale, theme);
+    ctx.textAlign = 'left';
+    ctx.font = '11px "Inter Tight", system-ui, sans-serif';
+  }
+
+  /** Un texte lisible sur un dessin chargé : un liseré de la couleur du fond. */
+  private haloText(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, theme: Theme): void {
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = theme.bg;
+    ctx.strokeText(text, x, y);
+    ctx.fillStyle = theme.text;
+    ctx.fillText(text, x, y);
+    ctx.lineJoin = 'miter';
+  }
+
+  /** L'échelle de la coupe : une barre de 100 mm, au bas du cadre à partir de `x`, à l'échelle du dessin. */
+  private scaleBar(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, scale: number, theme: Theme, labels: Labels2D): void {
+    const length = 100 * scale;
+    const x0 = x + 4;
+    const y0 = y + h - 5;
+    if (length > w * 0.45) return;
+    ctx.fillStyle = theme.bg;
+    ctx.globalAlpha = 0.7;
+    ctx.fillRect(x0 - 3, y0 - 17, length + 6, 21);
+    ctx.globalAlpha = 1;
+    ctx.strokeStyle = theme.text;
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(x0, y0 - 4);
+    ctx.lineTo(x0, y0);
+    ctx.lineTo(x0 + length, y0);
+    ctx.lineTo(x0 + length, y0 - 4);
+    ctx.stroke();
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let k = 1; k < 10; k++) {
+      ctx.moveTo(x0 + (length * k) / 10, y0 - (k === 5 ? 3.5 : 2));
+      ctx.lineTo(x0 + (length * k) / 10, y0);
+    }
+    ctx.stroke();
+    ctx.font = '10px "Inter Tight", system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = theme.text;
+    ctx.fillText(labels.scale, x0 + length / 2, y0 - 7);
+    ctx.textAlign = 'left';
+    ctx.font = '11px "Inter Tight", system-ui, sans-serif';
   }
 
   /** Un corps de carburateur, en coupe : l'étranglement du venturi, et le volet qui tourne dessous. `ux, uy` : vers où il aspire. */
@@ -636,7 +783,7 @@ export class Engine2D {
   private drawBank(ctx: CanvasRenderingContext2D, cylinder: Cylinder, pose: EnginePose, painter: GasPainter, theme: Theme, hatch: CanvasPattern | string, px: number): void {
     if (this.layout.twoStroke) {
       this.drawTwoStrokeBank(ctx, cylinder, pose, painter, theme, hatch, px);
-      this.drawManifolds(ctx, cylinder, pose, theme, painter, px);
+      if (!this.race) this.drawManifolds(ctx, cylinder, pose, theme, painter, px);
       return;
     }
     const layout = this.layout;
@@ -751,6 +898,12 @@ export class Engine2D {
           ctx.moveTo(0, deck + roof - bore * 0.06);
           ctx.lineTo(dir * bore * 0.36, deck + roof - bore * 0.06 - bore * 0.14);
         }
+      } else if (this.race && !this.race.race.direct) {
+        // Injection indirecte : le jet descend le conduit, vers la soupape d'admission.
+        const { head } = layout;
+        ctx.moveTo(side * (head.inX + head.inDir[0] * bore * 0.25), deck + head.inY + head.inDir[1] * bore * 0.25);
+        ctx.lineTo(side * (head.inX - head.inDir[0] * bore * 0.16), deck + head.inY - head.inDir[1] * bore * 0.16);
+        ctx.lineTo(side * valve.x, deck + bore * 0.24);
       } else {
         ctx.moveTo(side * bore * 0.4, deck + bore * 0.03);
         ctx.lineTo(-side * bore * 0.1, deck - bore * 0.2);
@@ -820,14 +973,15 @@ export class Engine2D {
     } else {
       // Bougie : électrode, culot, isolant blanc, puis la bobine crayon.
       ctx.fillStyle = theme.metal;
-      ctx.fillRect(-bore * 0.05, tip + bore * 0.05, bore * 0.1, bore * 0.32);
+      const tall = bore * plugScale(layout);
+      ctx.fillRect(-bore * 0.05, tip + bore * 0.05, bore * 0.1, tall * 0.37 - bore * 0.05);
       ctx.fillStyle = '#e9e6dd';
-      ctx.fillRect(-bore * 0.04, tip + bore * 0.36, bore * 0.08, bore * 0.32);
+      ctx.fillRect(-bore * 0.04, tip + tall * 0.36, bore * 0.08, tall * 0.32);
       ctx.fillStyle = theme.text;
       ctx.fillRect(-bore * 0.009, tip - bore * 0.03, bore * 0.018, bore * 0.08);
       ctx.fillStyle = theme.dim;
-      ctx.fillRect(-bore * 0.08, tip + bore * 0.5, bore * 0.16, bore * 0.86);
-      ctx.fillRect(-bore * 0.11, tip + bore * 1.32, bore * 0.22, bore * 0.22);
+      ctx.fillRect(-bore * 0.08, tip + tall * 0.5, bore * 0.16, tall * 0.86);
+      ctx.fillRect(-bore * 0.11, tip + tall * 1.32, bore * 0.22, tall * 0.22);
       if (pose.spark[i] > 0) {
         const size = bore * (0.05 + 0.1 * pose.spark[i]);
         ctx.fillStyle = '#ffffff';
@@ -859,7 +1013,7 @@ export class Engine2D {
     ctx.restore();
 
     // Admission et échappement : le raccord, dans le plan de la coupe.
-    this.drawManifolds(ctx, cylinder, pose, theme, painter, px);
+    if (!this.race) this.drawManifolds(ctx, cylinder, pose, theme, painter, px);
   }
 
   /**
@@ -1110,11 +1264,25 @@ export class Engine2D {
     const top = retainerY - lift;
     const coils = 6;
     const rad = bore * 0.085;
+    if (valve.pneumatic) {
+      // Un rappel pneumatique : le cylindre d'azote, posé sur la culasse, que le piston de la soupape comprime en descendant.
+      const chamber = (retainerY - springBase) * 0.66;
+      ctx.fillStyle = theme.cool;
+      ctx.globalAlpha = 0.45;
+      ctx.fillRect(-bore * 0.085, springBase, bore * 0.17, top - springBase);
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = theme.dim;
+      ctx.fillRect(-bore * 0.092, springBase, bore * 0.014, chamber);
+      ctx.fillRect(bore * 0.078, springBase, bore * 0.014, chamber);
+      ctx.fillStyle = theme.text;
+      ctx.fillRect(-bore * 0.112, top - (retainerY - springBase) * 0.42, bore * 0.014, (retainerY - springBase) * 0.42);
+      ctx.fillRect(bore * 0.098, top - (retainerY - springBase) * 0.42, bore * 0.014, (retainerY - springBase) * 0.42);
+    }
     ctx.strokeStyle = theme.dim;
     ctx.lineWidth = 1.1 * px;
     ctx.beginPath();
-    ctx.moveTo(-rad, springBase);
-    for (let k = 1; k <= coils * 2; k++) {
+    if (!valve.pneumatic) ctx.moveTo(-rad, springBase);
+    for (let k = 1; k <= coils * 2 && !valve.pneumatic; k++) {
       ctx.lineTo(k % 2 === 0 ? -rad : rad, springBase + ((top - springBase) * k) / (coils * 2));
     }
     ctx.stroke();
@@ -1138,7 +1306,16 @@ export class Engine2D {
     ctx.fillStyle = theme.metal;
     ctx.strokeStyle = theme.text;
     ctx.lineWidth = px;
-    if (!valve.rocker) {
+    if (valve.finger && this.finger) {
+      // Le linguet : son axe est fixe, sur la culasse ; son patin suit la queue.
+      ctx.save();
+      ctx.translate(side * valve.finger.side * valve.finger.arm, valve.stem + lift + bore * 0.004);
+      ctx.scale(side * valve.finger.side, 1);
+      ctx.rotate(Math.asin(lift / valve.finger.arm));
+      ctx.fill(this.finger);
+      ctx.stroke(this.finger);
+      ctx.restore();
+    } else if (!valve.rocker) {
       ctx.beginPath();
       ctx.rect(-bore * 0.105, valve.stem, bore * 0.21, bore * 0.05);
       ctx.fill();
@@ -1928,14 +2105,16 @@ export class Engine2D {
     const layout = this.layout;
     const { bore, deck, valve, ring } = layout;
     const flat = layout.flat;
-    const zMin = Math.min(ring.z - bore * 0.5, this.chain ? this.chain.sideZMin : Infinity);
+    const parts = this.race;
+    const race = parts ? parts.sideBounds() : null;
+    const zMin = race ? race.zMin : Math.min(ring.z - bore * 0.5, this.chain ? this.chain.sideZMin : Infinity);
     // L'échangeur est devant la poulie : la coupe s'allonge pour lui.
-    const zMax = this.chain ? this.chain.zMax : this.charger ? this.charger.zMax : layout.pulleyZ + bore * 0.2;
+    const zMax = race ? race.zMax : this.chain ? this.chain.zMax : this.charger ? this.charger.zMax : layout.pulleyZ + bore * 0.2;
     const ported = layout.twoStroke;
     // Un deux-temps n'a que sa plaque de culasse et sa bougie au-dessus du cylindre.
-    const top = this.charger ? this.chargerSideY(this.charger) + this.charger.halfY + bore * 0.3 : deck + bore * (ported ? 1.35 : 2.0);
-    const bottom = Math.min(flat ? -top : Math.min(-ring.radius, -(layout.crank * 1.25 + bore * 1.0)), this.chain ? this.chain.yMin : 0);
-    const scale = Math.min(w / (zMax - zMin), h / (top - bottom));
+    const top = race ? race.top : this.charger ? this.chargerSideY(this.charger) + this.charger.halfY + bore * 0.3 : deck + bore * (ported ? 1.35 : 2.0);
+    const bottom = race ? race.bottom : Math.min(flat ? -top : Math.min(-ring.radius, -(layout.crank * 1.25 + bore * 1.0)), this.chain ? this.chain.yMin : 0);
+    const scale = Math.min(w / (zMax - zMin), h / (top - bottom), race ? Math.min(w / SIDE_SPAN_MM, h / FRONT_SPAN_MM) : Infinity);
     // Sur un turbo, la coupe n'est plus symétrique : le zéro se place depuis l'arrière.
     const ox = this.chain || this.charger ? x + (w - (zMax - zMin) * scale) / 2 - zMin * scale : x + (w - (zMax - zMin) * scale) / 2 + zMax * scale;
     const oy = y + (h - (top - bottom) * scale) / 2 + top * scale;
@@ -1949,15 +2128,17 @@ export class Engine2D {
     ctx.scale(scale, -scale);
     const hatch = this.pattern(ctx, theme);
 
-    const uBlockFront = layout.frontZ + bore * 0.06;
-    const uBlockRear = layout.rearZ - bore * 0.04;
+    const uBlockFront = parts ? parts.race.block.z1 : layout.frontZ + bore * 0.06;
+    const uBlockRear = parts ? parts.race.block.z0 : layout.rearZ - bore * 0.04;
+    if (parts) parts.sideBehind(ctx, theme, px, hatch);
     for (const bank of this.bankList) {
       const sign = flat && bank === 1 ? -1 : 1;
       const cylinders = layout.byBank[bank];
       ctx.save();
       ctx.scale(1, sign);
       // Le bloc et la culasse, coupés dans le plan de la rangée.
-      const headHeight = ported ? valve.headTop - deck : bore * 1.0;
+      const headHeight = ported || parts ? valve.headTop - deck : bore * 1.0;
+      const coverHeight = parts ? valve.coverTop - valve.headTop : bore * 0.75;
       ctx.fillStyle = hatch;
       ctx.fillRect(uBlockRear, deck, uBlockFront - uBlockRear, headHeight);
       ctx.strokeStyle = theme.lineStrong;
@@ -1975,10 +2156,10 @@ export class Engine2D {
       // Le couvre-culasse.
       ctx.fillStyle = theme.surface;
       ctx.globalAlpha = 0.5;
-      ctx.fillRect(uBlockRear, deck + bore, uBlockFront - uBlockRear, bore * 0.75);
+      ctx.fillRect(uBlockRear, deck + headHeight, uBlockFront - uBlockRear, coverHeight);
       ctx.globalAlpha = 1;
       ctx.lineWidth = px;
-      ctx.strokeRect(uBlockRear, deck + bore, uBlockFront - uBlockRear, bore * 0.75);
+      ctx.strokeRect(uBlockRear, deck + headHeight, uBlockFront - uBlockRear, coverHeight);
       // L'arbre à cames : un trait, ses bossages.
       ctx.fillStyle = theme.metal;
       ctx.fillRect(uBlockRear, valve.camY - valve.camBase * 0.35, uBlockFront + bore * 0.22 - uBlockRear, valve.camBase * 0.7);
@@ -2028,14 +2209,17 @@ export class Engine2D {
       }
     }
     // Le nez, le pignon, le damper.
+    if (parts) parts.sideAhead(ctx, pose, painter, theme, px);
     ctx.fillStyle = theme.metal;
-    ctx.fillRect(layout.frontZ, -bore * 0.17, layout.pulleyZ + bore * 0.1 - layout.frontZ, bore * 0.34);
-    for (const z of layout.sprocket.z) ctx.fillRect(z - bore * 0.045, -layout.sprocket.crankRadius, bore * 0.09, layout.sprocket.crankRadius * 2);
-    ctx.fillStyle = theme.raised;
-    ctx.fillRect(layout.pulleyZ - bore * 0.13, -bore * 0.72, bore * 0.26, bore * 1.44);
-    ctx.strokeRect(layout.pulleyZ - bore * 0.13, -bore * 0.72, bore * 0.26, bore * 1.44);
-    // La chaîne, du pignon de vilebrequin à celui de la came. Ses maillons avancent avec le moteur. Un deux-temps n'en a pas.
-    if (!ported) {
+    if (!parts) ctx.fillRect(layout.frontZ, -bore * 0.17, layout.pulleyZ + bore * 0.1 - layout.frontZ, bore * 0.34);
+    if (!parts || (parts.race.timing.length === 0 && !ported)) for (const z of layout.sprocket.z) ctx.fillRect(z - bore * 0.045, -layout.sprocket.crankRadius, bore * 0.09, layout.sprocket.crankRadius * 2);
+    if (!parts) {
+      ctx.fillStyle = theme.raised;
+      ctx.fillRect(layout.pulleyZ - bore * 0.13, -bore * 0.72, bore * 0.26, bore * 1.44);
+      ctx.strokeRect(layout.pulleyZ - bore * 0.13, -bore * 0.72, bore * 0.26, bore * 1.44);
+    }
+    // La chaîne, du pignon de vilebrequin à celui de la came. Ses maillons avancent avec le moteur. Un deux-temps n'en a pas, ni une monoplace.
+    if (!ported && !(parts && parts.race.timing.length > 0)) {
       const sprocketZ = layout.sprocket.z[0];
       ctx.strokeStyle = theme.text;
       ctx.lineWidth = bore * 0.03;
@@ -2059,6 +2243,13 @@ export class Engine2D {
         const cy = s * valve.camY;
         ctx.fillRect(sprocketZ - bore * 0.045, cy - layout.sprocket.camRadius, bore * 0.09, layout.sprocket.camRadius * 2);
       }
+    }
+
+    if (parts) {
+      ctx.restore();
+      if (labels.parts) this.labelRace(ctx, labels.raceSide, ox, oy, scale, theme);
+      this.scaleBar(ctx, x + w - 100 * scale - 8, y, w, h, scale, theme, labels);
+      return;
     }
 
     // ── Le volant et le démarreur ──
@@ -2163,6 +2354,7 @@ export class Engine2D {
     this.drawTurboSide(ctx, pose, painter, theme, px);
     this.drawChargerSide(ctx, pose, painter, theme, px);
     ctx.restore();
+    this.scaleBar(ctx, x + w - 100 * scale - 8, y, w, h, scale, theme, labels);
 
     // La longueur du tube se lit sans demander les noms : c'est elle que le dessin peut replier.
     if (labels.turboPipeLength && this.chain && this.chain.extraMm > 0) {
@@ -2469,9 +2661,10 @@ export class Engine2D {
       }
     } else {
       ctx.fillStyle = theme.dim;
-      ctx.fillRect(plugU - bore * 0.08, tip + bore * 0.5, bore * 0.16, bore * 1);
+      const tall = bore * plugScale(layout);
+      ctx.fillRect(plugU - bore * 0.08, tip + tall * 0.5, bore * 0.16, tall);
       ctx.fillStyle = '#e9e6dd';
-      ctx.fillRect(plugU - bore * 0.04, tip + bore * 0.2, bore * 0.08, bore * 0.3);
+      ctx.fillRect(plugU - bore * 0.04, tip + tall * 0.2, bore * 0.08, tall * 0.3);
       if (pose.spark[i] > 0) {
         ctx.fillStyle = '#ffffff';
         ctx.globalAlpha = 0.4 + 0.6 * pose.spark[i];

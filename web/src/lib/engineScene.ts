@@ -5,10 +5,13 @@
  */
 import type * as T from 'three';
 import type { Theme } from './canvas';
-import { bankToFront, chainCircles, chainPath, type ChainPath, collectorPosition, DEG, type Cylinder, type EngineLayout, type EnginePose, lobeNoseDeg, lobeRadius, plenumPosition, stackOf, rockerOutline, hasOpenStacks, lifterTop, rockerPad, valveSide, portMouth } from './engineLayout';
+import { bankToFront, chainCircles, chainPath, type ChainPath, collectorPosition, DEG, type Cylinder, type EngineLayout, type EnginePose, lobeNoseDeg, lobeRadius, plenumPosition, stackOf, rockerOutline, hasOpenStacks, lifterTop, rockerPad, valveSide, plugScale, portMouth } from './engineLayout';
 import { chargerUnit, lobedOutline } from './superchargerLayout';
 import { turboChain } from './turboChain';
 import type { Motion } from './motion';
+import { carBlock, FRAME_RADIUS_MM, radiusToShow, referenceProps } from './engineSize';
+import { raceLabels } from './raceLabels';
+import { type RaceBuilders, RaceParts } from './raceScene';
 import { disposeObject, m34, type Mat34, MeshBuilder, parseColor, type Stage3D, toGeometry } from './render3d';
 
 type P2 = [number, number];
@@ -57,9 +60,7 @@ function webOutline(layout: EngineLayout): P2[] {
   const { crank: r, pinRadius, mainRadius, bore } = layout;
   const headR = pinRadius + bore * 0.06;
   const waist = mainRadius * 0.92;
-  // Le contrepoids s'arrête avant de toucher une jupe de piston au point mort bas.
-  const clear = layout.rod - r - layout.pistonBottom - bore * 0.04;
-  const weightR = Math.min(Math.max(r * 1.22, mainRadius * 1.5), clear);
+  const weightR = layout.weightRadius;
   const out: P2[] = [];
   for (let k = 0; k <= 10; k++) {
     const a = (k / 10) * Math.PI;
@@ -113,6 +114,16 @@ function buildCrank(layout: EngineLayout): { journals: MeshBuilder; webs: MeshBu
       const width = Math.abs(item.pins[0].z - item.pins[1].z) - item.pins[0].width;
       webs.transform(tr(0, 0, z)).extrude(flyingWebOutline(positions[0], positions[1], pinRadius * 1.08), Math.max(width, bore * 0.03), 40);
     }
+  }
+  if (layout.race) {
+    // Une moto, une monoplace : ni poulie devant, ni bride de volant derrière. L'arbre va du dernier pignon qu'il porte à l'autre bout.
+    const { race } = layout;
+    const worn = [layout.frontZ, ...layout.sprocket.z, race.primary?.[0].z ?? 0, race.charger?.drive[0].z ?? 0];
+    const end = Math.max(...worn) + 9;
+    const back = race.alternator ? race.alternator.z0 - 4 : race.clutch.z1;
+    journals.transform(onZ(0, 0, (layout.frontZ + end) / 2)).cylinder(Math.min(bore * 0.15, mainRadius * 0.72), Math.max(end - layout.frontZ, 1), 16);
+    journals.transform(onZ(0, 0, (layout.rearZ + back) / 2)).cylinder(mainRadius * (race.alternator ? 0.6 : 0.95), layout.rearZ - back, 20);
+    return { journals, webs };
   }
   // Le nez, côté distribution, et la bride du volant.
   const snoutEnd = layout.pulleyZ + bore * 0.1;
@@ -352,6 +363,36 @@ function buildBucket(layout: EngineLayout): MeshBuilder {
   return new MeshBuilder().lathe([[r * 0.92, -h], [r, -h], [r, 0], [0, 0]], seg(16, 8));
 }
 
+/**
+ * Un linguet : de son axe, à l'origine, au patin qui coiffe la queue de la soupape, vers −x. Il remplace le poussoir sous la came
+ * d'un moteur qui tourne vite : la soupape ne pousse plus que sa propre masse.
+ */
+function buildFinger(layout: EngineLayout): MeshBuilder {
+  const { bore } = layout;
+  const arm = layout.valve.finger!.arm;
+  const top = bore * 0.05;
+  const outline: P2[] = [];
+  // L'œil autour de l'axe, puis le bras, puis le patin bombé.
+  for (let k = 0; k <= 6; k++) {
+    const a = -Math.PI / 2 + (k / 6) * Math.PI;
+    outline.push([Math.cos(a) * bore * 0.055, Math.sin(a) * bore * 0.055 - bore * 0.02]);
+  }
+  outline.push([-arm * 0.45, bore * 0.018], [-arm * 0.72, top * 0.7], [-arm, top], [-arm * 1.18, top * 0.5], [-arm * 1.2, 0], [-arm, -bore * 0.004], [-arm * 0.8, -bore * 0.012], [-arm * 0.45, -bore * 0.045]);
+  return new MeshBuilder().extrude(outline, bore * 0.12, 40);
+}
+
+/** Un rappel pneumatique : le petit cylindre d'azote posé sur la culasse, d'un seul tenant, et sa soupape de charge. */
+function buildAirSpring(layout: EngineLayout, height: number): MeshBuilder {
+  const b = layout.bore;
+  return new MeshBuilder().lathe([[b * 0.035, 0], [b * 0.12, 0], [b * 0.12, b * 0.03], [b * 0.092, b * 0.03], [b * 0.092, height * 0.66], [b * 0.08, height * 0.66], [b * 0.08, b * 0.03], [b * 0.035, b * 0.03]], seg(18, 10));
+}
+
+/** Son piston, porté par la soupape : il coiffe le cylindre et comprime l'azote en descendant. */
+function buildAirPiston(layout: EngineLayout, height: number): MeshBuilder {
+  const b = layout.bore;
+  return new MeshBuilder().lathe([[b * 0.1, -height * 0.42], [b * 0.112, -height * 0.42], [b * 0.112, 0], [b * 0.05, b * 0.02], [0, b * 0.02]], seg(18, 10));
+}
+
 function buildRetainer(layout: EngineLayout): MeshBuilder {
   const b = layout.bore;
   return new MeshBuilder().lathe([[b * 0.03, -b * 0.022], [b * 0.095, 0], [b * 0.095, b * 0.012], [b * 0.028, b * 0.012]], seg(12));
@@ -515,6 +556,8 @@ interface Dynamic {
   retainers: T.InstancedMesh | null;
   /** Double arbre : un poussoir sous chaque came. Simple arbre : un culbuteur par soupape. */
   buckets: T.InstancedMesh | null;
+  /** Un linguet à la place du poussoir, sur une moto et une monoplace. */
+  fingers: T.InstancedMesh | null;
   rockers: T.InstancedMesh | null;
   /** Culbuteurs : un poussoir et une tige par soupape, de l'arbre dans le bloc au culbuteur. */
   lifters: T.InstancedMesh | null;
@@ -533,9 +576,10 @@ interface Dynamic {
   transfers: T.InstancedMesh | null;
   windows: T.InstancedMesh | null;
   glowTips: T.InstancedMesh | null;
-  pinion: T.Mesh;
+  /** Le pignon du démarreur et les poulies d'une voiture : `null` sur une moto et une monoplace (`RaceParts`). */
+  pinion: T.Mesh | null;
   butterflies: T.Group[];
-  accessory: T.InstancedMesh;
+  accessory: T.InstancedMesh | null;
 }
 
 /** Une scène de moteur thermique. `dispose` rend tout ce qu'elle a pris au GPU. */
@@ -564,6 +608,11 @@ export class EngineScene {
   private readonly chargerParts: { mesh: T.Object3D; ratio: number }[] = [];
   /** Ce qui bouge selon l'état réel des soupapes, à sa position de repos. */
   private readonly wastegateRods: { mesh: T.Object3D; rest: number; travel: number; shaft: number }[] = [];
+  /** Ce qu'une moto ou une monoplace a en propre. */
+  private readonly race: RaceParts | null = null;
+  /** La règle et la canette, à l'échelle. */
+  private readonly props: T.Group;
+  private readonly fingerBase: T.Matrix4[] = [];
   private readonly blowoffPistons: { mesh: T.Object3D; rest: number; travel: number }[] = [];
   private readonly labelSpots: { maf?: P3; blowoff?: P3; coldPipe?: P3; carb?: P3 } = {};
   private coolerGeometry: T.BufferGeometry | null = null;
@@ -596,6 +645,8 @@ export class EngineScene {
   private readonly retainerY: number;
   private readonly bucketY: number;
   private readonly chamberTop: number;
+  /** Par cylindre, d'où part le jet d'une injection indirecte ; `null`, un injecteur dans la chambre. */
+  private readonly sprayFrom: (T.Matrix4 | null)[] | null = null;
   private lastTheme: Theme | null = null;
   private coolR = 0.4;
   private coolG = 0.7;
@@ -643,35 +694,38 @@ export class EngineScene {
     };
     addCrank(crank.journals, materials.steel);
     addCrank(crank.webs, materials.forged);
+    const { race } = layout;
     const flywheel = new MeshBuilder();
     const secondaryBuilder = layout.dualMass ? new MeshBuilder() : null;
-    buildFlywheel(layout, flywheel, secondaryBuilder);
+    if (!race) buildFlywheel(layout, flywheel, secondaryBuilder);
     // Le pignon de chaîne et le damper, solidaires du nez.
     const crankModule = (layout.sprocket.crankRadius * 2) / layout.sprocket.crankTeeth;
-    for (const z of layout.sprocket.z) {
+    for (const z of race && (race.timing.length > 0 || layout.twoStroke) ? [] : layout.sprocket.z) {
       flywheel.transform(tr(0, 0, z)).gear(layout.sprocket.crankTeeth, layout.sprocket.crankRadius - crankModule * 0.55, layout.sprocket.crankRadius + crankModule * 0.55, bore * 0.09, bore * 0.14);
     }
     const pulleyR = bore * 0.72;
-    flywheel.transform(onZ(0, 0, layout.pulleyZ)).lathe([
-      [bore * 0.14, -bore * 0.13],
-      [pulleyR * 0.5, -bore * 0.13],
-      [pulleyR * 0.56, -bore * 0.05],
-      [pulleyR * 0.86, -bore * 0.05],
-      [pulleyR * 0.86, -bore * 0.12],
-      [pulleyR, -bore * 0.13],
-      [pulleyR, bore * 0.13],
-      [pulleyR * 0.86, bore * 0.12],
-      [pulleyR * 0.86, bore * 0.04],
-      [pulleyR * 0.56, bore * 0.04],
-      [pulleyR * 0.5, bore * 0.13],
-      [bore * 0.14, bore * 0.16],
-    ], 40);
-    flywheel.transform(null);
-    addCrank(flywheel, materials.forged);
-    // Le joint de caoutchouc du damper, entre le moyeu et sa masse.
-    const damper = new MeshBuilder();
-    damper.transform(onZ(0, 0, layout.pulleyZ + bore * 0.02)).lathe([[pulleyR * 0.83, -bore * 0.05], [pulleyR * 0.87, -bore * 0.05], [pulleyR * 0.87, bore * 0.05], [pulleyR * 0.83, bore * 0.05]], 40);
-    addCrank(damper, materials.rubber);
+    if (!race) {
+      flywheel.transform(onZ(0, 0, layout.pulleyZ)).lathe([
+        [bore * 0.14, -bore * 0.13],
+        [pulleyR * 0.5, -bore * 0.13],
+        [pulleyR * 0.56, -bore * 0.05],
+        [pulleyR * 0.86, -bore * 0.05],
+        [pulleyR * 0.86, -bore * 0.12],
+        [pulleyR, -bore * 0.13],
+        [pulleyR, bore * 0.13],
+        [pulleyR * 0.86, bore * 0.12],
+        [pulleyR * 0.86, bore * 0.04],
+        [pulleyR * 0.56, bore * 0.04],
+        [pulleyR * 0.5, bore * 0.13],
+        [bore * 0.14, bore * 0.16],
+      ], 40);
+      flywheel.transform(null);
+      // Le joint de caoutchouc du damper, entre le moyeu et sa masse.
+      const damper = new MeshBuilder();
+      damper.transform(onZ(0, 0, layout.pulleyZ + bore * 0.02)).lathe([[pulleyR * 0.83, -bore * 0.05], [pulleyR * 0.87, -bore * 0.05], [pulleyR * 0.87, bore * 0.05], [pulleyR * 0.83, bore * 0.05]], 40);
+      addCrank(damper, materials.rubber);
+    }
+    if (flywheel.vertexCount > 0) addCrank(flywheel.transform(null), materials.forged);
     this.secondary = null;
     if (secondaryBuilder) {
       const mesh = new THREE.Mesh(geo(secondaryBuilder), materials.alloy);
@@ -704,9 +758,11 @@ export class EngineScene {
     const valves = count * valve.perCylinder;
     const valvesIn = valves > 0 ? instanced(geo(buildValve(layout, valve.radiusIn)), materials.steel, valves / 2) : null;
     const valvesEx = valves > 0 ? instanced(geo(buildValve(layout, valve.radiusEx)), materials.forged, valves / 2) : null;
-    const springs = valves > 0 ? instanced(geo(buildSpring(layout, springHeight)), materials.steel, valves, false) : null;
-    const retainers = valves > 0 ? instanced(geo(buildRetainer(layout)), materials.forged, valves, false) : null;
-    const buckets = valves > 0 && !valve.sohc ? instanced(geo(buildBucket(layout)), materials.alloy, valves, false) : null;
+    const springs = valves > 0 ? instanced(geo(valve.pneumatic ? buildAirSpring(layout, springHeight) : buildSpring(layout, springHeight)), valve.pneumatic ? materials.brass : materials.steel, valves, false) : null;
+    const retainers = valves > 0 ? instanced(geo(valve.pneumatic ? buildAirPiston(layout, springHeight) : buildRetainer(layout)), valve.pneumatic ? materials.alloy : materials.forged, valves, false) : null;
+    const fingers = valves > 0 && valve.finger ? instanced(geo(buildFinger(layout)), materials.steel, valves, false) : null;
+    if (fingers) fingers.name = 'fingers';
+    const buckets = valves > 0 && !valve.sohc && !valve.finger ? instanced(geo(buildBucket(layout)), materials.alloy, valves, false) : null;
     const rockers = valves > 0 && valve.sohc ? instanced(geo(buildRocker(layout)), materials.forged, valves) : null;
     const lifters = valve.pushrod ? instanced(geo(buildLifter(layout)), materials.steel, valves, false) : null;
     const pushrods = valve.pushrod ? instanced(geo(buildPushrod(layout)), materials.steel, valves, false) : null;
@@ -731,6 +787,13 @@ export class EngineScene {
         this.valveBase.push(m);
         this.valveCross.push(cross);
         this.valveAlong.push(dz);
+        if (valve.finger) {
+          // L'axe du linguet, vers l'extérieur de la culasse, à la hauteur du bout de la queue ; dessiné vers −x, retourné de l'autre côté.
+          const f = m.clone();
+          f.multiply(tilted.makeTranslation(cross * valve.finger.side * valve.finger.arm, valve.stem + bore * 0.004, 0));
+          if (cross * valve.finger.side < 0) f.multiply(THREE_rz.makeRotationY(Math.PI));
+          this.fingerBase.push(f);
+        }
         if (valve.rocker) {
           // Le culbuteur est dessiné vers +x : un demi-tour autour de l'axe du cylindre le met de l'autre côté, sans miroir.
           const r = base.clone();
@@ -756,7 +819,10 @@ export class EngineScene {
         shaft.castShadow = true;
         const wheel = new THREE.Mesh(geo(built.sprocket), materials.forged);
         wheel.matrixAutoUpdate = false;
-        group.add(shaft, wheel);
+        group.add(shaft);
+        // Le pignon de came d'une distribution par engrenages est dans sa cascade (`RaceParts`).
+        if (!race || race.timing.length === 0) group.add(wheel);
+        else wheel.geometry.dispose();
         this.root.add(group);
         this.cams.push(group);
       }
@@ -768,7 +834,8 @@ export class EngineScene {
     const linkPitch = (layout.sprocket.crankRadius * 2 * Math.PI) / layout.sprocket.crankTeeth;
     let links = 0;
     // Un seul arbre dans le bloc : une seule chaîne. Aucune sur un deux-temps.
-    for (let bank = 0; bank < (ported ? 0 : valve.inline ? 1 : layout.banks); bank++) {
+    // Une monoplace n'en a pas non plus : des pignons.
+    for (let bank = 0; bank < (ported || (race && race.timing.length > 0) ? 0 : valve.inline ? 1 : layout.banks); bank++) {
       const path = chainPath(chainCircles(layout, bank), linkPitch);
       this.chains.push(path);
       this.chainZ.push(layout.sprocket.z[bank] ?? layout.sprocket.z[0]);
@@ -812,8 +879,8 @@ export class EngineScene {
     const jets = instanced(geo(jetShape), glowMaterial(), ported ? count * 4 : valves, false);
 
     // ── Les conduits : une fourche par cylindre, vers le côté de la culasse ; sur un deux-temps, un conduit par lumière ──
-    const portsIn = instanced(geo(ported ? twoStrokeDuct(layout, ported.inletFloor, ported.inletTop, ported.inletWidth) : this.buildPort(valve.radiusIn * 0.68, valve.inline)), stage.surface({ metalness: 0.15, roughness: 0.55 }), count, false);
-    const portsEx = instanced(geo(ported ? twoStrokeDuct(layout, ported.exhaustFloor, ported.exhaustTop, ported.exhaustWidth) : this.buildPort(valve.radiusEx * 0.68)), stage.surface({ metalness: 0.15, roughness: 0.55 }), count, false);
+    const portsIn = instanced(geo(ported ? twoStrokeDuct(layout, ported.inletFloor, ported.inletTop, ported.inletWidth) : this.buildPort(valve.radiusIn * 0.68, false, valve.inline)), stage.surface({ metalness: 0.15, roughness: 0.55 }), count, false);
+    const portsEx = instanced(geo(ported ? twoStrokeDuct(layout, ported.exhaustFloor, ported.exhaustTop, ported.exhaustWidth) : this.buildPort(valve.radiusEx * 0.68, true)), stage.surface({ metalness: 0.15, roughness: 0.55 }), count, false);
     let transfers: T.InstancedMesh | null = null;
     let windows: T.InstancedMesh | null = null;
     if (ported) {
@@ -839,46 +906,15 @@ export class EngineScene {
     const blockRear = layout.rearZ - bore * 0.04;
     const blockLength = blockFront - blockRear;
     const blockZ = (blockFront + blockRear) / 2;
-    const swing = Math.max(layout.crank * 1.25 + bore * 0.1, layout.mainRadius * 1.6);
-    // Un VR, un W : le bloc couvre les deux rangées de chaque culasse.
-    const blockHalf = bore * 0.66 + layout.rowSpread;
-    const fp = [0, 0];
-    const fromBank = (beta: number, x: number, y: number): P2 => {
-      bankToFront(fp, beta, x, y);
-      return [fp[0], fp[1]];
-    };
-    let outline: P2[];
-    let panWidth: number;
-    let panTop: number;
-    if (layout.banks === 1) {
-      const flange = Math.max(swing + bore * 0.05, blockHalf);
-      panWidth = flange;
-      panTop = -swing * 0.7;
-      outline = [[-flange, panTop], [flange, panTop], [flange, deck * 0.08], [blockHalf, deck * 0.42], [blockHalf, deck], [-blockHalf, deck], [-blockHalf, deck * 0.42], [-flange, deck * 0.08]];
-    } else if (layout.flat) {
-      const cc = Math.max(swing, blockHalf);
-      panWidth = cc * 0.8;
-      panTop = -cc;
-      outline = [[-deck, -blockHalf], [-cc, -blockHalf], [-cc * 0.8, -cc], [cc * 0.8, -cc], [cc, -blockHalf], [deck, -blockHalf], [deck, blockHalf], [cc, blockHalf], [cc * 0.8, cc], [-cc * 0.8, cc], [-cc, blockHalf], [-deck, blockHalf]];
-    } else {
-      const flange = Math.max(swing + bore * 0.05, blockHalf);
-      panWidth = flange;
-      panTop = -swing * 0.72;
-      const half = layout.halfDeg;
-      const outerR = fromBank(half, blockHalf, deck);
-      const innerR = fromBank(half, -blockHalf, deck);
-      const innerL = fromBank(-half, blockHalf, deck);
-      const outerL = fromBank(-half, -blockHalf, deck);
-      const valleyY = fromBank(half, -blockHalf, blockHalf / Math.tan(half * DEG))[1];
-      outline = [[-flange, panTop], [flange, panTop], [flange, swing * 0.3], outerR, innerR, [0, valleyY], innerL, outerL, [-flange, swing * 0.3]];
-    }
-    heads.transform(tr(0, 0, blockZ)).extrude(outline, blockLength, 8);
+    const { outline, panWidth, panTop, panDepth, swing } = carBlock(layout);
+    if (!race) heads.transform(tr(0, 0, blockZ)).extrude(outline, blockLength, 8);
 
     // Le carter d'huile, et l'huile dedans. Sur un deux-temps, un carter fermé au plus près du vilebrequin, sans huile au fond.
-    const panDepth = ported ? (layout.flat ? bore * 0.3 : Math.max(ported.caseRadius + panTop, bore * 0.2)) : Math.max(layout.crank * 1.25 + bore * 0.55, bore * 1.1);
     const panOutline: P2[] = [[-panWidth, panTop], [-panWidth, panTop - bore * 0.2], [-panWidth * 0.86, panTop - panDepth], [panWidth * 0.86, panTop - panDepth], [panWidth, panTop - bore * 0.2], [panWidth, panTop]];
     panOutline.reverse();
-    if (ported) {
+    if (race) {
+      // Un petit carter d'huile sous une moto, un carter sec sous une monoplace : `RaceParts` aussi.
+    } else if (ported) {
       // Le fond arrondi, dans le sens trigonométrique : il ferme le carter, faces comprises.
       const bowl: P2[] = [];
       for (let k = 0; k <= 16; k++) {
@@ -887,7 +923,7 @@ export class EngineScene {
       }
       covers.transform(tr(0, 0, blockZ)).extrude(bowl, blockLength, 30);
     } else if (!layout.flat) covers.transform(tr(0, 0, blockZ)).extrude(panOutline, blockLength, 8);
-    else covers.transform(tr(0, 0, blockZ)).extrude([[-panWidth, panTop], [panWidth, panTop], [panWidth * 0.86, panTop - bore * 0.55], [-panWidth * 0.86, panTop - bore * 0.55]].reverse() as P2[], blockLength, 8);
+    else covers.transform(tr(0, 0, blockZ)).extrude([[-panWidth, panTop], [panWidth, panTop], [panWidth * 0.86, panTop - panDepth], [-panWidth * 0.86, panTop - panDepth]].reverse() as P2[], blockLength, 8);
     const oilTop = layout.flat ? panTop - bore * 0.3 : panTop - panDepth * 0.62;
     const oilBottom = layout.flat ? panTop - bore * 0.54 : panTop - panDepth + bore * 0.01;
 
@@ -902,6 +938,7 @@ export class EngineScene {
 
     const halfDeg = layout.halfDeg;
     const plugTipY = deck + valve.roofRise - bore * 0.03;
+    const directInjection = !race || race.direct;
     this.chamberTop = deck + valve.roofRise * 0.55;
     this.sparkAt = new Float64Array(count * 3);
     let yMax = deck;
@@ -920,7 +957,8 @@ export class EngineScene {
       const zMid = (zFrontBank + zRearBank) / 2;
       const base = bankM(beta);
       // Un VR, un W : la culasse couvre ses deux rangées, décalées de part et d'autre de son axe.
-      const W = bore * 1.04 + layout.rowSpread;
+      const W = layout.head.half + layout.rowSpread;
+      const shoulder = layout.head.shoulder;
       const headTop = valve.headTop;
       if (ported) {
         // Un deux-temps : une plaque de culasse, sans arbre ni couvre-culasse.
@@ -929,7 +967,7 @@ export class EngineScene {
         heads.transform(chainM(base, tr(0, deck, zMid))).extrude([[-plate, 0], [plate, 0], [plate, height * 0.75], [plate * 0.9, height], [-plate * 0.9, height], [-plate, height * 0.75]], length, 8);
       } else {
         // La culasse, puis le couvre-culasse, jusqu'au-dessus des cames.
-        heads.transform(chainM(base, tr(0, deck, zMid))).extrude([[-W, 0], [W, 0], [W, bore * 0.85], [W * 0.92, headTop - deck], [-W * 0.92, headTop - deck], [-W, bore * 0.85]], length, 8);
+        heads.transform(chainM(base, tr(0, deck, zMid))).extrude([[-W, 0], [W, 0], [W, shoulder], [W * 0.92, headTop - deck], [-W * 0.92, headTop - deck], [-W, shoulder]], length, 8);
         const coverW = valve.coverW + layout.rowSpread;
         const coverBottom = headTop - deck;
         const coverTop = valve.coverTop - deck;
@@ -981,536 +1019,548 @@ export class EngineScene {
           blacks.transform(chainM(glow, tr(0, bore * 1.09, 0))).cylinder(bore * 0.035, bore * 0.12, 8);
         } else {
           // Bougie : électrode, culot fileté, six-pans, isolant, et la bobine crayon par-dessus.
+          const h = bore * plugScale(layout);
           steels.transform(plugFrame).lathe([
-            [bore * 0.03, bore * 0.04], [bore * 0.075, bore * 0.04], [bore * 0.075, bore * 0.27], [bore * 0.105, bore * 0.27], [bore * 0.105, bore * 0.37], [bore * 0.06, bore * 0.37],
+            [bore * 0.03, bore * 0.04], [bore * 0.075, bore * 0.04], [bore * 0.075, h * 0.27], [bore * 0.105, h * 0.27], [bore * 0.105, h * 0.37], [bore * 0.06, h * 0.37],
           ], 6, 5);
           brasses.transform(plugFrame).lathe([[0, -bore * 0.012], [bore * 0.012, -bore * 0.012], [bore * 0.012, bore * 0.06], [0, bore * 0.06]], 6);
           brasses.transform(chainM(plugFrame, tr(bore * 0.026, bore * 0.01, 0))).box(bore * 0.012, bore * 0.06, bore * 0.018);
-          porcelain.transform(plugFrame).lathe([[bore * 0.02, bore * 0.05], [bore * 0.055, bore * 0.37], [bore * 0.05, bore * 0.72], [bore * 0.028, bore * 0.72]], 10);
+          porcelain.transform(plugFrame).lathe([[bore * 0.02, bore * 0.05], [bore * 0.055, h * 0.37], [bore * 0.05, h * 0.72], [bore * 0.028, h * 0.72]], 10);
           if (ported) {
             // Un deux-temps : un simple capuchon et son fil, sans bobine crayon ni injecteur dans la chambre.
             blacks.transform(plugFrame).lathe([[bore * 0.058, bore * 0.6], [bore * 0.078, bore * 0.66], [bore * 0.078, bore * 0.98], [0, bore * 1.0]], 12);
             blacks.transform(null).tube([bankPoint(beta, 0, plugTipY + bore * 0.95, z), bankPoint(beta, side * bore * 0.25, plugTipY + bore * 1.12, z), bankPoint(beta, side * bore * 0.55, plugTipY + bore * 1.12, z)], bore * 0.025, 6);
           } else {
-            blacks.transform(plugFrame).lathe([[bore * 0.058, bore * 0.5], [bore * 0.08, bore * 0.74], [bore * 0.08, bore * 1.3], [bore * 0.11, bore * 1.32], [bore * 0.11, bore * 1.56], [0, bore * 1.56]], 12);
-            blacks.transform(chainM(plugFrame, tr(side * bore * 0.12, bore * 1.46, 0))).box(bore * 0.2, bore * 0.14, bore * 0.2);
+            blacks.transform(plugFrame).lathe([[bore * 0.058, h * 0.5], [bore * 0.08, h * 0.74], [bore * 0.08, h * 1.3], [bore * 0.11, h * 1.32], [bore * 0.11, h * 1.56], [0, h * 1.56]], 12);
+            blacks.transform(chainM(plugFrame, tr(side * bore * 0.12, h * 1.46, 0))).box(bore * 0.2, h * 0.14, bore * 0.2);
             // L'injecteur d'essence, sous le conduit d'admission, plonge dans la chambre.
-            const injector = chainM(local, tr(side * bore * 0.42, deck + bore * 0.06, 0), rz(-side * 1.05));
-            steels.transform(chainM(injector, tr(0, 0, 0))).lathe([[bore * 0.015, 0], [bore * 0.03, bore * 0.08], [bore * 0.04, bore * 0.48], [0, bore * 0.5]], 8);
-            blacks.transform(chainM(injector, tr(0, bore * 0.56, 0))).cylinder(bore * 0.05, bore * 0.14, 8);
+            if (directInjection) {
+              const injector = chainM(local, tr(side * bore * 0.42, deck + bore * 0.06, 0), rz(-side * 1.05));
+              steels.transform(chainM(injector, tr(0, 0, 0))).lathe([[bore * 0.015, 0], [bore * 0.03, bore * 0.08], [bore * 0.04, bore * 0.48], [0, bore * 0.5]], 8);
+              blacks.transform(chainM(injector, tr(0, bore * 0.56, 0))).cylinder(bore * 0.05, bore * 0.14, 8);
+            }
           }
         }
 
         // Admission, vers le plénum ; échappement, vers son collecteur.
-        const portY = deck + bore * 0.62;
+        const portY = deck + layout.head.inY;
         extent(bankPoint(beta, side * W, portY, z));
         extent(bankPoint(beta, -side * W, portY, z));
       }
     }
 
-    // ── L'admission : un plénum, un conduit par cylindre, le papillon devant ──
-    // Le conduit part de la culasse : de son axe, que la rangée d'un VR ou d'un W n'a pas.
-    const headBeta = (cylinder: Cylinder) => (layout.banks === 1 ? 0 : cylinder.bank === 0 ? -layout.halfDeg : layout.halfDeg);
-    const runnerR = bore * 0.15;
-    // Où les conduits quittent le moteur : la culasse d'un quatre-temps, les lumières d'un deux-temps.
-    const mouth = [0, 0];
-    portMouth(mouth, layout, false);
-    const W = mouth[0];
-    const portY = mouth[1];
-    portMouth(mouth, layout, true);
-    const exhaustW = mouth[0];
-    const exhaustY = mouth[1];
-    const plenum = plenumPosition(layout);
-    const plenumX = plenum.x;
-    const plenumY = plenum.y;
-    const plenumR = plenum.radius;
-    const zFrontAll = Math.max(...layout.cylinders.map((c) => c.z)) + bore * 0.5;
-    const zRearAll = Math.min(...layout.cylinders.map((c) => c.z)) - bore * 0.5;
     const butterflies: T.Group[] = [];
-    const carb = layout.carb;
-    // Des cornets sur un moteur sans suralimentation ni carburateur : plus de plénum, un tube et un papillon par cylindre.
-    const openStacks = hasOpenStacks(layout);
-    const throttleZ = zFrontAll + bore * 0.5;
-    const throttleR = bore * 0.2;
     // L'élément filtrant, là où il se voit : le coton huilé d'un cône, le cadre d'un panneau.
     const elements = new MeshBuilder();
-    // Le volet d'un corps, au bout de son arbre : `tilted`, son disque regarde l'axe X ; sinon, l'axe Y.
-    const carbFlap = (x: number, y: number, z: number, radius: number, tilted: boolean) => {
-      const pivot = new THREE.Group();
-      pivot.position.set(x, y, z);
-      const disc = new THREE.Mesh(geo(new MeshBuilder().cylinder(radius, bore * 0.012, 18)), materials.steel);
-      if (tilted) disc.rotation.z = Math.PI / 2;
-      disc.updateMatrix();
-      disc.matrixAutoUpdate = false;
-      pivot.add(disc);
-      this.root.add(pivot);
-      butterflies.push(pivot);
-    };
-    // Un corps de carburateur le long de Y : son col, ses parois, et le cornet. Ouvert en haut : le venturi se voit.
-    const carbBody = (matrix: Mat34, throat: number, height: number) => {
-      const outer = throat * 1.45;
-      alloys.transform(matrix).lathe([
-        [outer, 0],
-        [outer, height * 0.62],
-        [outer * 1.02, height * 0.66],
-        [outer * 1.3, height],
-        [outer * 1.18, height],
-        [throat * 1.2, height * 0.68],
-        [throat, height * 0.42],
-        [throat * 1.18, height * 0.1],
-        [throat * 1.18, 0],
-      ], 22, 50);
-    };
-    if (openStacks) {
-      const flapMesh = geo(new MeshBuilder().cylinder(runnerR * 0.94, bore * 0.012, 14));
-      for (const cylinder of layout.cylinders) {
-        const stack = stackOf(layout, cylinder);
-        const path: P3[] = [];
-        const radii: number[] = [];
-        for (let k = 0; k <= 10; k++) {
-          const share = k / 10;
-          const flare = Math.max(share - 0.72, 0) / 0.28;
-          path.push([stack.from[0] + (stack.to[0] - stack.from[0]) * share, stack.from[1] + (stack.to[1] - stack.from[1]) * share, cylinder.z]);
-          radii.push(stack.radius * (1 + 0.85 * flare * flare));
-        }
-        alloys.transform(null).tube(path, radii, 14);
-        extent(path[10]);
-        // Le papillon, tout près de la culasse : son axe dans le plan du tube, sa levée autour de lui.
-        const axis = new THREE.Group();
-        const at = path[3];
-        axis.position.set(at[0], at[1], at[2]);
-        axis.rotation.order = 'ZYX';
-        axis.rotation.set(0, Math.PI / 2, Math.atan2(stack.to[1] - stack.from[1], stack.to[0] - stack.from[0]));
-        const lever = new THREE.Group();
-        const flat = new THREE.Mesh(flapMesh, materials.steel);
-        flat.rotation.x = Math.PI / 2;
-        flat.updateMatrix();
-        flat.matrixAutoUpdate = false;
-        lever.add(flat);
-        axis.add(lever);
-        this.root.add(axis);
-        butterflies.push(lever);
-      }
-    } else if (carb?.kind === 'multi') {
-      // Un corps par cylindre : un conduit court et droit, à la place du plénum. De côté en ligne, debout entre les rangées d'un V.
-      const throat = (carb.throatM * 1000) / 2;
-      const height = bore * 1.0;
-      for (const cylinder of layout.cylinders) {
-        const from = bankPoint(headBeta(cylinder), cylinder.intakeSide * (W + layout.rowSpread), portY, cylinder.z);
-        const dir = bankDir(headBeta(cylinder), cylinder.intakeSide, 0.1);
-        const sideways = layout.banks === 1;
-        const base: P3 = sideways ? [-bore * 1.65, portY, cylinder.z] : [from[0] * (layout.flat ? 1 : 0.72), plenumY - bore * 0.3, cylinder.z];
-        const axis: P3 = sideways ? [-1, 0, 0] : [0, 1, 0];
-        alloys.transform(null).tube(bendPath(from, dir, base, axis), Math.min(runnerR, throat * 1.2), 9);
-        const matrix = sideways ? chainM(tr(base[0], base[1], base[2]), rz(Math.PI / 2)) : tr(base[0], base[1], base[2]);
-        carbBody(matrix, throat, height);
-        // Des cônes individuels, un par corps. Soufflé, l'air est déjà passé par le filtre du compresseur.
-        if (layout.airFilter === 'cone' && !layout.turbo && !layout.charger) {
-          const mouth = sideways ? chainM(tr(base[0] - height, base[1], base[2]), rz(Math.PI / 2)) : tr(base[0], base[1] + height, base[2]);
-          elements.transform(mouth).lathe(coneProfile(bore * 0.08, throat * 2.1, bore * 0.6, throat * 1.3), 22, 50);
-          extent([base[0] + axis[0] * (height + bore * 0.7), base[1] + axis[1] * (height + bore * 0.7), base[2]]);
-        }
-        carbFlap(base[0] + axis[0] * height * 0.16, base[1] + axis[1] * height * 0.16, base[2], throat * 1.08, sideways);
-        extent([base[0] + axis[0] * height, base[1] + axis[1] * height, base[2]]);
-        extent([base[0] - throat * 1.9, base[1], base[2]]);
-      }
-      const first = layout.cylinders[0];
-      this.labelSpots.carb = layout.banks === 1 ? [-bore * 2.6, portY + bore * 0.5, first.z] : [plenumX, plenumY + bore * 0.9, first.z];
-    } else {
-      // Sur une pipe commune, le tube reste, en plus fin : c'est la pipe qui se partage entre les cylindres.
-      const logR = carb ? Math.min(plenumR, ((carb.pipeM * 1000) / 2) * 0.9) : plenumR;
-      alloys.transform(onZ(plenumX, plenumY, (zFrontAll + zRearAll) / 2)).lathe([[0, -(zFrontAll - zRearAll) / 2 - logR * 0.5], [logR, -(zFrontAll - zRearAll) / 2], [logR, (zFrontAll - zRearAll) / 2], [0, (zFrontAll - zRearAll) / 2 + logR * 0.5]], 18, 60);
-      extent([plenumX + plenumR, plenumY + plenumR, 0]);
-      for (const cylinder of layout.cylinders) {
-        const from = bankPoint(headBeta(cylinder), cylinder.intakeSide * (W + layout.rowSpread), portY, cylinder.z);
-        const dir = bankDir(headBeta(cylinder), cylinder.intakeSide, 0.1);
-        const target: P3 = [plenumX, plenumY, cylinder.z];
-        alloys.transform(null).tube(bendPath(from, dir, target, layout.banks === 1 ? [-1, 0, 0] : [from[0] > 0 ? -0.2 : 0.2, 1, 0]), carb ? Math.min(runnerR, logR * 0.8) : runnerR, 9);
-      }
-      if (carb) {
-        // Le carburateur, debout au milieu de sa pipe : son col, sa cuve, et son filtre plat autour du cornet.
-        const midZ = (zFrontAll + zRearAll) / 2;
-        const throat = (carb.throatM * 1000) / 2;
-        const height = bore * 1.05;
-        const baseY = plenumY + logR * 0.8;
-        carbBody(tr(plenumX, baseY, midZ), throat, height);
-        carbFlap(plenumX, baseY + height * 0.16, midZ, throat * 1.08, false);
-        // La cuve de niveau constant, sur le côté.
-        brasses.transform(tr(plenumX, baseY + height * 0.3, midZ + throat * 2.1)).lathe([[0, -height * 0.26], [throat * 0.72, -height * 0.26], [throat * 0.8, -height * 0.18], [throat * 0.8, height * 0.2], [0, height * 0.26]], 16, 50);
-        // Le filtre, un anneau : il laisse voir le venturi. Un cône le remplace, des cornets laissent la bouche nue.
-        // Soufflé, le carburateur n'en a pas : c'est le compresseur qui a le sien.
-        const filterR = Math.max(throat * 3, bore * 0.9);
-        const filterY = baseY + height * 1.02;
-        if (!layout.turbo && !layout.charger) {
-          if (layout.airFilter === 'cone') {
-            elements.transform(tr(plenumX, filterY, midZ)).lathe(coneProfile(bore * 0.2, bore * 0.56, bore * 1.5, throat * 1.3), 28, 50);
-            extent([plenumX, filterY + bore * 1.8, midZ]);
-          } else if (layout.airFilter !== 'stacks') {
-            (layout.airFilter === 'panel' ? elements : blacks).transform(tr(plenumX, filterY, midZ)).lathe([[throat * 1.7, 0], [filterR, 0], [filterR, bore * 0.26], [throat * 1.7, bore * 0.26]], 28, 40);
-          }
-        }
-        extent([plenumX + filterR, filterY + bore * 0.26, midZ]);
-        extent([plenumX - filterR, filterY, midZ]);
-        this.labelSpots.carb = [plenumX, filterY + bore * 0.4, midZ];
-      } else {
-        // Le corps de papillon : tube court et, dedans, le volet.
-        alloys.transform(onZ(plenumX, plenumY, throttleZ)).lathe([[throttleR, -bore * 0.32], [throttleR * 1.2, -bore * 0.2], [throttleR * 1.2, bore * 0.2], [throttleR, bore * 0.32]], 18);
-        const butterfly = new THREE.Group();
-        butterfly.position.set(plenumX, plenumY, throttleZ);
-        const flap = new THREE.Mesh(geo(new MeshBuilder().cylinder(throttleR * 0.96, bore * 0.012, 18)), materials.steel);
-        flap.rotation.x = Math.PI / 2;
-        flap.updateMatrix();
-        flap.matrixAutoUpdate = false;
-        butterfly.add(flap);
-        this.root.add(butterfly);
-        butterflies.push(butterfly);
-      }
-    }
-
-    // Devant le papillon d'un moteur sans turbo : sa boîte à air, ou son cône à l'air libre.
-    if (!layout.turbo && !layout.charger && !carb && !openStacks) {
-      const mouthZ = throttleZ + bore * 0.32;
-      if (layout.airFilter === 'cone') {
-        const radius = bore * 0.56;
-        const length = bore * 1.9;
-        blacks.transform(onZ(plenumX, plenumY, mouthZ)).lathe([[throttleR * 1.08, 0], [throttleR * 1.08, bore * 0.18], [radius * 0.5, bore * 0.32]], 18);
-        elements.transform(onZ(plenumX, plenumY, mouthZ)).lathe(coneProfile(bore * 0.3, radius, length, throttleR), 28, 50);
-        for (let k = 1; k < 6; k++) {
-          const along = (length * k) / 6;
-          const r = coneRadiusAt(along, radius, length);
-          steels.transform(onZ(plenumX, plenumY, mouthZ + bore * 0.3 + along)).lathe([[r - bore * 0.012, -bore * 0.012], [r + bore * 0.014, -bore * 0.012], [r + bore * 0.014, bore * 0.012], [r - bore * 0.012, bore * 0.012]], 28);
-        }
-        steels.transform(onZ(plenumX, plenumY, mouthZ + bore * 0.14)).lathe([[throttleR * 1.1, -bore * 0.04], [throttleR * 1.2, -bore * 0.04], [throttleR * 1.2, bore * 0.04], [throttleR * 1.1, bore * 0.04]], 18);
-        extent([plenumX + radius, plenumY + radius, 0]);
-      } else {
-        const hx = bore * 0.74;
-        const hy = bore * 0.34;
-        const hz = bore * 0.46;
-        const boxZ = mouthZ + bore * 0.4 + hz;
-        blacks.transform(onZ(plenumX, plenumY, mouthZ + bore * 0.2)).cylinder(throttleR * 1.05, bore * 0.46, 16);
-        blacks.transform(tr(plenumX, plenumY, boxZ)).box(2 * hx, 2 * hy, 2 * hz);
-        // Le joint entre les deux demi-boîtes : un filet noir sur le papier, le cadre de l'élément sur un panneau sport.
-        (layout.airFilter === 'panel' ? elements : blacks).transform(tr(plenumX, plenumY, boxZ)).box(2 * hx * 1.05, bore * 0.05, 2 * hz * 1.05);
-        // La prise d'air : elle va chercher l'air dehors.
-        blacks.transform(onZ(plenumX + hx * 0.55, plenumY, boxZ + hz + bore * 0.26)).cylinder(bore * 0.13, bore * 0.52, 14);
-        extent([plenumX + hx, plenumY + hy, 0]);
-      }
-    }
-
-    // ── L'échappement : un conduit par cylindre, un collecteur par rangée, puis la turbine ──
-    // Un turbo par rangée, et tout le chemin de l'air : voir `turboChain`. Deux turbos sur une rangée : deux collecteurs.
-    const airChain = layout.turbo ? turboChain(layout) : null;
-    for (let bank = 0; bank < layout.banks; bank++) {
-      const cylinders = layout.byBank[bank];
-      const beta = layout.banks === 1 ? 0 : bank === 0 ? -halfDeg : halfDeg;
-      const side = -cylinders[0].intakeSide;
-      const collector = collectorPosition(layout, bank);
-      const collectorPoint: P3 = [collector.x, collector.y, 0];
-      const zRear = cylinders[cylinders.length - 1].z - bore * 0.45;
-      const zFront = cylinders[0].z + bore * 0.2;
-      for (const cylinder of cylinders) {
-        const from = bankPoint(beta, side * exhaustW, exhaustY, cylinder.z);
-        const dir = bankDir(beta, side, 0.1);
-        const to: P3 = [collectorPoint[0], collectorPoint[1], cylinder.z - bore * 0.3];
-        headers.transform(null).tube(bendPath(from, dir, to, [0, -0.3, -1]), bore * 0.13, 10);
-      }
-      if (airChain && airChain.split) {
-        for (const unit of airChain.units) {
-          const half = (unit.collectorFront - unit.collectorRear) / 2;
-          headers.transform(onZ(collectorPoint[0], collectorPoint[1], (unit.collectorFront + unit.collectorRear) / 2)).lathe([[0, -half], [bore * 0.17, -half], [bore * 0.17, half], [0, half]], 12);
-        }
-      } else {
-        headers.transform(onZ(collectorPoint[0], collectorPoint[1], (zFront + zRear) / 2)).lathe([[0, -(zFront - zRear) / 2], [bore * 0.17, -(zFront - zRear) / 2], [bore * 0.17, (zFront - zRear) / 2], [0, (zFront - zRear) / 2]], 12);
-      }
-      extent(collectorPoint);
-      if (!layout.turbo) headers.transform(null).tube(bendPath([collectorPoint[0], collectorPoint[1], zRear + bore * 0.05], [0, 0, -1], [collectorPoint[0] * 0.95, Math.min(collectorPoint[1], 0) - bore * 1.2, zRear - bore * 1.2], [0, -0.1, -1]), bore * 0.17, 10);
-    }
-
-    // Volute et carter de compresseur en verre, l'arbre et ses deux roues qui tournent, l'échangeur devant le moteur, le tube
-    // froid jusqu'au papillon.
     const hotPipes = new MeshBuilder();
     const coldPipes = new MeshBuilder();
-    if (airChain) {
-      const s = layout.turboScale;
-      // Twincharger : le compresseur mécanique prend l'air à la boîte, et le souffle dans l'œil du turbo.
-      const feeder = airChain.charged && layout.charger ? chargerUnit(layout, layout.charger) : null;
-      // Une aube : une plaque qui part de son axe, couchée le long de la volute fermée, dressée ouverte.
-      const vaneGeometry = airChain.vanes ? geo(new MeshBuilder().transform(tr(bore * 0.11, 0, 0)).box(bore * 0.22, bore * 0.035, bore * 0.3)) : null;
-      for (const unit of airChain.units) {
-        const R = unit.turbineHousing;
-        const Rc = unit.compressorHousing;
-        // La volute de la turbine, et celle du compresseur : carters à section qui s'enroule, sans autre détail.
-        const volute: P2[] = [[bore * 0.12, -bore * 0.22], [R * 0.86, -bore * 0.2], [R, -bore * 0.04], [R * 0.92, bore * 0.16], [bore * 0.18, bore * 0.22]];
-        headers.transform(onZ(unit.x, unit.y, unit.z)).lathe(volute, 22, 60);
-        covers.transform(onZ(unit.x, unit.y, unit.compressorZ)).lathe([[bore * 0.14, -bore * 0.3], [Rc * 0.95, -bore * 0.14], [Rc, bore * 0.04], [Rc * 0.7, bore * 0.2], [bore * 0.22, bore * 0.26]], 22, 60);
-        castings.transform(onZ(unit.x, unit.y, unit.z + bore * 0.45)).lathe([[bore * 0.17, -bore * 0.22], [bore * 0.26, -bore * 0.18], [bore * 0.26, bore * 0.18], [bore * 0.17, bore * 0.22]], 14);
-        // Sortie de la turbine, vers l'arrière de la voiture.
-        headers.transform(null).tube(bendPath([unit.x, unit.y, unit.z - bore * 0.2], [0, 0, -1], [unit.x, unit.y - bore * 0.9, unit.z - bore * 1.5], [0, -0.1, -1]), bore * 0.17, 10);
-        extent([unit.x + R, unit.y, 0]);
-        // Le turbo de la moitié avant d'un collecteur coupé : un peu plus bas, il reçoit son gaz par un court tube.
-        if (airChain.split && unit.shaft === 1) {
-          const collector = collectorPosition(layout, unit.bank);
-          headers.transform(null).tube(bendPath([collector.x, collector.y - bore * 0.1, unit.collectorRear + bore * 0.15], [0, -1, 0], [unit.x, unit.y + R * 0.75, unit.z], [0, -1, 0], 10), bore * 0.15, 10);
-        }
-        // Les aubes d'une géométrie variable : une couronne autour de la volute, chacune sur son axe.
-        if (vaneGeometry) {
-          const count = 10;
-          for (let k = 0; k < count; k++) {
-            const a = (k / count) * Math.PI * 2;
-            const vane = new THREE.Mesh(vaneGeometry, materials.steel);
-            vane.position.set(unit.x + Math.cos(a) * R * 1.02, unit.y + Math.sin(a) * R * 1.02, unit.z);
-            vane.rotation.z = a;
-            this.root.add(vane);
-            this.vanes.push({ mesh: vane, base: a, shaft: unit.shaft });
+    let airChain: ReturnType<typeof turboChain> | null = null;
+    let pinionMesh: T.Mesh | null = null;
+    let accessory: T.InstancedMesh | null = null;
+    if (race) {
+      // Tout ce qui entoure le moteur d'une moto ou d'une monoplace.
+      const builders: RaceBuilders = { heads, covers, castings, alloys, blacks, steels, brasses, elements, headers, hot: hotPipes, cold: coldPipes };
+      this.race = new RaceParts(stage, layout, this.root, crankGroup, geo);
+      this.race.build(builders);
+      butterflies.push(...this.race.butterflies);
+    } else {
+      // ── L'admission : un plénum, un conduit par cylindre, le papillon devant ──
+      // Le conduit part de la culasse : de son axe, que la rangée d'un VR ou d'un W n'a pas.
+      const headBeta = (cylinder: Cylinder) => (layout.banks === 1 ? 0 : cylinder.bank === 0 ? -layout.halfDeg : layout.halfDeg);
+      const runnerR = bore * 0.15;
+      // Où les conduits quittent le moteur : la culasse d'un quatre-temps, les lumières d'un deux-temps.
+      const mouth = [0, 0];
+      portMouth(mouth, layout, false);
+      const W = mouth[0];
+      const portY = mouth[1];
+      portMouth(mouth, layout, true);
+      const exhaustW = mouth[0];
+      const exhaustY = mouth[1];
+      const plenum = plenumPosition(layout);
+      const plenumX = plenum.x;
+      const plenumY = plenum.y;
+      const plenumR = plenum.radius;
+      const zFrontAll = Math.max(...layout.cylinders.map((c) => c.z)) + bore * 0.5;
+      const zRearAll = Math.min(...layout.cylinders.map((c) => c.z)) - bore * 0.5;
+      const carb = layout.carb;
+      // Des cornets sur un moteur sans suralimentation ni carburateur : plus de plénum, un tube et un papillon par cylindre.
+      const openStacks = hasOpenStacks(layout);
+      const throttleZ = zFrontAll + bore * 0.5;
+      const throttleR = bore * 0.2;
+      // Le volet d'un corps, au bout de son arbre : `tilted`, son disque regarde l'axe X ; sinon, l'axe Y.
+      const carbFlap = (x: number, y: number, z: number, radius: number, tilted: boolean) => {
+        const pivot = new THREE.Group();
+        pivot.position.set(x, y, z);
+        const disc = new THREE.Mesh(geo(new MeshBuilder().cylinder(radius, bore * 0.012, 18)), materials.steel);
+        if (tilted) disc.rotation.z = Math.PI / 2;
+        disc.updateMatrix();
+        disc.matrixAutoUpdate = false;
+        pivot.add(disc);
+        this.root.add(pivot);
+        butterflies.push(pivot);
+      };
+      // Un corps de carburateur le long de Y : son col, ses parois, et le cornet. Ouvert en haut : le venturi se voit.
+      const carbBody = (matrix: Mat34, throat: number, height: number) => {
+        const outer = throat * 1.45;
+        alloys.transform(matrix).lathe([
+          [outer, 0],
+          [outer, height * 0.62],
+          [outer * 1.02, height * 0.66],
+          [outer * 1.3, height],
+          [outer * 1.18, height],
+          [throat * 1.2, height * 0.68],
+          [throat, height * 0.42],
+          [throat * 1.18, height * 0.1],
+          [throat * 1.18, 0],
+        ], 22, 50);
+      };
+      if (openStacks) {
+        const flapMesh = geo(new MeshBuilder().cylinder(runnerR * 0.94, bore * 0.012, 14));
+        for (const cylinder of layout.cylinders) {
+          const stack = stackOf(layout, cylinder);
+          const path: P3[] = [];
+          const radii: number[] = [];
+          for (let k = 0; k <= 10; k++) {
+            const share = k / 10;
+            const flare = Math.max(share - 0.72, 0) / 0.28;
+            path.push([stack.from[0] + (stack.to[0] - stack.from[0]) * share, stack.from[1] + (stack.to[1] - stack.from[1]) * share, cylinder.z]);
+            radii.push(stack.radius * (1 + 0.85 * flare * flare));
           }
+          alloys.transform(null).tube(path, radii, 14);
+          extent(path[10]);
+          // Le papillon, tout près de la culasse : son axe dans le plan du tube, sa levée autour de lui.
+          const axis = new THREE.Group();
+          const at = path[3];
+          axis.position.set(at[0], at[1], at[2]);
+          axis.rotation.order = 'ZYX';
+          axis.rotation.set(0, Math.PI / 2, Math.atan2(stack.to[1] - stack.from[1], stack.to[0] - stack.from[0]));
+          const lever = new THREE.Group();
+          const flat = new THREE.Mesh(flapMesh, materials.steel);
+          flat.rotation.x = Math.PI / 2;
+          flat.updateMatrix();
+          flat.matrixAutoUpdate = false;
+          lever.add(flat);
+          axis.add(lever);
+          this.root.add(axis);
+          butterflies.push(lever);
+        }
+      } else if (carb?.kind === 'multi') {
+        // Un corps par cylindre : un conduit court et droit, à la place du plénum. De côté en ligne, debout entre les rangées d'un V.
+        const throat = (carb.throatM * 1000) / 2;
+        const height = bore * 1.0;
+        for (const cylinder of layout.cylinders) {
+          const from = bankPoint(headBeta(cylinder), cylinder.intakeSide * (W + layout.rowSpread), portY, cylinder.z);
+          const dir = bankDir(headBeta(cylinder), cylinder.intakeSide, 0.1);
+          const sideways = layout.banks === 1;
+          const base: P3 = sideways ? [-bore * 1.65, portY, cylinder.z] : [from[0] * (layout.flat ? 1 : 0.72), plenumY - bore * 0.3, cylinder.z];
+          const axis: P3 = sideways ? [-1, 0, 0] : [0, 1, 0];
+          alloys.transform(null).tube(bendPath(from, dir, base, axis), Math.min(runnerR, throat * 1.2), 9);
+          const matrix = sideways ? chainM(tr(base[0], base[1], base[2]), rz(Math.PI / 2)) : tr(base[0], base[1], base[2]);
+          carbBody(matrix, throat, height);
+          // Des cônes individuels, un par corps. Soufflé, l'air est déjà passé par le filtre du compresseur.
+          if (layout.airFilter === 'cone' && !layout.turbo && !layout.charger) {
+            const mouth = sideways ? chainM(tr(base[0] - height, base[1], base[2]), rz(Math.PI / 2)) : tr(base[0], base[1] + height, base[2]);
+            elements.transform(mouth).lathe(coneProfile(bore * 0.08, throat * 2.1, bore * 0.6, throat * 1.3), 22, 50);
+            extent([base[0] + axis[0] * (height + bore * 0.7), base[1] + axis[1] * (height + bore * 0.7), base[2]]);
+          }
+          carbFlap(base[0] + axis[0] * height * 0.16, base[1] + axis[1] * height * 0.16, base[2], throat * 1.08, sideways);
+          extent([base[0] + axis[0] * height, base[1] + axis[1] * height, base[2]]);
+          extent([base[0] - throat * 1.9, base[1], base[2]]);
+        }
+        const first = layout.cylinders[0];
+        this.labelSpots.carb = layout.banks === 1 ? [-bore * 2.6, portY + bore * 0.5, first.z] : [plenumX, plenumY + bore * 0.9, first.z];
+      } else {
+        // Sur une pipe commune, le tube reste, en plus fin : c'est la pipe qui se partage entre les cylindres.
+        const logR = carb ? Math.min(plenumR, ((carb.pipeM * 1000) / 2) * 0.9) : plenumR;
+        alloys.transform(onZ(plenumX, plenumY, (zFrontAll + zRearAll) / 2)).lathe([[0, -(zFrontAll - zRearAll) / 2 - logR * 0.5], [logR, -(zFrontAll - zRearAll) / 2], [logR, (zFrontAll - zRearAll) / 2], [0, (zFrontAll - zRearAll) / 2 + logR * 0.5]], 18, 60);
+        extent([plenumX + plenumR, plenumY + plenumR, 0]);
+        for (const cylinder of layout.cylinders) {
+          const from = bankPoint(headBeta(cylinder), cylinder.intakeSide * (W + layout.rowSpread), portY, cylinder.z);
+          const dir = bankDir(headBeta(cylinder), cylinder.intakeSide, 0.1);
+          const target: P3 = [plenumX, plenumY, cylinder.z];
+          alloys.transform(null).tube(bendPath(from, dir, target, layout.banks === 1 ? [-1, 0, 0] : [from[0] > 0 ? -0.2 : 0.2, 1, 0]), carb ? Math.min(runnerR, logR * 0.8) : runnerR, 9);
+        }
+        if (carb) {
+          // Le carburateur, debout au milieu de sa pipe : son col, sa cuve, et son filtre plat autour du cornet.
+          const midZ = (zFrontAll + zRearAll) / 2;
+          const throat = (carb.throatM * 1000) / 2;
+          const height = bore * 1.05;
+          const baseY = plenumY + logR * 0.8;
+          carbBody(tr(plenumX, baseY, midZ), throat, height);
+          carbFlap(plenumX, baseY + height * 0.16, midZ, throat * 1.08, false);
+          // La cuve de niveau constant, sur le côté.
+          brasses.transform(tr(plenumX, baseY + height * 0.3, midZ + throat * 2.1)).lathe([[0, -height * 0.26], [throat * 0.72, -height * 0.26], [throat * 0.8, -height * 0.18], [throat * 0.8, height * 0.2], [0, height * 0.26]], 16, 50);
+          // Le filtre, un anneau : il laisse voir le venturi. Un cône le remplace, des cornets laissent la bouche nue.
+          // Soufflé, le carburateur n'en a pas : c'est le compresseur qui a le sien.
+          const filterR = Math.max(throat * 3, bore * 0.9);
+          const filterY = baseY + height * 1.02;
+          if (!layout.turbo && !layout.charger) {
+            if (layout.airFilter === 'cone') {
+              elements.transform(tr(plenumX, filterY, midZ)).lathe(coneProfile(bore * 0.2, bore * 0.56, bore * 1.5, throat * 1.3), 28, 50);
+              extent([plenumX, filterY + bore * 1.8, midZ]);
+            } else if (layout.airFilter !== 'stacks') {
+              (layout.airFilter === 'panel' ? elements : blacks).transform(tr(plenumX, filterY, midZ)).lathe([[throat * 1.7, 0], [filterR, 0], [filterR, bore * 0.26], [throat * 1.7, bore * 0.26]], 28, 40);
+            }
+          }
+          extent([plenumX + filterR, filterY + bore * 0.26, midZ]);
+          extent([plenumX - filterR, filterY, midZ]);
+          this.labelSpots.carb = [plenumX, filterY + bore * 0.4, midZ];
+        } else {
+          // Le corps de papillon : tube court et, dedans, le volet.
+          alloys.transform(onZ(plenumX, plenumY, throttleZ)).lathe([[throttleR, -bore * 0.32], [throttleR * 1.2, -bore * 0.2], [throttleR * 1.2, bore * 0.2], [throttleR, bore * 0.32]], 18);
+          const butterfly = new THREE.Group();
+          butterfly.position.set(plenumX, plenumY, throttleZ);
+          const flap = new THREE.Mesh(geo(new MeshBuilder().cylinder(throttleR * 0.96, bore * 0.012, 18)), materials.steel);
+          flap.rotation.x = Math.PI / 2;
+          flap.updateMatrix();
+          flap.matrixAutoUpdate = false;
+          butterfly.add(flap);
+          this.root.add(butterfly);
+          butterflies.push(butterfly);
+        }
+      }
+
+      // Devant le papillon d'un moteur sans turbo : sa boîte à air, ou son cône à l'air libre.
+      if (!layout.turbo && !layout.charger && !carb && !openStacks) {
+        const mouthZ = throttleZ + bore * 0.32;
+        if (layout.airFilter === 'cone') {
+          const radius = bore * 0.56;
+          const length = bore * 1.9;
+          blacks.transform(onZ(plenumX, plenumY, mouthZ)).lathe([[throttleR * 1.08, 0], [throttleR * 1.08, bore * 0.18], [radius * 0.5, bore * 0.32]], 18);
+          elements.transform(onZ(plenumX, plenumY, mouthZ)).lathe(coneProfile(bore * 0.3, radius, length, throttleR), 28, 50);
+          for (let k = 1; k < 6; k++) {
+            const along = (length * k) / 6;
+            const r = coneRadiusAt(along, radius, length);
+            steels.transform(onZ(plenumX, plenumY, mouthZ + bore * 0.3 + along)).lathe([[r - bore * 0.012, -bore * 0.012], [r + bore * 0.014, -bore * 0.012], [r + bore * 0.014, bore * 0.012], [r - bore * 0.012, bore * 0.012]], 28);
+          }
+          steels.transform(onZ(plenumX, plenumY, mouthZ + bore * 0.14)).lathe([[throttleR * 1.1, -bore * 0.04], [throttleR * 1.2, -bore * 0.04], [throttleR * 1.2, bore * 0.04], [throttleR * 1.1, bore * 0.04]], 18);
+          extent([plenumX + radius, plenumY + radius, 0]);
+        } else {
+          const hx = bore * 0.74;
+          const hy = bore * 0.34;
+          const hz = bore * 0.46;
+          const boxZ = mouthZ + bore * 0.4 + hz;
+          blacks.transform(onZ(plenumX, plenumY, mouthZ + bore * 0.2)).cylinder(throttleR * 1.05, bore * 0.46, 16);
+          blacks.transform(tr(plenumX, plenumY, boxZ)).box(2 * hx, 2 * hy, 2 * hz);
+          // Le joint entre les deux demi-boîtes : un filet noir sur le papier, le cadre de l'élément sur un panneau sport.
+          (layout.airFilter === 'panel' ? elements : blacks).transform(tr(plenumX, plenumY, boxZ)).box(2 * hx * 1.05, bore * 0.05, 2 * hz * 1.05);
+          // La prise d'air : elle va chercher l'air dehors.
+          blacks.transform(onZ(plenumX + hx * 0.55, plenumY, boxZ + hz + bore * 0.26)).cylinder(bore * 0.13, bore * 0.52, 14);
+          extent([plenumX + hx, plenumY + hy, 0]);
+        }
+      }
+
+      // ── L'échappement : un conduit par cylindre, un collecteur par rangée, puis la turbine ──
+      // Un turbo par rangée, et tout le chemin de l'air : voir `turboChain`. Deux turbos sur une rangée : deux collecteurs.
+      airChain = layout.turbo ? turboChain(layout) : null;
+      for (let bank = 0; bank < layout.banks; bank++) {
+        const cylinders = layout.byBank[bank];
+        const beta = layout.banks === 1 ? 0 : bank === 0 ? -halfDeg : halfDeg;
+        const side = -cylinders[0].intakeSide;
+        const collector = collectorPosition(layout, bank);
+        const collectorPoint: P3 = [collector.x, collector.y, 0];
+        const zRear = cylinders[cylinders.length - 1].z - bore * 0.45;
+        const zFront = cylinders[0].z + bore * 0.2;
+        for (const cylinder of cylinders) {
+          const from = bankPoint(beta, side * exhaustW, exhaustY, cylinder.z);
+          const dir = bankDir(beta, side, 0.1);
+          const to: P3 = [collectorPoint[0], collectorPoint[1], cylinder.z - bore * 0.3];
+          headers.transform(null).tube(bendPath(from, dir, to, [0, -0.3, -1]), bore * 0.13, 10);
+        }
+        if (airChain && airChain.split) {
+          for (const unit of airChain.units) {
+            const half = (unit.collectorFront - unit.collectorRear) / 2;
+            headers.transform(onZ(collectorPoint[0], collectorPoint[1], (unit.collectorFront + unit.collectorRear) / 2)).lathe([[0, -half], [bore * 0.17, -half], [bore * 0.17, half], [0, half]], 12);
+          }
+        } else {
+          headers.transform(onZ(collectorPoint[0], collectorPoint[1], (zFront + zRear) / 2)).lathe([[0, -(zFront - zRear) / 2], [bore * 0.17, -(zFront - zRear) / 2], [bore * 0.17, (zFront - zRear) / 2], [0, (zFront - zRear) / 2]], 12);
+        }
+        extent(collectorPoint);
+        if (!layout.turbo) headers.transform(null).tube(bendPath([collectorPoint[0], collectorPoint[1], zRear + bore * 0.05], [0, 0, -1], [collectorPoint[0] * 0.95, Math.min(collectorPoint[1], 0) - bore * 1.2, zRear - bore * 1.2], [0, -0.1, -1]), bore * 0.17, 10);
+      }
+
+      // Volute et carter de compresseur en verre, l'arbre et ses deux roues qui tournent, l'échangeur devant le moteur, le tube
+      // froid jusqu'au papillon.
+      if (airChain) {
+        const s = layout.turboScale;
+        // Twincharger : le compresseur mécanique prend l'air à la boîte, et le souffle dans l'œil du turbo.
+        const feeder = airChain.charged && layout.charger ? chargerUnit(layout, layout.charger) : null;
+        // Une aube : une plaque qui part de son axe, couchée le long de la volute fermée, dressée ouverte.
+        const vaneGeometry = airChain.vanes ? geo(new MeshBuilder().transform(tr(bore * 0.11, 0, 0)).box(bore * 0.22, bore * 0.035, bore * 0.3)) : null;
+        for (const unit of airChain.units) {
+          const R = unit.turbineHousing;
+          const Rc = unit.compressorHousing;
+          // La volute de la turbine, et celle du compresseur : carters à section qui s'enroule, sans autre détail.
+          const volute: P2[] = [[bore * 0.12, -bore * 0.22], [R * 0.86, -bore * 0.2], [R, -bore * 0.04], [R * 0.92, bore * 0.16], [bore * 0.18, bore * 0.22]];
+          headers.transform(onZ(unit.x, unit.y, unit.z)).lathe(volute, 22, 60);
+          covers.transform(onZ(unit.x, unit.y, unit.compressorZ)).lathe([[bore * 0.14, -bore * 0.3], [Rc * 0.95, -bore * 0.14], [Rc, bore * 0.04], [Rc * 0.7, bore * 0.2], [bore * 0.22, bore * 0.26]], 22, 60);
+          castings.transform(onZ(unit.x, unit.y, unit.z + bore * 0.45)).lathe([[bore * 0.17, -bore * 0.22], [bore * 0.26, -bore * 0.18], [bore * 0.26, bore * 0.18], [bore * 0.17, bore * 0.22]], 14);
+          // Sortie de la turbine, vers l'arrière de la voiture.
+          headers.transform(null).tube(bendPath([unit.x, unit.y, unit.z - bore * 0.2], [0, 0, -1], [unit.x, unit.y - bore * 0.9, unit.z - bore * 1.5], [0, -0.1, -1]), bore * 0.17, 10);
+          extent([unit.x + R, unit.y, 0]);
+          // Le turbo de la moitié avant d'un collecteur coupé : un peu plus bas, il reçoit son gaz par un court tube.
+          if (airChain.split && unit.shaft === 1) {
+            const collector = collectorPosition(layout, unit.bank);
+            headers.transform(null).tube(bendPath([collector.x, collector.y - bore * 0.1, unit.collectorRear + bore * 0.15], [0, -1, 0], [unit.x, unit.y + R * 0.75, unit.z], [0, -1, 0], 10), bore * 0.15, 10);
+          }
+          // Les aubes d'une géométrie variable : une couronne autour de la volute, chacune sur son axe.
+          if (vaneGeometry) {
+            const count = 10;
+            for (let k = 0; k < count; k++) {
+              const a = (k / count) * Math.PI * 2;
+              const vane = new THREE.Mesh(vaneGeometry, materials.steel);
+              vane.position.set(unit.x + Math.cos(a) * R * 1.02, unit.y + Math.sin(a) * R * 1.02, unit.z);
+              vane.rotation.z = a;
+              this.root.add(vane);
+              this.vanes.push({ mesh: vane, base: a, shaft: unit.shaft });
+            }
+          }
+
+          // La boîte à air : un bloc à arêtes, sa cartouche, et le conduit souple jusqu'à l'œil du compresseur. Sur un
+          // twincharger, c'est le compresseur mécanique qui a la boîte : le turbo reçoit son air par un tube.
+          if (feeder) {
+            const toward = Math.sign(unit.x - feeder.x) || 1;
+            const from: P3 = feeder.volumetric ? [feeder.x + toward * feeder.halfX, feeder.y, feeder.z] : feeder.outFrom;
+            alloys.transform(null).tube(bendPath(from, feeder.volumetric ? [toward, 0, 0] : [0, 1, 0], [unit.x, unit.y, unit.compressorZ + bore * 0.3], [0, 0, -1], 16), bore * 0.13, 10);
+          }
+          const [ax, ay, az] = unit.airbox;
+          const [ahx, ahy, ahz] = unit.airboxSize;
+          // Selon le filtre : la boîte, le cône à l'air libre, ou une simple bouche arrondie sur le conduit du compresseur.
+          if (feeder) {
+            // Rien de plus : la boîte, le cône ou les cornets sont sur le compresseur mécanique.
+          } else if (layout.airFilter === 'cone') {
+            elements.transform(tr(ax, ay - ahy, az - ahz * 0.3)).lathe(coneProfile(bore * 0.1, bore * 0.46, 2 * ahy + bore * 0.7, bore * 0.13), 26, 50);
+          } else if (layout.airFilter === 'stacks') {
+            alloys.transform(tr(ax, ay - ahy, az - ahz * 0.3)).lathe([[bore * 0.13, -bore * 0.05], [bore * 0.15, bore * 0.2], [bore * 0.22, bore * 0.34], [bore * 0.36, bore * 0.42]], 22, 60);
+          } else {
+            blacks.transform(tr(ax, ay, az)).box(2 * ahx, 2 * ahy, 2 * ahz);
+            (layout.airFilter === 'panel' ? elements : blacks).transform(tr(ax, ay + ahy + bore * 0.03, az)).box(2 * ahx * 1.05, bore * 0.05, 2 * ahz * 1.05);
+          }
+          if (!feeder) {
+            const eye: P3 = [unit.x, unit.y, unit.compressorZ + bore * 0.3];
+            const duct = bendPath([ax, ay - ahy, az - ahz * 0.3], [0, -1, 0], eye, [0, 0, -1], 14);
+            blacks.transform(null).tube(duct, bore * 0.13, 10);
+            // Le débitmètre, à la sortie de la boîte : un boîtier sur le conduit. Une bouche nue n'en a pas.
+            const at = duct[Math.floor(duct.length * 0.2)];
+            if (layout.airFilter !== 'stacks') {
+              steels.transform(tr(at[0], at[1], at[2])).box(bore * 0.34, bore * 0.2, bore * 0.26);
+              this.labelSpots.maf ??= at;
+            }
+          }
+
+          // Le tube chaud : de la volute à l'échangeur, teinté par l'air qui y passe.
+          hotPipes.transform(null).tube(unit.hotRun.length > 0 ? unit.hotRun : bendPath(unit.hotFrom, [unit.side * 0.2, -1, 0], unit.hotTo, [-unit.side, 0, 0], 14), bore * 0.13, 10);
+          // Déporté, le tube d'échappement jusqu'à la volute : il rougit avec le reste du collecteur.
+          if (unit.feedRun.length > 0) headers.transform(null).tube(unit.feedRun, bore * 0.17, 10);
+
+          // La wastegate : l'actionneur en dehors du carter, sa tige qui pousse un levier selon l'ouverture réelle. Des aubes
+          // n'en ont pas besoin : ce sont elles qui règlent la pression.
+          if (!airChain.vanes) {
+            const [wx, wy, wz] = unit.actuator;
+            castings.transform(onZ(wx, wy, wz)).lathe([[0, -bore * 0.12], [bore * 0.15, -bore * 0.12], [bore * 0.15, bore * 0.1], [0, bore * 0.1]], 14);
+            const rod = new MeshBuilder();
+            rod.transform(onZ(0, 0, 0)).cylinder(bore * 0.018, bore * 0.5, 6);
+            rod.transform(tr(0, 0, -bore * 0.28)).box(bore * 0.1, bore * 0.04, bore * 0.05);
+            const rodMesh = new THREE.Mesh(geo(rod), materials.steel);
+            rodMesh.position.set(wx, wy, wz - bore * 0.32);
+            rodMesh.matrixAutoUpdate = true;
+            this.root.add(rodMesh);
+            this.wastegateRods.push({ mesh: rodMesh, rest: wz - bore * 0.32, travel: bore * 0.14, shaft: unit.shaft });
+          }
+
+          // L'arbre et ses deux roues, un seul bloc qui tourne.
+          const shaft = new MeshBuilder();
+          shaft.transform(onZ(0, 0, bore * 0.45)).cylinder(bore * 0.035, bore * 1.15, 8);
+          const wheel = (z: number, radius: number, compressor: boolean) => {
+            shaft.transform(onZ(0, 0, z)).lathe([[0, -bore * 0.14], [bore * 0.05, -bore * 0.14], [radius * 0.55, bore * 0.02], [radius * 0.55, bore * 0.09], [0, bore * 0.09]], 12);
+            const blades = compressor ? 11 : 9;
+            for (let k = 0; k < blades; k++) {
+              const a = (k / blades) * Math.PI * 2;
+              const blade: P2[] = [[bore * 0.06, -bore * 0.13], [radius, bore * 0.02], [radius, bore * 0.085], [bore * 0.06, bore * 0.08]];
+              shaft.transform(chainM(tr(0, 0, z), rz(a), rx(Math.PI / 2), ry(0.55))).extrude(blade, bore * 0.01, 5);
+            }
+          };
+          wheel(0, unit.turbineWheel, false);
+          wheel(unit.compressorZ - unit.z, unit.compressorWheel, true);
+          const mesh = new THREE.Mesh(geo(shaft), materials.steel);
+          mesh.position.set(unit.x, unit.y, unit.z);
+          this.root.add(mesh);
+          this.turboWheels.push(mesh);
+          this.turboShafts.push(unit.shaft);
         }
 
-        // La boîte à air : un bloc à arêtes, sa cartouche, et le conduit souple jusqu'à l'œil du compresseur. Sur un
-        // twincharger, c'est le compresseur mécanique qui a la boîte : le turbo reçoit son air par un tube.
-        if (feeder) {
-          const toward = Math.sign(unit.x - feeder.x) || 1;
-          const from: P3 = feeder.volumetric ? [feeder.x + toward * feeder.halfX, feeder.y, feeder.z] : feeder.outFrom;
-          alloys.transform(null).tube(bendPath(from, feeder.volumetric ? [toward, 0, 0] : [0, 1, 0], [unit.x, unit.y, unit.compressorZ + bore * 0.3], [0, 0, -1], 16), bore * 0.13, 10);
+        // L'échangeur : boîtes d'extrémité, faisceau et ailettes, devant le moteur. Sans échangeur, rien : les tubes se rejoignent.
+        const [cx, cy, cz] = airChain.cooler;
+        const [chx, chy, chz] = airChain.coolerSize;
+        if (airChain.hasCooler) {
+          const core = new MeshBuilder();
+          core.transform(tr(cx, cy, cz)).box(2 * chx * 0.86, 2 * chy, 2 * chz * 0.75);
+          const fins = Math.round(16 * s);
+          for (let k = 0; k < fins; k++) {
+            const fx = cx - chx * 0.86 + (2 * chx * 0.86 * (k + 0.5)) / fins;
+            core.transform(tr(fx, cy, cz + chz * 0.78)).box(bore * 0.018, 2 * chy * 0.96, bore * 0.02);
+          }
+          for (const end of [-1, 1]) {
+            alloys.transform(tr(cx + end * chx * 0.93, cy, cz)).box(2 * chx * 0.14, 2 * chy * 1.06, 2 * chz * 1.05);
+          }
+          alloys.transform(null);
+          this.coolerGeometry = geo(core);
         }
-        const [ax, ay, az] = unit.airbox;
-        const [ahx, ahy, ahz] = unit.airboxSize;
-        // Selon le filtre : la boîte, le cône à l'air libre, ou une simple bouche arrondie sur le conduit du compresseur.
-        if (feeder) {
-          // Rien de plus : la boîte, le cône ou les cornets sont sur le compresseur mécanique.
-        } else if (layout.airFilter === 'cone') {
-          elements.transform(tr(ax, ay - ahy, az - ahz * 0.3)).lathe(coneProfile(bore * 0.1, bore * 0.46, 2 * ahy + bore * 0.7, bore * 0.13), 26, 50);
+
+        // Le tube froid : de l'échangeur au papillon. La soupape de décharge est à mi-chemin, là où un vrai moteur la monte.
+        const coldPath = bendPath(airChain.coldFrom, airChain.coldFromDir, airChain.coldTo, [0, 0, -1], 18);
+        coldPipes.transform(null).tube(coldPath, bore * 0.13, 10);
+        const valveAt = coldPath[Math.floor(coldPath.length * 0.62)];
+        if (layout.releaseValve) {
+          const body = new MeshBuilder();
+          castings.transform(onZ(valveAt[0], valveAt[1], valveAt[2] + bore * 0.26)).lathe([[bore * 0.02, -bore * 0.16], [bore * 0.15, -bore * 0.12], [bore * 0.15, bore * 0.14], [0, bore * 0.16]], 14);
+          body.transform(onZ(0, 0, 0)).cylinder(bore * 0.1, bore * 0.04, 12);
+          const piston = new THREE.Mesh(geo(body), materials.steel);
+          const rest = valveAt[2] + bore * 0.4;
+          piston.position.set(valveAt[0], valveAt[1], rest);
+          this.root.add(piston);
+          this.blowoffPistons.push({ mesh: piston, rest, travel: bore * 0.14 });
+        }
+        this.labelSpots.blowoff = valveAt;
+        this.labelSpots.coldPipe = coldPath[Math.floor(coldPath.length * 0.35)];
+        extent([airChain.cooler[0] + chx, airChain.cooler[1], 0]);
+      }
+
+      // ── Le démarreur, contre la couronne ──
+      const { pinion, ring } = layout;
+      const starterFront = ring.z + bore * 1.75;
+      const starterR = bore * 0.4;
+      castings.transform(onZ(pinion.x * (1 + starterR * 0.05 / ring.radius), pinion.y, (ring.z + bore * 0.34 + starterFront) / 2)).lathe([[0, -(starterFront - ring.z - bore * 0.34) / 2], [starterR * 0.8, -(starterFront - ring.z - bore * 0.34) / 2], [starterR, -(starterFront - ring.z - bore * 0.34) / 2 + bore * 0.06], [starterR, (starterFront - ring.z - bore * 0.34) / 2 - bore * 0.06], [starterR * 0.8, (starterFront - ring.z - bore * 0.34) / 2], [0, (starterFront - ring.z - bore * 0.34) / 2]], 18);
+      castings.transform(onZ(pinion.x - starterR * 1.05, pinion.y + starterR * 0.9, ring.z + bore * 0.75)).cylinder(starterR * 0.42, bore * 0.72, 12);
+      steels.transform(onZ(pinion.x, pinion.y, ring.z + bore * 0.26)).cylinder(pinion.radius * 0.55, bore * 0.32, 8);
+      const pinionGeometry = geo(new MeshBuilder().gear(pinion.teeth, pinion.radius - (ring.radius * 2) / ring.teeth * 0.6, pinion.radius + (ring.radius * 2) / ring.teeth * 0.6, ring.width * 1.1, pinion.radius * 0.3));
+      pinionMesh = new THREE.Mesh(pinionGeometry, materials.steel);
+      pinionMesh.matrixAutoUpdate = false;
+      this.root.add(pinionMesh);
+
+      // ── L'alternateur et la pompe à eau, sur la courroie ──
+      const pulleyCenter = pulleyR;
+      const altX = (layout.banks === 2 ? -1 : -1) * bore * (layout.flat ? 0.9 : 1.25);
+      const altY = layout.flat ? bore * 1.45 : layout.crank + layout.rod * 0.55;
+      const pumpX = bore * (layout.flat ? 1.0 : 1.1);
+      const pumpY = layout.flat ? bore * 1.1 : layout.crank + layout.rod * 0.32;
+      const altR = bore * 0.2;
+      const pumpR = bore * 0.36;
+      const beltZ = layout.pulleyZ;
+      const beltPath = chainPath([[0, 0, pulleyCenter], [altX, altY, altR], [pumpX, pumpY, pumpR]], bore * 0.2);
+      const beltOuter: P2[] = [];
+      const beltInner: P2[] = [];
+      const stepBelt = 2;
+      for (let k = beltPath.x.length - 1; k >= 0; k -= stepBelt) {
+        const nx = Math.sin(beltPath.angle[k]);
+        const ny = -Math.cos(beltPath.angle[k]);
+        // Le tour va dans le sens horaire : la normale extérieure est à gauche, on le parcourt à l'envers.
+        beltOuter.push([beltPath.x[k] - nx * bore * 0.012, beltPath.y[k] - ny * bore * 0.012]);
+        beltInner.push([beltPath.x[k] + nx * bore * 0.02, beltPath.y[k] + ny * bore * 0.02]);
+      }
+      blacks.transform(tr(0, 0, beltZ)).extrudeRing(beltOuter, beltInner, bore * 0.19, 35);
+      // Alternateur : corps ailetté derrière sa poulie.
+      const altBodyZ = beltZ - bore * 0.42;
+      const altBodyR = bore * 0.38;
+      castings.transform(onZ(altX, altY, altBodyZ)).lathe([[0, -bore * 0.3], [altBodyR * 0.9, -bore * 0.3], [altBodyR, -bore * 0.24], [altBodyR, bore * 0.24], [altBodyR * 0.8, bore * 0.3], [0, bore * 0.3]], 20);
+      castings.transform(onZ(pumpX, pumpY, beltZ - bore * 0.24)).cylinder(bore * 0.2, bore * 0.32, 12);
+      const accessoryShape = new MeshBuilder();
+      accessoryShape.transform(onZ(0, 0, 0)).lathe([[0, -bore * 0.1], [0.75, -bore * 0.1], [0.75, -bore * 0.09], [1, -bore * 0.095], [1, bore * 0.095], [0.75, bore * 0.09], [0, bore * 0.09]], 20, 40);
+      // Les rayons de la poulie : ils montrent la rotation.
+      for (let k = 0; k < 3; k++) accessoryShape.transform(chainM(rz((k / 3) * Math.PI * 2), tr(0.42, 0, bore * 0.095))).box(0.6, 0.18, bore * 0.02);
+      accessoryShape.transform(null);
+      accessory = instanced(geo(accessoryShape), materials.forged, 2, false);
+      this.accessoryAt.push({ x: altX, y: altY, z: beltZ, ratio: pulleyCenter / altR, scale: altR }, { x: pumpX, y: pumpY, z: beltZ, ratio: pulleyCenter / pumpR, scale: pumpR });
+
+      // ── Le compresseur mécanique, sur l'admission, et sa courroie ──
+      const charger = layout.charger ? chargerUnit(layout, layout.charger) : null;
+      if (charger) {
+        const addSpinning = (builder: MeshBuilder, x: number, y: number, z: number, ratio: number) => {
+          const mesh = new THREE.Mesh(geo(builder), materials.steel);
+          mesh.position.set(x, y, z);
+          this.root.add(mesh);
+          this.chargerParts.push({ mesh, ratio });
+        };
+        if (charger.volumetric) {
+          // Le carter en verre, pour voir les rotors, et ses paliers en bout.
+          covers.transform(tr(charger.x, charger.y, charger.z)).box(2 * charger.halfX, 2 * charger.halfY, 2 * charger.halfZ);
+          alloys.transform(tr(charger.x, charger.y, charger.z + charger.halfZ + bore * 0.05)).box(2 * charger.halfX * 0.92, 2 * charger.halfY * 0.92, bore * 0.1);
+          alloys.transform(tr(charger.x, charger.y, charger.z - charger.halfZ - bore * 0.04)).box(2 * charger.halfX * 0.92, 2 * charger.halfY * 0.92, bore * 0.08);
+          // Les deux rotors : des tranches tournées, pour l'hélice.
+          const rotor = (lobes: number, sign: number) => {
+            const built = new MeshBuilder();
+            const outline = lobedOutline(lobes, charger.rotorRadius * (lobes === 3 ? 1 : 0.92));
+            const slices = 12;
+            const length = 2 * charger.halfZ * 0.96;
+            for (let k = 0; k < slices; k++) {
+              built.transform(chainM(tr(0, 0, -length / 2 + ((k + 0.5) * length) / slices), rz(sign * charger.twist * ((k + 0.5) / slices)))).extrude(outline, length / slices + 0.2, 25);
+            }
+            built.transform(onZ(0, 0, 0)).cylinder(bore * 0.04, length + bore * 0.3, 8);
+            return built;
+          };
+          addSpinning(rotor(charger.lobesA, 1), charger.x - charger.rotorSpacing, charger.y, charger.z, 1);
+          addSpinning(rotor(charger.lobesB, -1), charger.x + charger.rotorSpacing, charger.y, charger.z, -charger.lobesA / charger.lobesB);
+          // L'arbre, jusqu'à sa poulie devant le moteur.
+          const shaft = new MeshBuilder();
+          shaft.transform(onZ(0, 0, (charger.beltZ - charger.z - charger.halfZ) / 2)).cylinder(bore * 0.05, charger.beltZ - charger.z - charger.halfZ, 10);
+          addSpinning(shaft, charger.pulleyX, charger.pulleyY, charger.z + charger.halfZ, 1);
+          // L'air comprimé descend directement dans le collecteur. Sur un twincharger, il va au turbo : voir le chemin de l'air.
+          if (!layout.turbo) alloys.transform(tr(charger.x, (charger.y - charger.halfY + plenumY) / 2, charger.z)).box(2 * charger.halfX * 0.6, Math.max(charger.y - charger.halfY - plenumY, bore * 0.1), 2 * charger.halfZ * 0.7);
+        } else {
+          // La volute en verre, et la roue qui suit l'arbre.
+          const R = charger.halfX;
+          covers.transform(onZ(charger.x, charger.y, charger.z)).lathe([[bore * 0.18, -bore * 0.3], [R * 0.95, -bore * 0.14], [R, bore * 0.04], [R * 0.7, bore * 0.2], [bore * 0.22, bore * 0.26]], 24, 60);
+          const wheel = new MeshBuilder();
+          const r = charger.wheelRadius;
+          wheel.transform(onZ(0, 0, 0)).lathe([[0, -bore * 0.14], [bore * 0.06, -bore * 0.14], [r * 0.55, bore * 0.02], [r * 0.55, bore * 0.09], [0, bore * 0.09]], 14);
+          for (let k = 0; k < 11; k++) {
+            const a = (k / 11) * Math.PI * 2;
+            wheel.transform(chainM(tr(0, 0, 0), rz(a), rx(Math.PI / 2), ry(0.55))).extrude([[bore * 0.06, -bore * 0.13], [r, bore * 0.02], [r, bore * 0.085], [bore * 0.06, bore * 0.08]], bore * 0.012, 5);
+          }
+          wheel.transform(onZ(0, 0, (charger.beltZ - charger.z) / 2)).cylinder(bore * 0.045, charger.beltZ - charger.z, 8);
+          addSpinning(wheel, charger.x, charger.y, charger.z, 1);
+          // De la volute au papillon : l'air chauffé. Sur un twincharger, il va au turbo.
+          if (!layout.turbo) alloys.transform(null).tube(bendPath(charger.outFrom, [0, 1, 0], charger.outTo, [0, 0, -1], 16), bore * 0.13, 10);
+        }
+        // La boîte à air, et son conduit jusqu'à l'œil du compresseur.
+        const [ax, ay, az] = charger.airbox;
+        const [ahx, ahy, ahz] = charger.airboxSize;
+        // Selon le filtre, comme sur un turbo : la boîte, le cône à l'air libre, ou une bouche arrondie.
+        if (layout.airFilter === 'cone') {
+          elements.transform(tr(ax, ay - ahy, az)).lathe(coneProfile(bore * 0.1, bore * 0.46, 2 * ahy + bore * 0.7, bore * 0.13), 26, 50);
         } else if (layout.airFilter === 'stacks') {
-          alloys.transform(tr(ax, ay - ahy, az - ahz * 0.3)).lathe([[bore * 0.13, -bore * 0.05], [bore * 0.15, bore * 0.2], [bore * 0.22, bore * 0.34], [bore * 0.36, bore * 0.42]], 22, 60);
+          alloys.transform(tr(ax, ay - ahy, az)).lathe([[bore * 0.13, -bore * 0.05], [bore * 0.15, bore * 0.2], [bore * 0.22, bore * 0.34], [bore * 0.36, bore * 0.42]], 22, 60);
         } else {
           blacks.transform(tr(ax, ay, az)).box(2 * ahx, 2 * ahy, 2 * ahz);
           (layout.airFilter === 'panel' ? elements : blacks).transform(tr(ax, ay + ahy + bore * 0.03, az)).box(2 * ahx * 1.05, bore * 0.05, 2 * ahz * 1.05);
         }
-        if (!feeder) {
-          const eye: P3 = [unit.x, unit.y, unit.compressorZ + bore * 0.3];
-          const duct = bendPath([ax, ay - ahy, az - ahz * 0.3], [0, -1, 0], eye, [0, 0, -1], 14);
-          blacks.transform(null).tube(duct, bore * 0.13, 10);
-          // Le débitmètre, à la sortie de la boîte : un boîtier sur le conduit. Une bouche nue n'en a pas.
-          const at = duct[Math.floor(duct.length * 0.2)];
-          if (layout.airFilter !== 'stacks') {
-            steels.transform(tr(at[0], at[1], at[2])).box(bore * 0.34, bore * 0.2, bore * 0.26);
-            this.labelSpots.maf ??= at;
-          }
+        const eye: P3 = charger.volumetric ? [charger.x, charger.y + charger.halfY, az] : [charger.x, charger.y + bore * 0.2, charger.z + bore * 0.1];
+        blacks.transform(null).tube(bendPath([ax, ay - ahy, az], [0, -1, 0], eye, charger.volumetric ? [0, -1, 0] : [0, -1, 0], 10), bore * 0.13, 10);
+        // Sa poulie et sa courroie, devant celle des accessoires, sur la poulie du vilebrequin.
+        const pulley = new MeshBuilder();
+        const pr = charger.pulleyRadius;
+        pulley.transform(onZ(0, 0, 0)).lathe([[0, -bore * 0.1], [pr * 0.75, -bore * 0.1], [pr * 0.75, -bore * 0.09], [pr, -bore * 0.095], [pr, bore * 0.095], [pr * 0.75, bore * 0.09], [0, bore * 0.09]], 22, 40);
+        for (let k = 0; k < 3; k++) pulley.transform(chainM(rz((k / 3) * Math.PI * 2), tr(pr * 0.42, 0, bore * 0.095))).box(pr * 0.6, pr * 0.18, bore * 0.02);
+        addSpinning(pulley, charger.pulleyX, charger.pulleyY, charger.beltZ, 1);
+        // L'embrayage électromagnétique d'un twincharger : la bobine, fixe, derrière la poulie.
+        if (layout.twincharger) castings.transform(onZ(charger.pulleyX, charger.pulleyY, charger.beltZ - bore * 0.17)).lathe([[pr * 0.3, -bore * 0.07], [pr * 0.9, -bore * 0.07], [pr * 0.9, bore * 0.07], [pr * 0.3, bore * 0.07]], 22);
+        const chargerBelt = chainPath([[0, 0, charger.crankPulley], [charger.pulleyX, charger.pulleyY, pr]], bore * 0.2);
+        const chargerOuter: P2[] = [];
+        const chargerInner: P2[] = [];
+        for (let k = chargerBelt.x.length - 1; k >= 0; k -= 2) {
+          const nx = Math.sin(chargerBelt.angle[k]);
+          const ny = -Math.cos(chargerBelt.angle[k]);
+          chargerOuter.push([chargerBelt.x[k] - nx * bore * 0.012, chargerBelt.y[k] - ny * bore * 0.012]);
+          chargerInner.push([chargerBelt.x[k] + nx * bore * 0.02, chargerBelt.y[k] + ny * bore * 0.02]);
         }
-
-        // Le tube chaud : de la volute à l'échangeur, teinté par l'air qui y passe.
-        hotPipes.transform(null).tube(unit.hotRun.length > 0 ? unit.hotRun : bendPath(unit.hotFrom, [unit.side * 0.2, -1, 0], unit.hotTo, [-unit.side, 0, 0], 14), bore * 0.13, 10);
-        // Déporté, le tube d'échappement jusqu'à la volute : il rougit avec le reste du collecteur.
-        if (unit.feedRun.length > 0) headers.transform(null).tube(unit.feedRun, bore * 0.17, 10);
-
-        // La wastegate : l'actionneur en dehors du carter, sa tige qui pousse un levier selon l'ouverture réelle. Des aubes
-        // n'en ont pas besoin : ce sont elles qui règlent la pression.
-        if (!airChain.vanes) {
-          const [wx, wy, wz] = unit.actuator;
-          castings.transform(onZ(wx, wy, wz)).lathe([[0, -bore * 0.12], [bore * 0.15, -bore * 0.12], [bore * 0.15, bore * 0.1], [0, bore * 0.1]], 14);
-          const rod = new MeshBuilder();
-          rod.transform(onZ(0, 0, 0)).cylinder(bore * 0.018, bore * 0.5, 6);
-          rod.transform(tr(0, 0, -bore * 0.28)).box(bore * 0.1, bore * 0.04, bore * 0.05);
-          const rodMesh = new THREE.Mesh(geo(rod), materials.steel);
-          rodMesh.position.set(wx, wy, wz - bore * 0.32);
-          rodMesh.matrixAutoUpdate = true;
-          this.root.add(rodMesh);
-          this.wastegateRods.push({ mesh: rodMesh, rest: wz - bore * 0.32, travel: bore * 0.14, shaft: unit.shaft });
-        }
-
-        // L'arbre et ses deux roues, un seul bloc qui tourne.
-        const shaft = new MeshBuilder();
-        shaft.transform(onZ(0, 0, bore * 0.45)).cylinder(bore * 0.035, bore * 1.15, 8);
-        const wheel = (z: number, radius: number, compressor: boolean) => {
-          shaft.transform(onZ(0, 0, z)).lathe([[0, -bore * 0.14], [bore * 0.05, -bore * 0.14], [radius * 0.55, bore * 0.02], [radius * 0.55, bore * 0.09], [0, bore * 0.09]], 12);
-          const blades = compressor ? 11 : 9;
-          for (let k = 0; k < blades; k++) {
-            const a = (k / blades) * Math.PI * 2;
-            const blade: P2[] = [[bore * 0.06, -bore * 0.13], [radius, bore * 0.02], [radius, bore * 0.085], [bore * 0.06, bore * 0.08]];
-            shaft.transform(chainM(tr(0, 0, z), rz(a), rx(Math.PI / 2), ry(0.55))).extrude(blade, bore * 0.01, 5);
-          }
-        };
-        wheel(0, unit.turbineWheel, false);
-        wheel(unit.compressorZ - unit.z, unit.compressorWheel, true);
-        const mesh = new THREE.Mesh(geo(shaft), materials.steel);
-        mesh.position.set(unit.x, unit.y, unit.z);
-        this.root.add(mesh);
-        this.turboWheels.push(mesh);
-        this.turboShafts.push(unit.shaft);
+        blacks.transform(tr(0, 0, charger.beltZ)).extrudeRing(chargerOuter, chargerInner, bore * 0.17, 35);
+        steels.transform(onZ(0, 0, charger.beltZ)).cylinder(charger.crankPulley * 0.97, bore * 0.18, 26);
+        extent([charger.x, charger.yMax, 0]);
+        extent([charger.xMax, charger.y, 0]);
       }
-
-      // L'échangeur : boîtes d'extrémité, faisceau et ailettes, devant le moteur. Sans échangeur, rien : les tubes se rejoignent.
-      const [cx, cy, cz] = airChain.cooler;
-      const [chx, chy, chz] = airChain.coolerSize;
-      if (airChain.hasCooler) {
-        const core = new MeshBuilder();
-        core.transform(tr(cx, cy, cz)).box(2 * chx * 0.86, 2 * chy, 2 * chz * 0.75);
-        const fins = Math.round(16 * s);
-        for (let k = 0; k < fins; k++) {
-          const fx = cx - chx * 0.86 + (2 * chx * 0.86 * (k + 0.5)) / fins;
-          core.transform(tr(fx, cy, cz + chz * 0.78)).box(bore * 0.018, 2 * chy * 0.96, bore * 0.02);
-        }
-        for (const end of [-1, 1]) {
-          alloys.transform(tr(cx + end * chx * 0.93, cy, cz)).box(2 * chx * 0.14, 2 * chy * 1.06, 2 * chz * 1.05);
-        }
-        alloys.transform(null);
-        this.coolerGeometry = geo(core);
-      }
-
-      // Le tube froid : de l'échangeur au papillon. La soupape de décharge est à mi-chemin, là où un vrai moteur la monte.
-      const coldPath = bendPath(airChain.coldFrom, airChain.coldFromDir, airChain.coldTo, [0, 0, -1], 18);
-      coldPipes.transform(null).tube(coldPath, bore * 0.13, 10);
-      const valveAt = coldPath[Math.floor(coldPath.length * 0.62)];
-      if (layout.releaseValve) {
-        const body = new MeshBuilder();
-        castings.transform(onZ(valveAt[0], valveAt[1], valveAt[2] + bore * 0.26)).lathe([[bore * 0.02, -bore * 0.16], [bore * 0.15, -bore * 0.12], [bore * 0.15, bore * 0.14], [0, bore * 0.16]], 14);
-        body.transform(onZ(0, 0, 0)).cylinder(bore * 0.1, bore * 0.04, 12);
-        const piston = new THREE.Mesh(geo(body), materials.steel);
-        const rest = valveAt[2] + bore * 0.4;
-        piston.position.set(valveAt[0], valveAt[1], rest);
-        this.root.add(piston);
-        this.blowoffPistons.push({ mesh: piston, rest, travel: bore * 0.14 });
-      }
-      this.labelSpots.blowoff = valveAt;
-      this.labelSpots.coldPipe = coldPath[Math.floor(coldPath.length * 0.35)];
-      extent([airChain.cooler[0] + chx, airChain.cooler[1], 0]);
-    } else {
-      void hotPipes;
+      extent([altX - altBodyR, altY + altBodyR, 0]);
+      extent([pumpX + pumpR, pumpY + pumpR, 0]);
     }
-
-    // ── Le démarreur, contre la couronne ──
-    const { pinion, ring } = layout;
-    const starterFront = ring.z + bore * 1.75;
-    const starterR = bore * 0.4;
-    castings.transform(onZ(pinion.x * (1 + starterR * 0.05 / ring.radius), pinion.y, (ring.z + bore * 0.34 + starterFront) / 2)).lathe([[0, -(starterFront - ring.z - bore * 0.34) / 2], [starterR * 0.8, -(starterFront - ring.z - bore * 0.34) / 2], [starterR, -(starterFront - ring.z - bore * 0.34) / 2 + bore * 0.06], [starterR, (starterFront - ring.z - bore * 0.34) / 2 - bore * 0.06], [starterR * 0.8, (starterFront - ring.z - bore * 0.34) / 2], [0, (starterFront - ring.z - bore * 0.34) / 2]], 18);
-    castings.transform(onZ(pinion.x - starterR * 1.05, pinion.y + starterR * 0.9, ring.z + bore * 0.75)).cylinder(starterR * 0.42, bore * 0.72, 12);
-    steels.transform(onZ(pinion.x, pinion.y, ring.z + bore * 0.26)).cylinder(pinion.radius * 0.55, bore * 0.32, 8);
-    const pinionGeometry = geo(new MeshBuilder().gear(pinion.teeth, pinion.radius - (ring.radius * 2) / ring.teeth * 0.6, pinion.radius + (ring.radius * 2) / ring.teeth * 0.6, ring.width * 1.1, pinion.radius * 0.3));
-    const pinionMesh = new THREE.Mesh(pinionGeometry, materials.steel);
-    pinionMesh.matrixAutoUpdate = false;
-    this.root.add(pinionMesh);
-
-    // ── L'alternateur et la pompe à eau, sur la courroie ──
-    const pulleyCenter = pulleyR;
-    const altX = (layout.banks === 2 ? -1 : -1) * bore * (layout.flat ? 0.9 : 1.25);
-    const altY = layout.flat ? bore * 1.45 : layout.crank + layout.rod * 0.55;
-    const pumpX = bore * (layout.flat ? 1.0 : 1.1);
-    const pumpY = layout.flat ? bore * 1.1 : layout.crank + layout.rod * 0.32;
-    const altR = bore * 0.2;
-    const pumpR = bore * 0.36;
-    const beltZ = layout.pulleyZ;
-    const beltPath = chainPath([[0, 0, pulleyCenter], [altX, altY, altR], [pumpX, pumpY, pumpR]], bore * 0.2);
-    const beltOuter: P2[] = [];
-    const beltInner: P2[] = [];
-    const stepBelt = 2;
-    for (let k = beltPath.x.length - 1; k >= 0; k -= stepBelt) {
-      const nx = Math.sin(beltPath.angle[k]);
-      const ny = -Math.cos(beltPath.angle[k]);
-      // Le tour va dans le sens horaire : la normale extérieure est à gauche, on le parcourt à l'envers.
-      beltOuter.push([beltPath.x[k] - nx * bore * 0.012, beltPath.y[k] - ny * bore * 0.012]);
-      beltInner.push([beltPath.x[k] + nx * bore * 0.02, beltPath.y[k] + ny * bore * 0.02]);
-    }
-    blacks.transform(tr(0, 0, beltZ)).extrudeRing(beltOuter, beltInner, bore * 0.19, 35);
-    // Alternateur : corps ailetté derrière sa poulie.
-    const altBodyZ = beltZ - bore * 0.42;
-    const altBodyR = bore * 0.38;
-    castings.transform(onZ(altX, altY, altBodyZ)).lathe([[0, -bore * 0.3], [altBodyR * 0.9, -bore * 0.3], [altBodyR, -bore * 0.24], [altBodyR, bore * 0.24], [altBodyR * 0.8, bore * 0.3], [0, bore * 0.3]], 20);
-    castings.transform(onZ(pumpX, pumpY, beltZ - bore * 0.24)).cylinder(bore * 0.2, bore * 0.32, 12);
-    const accessoryShape = new MeshBuilder();
-    accessoryShape.transform(onZ(0, 0, 0)).lathe([[0, -bore * 0.1], [0.75, -bore * 0.1], [0.75, -bore * 0.09], [1, -bore * 0.095], [1, bore * 0.095], [0.75, bore * 0.09], [0, bore * 0.09]], 20, 40);
-    // Les rayons de la poulie : ils montrent la rotation.
-    for (let k = 0; k < 3; k++) accessoryShape.transform(chainM(rz((k / 3) * Math.PI * 2), tr(0.42, 0, bore * 0.095))).box(0.6, 0.18, bore * 0.02);
-    accessoryShape.transform(null);
-    const accessory = instanced(geo(accessoryShape), materials.forged, 2, false);
-    this.accessoryAt.push({ x: altX, y: altY, z: beltZ, ratio: pulleyCenter / altR, scale: altR }, { x: pumpX, y: pumpY, z: beltZ, ratio: pulleyCenter / pumpR, scale: pumpR });
-
-    // ── Le compresseur mécanique, sur l'admission, et sa courroie ──
-    const charger = layout.charger ? chargerUnit(layout, layout.charger) : null;
-    if (charger) {
-      const addSpinning = (builder: MeshBuilder, x: number, y: number, z: number, ratio: number) => {
-        const mesh = new THREE.Mesh(geo(builder), materials.steel);
-        mesh.position.set(x, y, z);
-        this.root.add(mesh);
-        this.chargerParts.push({ mesh, ratio });
-      };
-      if (charger.volumetric) {
-        // Le carter en verre, pour voir les rotors, et ses paliers en bout.
-        covers.transform(tr(charger.x, charger.y, charger.z)).box(2 * charger.halfX, 2 * charger.halfY, 2 * charger.halfZ);
-        alloys.transform(tr(charger.x, charger.y, charger.z + charger.halfZ + bore * 0.05)).box(2 * charger.halfX * 0.92, 2 * charger.halfY * 0.92, bore * 0.1);
-        alloys.transform(tr(charger.x, charger.y, charger.z - charger.halfZ - bore * 0.04)).box(2 * charger.halfX * 0.92, 2 * charger.halfY * 0.92, bore * 0.08);
-        // Les deux rotors : des tranches tournées, pour l'hélice.
-        const rotor = (lobes: number, sign: number) => {
-          const built = new MeshBuilder();
-          const outline = lobedOutline(lobes, charger.rotorRadius * (lobes === 3 ? 1 : 0.92));
-          const slices = 12;
-          const length = 2 * charger.halfZ * 0.96;
-          for (let k = 0; k < slices; k++) {
-            built.transform(chainM(tr(0, 0, -length / 2 + ((k + 0.5) * length) / slices), rz(sign * charger.twist * ((k + 0.5) / slices)))).extrude(outline, length / slices + 0.2, 25);
-          }
-          built.transform(onZ(0, 0, 0)).cylinder(bore * 0.04, length + bore * 0.3, 8);
-          return built;
-        };
-        addSpinning(rotor(charger.lobesA, 1), charger.x - charger.rotorSpacing, charger.y, charger.z, 1);
-        addSpinning(rotor(charger.lobesB, -1), charger.x + charger.rotorSpacing, charger.y, charger.z, -charger.lobesA / charger.lobesB);
-        // L'arbre, jusqu'à sa poulie devant le moteur.
-        const shaft = new MeshBuilder();
-        shaft.transform(onZ(0, 0, (charger.beltZ - charger.z - charger.halfZ) / 2)).cylinder(bore * 0.05, charger.beltZ - charger.z - charger.halfZ, 10);
-        addSpinning(shaft, charger.pulleyX, charger.pulleyY, charger.z + charger.halfZ, 1);
-        // L'air comprimé descend directement dans le collecteur. Sur un twincharger, il va au turbo : voir le chemin de l'air.
-        if (!layout.turbo) alloys.transform(tr(charger.x, (charger.y - charger.halfY + plenumY) / 2, charger.z)).box(2 * charger.halfX * 0.6, Math.max(charger.y - charger.halfY - plenumY, bore * 0.1), 2 * charger.halfZ * 0.7);
-      } else {
-        // La volute en verre, et la roue qui suit l'arbre.
-        const R = charger.halfX;
-        covers.transform(onZ(charger.x, charger.y, charger.z)).lathe([[bore * 0.18, -bore * 0.3], [R * 0.95, -bore * 0.14], [R, bore * 0.04], [R * 0.7, bore * 0.2], [bore * 0.22, bore * 0.26]], 24, 60);
-        const wheel = new MeshBuilder();
-        const r = charger.wheelRadius;
-        wheel.transform(onZ(0, 0, 0)).lathe([[0, -bore * 0.14], [bore * 0.06, -bore * 0.14], [r * 0.55, bore * 0.02], [r * 0.55, bore * 0.09], [0, bore * 0.09]], 14);
-        for (let k = 0; k < 11; k++) {
-          const a = (k / 11) * Math.PI * 2;
-          wheel.transform(chainM(tr(0, 0, 0), rz(a), rx(Math.PI / 2), ry(0.55))).extrude([[bore * 0.06, -bore * 0.13], [r, bore * 0.02], [r, bore * 0.085], [bore * 0.06, bore * 0.08]], bore * 0.012, 5);
-        }
-        wheel.transform(onZ(0, 0, (charger.beltZ - charger.z) / 2)).cylinder(bore * 0.045, charger.beltZ - charger.z, 8);
-        addSpinning(wheel, charger.x, charger.y, charger.z, 1);
-        // De la volute au papillon : l'air chauffé. Sur un twincharger, il va au turbo.
-        if (!layout.turbo) alloys.transform(null).tube(bendPath(charger.outFrom, [0, 1, 0], charger.outTo, [0, 0, -1], 16), bore * 0.13, 10);
-      }
-      // La boîte à air, et son conduit jusqu'à l'œil du compresseur.
-      const [ax, ay, az] = charger.airbox;
-      const [ahx, ahy, ahz] = charger.airboxSize;
-      // Selon le filtre, comme sur un turbo : la boîte, le cône à l'air libre, ou une bouche arrondie.
-      if (layout.airFilter === 'cone') {
-        elements.transform(tr(ax, ay - ahy, az)).lathe(coneProfile(bore * 0.1, bore * 0.46, 2 * ahy + bore * 0.7, bore * 0.13), 26, 50);
-      } else if (layout.airFilter === 'stacks') {
-        alloys.transform(tr(ax, ay - ahy, az)).lathe([[bore * 0.13, -bore * 0.05], [bore * 0.15, bore * 0.2], [bore * 0.22, bore * 0.34], [bore * 0.36, bore * 0.42]], 22, 60);
-      } else {
-        blacks.transform(tr(ax, ay, az)).box(2 * ahx, 2 * ahy, 2 * ahz);
-        (layout.airFilter === 'panel' ? elements : blacks).transform(tr(ax, ay + ahy + bore * 0.03, az)).box(2 * ahx * 1.05, bore * 0.05, 2 * ahz * 1.05);
-      }
-      const eye: P3 = charger.volumetric ? [charger.x, charger.y + charger.halfY, az] : [charger.x, charger.y + bore * 0.2, charger.z + bore * 0.1];
-      blacks.transform(null).tube(bendPath([ax, ay - ahy, az], [0, -1, 0], eye, charger.volumetric ? [0, -1, 0] : [0, -1, 0], 10), bore * 0.13, 10);
-      // Sa poulie et sa courroie, devant celle des accessoires, sur la poulie du vilebrequin.
-      const pulley = new MeshBuilder();
-      const pr = charger.pulleyRadius;
-      pulley.transform(onZ(0, 0, 0)).lathe([[0, -bore * 0.1], [pr * 0.75, -bore * 0.1], [pr * 0.75, -bore * 0.09], [pr, -bore * 0.095], [pr, bore * 0.095], [pr * 0.75, bore * 0.09], [0, bore * 0.09]], 22, 40);
-      for (let k = 0; k < 3; k++) pulley.transform(chainM(rz((k / 3) * Math.PI * 2), tr(pr * 0.42, 0, bore * 0.095))).box(pr * 0.6, pr * 0.18, bore * 0.02);
-      addSpinning(pulley, charger.pulleyX, charger.pulleyY, charger.beltZ, 1);
-      // L'embrayage électromagnétique d'un twincharger : la bobine, fixe, derrière la poulie.
-      if (layout.twincharger) castings.transform(onZ(charger.pulleyX, charger.pulleyY, charger.beltZ - bore * 0.17)).lathe([[pr * 0.3, -bore * 0.07], [pr * 0.9, -bore * 0.07], [pr * 0.9, bore * 0.07], [pr * 0.3, bore * 0.07]], 22);
-      const chargerBelt = chainPath([[0, 0, charger.crankPulley], [charger.pulleyX, charger.pulleyY, pr]], bore * 0.2);
-      const chargerOuter: P2[] = [];
-      const chargerInner: P2[] = [];
-      for (let k = chargerBelt.x.length - 1; k >= 0; k -= 2) {
-        const nx = Math.sin(chargerBelt.angle[k]);
-        const ny = -Math.cos(chargerBelt.angle[k]);
-        chargerOuter.push([chargerBelt.x[k] - nx * bore * 0.012, chargerBelt.y[k] - ny * bore * 0.012]);
-        chargerInner.push([chargerBelt.x[k] + nx * bore * 0.02, chargerBelt.y[k] + ny * bore * 0.02]);
-      }
-      blacks.transform(tr(0, 0, charger.beltZ)).extrudeRing(chargerOuter, chargerInner, bore * 0.17, 35);
-      steels.transform(onZ(0, 0, charger.beltZ)).cylinder(charger.crankPulley * 0.97, bore * 0.18, 26);
-      extent([charger.x, charger.yMax, 0]);
-      extent([charger.xMax, charger.y, 0]);
-    }
-    extent([altX - altBodyR, altY + altBodyR, 0]);
-    extent([pumpX + pumpR, pumpY + pumpR, 0]);
 
     // Le carter de distribution, en verre, autour de chaque chaîne (une seule sous des culbuteurs). Pour la rampe commune du diesel : au-dessus des injecteurs.
     // Un deux-temps n'a pas de chaîne, donc pas de carter de distribution.
@@ -1565,7 +1615,7 @@ export class EngineScene {
     if (brasses.vertexCount > 0) add(geo(brasses), materials.brass, false);
     if (porcelain.vertexCount > 0) add(geo(porcelain), whiteMaterial, false);
     add(geo(headers), exhaustMaterial);
-    if (airChain) {
+    if (hotPipes.vertexCount > 0 || coldPipes.vertexCount > 0) {
       // L'air se lit à leur teinte : c'est lui qui chauffe et refroidit le tube.
       this.hotPipeMaterial = stage.surface({ color: 0xc8c4bc, metalness: 0.55, roughness: 0.45 });
       this.coldPipeMaterial = stage.surface({ color: 0xc8c4bc, metalness: 0.55, roughness: 0.45 });
@@ -1578,7 +1628,9 @@ export class EngineScene {
       add(geo(glowBase), glowSteel, false);
       glowTips = instanced(geo(new MeshBuilder().lathe([[0, 0], [bore * 0.024, bore * 0.02], [bore * 0.024, bore * 0.22], [0, bore * 0.24]], 10)), new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }), count, false);
     }
-    if (ported) {
+    if (race && !ported) {
+      // L'huile d'une moto et d'une monoplace : dans leur propre carter.
+    } else if (ported) {
       // Pas d'huile au fond d'un deux-temps : elle est mélangée à l'essence. Son carter est plein du mélange qu'il pompe.
       const charge = new MeshBuilder().transform(onZ(0, 0, blockZ)).cylinder(ported.caseRadius * 0.92, blockLength * 0.96, 32);
       this.caseChargeMaterial = new THREE.MeshBasicMaterial({ color: 0x7fb4e6, transparent: true, opacity: 0.1, depthWrite: false, toneMapped: false });
@@ -1615,7 +1667,17 @@ export class EngineScene {
       if (stage.software) geometry.dispose();
     }
 
-    this.d = { pistons, rings, pins, rods, valvesIn, valvesEx, springs, retainers, buckets, rockers, lifters, pushrods, chain, gas, flame, spark, spray, jets, portsIn, portsEx, transfers, windows, glowTips, pinion: pinionMesh, butterflies, accessory };
+    if (race && !race.direct && !ported && !diesel) {
+      // Injection indirecte : un jet par corps, dans le plan de son cornet. Dessiné vers (−1 ; −0,6), tourné dans le sens de l'air.
+      this.sprayFrom = layout.cylinders.map((cylinder) => {
+        const item = race.trumpets.find((trumpet) => trumpet.cylinder === cylinder.index);
+        if (!item) return null;
+        const turn = Math.atan2(-item.dir[1], -item.dir[0]) - Math.atan2(-0.6, -1);
+        return new THREE.Matrix4().makeRotationZ(turn).setPosition(item.throttle[0], item.throttle[1], cylinder.z);
+      });
+    }
+
+    this.d = { pistons, rings, pins, rods, valvesIn, valvesEx, springs, retainers, buckets, fingers, rockers, lifters, pushrods, chain, gas, flame, spark, spray, jets, portsIn, portsEx, transfers, windows, glowTips, pinion: pinionMesh, butterflies, accessory };
 
     // Les ombres, sur un vrai GPU seulement : les pièces s'en reçoivent les unes des autres.
     this.root.traverse((node) => {
@@ -1624,6 +1686,9 @@ export class EngineScene {
     });
 
     // ── Le cadre : la boîte réelle de ce qui est dessiné, pour que rien ne sorte de l'image et que le moteur la remplisse ──
+    // Le moteur d'une moto penche vers l'avant : toute la scène tourne avec lui.
+    const lean = race ? race.leanDeg * DEG : 0;
+    this.root.rotation.z = -lean;
     const bounds = new THREE.Box3();
     const part = new THREE.Box3();
     this.root.updateMatrixWorld(true);
@@ -1639,13 +1704,20 @@ export class EngineScene {
     bounds.getCenter(size);
     this.center = [size.x, size.y, size.z];
     this.radius = bounds.getSize(size).length() * 0.5 * 0.8;
+    // La règle et la canette, posées à côté du moteur, dans son cadre : elles ne tournent pas avec lui.
+    this.props = referenceProps(stage, bounds);
+    // Un moteur de moto ou de monoplace se cadre comme un gros moteur de voiture : il se voit donc à sa taille, plus petit.
+    if (race) {
+      this.radius = Math.max(this.radius, FRAME_RADIUS_MM, radiusToShow(part.setFromObject(this.props), this.center));
+    }
+    stage.scene.add(this.props);
 
     // ── Les étiquettes : un point d'accroche par pièce, sur le premier cylindre ──
     const first = layout.byBank[0][0];
     const fb = first.betaDeg;
-    const labelAt = (key: string, p: P3) => this.labels.push({ key, x: p[0], y: p[1], z: p[2] });
+    const labelAt = (key: string, p: P3) => this.labels.push(lean === 0 ? { key, x: p[0], y: p[1], z: p[2] } : { key, x: p[0] * Math.cos(lean) + p[1] * Math.sin(lean), y: p[1] * Math.cos(lean) - p[0] * Math.sin(lean), z: p[2] });
     labelAt('engine.part.crank', [0, -layout.crank * 0.9, layout.mains[layout.mains.length >> 1].z]);
-    labelAt('engine.part.flywheel', [ring.radius * 0.7, ring.radius * 0.7, ring.z]);
+    if (!race) labelAt('engine.part.flywheel', [layout.ring.radius * 0.7, layout.ring.radius * 0.7, layout.ring.z]);
     labelAt('engine.part.piston', bankPoint(fb, 0, deck - layout.stroke * 0.6, first.z));
     labelAt('engine.part.rod', bankPoint(fb, 0, layout.rod * 0.55, first.z));
     if (ported) {
@@ -1657,7 +1729,7 @@ export class EngineScene {
       labelAt('engine.part.transferDuct', bankPoint(fb, first.intakeSide * R * 0.2, (ported.ductBottom + ported.transferFloor) / 2, first.z + R + ported.ductWall * 0.45));
       labelAt('engine.part.plug', bankPoint(fb, 0, deck + bore * 0.6, first.z));
       labelAt('engine.part.head', bankPoint(fb, valve.coverW * 0.7, valve.headTop, first.z));
-      labelAt('engine.part.crankcase', [panWidth * 0.5, panTop - panDepth * 0.6, blockZ]);
+      if (!race) labelAt('engine.part.crankcase', [panWidth * 0.5, panTop - panDepth * 0.6, blockZ]);
     } else {
       labelAt('engine.part.cam', [...bankPoint(fb, (valve.inline ? -first.intakeSide : first.intakeSide) * valve.camX, valve.camY, first.z - bore * 0.1)]);
       labelAt('engine.part.valve', bankPoint(fb, -first.intakeSide * valve.x, deck + bore * 0.55, first.z + valve.zOffset));
@@ -1669,14 +1741,17 @@ export class EngineScene {
         labelAt('engine.part.lifter', along(valve.camBase + valve.pushrod.lifterLength * 0.5));
         labelAt('engine.part.pushrod', along(valve.camBase + valve.pushrod.lifterLength + bore * 0.8));
       }
-      labelAt('engine.part.chain', bankPoint(fb, valve.sohc ? layout.sprocket.camRadius * 0.8 : valve.camX, valve.camY * 0.6, layout.sprocket.z[0]));
-      labelAt(diesel ? 'engine.part.injector' : 'engine.part.coil', bankPoint(fb, 0, deck + bore * 1.4, first.z));
+      if (this.chains.length > 0) labelAt('engine.part.chain', bankPoint(fb, valve.sohc ? layout.sprocket.camRadius * 0.8 : valve.camX, valve.camY * 0.6, layout.sprocket.z[0]));
+      labelAt(diesel ? 'engine.part.injector' : 'engine.part.coil', bankPoint(fb, 0, race ? valve.coverTop + bore * 0.05 : deck + bore * 1.4, first.z));
       if (diesel) labelAt('engine.part.glow', bankPoint(fb, 0, deck + bore * 0.9, first.z + bore * 0.3));
       else labelAt('engine.part.plug', bankPoint(fb, 0, deck + bore * 0.45, first.z));
-      labelAt('engine.part.pan', [panWidth * 0.5, panTop - panDepth * 0.6, blockZ]);
+      if (!race) labelAt('engine.part.pan', [panWidth * 0.5, panTop - panDepth * 0.6, blockZ]);
     }
-    labelAt('engine.part.starter', [pinion.x, pinion.y, ring.z + bore * 0.9]);
-    labelAt('engine.part.exhaust', [xMax * 0.9, deck * 0.6, blockZ]);
+    if (race) for (const item of raceLabels(race, layout)) labelAt(item.key, item.at);
+    else {
+      labelAt('engine.part.starter', [layout.pinion.x, layout.pinion.y, layout.ring.z + bore * 0.9]);
+      labelAt('engine.part.exhaust', [xMax * 0.9, deck * 0.6, blockZ]);
+    }
     if (this.labelSpots.carb) labelAt('engine.part.carburetor', this.labelSpots.carb);
     if (airChain) {
       const unit = airChain.units[0];
@@ -1697,7 +1772,7 @@ export class EngineScene {
         labelAt('engine.part.turbine2', [second.x, second.y + second.turbineHousing, second.z]);
       }
     }
-    if (layout.charger) {
+    if (layout.charger && !race) {
       const unit = chargerUnit(layout, layout.charger);
       labelAt('engine.part.compressor', [unit.x, unit.y + unit.halfY, unit.z]);
       labelAt('engine.part.belt', [unit.pulleyX / 2, unit.pulleyY / 2, unit.beltZ]);
@@ -1710,17 +1785,19 @@ export class EngineScene {
    * Une fourche : deux conduits qui descendent aux soupapes, et se rejoignent vers le côté +x de la culasse. `mirror` : la soupape
    * est de l'autre côté, inclinée vers l'autre côté (l'admission sous des culbuteurs, voir `valveSide`).
    */
-  private buildPort(radius: number, mirror = false): MeshBuilder {
+  private buildPort(radius: number, exhaust: boolean, mirror = false): MeshBuilder {
     const { valve, bore } = this.layout;
     const b = new MeshBuilder();
-    const W = bore * 1.04;
+    const { head } = this.layout;
     const rise = valve.seatRise;
-    const portY = bore * 0.62;
+    const W = exhaust ? head.exX : head.inX;
+    const portY = exhaust ? head.exY : head.inY;
+    const out = exhaust ? head.exDir : head.inDir;
     const flip = mirror ? -1 : 1;
     const tiltDir: P3 = [flip * Math.sin(valve.tiltDeg * DEG), Math.cos(valve.tiltDeg * DEG), 0];
     for (const dz of valve.sohc ? [valve.zOffset] : [valve.zOffset, -valve.zOffset]) {
       const seat: P3 = [flip * valve.x, rise + radius * 0.3, dz];
-      b.tube(bendPath([W, portY, 0], [-1, -0.05, 0], [seat[0] + tiltDir[0] * bore * 0.1, seat[1] + tiltDir[1] * bore * 0.1, seat[2]], [-tiltDir[0], -tiltDir[1], 0], 8), radius, 9);
+      b.tube(bendPath([W, portY, 0], [-out[0], -out[1], 0], [seat[0] + tiltDir[0] * bore * 0.1, seat[1] + tiltDir[1] * bore * 0.1, seat[2]], [-tiltDir[0], -tiltDir[1], 0], 8), radius, 9);
     }
     return b;
   }
@@ -1842,7 +1919,11 @@ export class EngineScene {
         const level = pose.spray[i];
         const scale = 0.5 + 0.5 * (1 - level);
         M.copy(base);
-        if (layout.fuel === 'diesel') {
+        const body = this.sprayFrom ? this.sprayFrom[i] : null;
+        if (body) {
+          // Injection indirecte : le jet part du corps de papillon, dans le sens de l'air.
+          M.copy(body);
+        } else if (layout.fuel === 'diesel') {
           M.multiply(N.makeTranslation(0, chamberTop, 0));
         } else {
           // Le jet part de l'injecteur, du côté de l'admission, vers le milieu de la chambre.
@@ -1891,13 +1972,18 @@ export class EngineScene {
         else valvesIn.setMatrixAt(valveIndex, M);
         // Le ressort reste posé sur la culasse, et se comprime de la levée.
         M.copy(valveBase[k]).multiply(N.makeTranslation(0, this.springBase, 0));
-        M.multiply(N.makeScale(1, (this.springHeight - lift) / this.springHeight, 1));
+        if (!valve.pneumatic) M.multiply(N.makeScale(1, (this.springHeight - lift) / this.springHeight, 1));
         springs.setMatrixAt(k, M);
         M.copy(valveBase[k]).multiply(N.makeTranslation(0, this.retainerY - lift, 0));
         retainers.setMatrixAt(k, M);
         if (d.buckets) {
           M.copy(valveBase[k]).multiply(N.makeTranslation(0, this.bucketY - lift, 0));
           d.buckets.setMatrixAt(k, M);
+        }
+        if (d.fingers && valve.finger) {
+          // Le linguet descend de la levée, autour de son axe.
+          M.copy(this.fingerBase[k]).multiply(N.makeRotationZ(Math.asin(lift / valve.finger.arm)));
+          d.fingers.setMatrixAt(k, M);
         }
         if (d.rockers) {
           // Le culbuteur bascule autour de son axe : côté soupape il descend, côté came il monte.
@@ -1956,6 +2042,7 @@ export class EngineScene {
     if (d.springs) d.springs.instanceMatrix.needsUpdate = true;
     if (d.retainers) d.retainers.instanceMatrix.needsUpdate = true;
     if (d.buckets) d.buckets.instanceMatrix.needsUpdate = true;
+    if (d.fingers) d.fingers.instanceMatrix.needsUpdate = true;
     if (d.rockers) d.rockers.instanceMatrix.needsUpdate = true;
     if (d.lifters) d.lifters.instanceMatrix.needsUpdate = true;
     if (d.pushrods) d.pushrods.instanceMatrix.needsUpdate = true;
@@ -2018,23 +2105,26 @@ export class EngineScene {
     }
 
     // Le démarreur : le pignon avance jusqu'à la couronne, et ne tourne qu'avec elle.
-    const pinion = layout.pinion;
-    M.makeRotationZ(pose.pinionAngle);
-    M.setPosition(pinion.x, pinion.y, layout.ring.z + bore * 0.22 * (1 - pose.starter));
-    d.pinion.matrix.copy(M);
-    d.pinion.matrixWorldNeedsUpdate = true;
+    if (d.pinion) {
+      const pinion = layout.pinion;
+      M.makeRotationZ(pose.pinionAngle);
+      M.setPosition(pinion.x, pinion.y, layout.ring.z + bore * 0.22 * (1 - pose.starter));
+      d.pinion.matrix.copy(M);
+      d.pinion.matrixWorldNeedsUpdate = true;
+    }
+    if (this.race) this.race.update(pose, motion);
 
     // Le papillon : calculé par le gaz quand il tourne.
     const open = viewGas ? net.throttleShare : motion.load;
     const angle = 0.14 + open * 1.32;
     // Sur un corps par cylindre, l'arbre du volet est parallèle au vilebrequin.
-    const spindleZ = layout.carb?.kind === 'multi';
+    const spindleZ = !this.race && layout.carb?.kind === 'multi';
     for (let b = 0; b < d.butterflies.length; b++) {
       if (spindleZ) d.butterflies[b].rotation.z = angle;
       else d.butterflies[b].rotation.x = angle;
     }
 
-    for (let a = 0; a < this.accessoryAt.length; a++) {
+    if (d.accessory) for (let a = 0; a < this.accessoryAt.length; a++) {
       const item = this.accessoryAt[a];
       M.makeRotationZ(-((pose.chainTurns * item.ratio) % 1) * Math.PI * 2);
       N.makeScale(item.scale, item.scale, 1);
@@ -2042,7 +2132,7 @@ export class EngineScene {
       M.setPosition(item.x, item.y, item.z);
       d.accessory.setMatrixAt(a, M);
     }
-    d.accessory.instanceMatrix.needsUpdate = true;
+    if (d.accessory) d.accessory.instanceMatrix.needsUpdate = true;
 
     for (let t = 0; t < this.turboWheels.length; t++) this.turboWheels[t].rotation.z = this.turboShafts[t] === 1 ? motion.turbine2Angle : motion.turbineAngle;
     // Fermées, les aubes se couchent le long de la volute ; grandes ouvertes, elles se dressent.
@@ -2219,8 +2309,9 @@ export class EngineScene {
   }
 
   dispose(): void {
-    this.stage.scene.remove(this.root);
+    this.stage.scene.remove(this.root, this.props);
     disposeObject(this.root, this.stage.materials);
+    disposeObject(this.props, this.stage.materials);
   }
 }
 
