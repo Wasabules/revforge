@@ -346,6 +346,7 @@ private:
         double trail = 1.0;                             // ce que le frein laisse d'inclinaison (1 : tout)
         double wrist = 0.0;                             // l'ouverture de la poignée, telle que sa main la tient (0 à 1)
         double lever = 0.0;                             // ce qu'il serre des freins, de même
+        double carry = 0.0;                             // le filet de gaz qu'il remet pour se relever, au pas (0 à 1)
         double landing = 0.0;                           // roue avant en l'air, ou tout juste reposée (0 à 1)
         double pitchAim = 0.0;                          // l'assiette qu'il vise, roue avant en l'air, amenée sans à-coup (rad)
         double dragCut = 0.0;                           // le frein moteur que le calculateur efface, roue arrière qui glisse (0 à 1)

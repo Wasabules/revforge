@@ -127,6 +127,11 @@ constexpr double kDriveMargin = 1.08;
 /** Ce que la vitesse peut porter d'inclinaison, face à celle de la moto : il lâche les freins à la première valeur, les garde au-delà de la seconde. */
 constexpr double kCarriedLeast = 1.1;
 constexpr double kCarriedFull = 2.2;
+/** Le filet de gaz qu'il remet, trop penché pour son allure, et les mêmes valeurs où il le donne entier, puis plus du tout. */
+constexpr double kCarryGas = 0.35;
+constexpr double kCarryLeast = 1.2;
+constexpr double kCarryNone = 1.8;
+constexpr double kCarryPerS = 4.0;
 /** L'antipatinage de la moto : le glissement qu'il vise, en part de celui du sommet. */
 constexpr double kSlipShare = 0.75;
 /** Au freinage : le glissement de la roue arrière, en part de celui du sommet, qu'il laisse, et les gaz que le calculateur rouvre au plus. */
@@ -492,6 +497,11 @@ void Vehicle::ride(const VehicleControls& asked, const RiderView& view, RiderAct
     const Vec3 along = normalized(ahead - b.road * dot(ahead, b.road));
     const double weight = view.massKg * view.g * dot(up, b.road);
     double limitN = inf;
+    // Trop penché pour son allure, au pas, elle ne se relèverait plus : il remet un filet de gaz, et la vitesse la redresse.
+    const double sinking = turning / std::fmax(leaning, 1e-3);
+    const double carrying = aids_.stability && !model_.reversing() && v > kFootDownMs ? crooked * (1.0 - smooth(sinking, kCarryLeast, kCarryNone)) : 0.0;
+    b.carry += clamp(carrying - b.carry, -kCarryPerS * kStep, kCarryPerS * kStep);
+    act.throttle = std::fmax(act.throttle, kCarryGas * b.carry);
     if (rearOn && aids_.stability) {
         const double l = dot(view.com - view.rearAt, along), h = std::fmax(dot(view.com - view.rearAt, b.road), 0.2);
         const double about = spec_.inertia.y + view.massKg * (l * l + h * h);

@@ -56,7 +56,7 @@ struct MotorcycleSpec {
     double armSettleS = 0.080;
     /** Le pied à terre : son écart (m), et ce que la jambe porte (N). */
     double footM = 0.36;
-    double footMaxN = 1000.0;
+    double footMaxN = 1800.0;
     /** Ce que la traînée gagne quand il se redresse, freins serrés ou en virage. */
     double uprightDrag = 0.25;
     /** Les levers que l'aide en tangage laisse faire (rad) : la roue avant à l'accélération, la roue arrière au freinage ; et le cabré voulu. */
