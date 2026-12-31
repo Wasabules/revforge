@@ -303,6 +303,45 @@ TEST_CASE("moto : freinée à fond, elle s'arrête droite ; sans les aides, l'ar
     CHECK(over.bike.rider().fallen);
 }
 
+TEST_CASE("moto : au clavier, à coups de touches, de gaz et de freins, elle reste sur ses roues") {
+    // Un joueur affolé : gauche, droite, plein gaz, freins à fond, par tout ou rien et sans prévenir. Avant que l'arrière ne reste au sol au freinage, il
+    // tombait toutes les vingt secondes.
+    int falls = 0;
+    double sideways = 0.0, seconds = 0.0;
+    for (int ride = 0; ride < 24; ++ride) {
+        const char* ids[] = {"bike_four", "bike_crossplane", "bike_supercharged"};
+        unsigned state = 7919u * static_cast<unsigned>(ride + 1);
+        const auto between = [&state](double a, double b) {
+            state = state * 1664525u + 1013904223u;
+            return a + (b - a) * (state >> 8) / 16777216.0;
+        };
+        const double fastest = between(40.0, 200.0);
+        Ride r(ids[ride % 3], 0.7 * fastest);
+        SteeringAssist assist;
+        int key = 0, pedal = 0;
+        double nextKey = 1.0, nextPedal = 0.0;
+        while (r.t < 15.0 && !r.bike.rider().fallen) {
+            const double kmh = 3.6 * r.speed();
+            if (r.t > nextKey) {
+                key = static_cast<int>(between(0.0, 3.0)) - 1;
+                nextKey = r.t + between(0.1, 1.6);
+            }
+            if (r.t > nextPedal) {
+                const double p = between(0.0, 1.0);
+                pedal = kmh > fastest ? (p < 0.6 ? -1 : 0) : kmh < 30.0 ? 1 : p < 0.5 ? 1 : p < 0.8 ? -1 : 0;
+                nextPedal = r.t + between(0.1, 1.4);
+            }
+            r.step(assist.applyKeys(key, 1.0 / r.hz, r.bike), pedal > 0 ? 1.0 : 0.0, pedal < 0 ? 1.0 : 0.0);
+            if (kmh > 30.0) sideways = std::max(sideways, std::fabs(r.bike.output().sideslip));
+        }
+        CAPTURE(ride);
+        CHECK_FALSE(r.bike.rider().fallen);
+        falls += r.bike.rider().fallen;
+        seconds += r.t;
+    }
+    MESSAGE("au clavier : ", falls, " chutes en ", seconds, " s ; dérive au pire ", sideways * kDegrees, "°");
+}
+
 TEST_CASE("moto : sur un sol glissant, il penche moins, et ne tombe pas de le demander") {
     // Le virage le plus serré qu'on lui demande, sur la neige tassée (0,3), l'herbe mouillée (0,4) et le gravier (0,7) : il se borne à ce que tiennent ses pneus.
     double previous = 0.0;

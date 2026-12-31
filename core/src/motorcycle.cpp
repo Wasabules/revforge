@@ -136,6 +136,20 @@ constexpr double kWristPerS = 12.0;
 constexpr double kWristLeantPerS = 1.5;
 constexpr double kCarefulLean = 0.2;
 constexpr double kMostCarefulLean = 0.7;
+/** Le levier de frein, de même. */
+constexpr double kLeverPerS = 12.0;
+constexpr double kLeverLeantPerS = 2.0;
+constexpr double kGentleLean = 0.1;
+constexpr double kMostGentleLean = 0.5;
+/** Ce que la roue arrière garde au moins de sa charge au plus fort du freinage (part de ce qui la lèverait). */
+constexpr double kRearSpare = 0.08;
+/** Roue arrière en l'air, la dérive (rad) où il commence à relâcher le frein, et celle où il l'a lâché. */
+constexpr double kYawedFrom = 0.03;
+constexpr double kYawedMost = 0.12;
+/** Ce que pèse la vitesse de roulis dans la charge qu'il garde sur la roue arrière au freinage (s). */
+constexpr double kRollPlanted = 0.3;
+/** La roue avant reposée, le temps qu'il met à la croire (s). */
+constexpr double kLandingS = 0.3;
 constexpr double kSlipperOpenS = 0.010;
 constexpr double kSlipperCloseS = 0.15;
 /** Au-delà de ces angles depuis la route, il est par terre (rad) : 68° sur le côté, 80° en arrière, 62° par-dessus le guidon. */
@@ -305,7 +319,7 @@ void Vehicle::ride(const VehicleControls& asked, const RiderView& view, RiderAct
     act.upperRate = m.bodyRate;
     s.wheelieHeld = s.stoppieHeld = false;
     if (s.fallen) {
-        act.throttle = act.brake = b.wrist = 0.0;
+        act.throttle = act.brake = b.wrist = b.lever = 0.0;
         model_.setRiderForceN(0.0);
         s.barNm = s.foot = s.leanTarget = 0.0;
         return;
@@ -322,6 +336,15 @@ void Vehicle::ride(const VehicleControls& asked, const RiderView& view, RiderAct
         act.throttle = b.wrist;
     } else {
         b.wrist = act.throttle;
+    }
+    if (aids_.abs && spec_.brakes.abs) {
+        // Le levier aussi : penché, un pneu avant qu'on charge d'un coup de freinage perd ce qui tient le virage.
+        const double care = smooth(std::fabs(relative), kGentleLean, kMostGentleLean);
+        const double quickest = kLeverPerS + care * (kLeverLeantPerS - kLeverPerS);
+        b.lever += clamp(act.brake - b.lever, -kLeverPerS * kStep, quickest * kStep);
+        act.brake = b.lever;
+    } else {
+        b.lever = act.brake;
     }
 
     // ── La demande : une inclinaison. Au pas, une moto ne se couche pas : la même demande tourne le guidon ──
@@ -344,8 +367,10 @@ void Vehicle::ride(const VehicleControls& asked, const RiderView& view, RiderAct
     const double balance = smooth(v, kBalanceMs, kBalancedMs);
     // Roue avant en l'air, elle ne tourne qu'un peu, en penchant à peine : pour prendre un virage, il la repose d'abord (plus bas).
     const double light = (1.0 - smooth(view.front->load, 60.0, 400.0)) * balance;
+    // Reposée, elle met un instant à reprendre sa charge avant qu'il ne la couche.
+    b.landing = std::fmax(light, b.landing - kStep / kLandingS);
     const double nearUpright = 1.0 - smooth(std::fabs(relative), kAirUpright, 2.0 * kAirUpright);
-    target += light * nearUpright * (clamp(target, bank - kAirLean, bank + kAirLean) - target);
+    target += b.landing * nearUpright * (clamp(target, bank - kAirLean, bank + kAirLean) - target);
     // À l'arrêt, sur un pied : du côté où elle penche déjà. Prêt à partir, il la redresse.
     if (std::fabs(s.lean) > 0.02) b.footSide = s.lean > 0.0 ? 1.0 : -1.0;
     target += (1.0 - balance) * (b.footSide * kRestLean * (1.0 - smooth(act.throttle, 0.05, 0.3)) - target);
@@ -504,13 +529,23 @@ void Vehicle::ride(const VehicleControls& asked, const RiderView& view, RiderAct
     model_.setRiderForceN(limitN);
 
     // ── Sa main gauche et son pied droit : les freins ──
+    // Une roue avant en l'air ne se freine pas : bloquée, elle se reposerait sans rien tenir.
+    if (!frontOn && aids_.abs && spec_.brakes.abs) act.frontShare = 0.0;
     if (frontOn && aids_.stability && act.brake > 0.0 && v > 1.0) {
         const double l = dot(view.frontAt - view.com, along), h = std::fmax(dot(view.com - view.frontAt, b.road), 0.2);
         const double about = spec_.inertia.y + view.massKg * (l * l + h * h);
-        const double level = m.stoppieAngle * (b.shift < 0.0 ? 1.0 - 2.0 * b.shift : 1.0);
-        const double allowed = level + crooked * (kPlantedDive - level);
-        const double most = std::fmax((weight * l + about * (kPitchGain * (allowed + s.pitch) + kPitchDamping * pitchRate)) / h, 0.0);
-        act.frontShare = std::fmin(act.frontShare, most * spec_.wheelRadiusM / spec_.front.brakeMaxNm);
+        // Il ne lève la roue arrière que le poids en avant, et droit. Autrement elle garde un peu de charge : en l'air, plus rien n'empêche la moto de
+        // tourner autour de sa roue avant.
+        const double lifting = std::fmax(-b.shift, 0.0) * (1.0 - crooked);
+        const double allowed = kPlantedDive + lifting * (3.0 * m.stoppieAngle - kPlantedDive);
+        // Penchée, ou en train de se coucher, elle a besoin de ses deux roues : l'arrière garde sa part du poids. Levée, elle retomberait de travers.
+        const double needed = std::fmax(std::fmax(leaning, std::fabs(portable::tan(target - bank))), kRollPlanted * std::fabs(leanRate));
+        const double kept = 1.0 - std::fmax(std::fmin(needed / std::fmax(b.grip, 0.05), 1.0), kRearSpare * (1.0 - lifting));
+        const double most = std::fmax((weight * l * kept + about * (kPitchGain * (allowed + s.pitch) + kPitchDamping * pitchRate)) / h, 0.0);
+        // De travers, il relâche : la roue arrière reposée ramène la moto dans l'axe.
+        const double across = std::fabs(portable::atan2(dot(body_.velocity, left), std::fmax(v, 1.0)));
+        const double straight = rearOn ? 1.0 : 1.0 - smooth(across, kYawedFrom, kYawedMost);
+        act.frontShare = std::fmin(act.frontShare, straight * most * spec_.wheelRadiusM / spec_.front.brakeMaxNm);
         s.stoppieHeld = s.pitch < -0.5 * allowed;
     }
     if (aids_.abs && spec_.brakes.abs) {
@@ -543,6 +578,10 @@ void Vehicle::ride(const VehicleControls& asked, const RiderView& view, RiderAct
         act.rearShare = std::fmin(act.rearShare, std::fmax(1.0 - 2.0 * over, 0.0));
         const double open = clamp(2.5 * over, 0.0, 1.0);
         b.dragCut += (open - b.dragCut) * (kStep / (open > b.dragCut ? kSlipperOpenS : kSlipperCloseS));
+    } else if (aids_.tractionBrakes && !rearOn && v > kFootUpMs) {
+        // En l'air, elle continue de tourner : bloquée, elle retomberait de travers.
+        act.rearShare = 0.0;
+        b.dragCut += (1.0 - b.dragCut) * (kStep / kSlipperOpenS);
     } else {
         b.dragCut = 0.0;
     }
