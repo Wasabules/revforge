@@ -182,7 +182,7 @@ else()
   library_trial(alone_city_cabin 9b2755c9 27403abd)
   library_trial(alone_supercar_noaids 23ad5e90 664781b6)
   # Une moto et son pilote, par l'interface C : le cabré du départ, puis couchée sur le vibreur, le gravier et l'herbe.
-  library_trial(alone_bike_wheelie b072ae35 690e2e1e)
+  library_trial(alone_bike_wheelie 3e0ccf65 61bde18e)
   library_trial(host60_hot_hatch 5bb0924a 8357573c)
   # Pneu de TNO : 7f5415df b28e2bb9 -> 3a98b594 33b85ecc. Les roues de l'hôte sont sur le pneu de Revforge (tyre.hpp).
   library_trial(wheels_tyre_city 16b58078 5ec27bf9)
@@ -505,7 +505,7 @@ else()
   golden(lap_bike_crossplane 27f90c54 --preset bike_crossplane --scenario lap --seconds 20)
   golden(launch_bike_supercharged 9fe03b2b --preset bike_supercharged --scenario launch --seconds 12)
   golden(lap_formula_v6 ef54ad83 --preset formula_v6 --scenario lap --seconds 20)
-  golden(lap_formula_v10 ad21c159 --preset formula_v10 --scenario lap --seconds 20)
+  golden(lap_formula_v10 19de07b2 --preset formula_v10 --scenario lap --seconds 20)
   golden(steady_formula_v10 917a7aac --preset formula_v10 --scenario steady --rpm 17000 --seconds 2)
   # Les roues d'un hôte (driving_wheels.cpp, driveline.cpp) : la caisse à une dimension à 60 Hz, quatre roues, leurs différentiels.
   # La traction et son différentiel libre ; l'intégrale de 16 cylindres, son central Torsen. Nouvelles, sans rien changer aux autres.

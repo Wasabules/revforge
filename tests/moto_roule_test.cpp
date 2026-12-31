@@ -317,6 +317,43 @@ TEST_CASE("moto et monoplace : pied au plancher, la boîte séquentielle descend
     }
 }
 
+TEST_CASE("moto et monoplace : gaz lâchés en première, la roue garde le moteur, qui retient la machine") {
+    // La loi du départ laissait l'embrayage ouvert, et le moteur au ralenti à 75 km/h : ni frein moteur, ni son de décélération.
+    for (const char* id : {"bike_four", "bike_crossplane", "bike_supercharged", "formula_v6", "formula_v10"}) {
+        Vehicle v(findPreset(id)->powertrain());
+        FlatGround ground;
+        RigidState s;
+        s.position = {0.0, 0.0, v.rideHeightM()};
+        v.place(s);
+        v.model().crank();
+        v.model().setManual(true);
+        int released = -1;
+        double from = 0.0, least = 1e9;
+        for (int i = 0; i < 1500; ++i) {
+            const double kmh = 3.6 * v.state().velocity.x;
+            VehicleControls c;
+            if (i == 190) v.model().requestShift(1);
+            if (i > 200 && released < 0) {
+                c.throttle = 1.0;
+                if (kmh > 75.0) {
+                    released = i;
+                    from = kmh;
+                }
+            }
+            v.stepAlone(0.01, c, ground);
+            if (released > 0 && i > released + 40 && i < released + 200) least = std::min(least, v.model().rpm() / (3.6 * v.state().velocity.x));
+            if (released > 0 && i == released + 200) {
+                INFO(std::string(id), " : de ", from, " à ", kmh, " km/h en 2 s, au moins ", least, " tr/min par km/h");
+                CHECK(kmh < from - 12.0);
+                CHECK(least > 60.0);
+                CHECK_FALSE(v.rider().fallen);
+                break;
+            }
+        }
+        CHECK(released > 0);
+    }
+}
+
 TEST_CASE("moto : gaz en grand, la roue avant légère, elle se couche quand on le demande") {
     // Sans le poids qu'il laisse à la roue avant pour tourner (`kTurnInLoad`), elle rase la route : 1,0 s en moyenne, et un virage manqué en sortie d'épingle.
     double sum = 0.0;

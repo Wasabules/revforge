@@ -62,6 +62,10 @@ constexpr double kCaughtMinRpm = 150.0;
 constexpr double kStallShare = 0.68;
 /** Sous cette part du ralenti, l'anticalage : l'embrayage piloté d'une boîte automatique s'ouvre en entier, et les gaz s'ouvrent davantage. */
 constexpr double kAntiStallShare = 0.7;
+/** Jusqu'où l'embrayage patine au départ, en première (km/h) ; plus loin sur un moteur de course. */
+constexpr double kLaunchKmh = 25.0;
+/** L'embrayage à glissement ouvert, le calculateur entrouvre les papillons pour tenir le moteur au régime de la roue : l'écart (tr/min) qui double l'air. */
+constexpr double kHoldRevsRpm = 500.0;
 // Le cône a fini sous cet écart : le baladeur peut passer.
 constexpr double kSyncToleranceRad = 3.0;
 // Sans débrayer, le cône abandonne vite : il ne peut pas freiner tout le moteur. Le baladeur force alors sur les dents.
@@ -161,7 +165,7 @@ void DrivingModel::setPowertrain(const Powertrain& given) {
     radius_ = wheelRadiusM(powertrain.car);
     tyreGrip_ = kTyreGrip * tyreGradeGrip(powertrain.car.tyre);
     twoWheels_ = bodySpec(powertrain.car.body).open.twoWheels;
-    launchKmh_ = 25.0;
+    launchKmh_ = kLaunchKmh;
     idle_ = idleRpmOf(powertrain);
     redline_ = redlineRpmOf(powertrain);
     inertia_ = engineInertia(powertrain);
@@ -1233,7 +1237,9 @@ void DrivingModel::updateClutch(bool wantsToMove) {
             if (wanted > clutch_) rate = biteRate(rate);
         }
     } else if (step_ == ShiftStep::None && meshed_ && gear_ != 0 && !locked_) {
-        if (gear_ == 1 && speedKmh() < launchKmh_) {
+        // Au-delà de 25 km/h, pied levé, ce n'est plus un départ si la roue mène le moteur : elle le retient, au lieu de le laisser débrayé au ralenti.
+        const bool launching = gear_ == 1 && speedKmh() < launchKmh_ && (speedKmh() < kLaunchKmh || throttle_ > 0.05 || omega_ > inputOmega_);
+        if (launching) {
             // Démarrage : l'embrayage patine autour d'un régime qui suit l'accélérateur.
             // Le launch control tient le moteur au régime choisi : l'embrayage patine autour de lui.
             const double launch = launchHold_ ? launchRpm_ : idle_ + (std::max(peakTorqueRpm_ * 0.8, idle_ * 1.6) - idle_) * throttle_;
@@ -1875,6 +1881,9 @@ void DrivingModel::updateEngine(double throttle, bool off) {
     const double softness = driving::pedalSoftness(rpmNow, redline_);
     const double opened = throttle * (1.0 + softness) / (throttle + softness);
     double wantedManifold = std::max(opened, idleOpen);
+    // Une moto dont la roue arrière glisserait au frein moteur : l'embrayage lâche un peu, et le calculateur garde le moteur au régime de la roue.
+    if (twoWheels_ && !off && meshed_ && gear_ > 0 && step_ == ShiftStep::None && !locked_ && inputOmega_ > omega_ && toRpm(inputOmega_) > 1.5 * idle_)
+        wantedManifold = std::max(wantedManifold, clamp(balance * (1.0 + toRpm(inputOmega_ - omega_) / kHoldRevsRpm), 0.0, 0.6));
     if (antiLag_.active) wantedManifold = std::max(wantedManifold, antiLagOpening(antiLag_.kind));
     const double fillBefore = manifold_;
     manifold_ += (wantedManifold - manifold_) * std::min(1.0, kStep / manifoldTau_);

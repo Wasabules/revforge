@@ -2740,7 +2740,7 @@ Rien n'est écrit pour cabrer : quand la poussée passe au-dessus du centre de g
 
 Au-delà de 68° sur le côté, de 80° en arrière ou de 62° en avant, ou sur un choc qui change sa vitesse de 5 m/s en un pas, il est par terre (`REVFORGE_RIDER_FALLEN`) : le pilote lâche tout, jusqu'à ce que l'hôte la repose par `revforge_vehicle_place`.
 
-Un joueur au clavier appuie à fond et lâche d'un coup. La poignée et le levier de frein ont donc la lenteur d'une main, d'autant plus qu'elle est penchée ; penchée, le frein ne prend que ce que l'adhérence laisse ; et la roue arrière garde un peu de sa charge au freinage, sauf s'il a le poids en avant. Sans cela, elle tombait toutes les 22 s sous des touches prises au hasard.
+Un joueur au clavier appuie à fond et lâche d'un coup. La poignée et le levier de frein ont donc la lenteur d'une main, d'autant plus qu'elle est penchée ; penchée, le frein ne prend que ce que l'adhérence laisse ; et la roue arrière garde un peu de sa charge au freinage, sauf s'il a le poids en avant. Gaz lâchés, si le frein moteur ferait glisser la roue arrière, l'embrayage à glissement lâche un peu, et le calculateur garde le moteur au régime de la roue. Sans cela, elle tombait toutes les 22 s sous des touches prises au hasard.
 
 ### Ce qu'on mesure
 
@@ -2753,7 +2753,7 @@ Un joueur au clavier appuie à fond et lâche d'un coup. La poignée et le levie
 | Équilibre | droite et penchée, de 8 à 300 km/h, hôte à 60 et à 120 pas par seconde | — |
 | Clavier au hasard, 15 h simulées sur sol plan ou en pente | aucune chute | — |
 | Le même, sur une route très bosselée, 10 h | 1 chute | — |
-| Tourner à fond, gaz en grand, à l'instant où la roue avant se lève (1 296 essais de 20 à 100 km/h) | touches : aucune chute ; stick : 2 | — |
+| Tourner à fond, gaz en grand, à l'instant où la roue avant se lève (1 296 essais de 20 à 100 km/h) | touches : aucune chute ; stick : 2 ; sans aide de direction, la commande à fond d'un coup : 8 | — |
 | `formula_v6`, 290 à 0 km/h | 116 m | — |
 | `formula_v10`, 290 à 0 km/h | 101 m | — |
 | `formula_v6`, `formula_v10` : cercle de 45,72 m (`--scenario skidpad --seconds 240`) | 2,0 et 2,2 g | — |

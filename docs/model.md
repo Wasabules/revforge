@@ -2701,7 +2701,7 @@ Nothing is written to make it wheelie: when the push passes above the centre of 
 
 Beyond 68° to the side, 80° backwards or 62° forwards, or on a blow that changes its speed by 5 m/s in one step, the bike is down (`REVFORGE_RIDER_FALLEN`): the rider lets go of everything, until the host stands it up again with `revforge_vehicle_place`.
 
-A player on a keyboard presses fully and lets go at once. The throttle and the brake lever therefore have the slowness of a hand, all the more when the bike leans; leaning, the brake only takes what grip is left; and the rear wheel keeps a little of its load under braking, unless their weight is forward. Without this, it fell every 22 s under keys pressed at random.
+A player on a keyboard presses fully and lets go at once. The throttle and the brake lever therefore have the slowness of a hand, all the more when the bike leans; leaning, the brake only takes what grip is left; and the rear wheel keeps a little of its load under braking, unless their weight is forward. Throttle closed, if engine braking would make the rear wheel slide, the slipper clutch lets go a little, and the ECU keeps the engine at the wheel's speed. Without this, it fell every 22 s under keys pressed at random.
 
 ### What is measured
 
@@ -2714,7 +2714,7 @@ A player on a keyboard presses fully and lets go at once. The throttle and the b
 | Balance | upright and leaning, 8 to 300 km/h, host at 60 and at 120 steps per second | — |
 | Random keys, 15 simulated hours on flat ground or on a slope | no fall | — |
 | The same, on a very bumpy road, 10 h | 1 fall | — |
-| Turning fully, throttle wide open, just as the front wheel lifts (1,296 trials from 20 to 100 km/h) | keys: no fall; stick: 2 | — |
+| Turning fully, throttle wide open, just as the front wheel lifts (1,296 trials from 20 to 100 km/h) | keys: no fall; stick: 2; without steering aid, the full command at once: 8 | — |
 | `formula_v6`, 290 to 0 km/h | 116 m | — |
 | `formula_v10`, 290 to 0 km/h | 101 m | — |
 | `formula_v6`, `formula_v10`: 45.72 m circle (`--scenario skidpad --seconds 240`) | 2.0 and 2.2 g | — |
