@@ -391,6 +391,13 @@ public:
     double carSpeedMs() const { return carMs_; }
     /** La voiture roule en marche arrière : rapport de marche arrière, ou électrique en marche arrière. */
     bool reversing() const { return travelSign() < 0; }
+    /**
+     * Un deux-roues sur les roues de la brique véhicule : la force (N) que son pilote ne veut pas dépasser à la roue arrière, à chaque sous-pas. Il
+     * dose la poignée et l'embrayage pour la tenir ; infinie, il ne dose rien. Sans appel, celle qui lèverait la roue avant d'une moto à plat.
+     */
+    void setRiderForceN(double newtons) { riderForceN_ = newtons; }
+    /** L'inertie de ce qui tourne avec le vilebrequin (kg·m²). */
+    double engineInertiaKgM2() const { return inertia_; }
     /** Pour le son (`EngineSound::setRoad`) : la vitesse de la caisse, et le plus fort glissement des quatre roues (m/s, signé). */
     double roadSpeedMs() const { return wheels_ ? std::fabs(carMs_) : speedMs_; }
     double roadSlipMs() const { return wheels_ ? roadSlipMs_ : wheelSlip(); }
@@ -422,6 +429,8 @@ private:
     void trackOverload(double torque);
     /** Un deux-roues : le couple au vilebrequin qui le ferait cabrer sur ce rapport (Nm), et la poignée que son pilote ouvre pour rester dessous. */
     double wheelieCrankNm() const;
+    /** La force à la roue arrière où il s'arrête (N) : celle qui lèverait la roue avant, ou ce que lui dit la brique véhicule. */
+    double riderForceN() const;
     double riderThrottle(double throttle, double rpmNow) const;
     void updateClutch(bool wantsToMove);
     void updateEngine(double pedal, bool off);
@@ -491,6 +500,7 @@ private:
     double radius_ = 0.28;
     double tyreGrip_ = 1.0;        // μ au sommet de ses pneus, sur le sec
     double launchKmh_ = 25.0;      // jusqu'où l'embrayage patine au départ, en première
+    double riderForceN_ = -1.0;    // sa limite à la roue arrière (N) ; négative : celle du cabrage à plat
     bool twoWheels_ = false;       // une moto : son pilote dose pour ne pas cabrer
     double idle_ = 850.0;
     double redline_ = 6200.0;

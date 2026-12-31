@@ -1158,11 +1158,13 @@ double DrivingModel::upshiftRpm() const {
     return revforge::upshiftPoint(shiftMap_, ShiftMode::Normal, gear_, throttle_);
 }
 
-double DrivingModel::wheelieCrankNm() const {
-    // La force qui met tout le poids sur la roue arrière, ramenée au vilebrequin. Le pilote garde un vingtième de marge.
+double DrivingModel::riderForceN() const {
+    // La force qui met tout le poids sur la roue arrière. Le pilote garde un vingtième de marge.
     constexpr double kMargin = 0.95;
-    return kMargin * wheelieLimitN(powertrain_.car) * radius_ / (ratio(std::max(gear_, 1)) * efficiency_);
+    return riderForceN_ >= 0.0 ? riderForceN_ : kMargin * wheelieLimitN(powertrain_.car);
 }
+
+double DrivingModel::wheelieCrankNm() const { return riderForceN() * radius_ / (ratio(std::max(gear_, 1)) * efficiency_); }
 
 double DrivingModel::riderThrottle(double throttle, double rpmNow) const {
     if (!meshed_ || gear_ <= 0) return throttle;
@@ -1175,11 +1177,12 @@ double DrivingModel::riderThrottle(double throttle, double rpmNow) const {
     const double full = fullLoadTorqueNm(powertrain_, rpmNow, boost_) + friction;
     const double g = ratio(gear_);
     // Tant que l'embrayage patine, le moteur ne suit pas la roue : rien à lui garder.
-    const double spin = locked_ ? inertia_ * wheelieLimitN(powertrain_.car) / static_cast<double>(powertrain_.car.massKg) / radius_ * g : 0.0;
+    const double held = riderForceN_ >= 0.0 ? riderForceN_ : wheelieLimitN(powertrain_.car);
+    const double spin = locked_ ? inertia_ * held / static_cast<double>(powertrain_.car.massKg) / radius_ * g : 0.0;
     const double share = (wheelieCrankNm() + spin + friction) / std::max(full, 1.0);
     if (share >= 1.0) return throttle;
     // La pédale qui ouvre juste assez : l'inverse de `opened` dans `updateEngine`.
-    return std::min(throttle, share * softness / (1.0 + softness - share));
+    return std::min(throttle, std::max(share, 0.0) * softness / (1.0 + softness - share));
 }
 
 void DrivingModel::updateClutch(bool wantsToMove) {

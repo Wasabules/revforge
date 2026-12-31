@@ -175,9 +175,85 @@ ChassisChoice chassisChoiceOf(Body body) {
             c.liftRear = 0.08;
             c.rearSuspension = Suspension::MultiLink;
             break;
-        // Une moto et une monoplace n'ont pas de châssis ici : la bibliothèque les refuse, et la CLI aussi. Celui d'une supercar, pour qui l'appellerait.
+        // Une sportive d'un litre (`motorcycleSpecOf`), de mémoire : 30 à 35 mm d'enfoncement sous le pilote, 120 mm de débattement ; une roue avant et ses
+        // fourreaux font 17 kg, l'arrière et son bras 21 ; les masses non suspendues sont ici celles de la roue entière. La demi-voie est nulle.
         case Body::Motorcycle:
+            c.trackM = 0.0;
+            c.rideHzFront = 2.1;
+            c.rideHzRear = 2.2;
+            c.damping = 0.55;
+            c.dampingHighShare = 0.45;
+            c.frictionFrontN = 60.0;
+            c.frictionRearN = 40.0;
+            c.antiDive = 0.0;
+            c.antiLift = 0.10;
+            c.antiSquat = 1.0;
+            c.bumpTravelM = 0.085;
+            c.reboundTravelM = 0.040;
+            c.bumpStopEngageM = 0.020;
+            c.unsprungFrontKg = 17.0;
+            c.unsprungRearKg = 21.0;
+            c.tyreVerticalFront = 150000.0;
+            c.tyreVerticalRear = 165000.0;
+            c.tyreLoadFront = c.tyreLoadRear = 1500.0;
+            // Les rayons de giration de la moto et de son pilote (m) : roulis, tangage, lacet (de mémoire : 19, 40 et 27 kg·m²).
+            c.inertiaShares = {0.28, 0.40, 0.33};
+            c.grade = TyreGrade::Sport;
+            c.brakeFrontShare = 0.82;
+            c.brakeGrip = 1.05;
+            c.handbrakeNmAtReference = 330.0;
+            c.referenceMassKg = 278.0;
+            c.liftFront = 0.0;
+            c.liftRear = 0.0;
+            break;
+        // Une monoplace : presque pas de débattement, des ressorts qui tiennent plusieurs fois son poids quand les ailerons appuient, des roues
+        // légères, un volant court (de mémoire : 4 à 5 Hz de caisse, 25 à 30 mm de débattement ; les masses des roues de 18 pouces publiées par la FIA,
+        // 9,5 et 11,5 kg, plus le moyeu et le frein, supposés). La portance est celle de `BodySpec::downforceArea`, 44 % sur l'avant.
         case Body::Formula:
+            c.tyreShape = TyreShape::LowProfile;
+            c.trackM = 1.60;
+            c.rideHzFront = 4.6;
+            c.rideHzRear = 4.0;
+            c.damping = 0.60;
+            c.dampingHighShare = 0.45;
+            c.frictionFrontN = 40.0;
+            c.frictionRearN = 40.0;
+            c.antiDive = 0.30;
+            c.antiLift = 0.20;
+            c.antiLiftDrive = 0.0;
+            c.antiSquat = 0.40;
+            c.camberFrontDeg = -2.8;
+            c.camberRearDeg = -1.5;
+            c.toeFrontDeg = -0.05;
+            c.toeRearDeg = 0.10;
+            c.rollShareFront = 0.56;
+            c.rollGradientDegPerG = 0.35;
+            c.rollCenterFrontM = 0.02;
+            c.rollCenterRearM = 0.05;
+            c.bumpTravelM = 0.045;
+            c.reboundTravelM = 0.030;
+            c.bumpStopEngageM = 0.015;
+            c.unsprungFrontKg = 21.0;
+            c.unsprungRearKg = 26.0;
+            c.tyreVerticalFront = 260000.0;
+            c.tyreVerticalRear = 280000.0;
+            c.inertiaShares = {0.40, 0.42, 0.44};
+            c.tyreLoadFront = 4000.0;
+            c.tyreLoadRear = 5200.0;
+            c.grade = TyreGrade::Slick;
+            c.steeringRatio = 11.0;
+            c.maxRoadAngleDeg = 22.0;
+            c.ackermann = 0.0;
+            c.brakeFrontShare = 0.57;
+            c.brakeGrip = 3.2;
+            c.handbrakeNmAtReference = 900.0;
+            c.referenceMassKg = 800.0;
+            c.abs = false;
+            c.liftFront = -0.44 * bodySpec(Body::Formula).downforceArea;
+            c.liftRear = -0.56 * bodySpec(Body::Formula).downforceArea;
+            c.frontSuspension = Suspension::DoubleWishbone;
+            c.rearSuspension = Suspension::DoubleWishbone;
+            break;
         case Body::Supercar:
             c.tyreShape = TyreShape::LowProfile;
             c.trackM = 1.70;
@@ -301,7 +377,103 @@ ChassisSpec chassisSpecOf(const Powertrain& p, TyreGrade grade) {
     return chassisSpecOf(p, c);
 }
 
+namespace {
+
+/**
+ * Un essieu de deux-roues : sa roue entière. Le ressort et l'amortisseur sont comptés le long de l'axe où elle coulisse (`along`, le cosinus de
+ * la chasse à l'avant) : c'est ce que portent les tubes d'une fourche.
+ */
+void motorcycleAxle(AxleSpec& axle, const ChassisSpec& s, const ChassisChoice& c, bool front, double along) {
+    const double grip = tyreGradeGrip(c.grade == TyreGrade::Drag ? TyreGrade::SemiSlick : c.grade);
+    axle.halfTrackM = 0.0;
+    axle.unsprungKg = front ? c.unsprungFrontKg : c.unsprungRearKg;
+    axle.staticLoadN = s.massKg * kGravity * (front ? s.frontShare : 1.0 - s.frontShare);
+    axle.springPreloadN = (axle.staticLoadN - axle.unsprungKg * kGravity) * along;
+    axle.rideHz = front ? c.rideHzFront : c.rideHzRear;
+    const double corner = axle.springPreloadN / kGravity;
+    const double omega = 2.0 * portable::kPi * axle.rideHz;
+    axle.springNPerM = omega * omega * corner;
+    const double base = c.damping * 2.0 * std::sqrt(axle.springNPerM * corner);
+    constexpr double kReboundOverBump = 1.8;
+    axle.bumpDamping = base * 2.0 / (1.0 + kReboundOverBump);
+    axle.reboundDamping = base * 2.0 * kReboundOverBump / (1.0 + kReboundOverBump);
+    axle.bumpDampingHigh = axle.bumpDamping * c.dampingHighShare;
+    axle.reboundDampingHigh = axle.reboundDamping * c.dampingHighShare;
+    axle.bumpTravelM = c.bumpTravelM;
+    axle.reboundTravelM = c.reboundTravelM;
+    axle.bumpStopEngageM = c.bumpStopEngageM;
+    axle.frictionN = front ? c.frictionFrontN : c.frictionRearN;
+    axle.liftArea = front ? c.liftFront : c.liftRear;
+    // Un pneu de moto, par newton (de mémoire, Cossalter, § 2) : en travers, une rigidité de dérive de 12 à 20 par radian et une rigidité de carrossage
+    // proche de 1, d'où une moto qui tourne penchée, presque sans dérive. Son sommet, un peu au-dessus de celui d'une voiture.
+    TmeasySpec& t = axle.tyre;
+    t = TmeasySpec{};
+    t.x[0] = {24.0, 0.11, 1.16, 0.50, 0.86};
+    t.x[1] = {24.0, 0.11, 1.10, 0.50, 0.82};
+    t.y[0] = {16.0, 0.13, 1.16, 0.90, 0.88};
+    t.y[1] = {14.0, 0.15, 1.10, 0.95, 0.84};
+    t.camberPerLoad = 0.95;
+    t.carcassX = 130000.0;
+    t.dampingX = 400.0;
+    t.carcassY = 110000.0;
+    t.dampingY = 200.0;
+    t.nominalLoadN = front ? c.tyreLoadFront : c.tyreLoadRear;
+    t.verticalNPerM = front ? c.tyreVerticalFront : c.tyreVerticalRear;
+    t.verticalNsPerM = 250.0;
+    t.grip = grip;
+    t.radiusM = s.wheelRadiusM + axle.staticLoadN / t.verticalNPerM / 3.0;
+    const double brakes = 1.3 * c.brakeGrip * s.massKg * kGravity * s.wheelRadiusM;
+    axle.brakeMaxNm = (front ? c.brakeFrontShare : 1.0 - c.brakeFrontShare) * brakes;
+    const double perG = s.cgHeightM / s.wheelbaseM;
+    axle.brakeTan = front ? 0.0 : c.antiLift * perG / (1.0 - c.brakeFrontShare);
+    axle.driveTan = front ? 0.0 : c.antiSquat * perG;
+}
+
+/** Une moto : deux roues dans le même plan, la fourche inclinée, le pilote dessus (motorcycle.hpp). Sa masse et son centre de gravité le comptent. */
+ChassisSpec motorcycleSpecOf(const Powertrain& p, const ChassisChoice& c) {
+    const CarConfig& car = p.car;
+    const BodySpec& body = bodySpec(car.body);
+    ChassisSpec s;
+    s.body = car.body;
+    s.moto = MotorcycleSpec{};
+    s.moto.fitted = true;
+    s.massKg = static_cast<double>(car.massKg);
+    s.wheelbaseM = body.wheelbaseM;
+    s.cgHeightM = body.cgHeightM;
+    s.frontShare = frontShareOf(car);
+    s.wheelRadiusM = wheelRadiusM(car);
+    const double m = s.massKg, r = s.wheelRadiusM;
+    const double mf = c.unsprungFrontKg, mr = c.unsprungRearKg;
+    s.sprungKg = m - mf - mr;
+    const double xf = s.wheelbaseM * (1.0 - s.frontShare), xr = -s.wheelbaseM * s.frontShare;
+    const double xs = -(mf * xf + mr * xr) / s.sprungKg;
+    s.sprungCgHeightM = (m * s.cgHeightM - (mf + mr) * r) / s.sprungKg;
+    s.inertia = {s.sprungKg * c.inertiaShares.x * c.inertiaShares.x, s.sprungKg * c.inertiaShares.y * c.inertiaShares.y, s.sprungKg * c.inertiaShares.z * c.inertiaShares.z};
+    s.front.xM = xf - xs;
+    s.rear.xM = xr - xs;
+    motorcycleAxle(s.front, s, c, true, portable::cos(s.moto.rake));
+    motorcycleAxle(s.rear, s, c, false, 1.0);
+    // Pas de volant : la commande est une inclinaison (`Vehicle::twoWheels`), sans démultiplication.
+    s.steering.ratio = 1.0;
+    s.steering.maxRoadAngle = s.moto.maxSteer;
+    s.steering.ackermann = 0.0;
+    s.steering.assist = false;
+    s.steering.frictionNm = 0.0;
+    s.brakes.handbrakeNm = c.handbrakeNmAtReference * m / c.referenceMassKg;
+    s.brakes.riseSeconds = 0.20;
+    s.brakes.abs = c.abs;
+    s.dragArea = body.dragArea;
+    s.pressureHeightM = 0.62;
+    s.airDensity = kAirDensity * airDensityRatioOf(p.engine);
+    // Chaque roue est deux moitiés jumelles pour la transmission.
+    for (int i = 0; i < 4; ++i) s.wheelInertia[i] = 0.5 * (i < 2 ? s.moto.wheelInertiaFront : s.moto.wheelInertiaRear);
+    return s;
+}
+
+}  // namespace
+
 ChassisSpec chassisSpecOf(const Powertrain& p, const ChassisChoice& c) {
+    if (bodySpec(p.car.body).open.twoWheels) return motorcycleSpecOf(p, c);
     const CarConfig& car = p.car;
     const BodySpec& body = bodySpec(car.body);
     ChassisSpec s;

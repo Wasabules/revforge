@@ -77,7 +77,7 @@ add_library(revforge_core STATIC
   core/src/two_stroke.cpp
   core/src/tyre.cpp
   core/src/tmeasy.cpp
-  core/src/chassis.cpp
+  core/src/chassis.cpp core/src/motorcycle.cpp
   core/src/vehicle.cpp
   core/src/proving_ground.cpp
   core/src/steering_assist.cpp
