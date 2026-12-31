@@ -1,9 +1,11 @@
 #include "revforge/ecu.hpp"
 
+#include <algorithm>
 #include <cmath>
 
 #include "portable_math.hpp"
 #include "revforge/carburetor.hpp"
+#include "revforge/lean_burn.hpp"
 #include "revforge/thermal.hpp"
 #include "revforge/turbo.hpp"
 #include "revforge/tyre.hpp"
@@ -42,9 +44,10 @@ constexpr double kFloatMargin = 0.02;
 // ── La température de flamme adiabatique d'un hydrocarbure dans l'air, à l'équilibre, 298 K et 1 atm ──
 // Échauffement rapporté à celui de φ = 1. Tables usuelles (méthane : 2226 K à φ = 1, sommet vers φ = 1,05) : un ordre
 // de grandeur, que l'essence suit à quelques kelvins près.
-constexpr int kFlamePoints = 11;
-constexpr double kFlamePhi[kFlamePoints] = {0.6, 0.7, 0.8, 0.9, 1.0, 1.05, 1.1, 1.2, 1.3, 1.4, 1.5};
-constexpr double kFlameRise[kFlamePoints] = {0.709, 0.799, 0.881, 0.952, 1.0, 1.005, 0.992, 0.950, 0.909, 0.871, 0.836};
+// Sous φ = 0,6 : l'isooctane, au même équilibre (tools/lean_fits.py), pour un mélange très pauvre.
+constexpr int kFlamePoints = 13;
+constexpr double kFlamePhi[kFlamePoints] = {0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 1.05, 1.1, 1.2, 1.3, 1.4, 1.5};
+constexpr double kFlameRise[kFlamePoints] = {0.510, 0.614, 0.709, 0.799, 0.881, 0.952, 1.0, 1.005, 0.992, 0.950, 0.909, 0.871, 0.836};
 
 double clamp(double v, double low, double high) { return v < low ? low : (v > high ? high : v); }
 
@@ -55,6 +58,9 @@ bool carbureted(const EngineConfig& e) {
 
 /** Une part entre 0 et 1, nulle sous 85 % de remplissage : là où la carte enrichit. */
 double enrichment(double load) { return clamp((load - kEnrichFromShare) / (1.0 - kEnrichFromShare), 0.0, 1.0); }
+
+/** L'échauffement du gaz à ce remplissage, face à la carte d'origine. */
+double heatRatio(const EcuExhaust& ecu, double fill) { return ecu.partLoadHeatRatio + (ecu.fullLoadHeatRatio - ecu.partLoadHeatRatio) * enrichment(fill); }
 
 }  // namespace
 
@@ -101,7 +107,9 @@ double fullLoadLambdaOf(const EngineConfig& e) {
     const double stock = stockFullLoadLambda(e);
     // La richesse d'origine écrite telle quelle (en float, comme le réglage) reste la carte d'origine.
     if (e.burnsDiesel() || carbureted(e) || e.fullLoadLambda <= 0.0f || e.fullLoadLambda == static_cast<float>(stock)) return stock;
-    return static_cast<double>(e.fullLoadLambda);
+    // Au-delà de ce que l'allumage tient, le calculateur n'appauvrit plus.
+    const double leanest = leanLimitLambda(isRotary(e) ? Prechamber::None : e.prechamber);
+    return std::min(static_cast<double>(e.fullLoadLambda), leanest);
 }
 
 double warmupRichness(double coolantC) {
@@ -113,7 +121,9 @@ double demandedLambda(const EngineConfig& e, double load, double coolantC) {
     // Intégration : l'enrichissement à froid est celui de la thermique (`coldEnrichment`, 0 au-delà de 70 °C), le même que paie la
     // consommation : une seule loi, pas deux. `warmupRichness` reste pour comparer.
     const double cold = coldEnrichment(e, coolantC);
-    const double richness = (1.0 + (1.0 / fullLoadLambdaOf(e) - 1.0) * enrichment(load)) * (cold > 0.0 ? 1.0 + cold : 1.0);
+    const MixtureMap mixture = mixtureMapOf(e);
+    const double map = mixture.lean ? mixture.richness(load) : 1.0 + (1.0 / fullLoadLambdaOf(e) - 1.0) * enrichment(load);
+    const double richness = map * (cold > 0.0 ? 1.0 + cold : 1.0);
     return 1.0 / richness;
 }
 
@@ -130,7 +140,7 @@ double demandedAdvanceDeg(const EngineConfig& e, double rpm, double load, double
 
 bool ecuMapTuned(const EngineConfig& e) {
     if (e.burnsDiesel()) return false;
-    return e.ignitionOffsetDeg != 0 || fullLoadLambdaOf(e) != stockFullLoadLambda(e);
+    return e.ignitionOffsetDeg != 0 || fullLoadLambdaOf(e) != stockFullLoadLambda(e) || mixtureMapOf(e).active;
 }
 
 double mapRetardDeg(const EngineConfig& e, double knockRetardDeg) {
@@ -139,6 +149,8 @@ double mapRetardDeg(const EngineConfig& e, double knockRetardDeg) {
 }
 
 double lambdaFullLoadRatio(const EngineConfig& e) {
+    const MixtureMap mixture = mixtureMapOf(e);
+    if (mixture.active) return mixture.torqueAtLoad(1.0);
     const double tuned = fullLoadLambdaOf(e);
     const double stock = stockFullLoadLambda(e);
     if (tuned == stock) return 1.0;
@@ -173,6 +185,9 @@ EcuExhaust ecuMapExhaust(const EngineConfig& e) {
     const double tuned = fullLoadLambdaOf(e);
     const double stock = stockFullLoadLambda(e);
     out.fullLoadHeatRatio = tuned == stock ? 1.0 : lambdaHeatShare(tuned) / lambdaHeatShare(stock);
+    const MixtureMap mixture = mixtureMapOf(e);
+    out.partLoadHeatRatio = mixture.partHeatRatio();
+    out.partLoadAirRatio = mixture.airAtLoad(0.0);
     return out;
 }
 
@@ -187,7 +202,7 @@ double fullLoadExhaustK(const EngineConfig& e, double rpm, bool stockMap) {
 
 double ecuExhaustK(const EcuExhaust& ecu, double intakeK, double normalK, double heatRiseK, double fill, double ignition) {
     const double share = (normalK > intakeK ? normalK - intakeK : 0.0) / heatRiseK;
-    const double heat = 1.0 + (ecu.fullLoadHeatRatio - 1.0) * enrichment(fill);
+    const double heat = heatRatio(ecu, fill);
     const double fired = clamp(ecu.firedShare, 0.0, 1.0);
     const double firedHeat = (share + sparkExhaustGain(ecu.mapRetardDeg + ecu.retardDeg, ecu.efficiency)) * heat;
     // Un cylindre dont seule l'étincelle est coupée envoie son mélange : une part s'enflamme au contact du gaz chaud.
@@ -197,7 +212,7 @@ double ecuExhaustK(const EcuExhaust& ecu, double intakeK, double normalK, double
 
 double ecuEvoRatio(const EcuExhaust& ecu, double exhaustShare, double fill) {
     if (exhaustShare <= 0.0) return 1.0;
-    const double heat = 1.0 + (ecu.fullLoadHeatRatio - 1.0) * enrichment(fill);
+    const double heat = heatRatio(ecu, fill) * (ecu.partLoadAirRatio + (1.0 - ecu.partLoadAirRatio) * enrichment(fill));
     return (exhaustShare + sparkExhaustGain(ecu.mapRetardDeg + ecu.retardDeg, ecu.efficiency)) * heat / exhaustShare;
 }
 

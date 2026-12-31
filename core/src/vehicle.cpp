@@ -560,7 +560,11 @@ void Vehicle::substep(const VehicleControls& controls, const Vec3& gravity, cons
                 lean_.loadShare = clamp((dot(up, normal) * g + turn * dot(cross(up, body_.velocity), normal)) / g, 0.3, 4.0);
             }
         }
-        const double held = lean_.loadShare;
+        double held = lean_.loadShare;
+        // Des ailerons chargent aussi les roues : sans eux, l'ESP prend tout virage rapide d'une monoplace pour un survirage. Une supercar en a un
+        // peu. La portance d'une autre voiture de route ne change la charge que de quelques centièmes : elle reste hors du compte.
+        const double wings = spec_.front.liftArea + spec_.rear.liftArea;
+        if (wings < 0.0) held -= 0.5 * spec_.airDensity * vBody.x * vBody.x * wings / (spec_.massKg * 9.81);
         double target = v * (rack + kEspGradientRadPerG * lean_.lateralMs2 / (9.81 * held)) / (L * (1.0 + v * v / (vch2 * held)));
         // La borne de l'adhérence : 0,85·μ·g/v, μ celui du pneu au revêtement sous les roues avant.
         const double mu = work[0].lambda > 0.0 ? 0.85 * work[0].lambda * spec_.front.tyre.y[0].peak * 9.81 : 0.85 * 9.81;

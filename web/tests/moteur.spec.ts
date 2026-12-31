@@ -33,6 +33,8 @@ test.describe('mécanique', () => {
     for (const family of FAMILIES) {
       const layout = engineLayout(make({ ...family, displacementCc: 3000, boreMm: 86 }));
       const pose = new EnginePose(layout);
+      // Le pire écart de chaque mesure, vérifié une fois par moteur : un `expect` par angle et par cylindre ralentit tous les suivants.
+      const worst = { piston: 0, axis: 0, rod: 0, angleX: 0, angleY: 0 };
       for (let crankDeg = 0; crankDeg < 720; crankDeg += 13) {
         pose.solve(crankDeg);
         for (const cylinder of layout.cylinders) {
@@ -42,18 +44,20 @@ test.describe('mécanique', () => {
           const r = layout.crank;
           const l = layout.rod;
           const expected = r * Math.cos(a) + Math.sqrt(l * l - r * r * Math.sin(a) * Math.sin(a));
-          expect(pose.piston[i]).toBeCloseTo(expected, 8);
+          worst.piston = Math.max(worst.piston, Math.abs(pose.piston[i] - expected));
           // L'axe de piston reste sur l'axe du cylindre.
           const b = cylinder.betaDeg * DEG;
-          expect(pose.wristX[i] * Math.cos(b) - pose.wristY[i] * Math.sin(b)).toBeCloseTo(0, 8);
+          worst.axis = Math.max(worst.axis, Math.abs(pose.wristX[i] * Math.cos(b) - pose.wristY[i] * Math.sin(b)));
           // Du maneton à l'axe : la longueur de la bielle, à toute position. Son angle dessiné y mène bien.
           const dx = pose.wristX[i] - pose.pinX[i];
           const dy = pose.wristY[i] - pose.pinY[i];
-          expect(Math.hypot(dx, dy)).toBeCloseTo(l, 8);
-          expect(pose.pinX[i] + l * Math.sin(pose.rodAngle[i])).toBeCloseTo(pose.wristX[i], 6);
-          expect(pose.pinY[i] + l * Math.cos(pose.rodAngle[i])).toBeCloseTo(pose.wristY[i], 6);
+          worst.rod = Math.max(worst.rod, Math.abs(Math.hypot(dx, dy) - l));
+          worst.angleX = Math.max(worst.angleX, Math.abs(pose.pinX[i] + l * Math.sin(pose.rodAngle[i]) - pose.wristX[i]));
+          worst.angleY = Math.max(worst.angleY, Math.abs(pose.pinY[i] + l * Math.cos(pose.rodAngle[i]) - pose.wristY[i]));
         }
       }
+      for (const gap of [worst.piston, worst.axis, worst.rod]) expect(gap).toBeLessThan(0.5e-8);
+      for (const gap of [worst.angleX, worst.angleY]) expect(gap).toBeLessThan(0.5e-6);
     }
   });
 
@@ -251,13 +255,15 @@ test.describe('mécanique', () => {
         expect(valve.camLift * rocker.ratio).toBeCloseTo(valve.lift, 6);
         const tilt = valve.tiltDeg * DEG;
         let swing = 0;
+        // Le pire écart de chaque mesure, vérifié une fois : un `expect` par angle et par soupape en ferait 70 000, et Playwright relit tous les précédents.
+        const worst = { angle: 0, stem: 0, across: 0, pad: 0 };
         for (let crankDeg = 0; crankDeg < 720; crankDeg += 7) {
           pose.solve(crankDeg);
           for (const cylinder of layout.cylinders) {
             for (const exhaust of [false, true]) {
               const lift = (exhaust ? pose.liftEx[cylinder.index] : pose.liftIn[cylinder.index]) * valve.lift;
               const turned = rockerAngle(valve, lift);
-              expect(exhaust ? pose.rockerEx[cylinder.index] : pose.rockerIn[cylinder.index]).toBeCloseTo(turned, 9);
+              worst.angle = Math.max(worst.angle, Math.abs((exhaust ? pose.rockerEx[cylinder.index] : pose.rockerIn[cylinder.index]) - turned));
               swing = Math.max(swing, turned);
               // Le bout du culbuteur, vu du côté +1, par rapport à la queue qui coulisse sur son axe.
               const tip = (rocker.tipDeg * DEG) - turned;
@@ -267,18 +273,23 @@ test.describe('mécanique', () => {
               const seatY = layout.deck + valve.seatRise;
               const along = (tipX - seatX) * Math.sin(tilt) + (tipY - seatY) * Math.cos(tilt);
               const across = (tipX - seatX) * Math.cos(tilt) - (tipY - seatY) * Math.sin(tilt);
-              expect(along).toBeCloseTo(valve.stem - lift, 6);
-              // Il glisse à peine sur le bout de la queue.
-              expect(Math.abs(across)).toBeLessThan(boreMm * 0.03);
-              // Le patin : à moins de 2 % de l'alésage de la surface de la came, à cette levée.
+              worst.stem = Math.max(worst.stem, Math.abs(along - (valve.stem - lift)));
+              worst.across = Math.max(worst.across, Math.abs(across));
               const pad = rocker.padDeg * DEG - turned;
               const padX = rocker.pivotX + rocker.padArm * Math.cos(pad);
               const padY = rocker.pivotY + rocker.padArm * Math.sin(pad);
               const wanted = valve.camBase + (valve.camLift * lift) / valve.lift;
-              expect(Math.abs(Math.hypot(padX - valve.camX, padY - valve.camY) - wanted)).toBeLessThan(boreMm * 0.02);
+              worst.pad = Math.max(worst.pad, Math.abs(Math.hypot(padX - valve.camX, padY - valve.camY) - wanted));
             }
           }
         }
+        // `Math.max` garde un NaN, et un NaN échoue à `toBeLessThan`.
+        expect(worst.angle).toBeLessThan(0.5e-9);
+        expect(worst.stem).toBeLessThan(0.5e-6);
+        // Il glisse à peine sur le bout de la queue.
+        expect(worst.across).toBeLessThan(boreMm * 0.03);
+        // Le patin : à moins de 2 % de l'alésage de la surface de la came, à cette levée.
+        expect(worst.pad).toBeLessThan(boreMm * 0.02);
         // Une vingtaine de degrés à pleine levée : il bascule, et dans le bon sens.
         expect(swing).toBeGreaterThan(15 * DEG);
         expect(swing).toBeLessThan(25 * DEG);

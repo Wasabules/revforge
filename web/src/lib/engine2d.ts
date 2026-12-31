@@ -308,7 +308,7 @@ export class Engine2D {
         const points: P2[] = [];
         for (let k = 0; k < 44; k++) {
           const a = (k / 44) * 360;
-          const r = lobeRadius(valve.camBase, valve.camLift, a - nose, open, close);
+          const r = lobeRadius(valve.camBase, valve.camLift * (exhaust ? 1 : layout.intakeLift), a - nose, open, close);
           points.push([Math.sin(a * DEG) * r, Math.cos(a * DEG) * r]);
         }
         (exhaust ? this.lobesEx : this.lobesIn)[cylinder.index] = polyPath(points);
@@ -582,7 +582,7 @@ export class Engine2D {
           labelAt(labels.exhaustPort, at[0], at[1]);
         }
         if (labels.inletPort) {
-          bankToFront(at, first.betaDeg, first.intakeSide * (ported.mouthX + bore * 0.2), ported.inletFloor - bore * 0.2);
+          bankToFront(at, first.betaDeg, first.intakeSide * (ported.inletMouthX + bore * 0.2), ported.inletFloor - bore * 0.2);
           labelAt(labels.inletPort, at[0], at[1]);
         }
       }
@@ -1049,15 +1049,20 @@ export class Engine2D {
     ctx.fillStyle = hatch;
     this.wallBand(ctx, out, R, edge, bottom, ported.exhaustFloor);
     this.wallBand(ctx, out, R, edge, ported.exhaustTop, deck);
-    this.wallBand(ctx, side, R, edge, bottom, ported.inletFloor);
-    this.wallBand(ctx, side, R, edge, ported.inletTop, deck);
+    if (ported.reeds) {
+      this.wallBand(ctx, side, R, edge, bottom, deck);
+    } else {
+      this.wallBand(ctx, side, R, edge, bottom, ported.inletFloor);
+      this.wallBand(ctx, side, R, edge, ported.inletTop, deck);
+    }
     ctx.fillStyle = pose.gasLive ? painter.gasStyle(theme, pose.gasT[i], pose.gasBurnt[i]) : theme.metal;
     ctx.globalAlpha = 0.8;
     this.wallBand(ctx, out, R, edge, ported.exhaustFloor, ported.exhaustTop);
     ctx.fillStyle = theme.cool;
     ctx.globalAlpha = 0.55;
-    this.wallBand(ctx, side, R, edge, ported.inletFloor, ported.inletTop);
+    this.wallBand(ctx, side, R, ported.inletMouthX, ported.inletFloor, ported.inletTop);
     ctx.globalAlpha = 1;
+    if (ported.reeds) this.drawReeds(ctx, side, pose.inlet[i], theme, px);
 
     // Sous le piston, le carter et son mélange : il monte jusqu'à la jupe.
     ctx.fillStyle = theme.bg;
@@ -1121,15 +1126,20 @@ export class Engine2D {
     ctx.lineWidth = px;
     ctx.beginPath();
     this.edgeWithGap(ctx, out * R, bottom, deck, ported.exhaustFloor, ported.exhaustTop);
-    this.edgeWithGap(ctx, side * R, bottom, deck, ported.inletFloor, ported.inletTop);
+    if (ported.reeds) {
+      ctx.moveTo(side * R, bottom);
+      ctx.lineTo(side * R, deck);
+    } else {
+      this.edgeWithGap(ctx, side * R, bottom, deck, ported.inletFloor, ported.inletTop);
+    }
     ctx.moveTo(out * R, ported.exhaustFloor);
     ctx.lineTo(out * edge, ported.exhaustFloor);
     ctx.moveTo(out * R, ported.exhaustTop);
     ctx.lineTo(out * edge, ported.exhaustTop);
     ctx.moveTo(side * R, ported.inletFloor);
-    ctx.lineTo(side * edge, ported.inletFloor);
+    ctx.lineTo(side * ported.inletMouthX, ported.inletFloor);
     ctx.moveTo(side * R, ported.inletTop);
-    ctx.lineTo(side * edge, ported.inletTop);
+    ctx.lineTo(side * ported.inletMouthX, ported.inletTop);
     ctx.stroke();
 
     // Le piston : une longue jupe pleine, qui ferme les lumières en passant devant ; deux segments, l'axe.
@@ -1195,11 +1205,38 @@ export class Engine2D {
     }
     const jetCase = pose.jetCase[i];
     if (pose.inlet[i] > 0 && (jetCase > 0.02 || jetCase < -0.02)) {
-      const y = (ported.inletFloor + Math.min(ported.inletTop, skirt)) / 2;
-      this.flowJet(ctx, side * edge, y, -side, -0.25, Math.min(Math.abs(jetCase) * 1.8, 1) * bore * 0.6, jetCase > 0 ? theme.cool : theme.accent, px);
+      const y = ported.reeds ? ported.inletMouthY : (ported.inletFloor + Math.min(ported.inletTop, skirt)) / 2;
+      this.flowJet(ctx, side * ported.inletMouthX, y, -side, -0.25, Math.min(Math.abs(jetCase) * 1.8, 1) * bore * 0.6, jetCase > 0 ? theme.cool : theme.accent, px);
     }
 
     ctx.restore();
+  }
+
+  /** La boîte à clapets, vue par la tranche : deux lamelles posées en toit, la pointe vers le carter, qui s'écartent avec leur levée. */
+  private drawReeds(ctx: CanvasRenderingContext2D, side: number, lift: number, theme: Theme, px: number): void {
+    const { bore } = this.layout;
+    const ported = this.layout.twoStroke!;
+    const base = ported.inletMouthX - bore * 0.04;
+    const tip = bore * 0.54;
+    const half = (ported.inletTop - ported.inletFloor) / 2;
+    const y = ported.inletMouthY;
+    const gap = lift * half * 0.6;
+    ctx.lineWidth = Math.max(2 * px, bore * 0.018);
+    // Le siège, fixe : la lamelle y repose tant que le carter pousse.
+    ctx.strokeStyle = theme.lineStrong;
+    ctx.beginPath();
+    ctx.moveTo(side * base, y + half * 0.9);
+    ctx.lineTo(side * tip, y + half * 0.12);
+    ctx.lineTo(side * tip, y - half * 0.12);
+    ctx.lineTo(side * base, y - half * 0.9);
+    ctx.stroke();
+    ctx.strokeStyle = theme.text;
+    ctx.beginPath();
+    for (let k = -1; k <= 1; k += 2) {
+      ctx.moveTo(side * base, y + k * half * 0.92);
+      ctx.quadraticCurveTo(side * (base + tip) * 0.5, y + k * (half * 0.56 + gap * 0.25), side * tip, y + k * (half * 0.18 + gap));
+    }
+    ctx.stroke();
   }
 
   /** Une bande de paroi, du cylindre (`inner`) au bord du bloc (`outer`), du côté `sign`, entre deux hauteurs. */
@@ -1408,6 +1445,7 @@ export class Engine2D {
     // Sur un deux-temps, les conduits partent du cylindre, à la hauteur de leurs lumières : voir `portMouth`.
     const ported = layout.twoStroke;
     const W = ported ? ported.mouthX : bore * 1.04;
+    const inX = ported ? ported.inletMouthX : W;
     const portY = deck + bore * 0.62;
     const inY = ported ? ported.inletMouthY : portY;
     const exY = ported ? ported.exhaustMouthY : portY;
@@ -1421,8 +1459,8 @@ export class Engine2D {
       this.drawStack(ctx, stackOf(layout, cylinder), theme, px);
     } else {
       // Le conduit d'admission, du plénum à la culasse ; sur un corps par cylindre, jusqu'à son carburateur.
-      const ax = side * W * c + inY * s;
-      const ay = -side * W * s + inY * c;
+      const ax = side * inX * c + inY * s;
+      const ay = -side * inX * s + inY * c;
       const toX = multi ? (layout.banks === 1 ? -bore * 1.7 : ax * (layout.flat ? 1 : 0.72)) : plenum.x;
       const toY = multi ? (layout.banks === 1 ? inY : plenum.y - bore * 0.3) : plenum.y;
       ctx.strokeStyle = theme.cool;
@@ -2624,7 +2662,7 @@ export class Engine2D {
       // La came : la hauteur vue de côté suit le bossage, vers la soupape et à l'opposé.
       const fromNose = ((open + close) / 2 - pose.theta[i]) / 2;
       const down = valve.camBase + share * valve.camLift;
-      const up = lobeRadius(valve.camBase, valve.camLift, fromNose + 180, open, close);
+      const up = lobeRadius(valve.camBase, valve.camLift * (exhaust ? 1 : layout.intakeLift), fromNose + 180, open, close);
       ctx.fillStyle = theme.text;
       const lobeHalf = valve.sohc ? bore * 0.065 : bore * 0.075;
       const pushrod = valve.pushrod;

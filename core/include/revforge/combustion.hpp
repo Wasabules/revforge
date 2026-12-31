@@ -54,7 +54,9 @@ bool combustionStock(const EngineConfig& engine);
  * Le rendement indiqué selon le taux : cycle air-carburant (Otto, ou Diesel à 2 de rapport d'injection), à γ = 1,3, moins
  * la chaleur perdue aux parois, qui croît avec la surface de la chambre au point mort haut. `boreOverStroke` donne cette surface.
  */
-double indicatedEfficiency(double ratio, double boreOverStroke, bool diesel);
+double indicatedEfficiency(double ratio, double boreOverStroke, bool diesel, double wallShare = 1.0);
+/** Ce que ce moteur laisse aux parois, en part d'un moteur de route de même forme : 1 jusqu'à 9500 tr/min, moins sur un moteur de course. */
+double raceWallShare(const EngineConfig& engine);
 /** Le rendement à ce taux, rapporté à celui d'origine : 1 au taux d'origine. Sur un rotatif, `rotaryEfficiencyShare` à ce taux. */
 double compressionEfficiencyShare(const EngineConfig& engine);
 /**
@@ -86,6 +88,9 @@ double douaudEyzatDelayS(double octane, double pressurePa, double temperatureK);
  * sujets y entre en paramètre : pression et température au collecteur (air de charge), eau (thermique), fermeture de l'admission et gaz
  * résiduels (came), refroidissement par l'injection directe ou l'eau.
  */
+/** La durée de la combustion d'une bougie ordinaire, à la richesse d'origine (degrés de cycle, supposée). */
+inline constexpr double kReferenceBurnDeg = 45.0;
+
 struct EndGasSetup {
     double boreOverStroke = 1.0;
     double compressionRatio = 10.5;
@@ -106,6 +111,8 @@ struct EndGasSetup {
     // La chambre en vrai (m) : l'aire des parois et la vitesse des gaz des pertes de Woschni. Un rotatif : un cylindre carré équivalent.
     double boreM = 0.086;
     double strokeM = 0.086;
+    // La durée de la combustion (degrés de cycle, de l'allumage à 99 % brûlé) : une préchambre la raccourcit, un mélange pauvre l'allonge.
+    double burnDeg = kReferenceBurnDeg;
 };
 
 /** Ce que donne une combustion à cette avance (degrés de cycle avant le point mort haut). */
@@ -200,8 +207,8 @@ public:
     /** Le couple indiqué à l'avance `advanceDeg`, rapporté à celui à `referenceDeg` (degrés d'arbre). */
     double torqueShare(double rpm, double advanceDeg, double referenceDeg) const;
     /** À pleine charge stabilisée : l'avance que le capteur laisse, et le couple qui en reste face à la carte d'origine. */
-    double steadyAdvanceDeg(double rpm) const;
-    double steadyTorqueShare(double rpm) const;
+    double steadyAdvanceDeg(double rpm, double chargeShare = 1.0) const;
+    double steadyTorqueShare(double rpm, double chargeShare = 1.0) const;
 
 private:
     struct Row {

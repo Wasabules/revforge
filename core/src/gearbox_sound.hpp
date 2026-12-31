@@ -5,6 +5,7 @@
 
 #include "dsp.hpp"
 #include "revforge/gearbox.hpp"
+#include "variator_sound.hpp"
 
 namespace revforge {
 
@@ -20,6 +21,7 @@ namespace revforge {
  *  - Le claquement : les roues folles, simulées dans leur jeu, secouées par l'acyclisme. Il n'y a rien à déclencher :
  *    il naît au-dessus du seuil de Rust (J·α > traînée) et meurt avec lui, donc quand on débraye.
  *  - Les passages : cône, baladeur qui force, chocs d'engagement.
+ *  - Une CVT : sa courroie et sa pompe (`VariatorSound`), à la place des paires d'une boîte à rapports.
  *
  * Le bruit a son propre générateur : il ne décale jamais les tirages du moteur. Sans `setDrive`, il reste muet et ne
  * coûte rien.
@@ -68,6 +70,7 @@ private:
         float speedFactor = 1.0f;  // vitesse de cet arbre rapportée à l'arbre de référence
         bool fromOutput = false;   // vitesse lue sur l'arbre de sortie, donc les roues, pas sur le primaire
         float fm = 1.0f;           // part de l'acyclisme qui atteint cet arbre
+        float after = 1.0f;        // CVT : ce que les étages d'avant ont multiplié du couple de la poulie secondaire
         int lastTooth = -1;
         float ampFrom = 1.0f;
         float ampTo = 1.0f;
@@ -121,6 +124,7 @@ private:
     std::array<Voice, kMaxGears> pairVoice_{};
     Voice inputVoice_, reverseInVoice_, reverseOutVoice_, finalVoice_;
     std::array<float, 256> errors_{};
+    VariatorSound variator_;
 
     // Bruit de contact et balancement des raies.
     float rough_ = 0.0f;

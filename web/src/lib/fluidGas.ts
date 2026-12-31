@@ -19,10 +19,10 @@ import { carburetorOf } from './carburetor';
 import type { EngineConfig, Exhaust, Layout } from './config';
 import { EXHAUST_LINES, exhaustPipeM, lengthensMuffler, TURBO_SCALE } from './exhaustLines';
 import { WALL_RISE_K } from './heat';
-import { familyOf, raceRodMm } from './machine';
+import { breathesOutside, familyOf, raceRodMm } from './machine';
 import { sohcSectionShare, twoValves } from './valves';
 import { camShift } from './cam';
-import { baseLineArea, CRANKCASE_COMPRESSION, EXHAUST_WIDTH, expansionLine, GEOMETRIC_COMPRESSION, INLET_WIDTH, isTwoStroke, ROD_OVER_STROKE, TRANSFER_WIDTH, twoStrokePorts } from './twoStroke';
+import { baseLineArea, CRANKCASE_COMPRESSION, EXHAUST_WIDTH, expansionLine, GEOMETRIC_COMPRESSION, hasReeds, INLET_WIDTH, isTwoStroke, REED_CRACK_PA, REED_CRANKCASE_COMPRESSION, REED_DUCT_SHARE, REED_FULL_PA, REED_LAG_S, REED_LEAK, REED_TRANSFER_WIDTH, ROD_OVER_STROKE, TRANSFER_WIDTH, twoStrokePorts } from './twoStroke';
 import { CYCLE_PER_SHAFT, EXHAUST_PORT_SHARE, firingsPerCycle, INTAKE_PORT_SHARE, isRotary, rotaryCompression, rotaryShape, SHAFT_EVC, SHAFT_EVO, SHAFT_INTAKE_SWEEP, SHAFT_IVC, SHAFT_IVO, SHAFT_PORT_SWEEP, sweptCc, WALL_RATIO } from './rotary';
 
 export const GAMMA = 1.36;
@@ -135,7 +135,7 @@ export function expansionSections(config: EngineConfig, baseArea: number): LineS
 }
 
 /** Longueur de ligne de chaque carrosserie : recopie de `BodySpec::exhaustScale`. */
-const LINE_SCALE: Record<EngineConfig['body'], number> = { city: 0.85, compact: 1, coupe: 1.1, supercar: 0.45, van: 1.25, retro: 0.98, motorcycle: 0.3, formula: 0.3 };
+const LINE_SCALE: Record<EngineConfig['body'], number> = { city: 0.85, compact: 1, coupe: 1.1, supercar: 0.45, van: 1.25, retro: 0.98, motorcycle: 0.3, formula: 0.3, scooter: 0.2 };
 
 /**
  * Une ligne par rangée, jusqu'à l'air libre : celle d'une moto ou d'une monoplace en V à deux sorties, sans turbo ni volume.
@@ -547,6 +547,9 @@ export class GasNetwork {
   /** Débit par les transferts (kg/s, vers le cylindre) et par l'admission du carter (kg/s, vers le carter). */
   cylTransfer = new Float64Array(0);
   caseInlet = new Float64Array(0);
+  /** Sur un deux-temps à clapets, la levée des lamelles de chaque carter, de 0 à 1. */
+  reedLift = new Float64Array(0);
+  private reeds = false;
   /** Sur un rotatif, le cycle d'une chambre dure trois tours d'arbre, et non deux : 2/3, 1 sinon. */
   private cycleScale = 1;
   private advanceScale = 1;
@@ -766,7 +769,7 @@ export class GasNetwork {
     this.boostScale = P_ATM / this.pAtm;
     const filter = AIR_FILTER_GAS[config.airFilter ?? 'stock'];
     const engineAt = config.placement ?? (config.body === 'supercar' ? 'mid' : 'front');
-    this.inletK = this.tAmb + filter.bay * BAY_RISE_K[engineAt];
+    this.inletK = this.tAmb + (breathesOutside(config) ? 0 : filter.bay * BAY_RISE_K[engineAt]);
     this.inletRho = (this.rhoAtm * this.tAmb) / this.inletK;
     const carb = carburetorOf(config);
 
@@ -836,9 +839,10 @@ export class GasNetwork {
       this.inletTravel = ports.inletTravel;
       // Coefficients de débit des lumières : ceux du cycle en C++ (0,7 ; 0,65 ; 0,7).
       this.exhaustValve = 0.7 * EXHAUST_WIDTH * bore * ports.exhaustHeight * stroke;
-      this.transferArea = 0.65 * TRANSFER_WIDTH * bore * ports.transferHeight * stroke;
-      this.inletArea = 0.7 * INLET_WIDTH * bore * ports.inletTravel * stroke;
-      this.crankcaseMin = cylinderVolume / (CRANKCASE_COMPRESSION - 1);
+      this.reeds = hasReeds(config);
+      this.transferArea = 0.65 * (this.reeds ? REED_TRANSFER_WIDTH : TRANSFER_WIDTH) * bore * ports.transferHeight * stroke;
+      this.inletArea = this.reeds ? 0.7 * REED_DUCT_SHARE * (Math.PI / 4) * bore * bore : 0.7 * INLET_WIDTH * bore * ports.inletTravel * stroke;
+      this.crankcaseMin = cylinderVolume / ((this.reeds ? REED_CRANKCASE_COMPRESSION : CRANKCASE_COMPRESSION) - 1);
     }
 
     // Collecteurs : un tube par cylindre, plus fins que la ligne qu'ils alimentent.
@@ -1212,6 +1216,7 @@ export class GasNetwork {
     this.cylFired = new Uint8Array(count);
     this.cylTransfer = new Float64Array(count);
     this.caseInlet = new Float64Array(count);
+    this.reedLift = new Float64Array(count);
     this.cylHeat = new Float64Array(count);
     this.cylArmed = new Uint8Array(count).fill(1);
     this.cylWasOpen = new Uint8Array(count);
@@ -1814,7 +1819,18 @@ export class GasNetwork {
 
       // L'admission du carter : la jupe du piston découvre la lumière autour du point mort haut.
       let inletFlow = 0;
-      if (travel < inletTravel) {
+      if (this.reeds) {
+        // Des lamelles : la dépression du carter les lève, le piston n'y est pour rien, et presque rien ne repart.
+        const pull = (G1 * this.zE[plenum]) / this.zV[plenum] - (G1 * this.zE[zone]) / this.zV[zone];
+        const wanted = pull < REED_CRACK_PA ? 0 : pull > REED_FULL_PA ? 1 : (pull - REED_CRACK_PA) / (REED_FULL_PA - REED_CRACK_PA);
+        this.reedLift[c] += (wanted - this.reedLift[c]) * (dt < REED_LAG_S ? dt / REED_LAG_S : 1);
+        this.flowOpening = this.inletArea * this.reedLift[c];
+        this.zoneFlow(plenum, zone);
+        inletFlow = this.flowNow;
+        this.flowOpening = this.inletArea * REED_LEAK;
+        this.zoneFlow(zone, plenum);
+        inletFlow -= this.flowNow;
+      } else if (travel < inletTravel) {
         this.flowOpening = (this.inletArea * (inletTravel - travel)) / inletTravel;
         this.zoneFlow(plenum, zone);
         inletFlow = this.flowNow;

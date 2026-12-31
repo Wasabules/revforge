@@ -100,8 +100,8 @@ et mouvements du baladeur de la boîte) est compté, et rien ne se perd quand de
 128 échantillons, le son découplé est celui de `revforge_car_process`, au bit près.
 
 Quand les deux côtés ne partagent pas la mémoire (deux modules WebAssembly, deux processus), l'état passe en octets :
-`revforge_car_sound_frame` → `revforge_sound_push_frame` à chaque pas (688 octets, les quatre roues des sons du châssis
-comprises), et `revforge_car_sound_setup` → `revforge_sound_push_setup` chaque fois que `revforge_car_generation` change (1784
+`revforge_car_sound_frame` → `revforge_sound_push_frame` à chaque pas (712 octets, les quatre roues des sons du châssis
+comprises), et `revforge_car_sound_setup` → `revforge_sound_push_setup` chaque fois que `revforge_car_generation` change (2168
 octets). Un véhicule fait de même par `revforge_vehicle_sound_frame` et `revforge_vehicle_sound_setup`. Dans le navigateur, le paquet
 npm le fait par de simples messages, sans `SharedArrayBuffer`, que GitHub Pages ne peut pas activer (pas d'en-têtes COOP/COEP) :
 
@@ -250,7 +250,7 @@ borné par la dérive des roues avant et l'arrière rattrapé (docs/modele.md, �
 résultat. `revforge_vehicle_configure` met une autre voiture sous la même poignée, à l'arrêt là où était la caisse.
 
 **Une moto, une Formule 1.** `REVFORGE_BODY_MOTORCYCLE` et `REVFORGE_BODY_FORMULA` (ou les préréglages `bike_*` et `formula_*`) passent
-par les mêmes appels. La Formule 1 est une voiture. La moto a un pilote, sans lequel elle tomberait (docs/modele.md, « La moto qui
+par les mêmes appels. `REVFORGE_BODY_SCOOTER` (préréglage `scooter_50`) aussi : pour l'hôte, c'est une moto en tout ce qui suit. La Formule 1 est une voiture. La moto a un pilote, sans lequel elle tomberait (docs/modele.md, « La moto qui
 roule »), et cinq choses changent pour l'hôte :
 
 - `steering_wheel_rad` y est une **inclinaison** (rad, positive à gauche), pas un angle de volant. Les deux fonctions d'aide la rendent

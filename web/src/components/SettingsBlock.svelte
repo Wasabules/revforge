@@ -2,11 +2,12 @@
   import Choices from './Choices.svelte';
   import SettingsSection from './SettingsSection.svelte';
   import Slider from './Slider.svelte';
-  import { CYLINDERS, ENGINE_CYCLES, LAYOUTS, LIMITS, ON_OFF, ROTOR_COUNTS, coherentConfig, isRotary, layoutForCylinders, strokeMm, type EngineConfig, isTwoStroke } from '../lib/config';
+  import { CYLINDERS, LAYOUTS, LIMITS, ON_OFF, ROTOR_COUNTS, coherentConfig, isRotary, strokeMm, withCylinders, type EngineConfig, isTwoStroke } from '../lib/config';
   import { crossInline, oddFire } from '../lib/architecture';
   import { TWO_STROKE_MAX_CYLINDERS } from '../lib/twoStroke';
+  import { CYCLE_CHOICES, chooseCycle as cycleChange, cycleOf, type CycleChoice, type CycleUndo } from '../lib/cycles';
   import { fixed, t } from '../lib/i18n.svelte';
-  import { PISTON_SPEED_LIMIT, moveStroke, pistonSpeed, strokeOutside, strokeRange, strokeShape, strokeThumb, type StrokeAnchor } from '../lib/stroke';
+  import { PISTON_SPEED_LIMIT, boreLimits, displacementLimits, moveStroke, pistonSpeed, strokeLimits, strokeOutside, strokeRange, strokeShape, strokeThumb, type StrokeAnchor } from '../lib/stroke';
 
   /** Architecture et cycle : le nombre de cylindres, leur disposition, leurs dimensions, le régime maximal, le cycle. */
   interface Props {
@@ -31,18 +32,21 @@
   /** Passer à un rotatif garde ce qui a un sens, et ramène le reste à ce qui existe : 2 rotors, essence. */
   function chooseLayout(layout: EngineConfig['layout']) {
     const next = coherentConfig({ ...config, layout });
-    onapply({ layout: next.layout, cylinders: next.cylinders, fuel: next.fuel, aspiration: next.aspiration });
+    onapply({ layout: next.layout, cylinders: next.cylinders, displacementCc: next.displacementCc, boreMm: next.boreMm, fuel: next.fuel, aspiration: next.aspiration });
   }
   /** Un nombre de cylindres que la disposition n'a pas (un VR à 8, un six en ligne à 16) : elle devient un V. */
-  function chooseCylinders(cylinders: number) {
-    const layout = layoutForCylinders(config.layout, cylinders);
-    onapply(layout === config.layout ? { cylinders } : { cylinders, layout });
+  const chooseCylinders = (cylinders: number) => onapply(withCylinders(config, cylinders));
+  // Un seul cylindre n'a pas de disposition à choisir ; il peut encore devenir un rotatif.
+  const layoutChoices = $derived(config.cylinders === 1 ? LAYOUTS.filter((item) => item.value === 'inline' || item.value === 'rotary') : LAYOUTS);
+  /** Otto, Atkinson et Miller posent la fermeture de l'admission, le taux et la suralimentation. Un deux-temps : essence, sans suralimentation, au plus 6 cylindres. */
+  let cycleUndo: CycleUndo | null = null;
+  function chooseCycle(choice: CycleChoice) {
+    const change = cycleChange(config, choice, cycleUndo);
+    cycleUndo = change.undo;
+    const next = coherentConfig({ ...config, ...change.patch });
+    onapply({ ...change.patch, layout: next.layout, cylinders: next.cylinders, fuel: next.fuel, aspiration: next.aspiration });
   }
-  /** Un deux-temps balayé par son carter : essence, sans suralimentation, au plus 6 cylindres. */
-  function chooseCycle(cycle: EngineConfig['cycle']) {
-    const next = coherentConfig({ ...config, cycle });
-    onapply({ cycle, layout: next.layout, cylinders: next.cylinders, fuel: next.fuel, aspiration: next.aspiration });
-  }
+  const cycle = $derived(cycleOf(config));
   const cylinderChoices = $derived(isTwoStroke(config) ? CYLINDERS.filter((value) => value <= TWO_STROKE_MAX_CYLINDERS) : CYLINDERS);
 </script>
 
@@ -52,7 +56,7 @@
   {:else}
     <Choices label={t('builder.cylinders')} options={cylinderChoices.map((value) => ({ value, label: String(value) }))} value={config.cylinders} onchange={chooseCylinders} />
   {/if}
-  <Choices label={t('builder.layout')} options={LAYOUTS} value={config.layout} onchange={chooseLayout} />
+  <Choices label={t('builder.layout')} options={layoutChoices} value={config.layout} onchange={chooseLayout} />
   {#if config.layout === 'vr' || config.layout === 'w'}
     <p class="help" data-testid="layout-help">{t(config.layout === 'vr' ? 'layout.vr.help' : 'layout.w.help')}</p>
   {/if}
@@ -68,12 +72,12 @@
       <p class="help">{t('builder.crossPins.help')}</p>
     </div>
   {/if}
-  <Slider label={t('builder.displacement')} value={shown.displacementCc} {...LIMITS.displacementCc} format={(value) => `${value} ${t('unit.cc')}`}
+  <Slider label={t('builder.displacement')} value={shown.displacementCc} {...displacementLimits(shown.cylinders)} format={(value) => `${value} ${t('unit.cc')}`}
     oninput={(displacementCc) => onlive({ displacementCc })} onchange={(displacementCc) => onapply({ displacementCc })} />
   {#if rotary}
     <p class="help" data-testid="rotary-help">{t('builder.rotary.help')}</p>
   {:else}
-    <Slider label={t('builder.bore')} value={shown.boreMm} {...LIMITS.boreMm} format={(value) => `${value} mm`}
+    <Slider label={t('builder.bore')} value={shown.boreMm} {...boreLimits(shown.cylinders)} format={(value) => `${value} mm`}
       oninput={(boreMm) => onlive({ boreMm })} onchange={(boreMm) => onapply({ boreMm })} />
     <div>
       <!-- Le curseur va de cran en cran, le texte dit la course réelle, même hors plage. -->
@@ -85,7 +89,7 @@
         <p class="help" data-testid="stroke-fast">{t('builder.stroke.fast', { limit: PISTON_SPEED_LIMIT })}</p>
       {/if}
       {#if strokeOutside(shown)}
-        <p class="help" data-testid="stroke-outside">{t('builder.stroke.outside', { min: LIMITS.strokeMm.min, max: LIMITS.strokeMm.max })}</p>
+        <p class="help" data-testid="stroke-outside">{t('builder.stroke.outside', { min: strokeLimits(shown.cylinders).min, max: strokeLimits(shown.cylinders).max })}</p>
       {/if}
     </div>
   {/if}
@@ -99,9 +103,15 @@
   <!-- Un rotatif a son propre cycle : ni deux ni quatre temps à choisir. -->
   {#if !rotary}
     <div data-testid="cycle">
-      <Choices label={t('builder.cycle')} options={ENGINE_CYCLES} value={config.cycle} onchange={chooseCycle} />
-      <p class="help">{ENGINE_CYCLES.find((item) => item.value === config.cycle)?.help}</p>
+      <Choices label={t('builder.cycle')} options={CYCLE_CHOICES.map((value) => ({ value, label: t(`cycle.${value}`) }))} value={cycle} onchange={chooseCycle} />
+      <p class="help">{t(`cycle.${cycle}.help`)}</p>
     </div>
+    {#if isTwoStroke(config)}
+      <div data-testid="reed-valves">
+        <Choices label={t('builder.reed')} options={ON_OFF} value={config.reedValves ? 'on' : 'off'} onchange={(value) => onapply({ reedValves: value === 'on' })} />
+        <p class="help">{t('builder.reed.help')}</p>
+      </div>
+    {/if}
   {/if}
 </SettingsSection>
 

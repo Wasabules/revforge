@@ -22,7 +22,7 @@ struct ColdRun {
  * Démarreur (froid-démarreur) : le démarrage prend maintenant son temps réel (préchauffage d'un diesel, lancement mesuré en
  * tours, explosions une à une) ; le ralenti se juge 2 s après que le moteur a pris, et non 2 s après la clé.
  */
-ColdRun coldRun(const Powertrain& base, double ambientC, bool starter) {
+ColdRun coldRun(const Powertrain& base, double ambientC, bool starter, double pedal = 0.3) {
     Powertrain p = base;
     p.engine.startTemp = StartTemp::Cold;
     p.engine.ambientC = static_cast<float>(ambientC);
@@ -40,7 +40,7 @@ ColdRun coldRun(const Powertrain& base, double ambientC, bool starter) {
     ColdRun run;
     for (int i = 0; i < 15000; ++i) {
         const bool driving = i >= 10000;
-        if (driving) model.stepPedal(0.001, 0.3, 0.0);
+        if (driving) model.stepPedal(0.001, pedal, 0.0);
         else model.stepNeutral(0.001, 0.0);
         if (i > 2000 && !driving) run.idleLowRpm = std::min(run.idleLowRpm, model.rpm());
         if (driving) run.driveLowRpm = std::min(run.driveLowRpm, model.rpm());
@@ -69,7 +69,8 @@ TEST_CASE("démarrage à froid : chaque préréglage démarre par -20 °C, tient
         for (const bool starter : {true, false}) {
             CAPTURE(std::string(all[k].id));
             CAPTURE(starter);
-            const ColdRun run = coldRun(p, -20.0, starter);
+            // Des masselottes ne serrent qu'au-dessus de leur régime : par ce froid, un filet de gaz n'y mène pas un 50 cm³.
+            const ColdRun run = coldRun(p, -20.0, starter, p.gearbox.kind == GearboxKind::Rollers ? 1.0 : 0.3);
             CHECK_FALSE(run.stalled);
             // Le ralenti accéléré du froid le tient au-dessus du ralenti chaud.
             CHECK(run.idleLowRpm > 0.95 * idleRpmOf(p));

@@ -7,6 +7,9 @@
 #include "revforge.h"
 #include "revforge/c_bridge.hpp"
 #include "revforge/carburetor.hpp"
+#include "revforge/combustion.hpp"
+#include "revforge/cvt.hpp"
+#include "revforge/roller_variator.hpp"
 #include "revforge/driving_model.hpp"
 #include "revforge/engine_sound.hpp"
 #include "revforge/injection.hpp"
@@ -100,7 +103,8 @@ void rf_set_tuning(float ambientC, int altitudeM, int startTemp, float compressi
                    int particulateFilter, int camDurationDeg, float camLiftMm, int lobeSeparationDeg, int valveTiming, int valveSprings,
                    int turboLayout, int variableGeometry, int boostControl, int intercooler, int waterInjection, int nitrousKw, int cycle,
                    int oilGrade, int openWastegate, int sharedPins, int headers, int twinScroll, int mufflerPercent,
-                   int crossPins, int idleRpm, int flywheelPercent, int electricTurboKw) {
+                   int crossPins, int idleRpm, int flywheelPercent, int electricTurboKw, int intakeClosingDeg, int reedValves,
+                   int prechamber, float leanLambda, int fuelFlowKgH, int fuelFlowRpm) {
     EngineConfig& c = g_car->powertrain().engine;
     c.ambientC = ambientC;
     c.altitudeM = altitudeM;
@@ -138,6 +142,12 @@ void rf_set_tuning(float ambientC, int altitudeM, int startTemp, float compressi
     c.idleRpm = idleRpm;
     c.flywheelPercent = flywheelPercent;
     c.electricTurboKw = electricTurboKw;
+    c.intakeClosingDeg = intakeClosingDeg;
+    c.reedValves = reedValves != 0;
+    c.prechamber = static_cast<Prechamber>(prechamber);
+    c.leanLambda = leanLambda;
+    c.fuelFlowKgH = fuelFlowKgH;
+    c.fuelFlowRpm = fuelFlowRpm;
 }
 
 void rf_set_electric() {
@@ -145,8 +155,12 @@ void rf_set_electric() {
     applyPowertrain();
 }
 
-/** La boîte comme pièce : le type, le nombre de rapports, la famille, le pont, la denture, la taille. */
-void rf_set_gearbox(int kind, int gears, int family, float finalDrive, int teeth, float helixDeg, float moduleMm, float limitNm, int flywheel) {
+/**
+ * La boîte comme pièce : le type, le nombre de rapports, la famille, le pont, la denture, la taille. Puis le variateur à galets d'un scooter, 0 pour
+ * d'origine : la masse d'un galet (g), le régime où l'embrayage prend, le ressort de la poulie menée (% de celui d'origine).
+ */
+void rf_set_gearbox(int kind, int gears, int family, float finalDrive, int teeth, float helixDeg, float moduleMm, float limitNm, int flywheel, float rollerG,
+                    float clutchInRpm, float contraSpring) {
     g_car->powertrain().gearbox.kind = static_cast<GearboxKind>(kind);
     g_car->powertrain().gearbox.gears = gears;
     g_car->powertrain().gearbox.family = static_cast<GearFamily>(family);
@@ -156,6 +170,9 @@ void rf_set_gearbox(int kind, int gears, int family, float finalDrive, int teeth
     g_car->powertrain().gearbox.moduleMm = moduleMm;
     g_car->powertrain().gearbox.limitNm = limitNm;
     g_car->powertrain().gearbox.flywheel = static_cast<Flywheel>(flywheel);
+    g_car->powertrain().gearbox.rollerG = rollerG;
+    g_car->powertrain().gearbox.clutchInRpm = clutchInRpm;
+    g_car->powertrain().gearbox.contraSpring = contraSpring;
     applyPowertrain();
 }
 
@@ -349,6 +366,75 @@ int rf_box_pending() { return g_model->pendingGear(); }
 float rf_box_cone_slip() { return static_cast<float>(g_model->coneSlip()); }
 float rf_box_rattle() { return g_sound->gearboxStrike(); }
 float rf_box_loose(int index) { return g_sound->gearboxLoose(index); }
+
+// ── La CVT : voir « La CVT » dans docs/modele.md. Des zéros sur une autre boîte ──
+
+/** Le rapport du variateur, poulie primaire sur secondaire ; le rapport simulé (0 : la boîte est en D) ; le serrage ; la glissade de la courroie. */
+float rf_cvt_ratio() { return static_cast<float>(g_model->variatorRatio()); }
+int rf_cvt_step() { return g_model->simulatedGear(); }
+float rf_cvt_clamp_bar() { return g_model->gearboxDrive().clampBar; }
+float rf_cvt_slip_ms() { return static_cast<float>(g_model->beltSlipMs()); }
+/** La fiche : 0 rapport le plus court, 1 le plus long, 2 entraxe (mm), 3 longueur de la courroie (mm), 4 épaisseur d'un élément (mm), 5 nombre d'éléments. */
+float rf_cvt_spec(int which) {
+    const CvtSpec& cvt = g_model->box().cvt;
+    if (!cvt.fitted) return 0.0f;
+    switch (which) {
+        case 0: return static_cast<float>(cvt.low);
+        case 1: return static_cast<float>(cvt.high);
+        case 2: return static_cast<float>(cvt.centerMm);
+        case 3: return static_cast<float>(cvt.beltMm);
+        case 4: return static_cast<float>(cvt.elementMm);
+        case 5: return static_cast<float>(cvt.elements);
+        default: return 0.0f;
+    }
+}
+/** Le rayon où court la courroie à ce rapport (mm) : 0 la poulie primaire, 1 la secondaire. */
+float rf_cvt_radius(int which, float ratio) {
+    const CvtSpec& cvt = g_model->box().cvt;
+    if (!cvt.fitted || ratio <= 0.0f) return 0.0f;
+    const CvtRadii radii = cvtRadii(cvt, static_cast<double>(ratio));
+    return static_cast<float>((which == 0 ? radii.primary : radii.secondary) * 1000.0);
+}
+
+// ── Le variateur à galets : voir « Le variateur à galets » dans docs/modele.md. Son rapport et sa glissade sont ceux de `rf_cvt_ratio` et de
+//    `rf_cvt_slip_ms`. Des zéros sur une autre boîte ──
+
+/** La course des flasques menants (mm), que poussent les galets ; la vitesse de la poulie menée et de ses masselottes (tr/min). */
+float rf_roller_travel() { return static_cast<float>(g_model->rollerTravelM() * 1000.0); }
+float rf_secondary_rpm() { return g_model->box().roller.fitted ? static_cast<float>(g_model->secondaryRpm()) : 0.0f; }
+/**
+ * La fiche : 0 rapport le plus court, 1 le plus long, 2 entraxe (mm), 3 longueur et 4 largeur de la courroie (mm), 5 nombre de crans, 6 nombre de galets,
+ * 7 masse d'un galet et 8 celle d'origine (g), 9 course des flasques (mm), 10 régime où l'embrayage prend et 11 celui d'origine, 12 poussée du ressort au
+ * rapport le plus court (N), 13 régime que tient le moteur pleins gaz au rapport 1.
+ */
+float rf_roller_spec(int which) {
+    const RollerSpec& v = g_model->box().roller;
+    if (!v.fitted) return 0.0f;
+    switch (which) {
+        case 0: return static_cast<float>(v.low);
+        case 1: return static_cast<float>(v.high);
+        case 2: return static_cast<float>(v.centerMm);
+        case 3: return static_cast<float>(v.beltMm);
+        case 4: return static_cast<float>(v.beltWidthMm);
+        case 5: return static_cast<float>(v.cogs);
+        case 6: return static_cast<float>(v.rollers);
+        case 7: return static_cast<float>(v.rollerG);
+        case 8: return static_cast<float>(v.stockRollerG);
+        case 9: return static_cast<float>(v.travelM * 1000.0);
+        case 10: return static_cast<float>(v.clutchInRpm);
+        case 11: return static_cast<float>(v.stockClutchInRpm);
+        case 12: return static_cast<float>(v.springN);
+        case 13: return static_cast<float>(rollerHeldRpm(g_car->powertrain(), 1.0));
+        default: return 0.0f;
+    }
+}
+/** Le rayon où court la courroie à ce rapport (mm) : 0 la poulie menante, 1 la menée. */
+float rf_roller_radius(int which, float ratio) {
+    const RollerSpec& v = g_model->box().roller;
+    if (!v.fitted || ratio <= 0.0f) return 0.0f;
+    const CvtRadii radii = rollerRadii(v, static_cast<double>(ratio));
+    return static_cast<float>((which == 0 ? radii.primary : radii.secondary) * 1000.0);
+}
 
 // ── Consommation estimée : voir docs/modele.md ──
 
@@ -644,6 +730,9 @@ float rf_cam_spec(int which) {
         case 14: return static_cast<float>(high.ivcDeg);
         case 15: return static_cast<float>(high.evoDeg);
         case 16: return static_cast<float>(high.evcDeg);
+        case 17: return static_cast<float>(atkinsonRatio(compressionRatioOf(e), cam));
+        case 18: return static_cast<float>(effectiveExpansionRatio(compressionRatioOf(e), cam));
+        case 19: return static_cast<float>(cam.intakeLiftMm);
         default: return 0.0f;
     }
 }

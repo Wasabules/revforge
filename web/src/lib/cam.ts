@@ -18,6 +18,10 @@ export const CAM_TWO_STEP_LIFT_SPREAD = 0.15;
 export const CAM_PHASER_AUTHORITY_DEG = 20;
 const HALF_SPAN_MAX_DEG = 210;
 const LIFT_PER_BORE = 0.12;
+/** Recopies de `kIntakeShortestDeg`, `kIntakeClosingEarliestDeg` et `kIntakeClosingLatestDeg`. */
+const INTAKE_SHORTEST_DEG = 110;
+const CLOSING_EARLIEST_DEG = -110;
+const CLOSING_LATEST_DEG = 80;
 
 export interface CamProfile {
   durationDeg: number;
@@ -30,6 +34,10 @@ export interface CamProfile {
   ivc: number;
   evo: number;
   evc: number;
+  /** L'admission, quand sa came n'est pas celle de l'échappement (`intakeClosingDeg`). */
+  intakeDurationDeg: number;
+  intakeLiftMm: number;
+  intakeHalfSpanDeg: number;
 }
 
 /** (1 − x²)²(1 − x⁴) : 1 au nez, nulle aux sièges avec sa vitesse et son accélération. */
@@ -69,10 +77,27 @@ export function makeCamProfile(durationDeg: number, liftMm: number, lobeSeparati
     ivc: 360 + intakeCenterDeg + duration / 2,
     evo: 360 - exhaustCenterDeg - duration / 2,
     evc: 360 - exhaustCenterDeg + duration / 2,
+    intakeDurationDeg: duration,
+    intakeLiftMm: liftMm,
+    intakeHalfSpanDeg: halfSpanDeg,
   };
 }
 
-type CamConfig = Pick<EngineConfig, 'layout' | 'boreMm' | 'camDurationDeg' | 'camLiftMm' | 'lobeSeparationDeg' | 'valveTiming' | 'cycle'>;
+/** L'admission fermée `closingDeg` plus tard (négatif : plus tôt), l'échappement inchangé : recopie de `shiftedIntakeClosing`. */
+export function shiftedIntakeClosing(base: CamProfile, closingDeg: number, phased: boolean): CamProfile {
+  if (closingDeg === 0) return base;
+  // Avec un déphaseur, une fermeture tardive est un calage : la came tourne d'autant.
+  if (closingDeg > 0 && phased) return { ...base, intakeCenterDeg: base.intakeCenterDeg + closingDeg, ivo: base.ivo + closingDeg, ivc: base.ivc + closingDeg };
+  const wanted = Math.max(base.intakeDurationDeg + closingDeg, INTAKE_SHORTEST_DEG);
+  const intakeCenterDeg = base.intakeCenterDeg + 0.5 * (wanted - base.intakeDurationDeg);
+  const intakeLiftMm = closingDeg < 0 ? (base.intakeLiftMm * wanted) / base.intakeDurationDeg : base.intakeLiftMm;
+  const reference = shareAt(clamp(CAM_REFERENCE_LIFT_MM / intakeLiftMm, 0, 0.99));
+  const intakeHalfSpanDeg = Math.min((0.5 * wanted) / reference, HALF_SPAN_MAX_DEG, 359 - intakeCenterDeg);
+  const intakeDurationDeg = Math.min(wanted, 2 * intakeHalfSpanDeg * reference);
+  return { ...base, intakeCenterDeg, intakeLiftMm, intakeHalfSpanDeg, intakeDurationDeg, ivo: 360 + intakeCenterDeg - intakeDurationDeg / 2, ivc: 360 + intakeCenterDeg + intakeDurationDeg / 2 };
+}
+
+type CamConfig = Pick<EngineConfig, 'layout' | 'boreMm' | 'camDurationDeg' | 'camLiftMm' | 'lobeSeparationDeg' | 'valveTiming' | 'cycle'> & { intakeClosingDeg?: number };
 
 /** Ni un rotatif, ni un deux-temps n'ont de soupapes. */
 export function camHasValves(config: CamConfig): boolean {
@@ -81,7 +106,7 @@ export function camHasValves(config: CamConfig): boolean {
 
 export function camIsStock(config: CamConfig): boolean {
   if (!camHasValves(config)) return true;
-  return !config.camDurationDeg && !config.camLiftMm && !config.lobeSeparationDeg && (config.valveTiming ?? 'fixed') === 'fixed';
+  return !config.camDurationDeg && !config.camLiftMm && !config.lobeSeparationDeg && !config.intakeClosingDeg && (config.valveTiming ?? 'fixed') === 'fixed';
 }
 
 export function camTwoStep(config: CamConfig): boolean {
@@ -113,13 +138,18 @@ function spreadCamProfile(config: CamConfig, side: number): CamProfile {
   );
 }
 
+/** La fermeture de l'admission demandée, posée sur ce profil. */
+function closed(config: CamConfig, cam: CamProfile): CamProfile {
+  return shiftedIntakeClosing(cam, clamp(config.intakeClosingDeg ?? 0, CLOSING_EARLIEST_DEG, CLOSING_LATEST_DEG), camPhased(config));
+}
+
 /** Le profil de base : celui du bas sur une came à deux profils. */
 export function camProfileOf(config: CamConfig): CamProfile {
-  return camTwoStep(config) ? spreadCamProfile(config, -1) : chosenCamProfile(config);
+  return closed(config, camTwoStep(config) ? spreadCamProfile(config, -1) : chosenCamProfile(config));
 }
 
 export function highCamProfileOf(config: CamConfig): CamProfile {
-  return camTwoStep(config) ? spreadCamProfile(config, 1) : chosenCamProfile(config);
+  return closed(config, camTwoStep(config) ? spreadCamProfile(config, 1) : chosenCamProfile(config));
 }
 
 /** Ce que la came change au calage d'origine, en degrés : 0 partout sur la came d'origine. `phaserDeg` avance l'admission. */
@@ -130,9 +160,11 @@ export interface CamShift {
   ivc: number;
   /** Levée de cette came sur celle d'origine : le dessin en suit la hauteur. */
   lift: number;
+  /** Levée de l'admission sur celle de l'échappement : 1 quand les deux cames sont les mêmes. */
+  intakeLift: number;
 }
 
-export const NO_CAM_SHIFT: CamShift = { evo: 0, evc: 0, ivo: 0, ivc: 0, lift: 1 };
+export const NO_CAM_SHIFT: CamShift = { evo: 0, evc: 0, ivo: 0, ivc: 0, lift: 1, intakeLift: 1 };
 
 export function camShift(config: CamConfig, high = false, phaserDeg = 0): CamShift {
   if (camIsStock(config)) return NO_CAM_SHIFT;
@@ -144,11 +176,12 @@ export function camShift(config: CamConfig, high = false, phaserDeg = 0): CamShi
     ivo: cam.ivo - stock.ivo - phaserDeg,
     ivc: cam.ivc - stock.ivc - phaserDeg,
     lift: cam.liftMm / stock.liftMm,
+    intakeLift: cam.intakeLiftMm / cam.liftMm,
   };
 }
 
 /** Ce qui change les pièces à l'écran : à clé égale, la même came. */
 export function camKey(config: CamConfig): string {
   if (camIsStock(config)) return '';
-  return `${config.camDurationDeg}|${config.camLiftMm}|${config.lobeSeparationDeg}|${config.valveTiming}`;
+  return `${config.camDurationDeg}|${config.camLiftMm}|${config.lobeSeparationDeg}|${config.valveTiming}|${config.intakeClosingDeg ?? 0}`;
 }

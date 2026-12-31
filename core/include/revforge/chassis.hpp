@@ -188,6 +188,8 @@ struct ChassisChoice {
     /** Charge de référence F_N des pneus avant et arrière (N) : 4 kN × charge maximale de l'indice / 615 kg. */
     double tyreLoadFront = 4000.0;
     double tyreLoadRear = 4000.0;
+    /** L'adhérence des pneus arrière face à ceux de l'avant : plus larges, sur une monoplace. */
+    double tyreRearGrip = 1.0;
     TyreGrade grade = TyreGrade::Touring;
     TyreShape tyreShape = TyreShape::HighProfile;
     double steeringRatio = 14.0;

@@ -58,7 +58,7 @@ extern "C" {
  * `revforge_car_sound_setup`) change d'une façon qu'un programme compilé avant ne supporte pas. Une structure qui commence par
  * `size` grandit sans changer l'ABI : la bibliothèque n'écrit et ne lit que ce que l'appelant déclare.
  */
-#define REVFORGE_ABI_VERSION 4
+#define REVFORGE_ABI_VERSION 5
 
 /** `REVFORGE_VERSION` de la bibliothèque chargée : (majeur << 16) | (mineur << 8) | correctif. */
 REVFORGE_API uint32_t revforge_version(void);
@@ -542,6 +542,7 @@ typedef struct revforge_terrain revforge_terrain;
    un tel moteur ne va que sous une moto. */
 #define REVFORGE_BODY_MOTORCYCLE 6
 #define REVFORGE_BODY_FORMULA 7
+#define REVFORGE_BODY_SCOOTER 8
 
 /** Les pneus (λ_μ : 1 ; 1,12 ; 1,18 ; 1,30 ; 1,70 en long seulement) ; `REVFORGE_TYRE_BODY` : ceux du fichier JSON (`tyre`), sinon de la carrosserie. */
 #define REVFORGE_TYRE_BODY (-1)

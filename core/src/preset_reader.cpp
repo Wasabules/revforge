@@ -215,15 +215,16 @@ constexpr Choice<Intercooler> kIntercoolers[] = {{"air_to_air", Intercooler::Air
 constexpr Choice<EngineCycle> kCycles[] = {{"four_stroke", EngineCycle::FourStroke}, {"two_stroke", EngineCycle::TwoStroke}};
 constexpr Choice<OilGrade> kOilGrades[] = {{"5w30", OilGrade::Sae5W30},   {"0w20", OilGrade::Sae0W20},   {"10w40", OilGrade::Sae10W40},
                                            {"15w40", OilGrade::Sae15W40}, {"20w50", OilGrade::Sae20W50}, {"sae30", OilGrade::Sae30}};
+constexpr Choice<Prechamber> kPrechambers[] = {{"none", Prechamber::None}, {"passive", Prechamber::Passive}, {"active", Prechamber::Active}};
 constexpr Choice<Headers> kHeaders[] = {{"stock", Headers::Stock}, {"equal", Headers::Equal}, {"long", Headers::Long}, {"cast", Headers::Cast}, {"cast_center", Headers::CastCenter}};
-constexpr Choice<Body> kBodies[] = {{"city", Body::City}, {"compact", Body::Compact}, {"coupe", Body::Coupe}, {"supercar", Body::Supercar}, {"van", Body::Van}, {"retro", Body::Retro}, {"motorcycle", Body::Motorcycle}, {"formula", Body::Formula}};
+constexpr Choice<Body> kBodies[] = {{"city", Body::City}, {"compact", Body::Compact}, {"coupe", Body::Coupe}, {"supercar", Body::Supercar}, {"van", Body::Van}, {"retro", Body::Retro}, {"motorcycle", Body::Motorcycle}, {"formula", Body::Formula}, {"scooter", Body::Scooter}};
 constexpr Choice<Drive> kDrives[] = {{"front", Drive::Front}, {"rear", Drive::Rear}, {"all", Drive::All}};
 // Les pneus de la brique véhicule : mêmes noms que --tyre de la CLI.
 constexpr Choice<TyreGrade> kTyres[] = {{"touring", TyreGrade::Touring}, {"summer", TyreGrade::Summer}, {"sport", TyreGrade::Sport}, {"semislick", TyreGrade::SemiSlick}, {"drag", TyreGrade::Drag}, {"slick", TyreGrade::Slick}};
 constexpr Choice<Differential> kDifferentials[] = {{"open", Differential::Open},   {"locked", Differential::Locked}, {"clutch", Differential::ClutchPack},
                                                  {"torsen", Differential::Torsen}, {"viscous", Differential::Viscous}};
 constexpr Choice<GearboxKind> kGearboxes[] = {{"synchro", GearboxKind::Synchro},        {"dog", GearboxKind::Dog},         {"sequential", GearboxKind::Sequential},
-                                              {"dual_clutch", GearboxKind::DualClutch}, {"converter", GearboxKind::Converter}, {"reducer", GearboxKind::Reducer}};
+                                              {"dual_clutch", GearboxKind::DualClutch}, {"converter", GearboxKind::Converter}, {"cvt", GearboxKind::Cvt}, {"rollers", GearboxKind::Rollers}, {"reducer", GearboxKind::Reducer}};
 constexpr Choice<ToothForm> kTeeth[] = {{"helical", ToothForm::Helical}, {"spur", ToothForm::Spur}};
 constexpr Choice<GearFamily> kFamilies[] = {{"matched", GearFamily::Matched}, {"short", GearFamily::Short}, {"close", GearFamily::Close}, {"long", GearFamily::Long}, {"custom", GearFamily::Custom}};
 constexpr Choice<Flywheel> kFlywheels[] = {{"single", Flywheel::Single}, {"dual_mass", Flywheel::DualMass}};
@@ -291,6 +292,12 @@ EngineConfig scriptEngineDefaults() {
     e.idleRpm = 0;
     e.flywheelPercent = 100;
     e.electricTurboKw = 0;
+    e.intakeClosingDeg = 0;
+    e.reedValves = false;
+    e.prechamber = Prechamber::None;
+    e.leanLambda = 0.0f;
+    e.fuelFlowKgH = 0;
+    e.fuelFlowRpm = 0;
     return e;
 }
 
@@ -307,6 +314,9 @@ GearboxConfig scriptGearboxDefaults() {
     g.moduleMm = 0.0f;
     g.limitNm = 0.0f;
     g.flywheel = Flywheel::Single;
+    g.rollerG = 0.0f;
+    g.clutchInRpm = 0.0f;
+    g.contraSpring = 0.0f;
     return g;
 }
 
@@ -881,6 +891,12 @@ private:
         if (k == "idleRpm") return readInt(e.idleRpm, 0, kIdleMostRpm);
         if (k == "flywheelPercent") return readInt(e.flywheelPercent, kFlywheelLeastPercent, kFlywheelMostPercent);
         if (k == "electricTurboKw") return readInt(e.electricTurboKw, 0, kMax);
+        if (k == "intakeClosingDeg") return readInt(e.intakeClosingDeg, kIntakeClosingEarliestDeg, kIntakeClosingLatestDeg);
+        if (k == "reedValves") return readBool(e.reedValves);
+        if (k == "prechamber") return readEnum(e.prechamber, kPrechambers);
+        if (k == "leanLambda") return readFloat(e.leanLambda);
+        if (k == "fuelFlowKgH") return readInt(e.fuelFlowKgH, 0, kMax);
+        if (k == "fuelFlowRpm") return readInt(e.fuelFlowRpm, 0, kMax);
         if (k == "electric") return readBool(car.powertrain.electric);
         // La voiture : obligatoire en entier.
         if (k == "body") return required(kBody) && readEnum(c.body, kBodies);
@@ -916,6 +932,9 @@ private:
         if (k == "boxModule") return readFloat(g.moduleMm);
         if (k == "boxLimit") return readFloat(g.limitNm);
         if (k == "boxFlywheel") return readEnum(g.flywheel, kFlywheels);
+        if (k == "boxRollerG") return readFloat(g.rollerG);
+        if (k == "boxClutchIn") return readFloat(g.clutchInRpm);
+        if (k == "boxContraSpring") return readFloat(g.contraSpring);
         // Inconnu (revMultiplier compris, que le script écrit toujours à 0) : ignoré, comme dans le script.
         return skipValue(depth);
     }

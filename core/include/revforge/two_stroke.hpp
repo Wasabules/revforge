@@ -43,6 +43,11 @@ struct TwoStrokePorts {
     double geometricCompression = 0.0;
     double trappedCompression = 0.0;
     double crankcaseCompression = 0.0;
+    /** Une boîte à clapets : la lumière d'admission par la jupe ne sert plus. */
+    bool reed = false;
+    /** Le balayage de cette disposition des transferts (Benson et Brandham). */
+    double scavengeDisplacement = 0.0;
+    double scavengeShortCircuit = 0.0;
 };
 
 /** Course du piston depuis le point mort haut, en part de la course, à cet angle de vilebrequin (°). */
@@ -87,6 +92,9 @@ double scavengingEfficiency(double scavengeRatio, double displacement, double sh
 /** Les paramètres de balayage retenus (boucle de Schnürle) : voir docs/modele.md. */
 inline constexpr double kScavengeDisplacement = 0.5;
 inline constexpr double kScavengeShortCircuit = 0.12;
+/** Les mêmes, avec les cinq transferts que permet une boîte à clapets : moins de mélange, moins de court-circuit (supposés). */
+inline constexpr double kReedScavengeDisplacement = 0.7;
+inline constexpr double kReedScavengeShortCircuit = 0.05;
 /** La pureté sous laquelle l'étincelle n'allume plus, et la dispersion d'un cycle à l'autre (supposées). */
 inline constexpr double kPurityMin = 0.30;
 inline constexpr double kPuritySpread = 0.12;

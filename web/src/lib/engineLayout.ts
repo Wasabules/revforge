@@ -19,7 +19,7 @@ import type { EngineConfig, SuperchargerKind } from './config';
 import { TURBO_SCALE } from './exhaustLines';
 import { EVC, EVO, ignitionAdvance, IVC, IVO } from './fluidGas';
 import { architectureOf, crossInline, oddFire, type Architecture } from './architecture';
-import { EXHAUST_WIDTH, INLET_WIDTH, isTwoStroke, ROD_OVER_STROKE, TRANSFER_WIDTH, twoStrokePorts, type TwoStrokePorts } from './twoStroke';
+import { EXHAUST_WIDTH, hasReeds, INLET_WIDTH, isTwoStroke, REED_DUCT_SHARE, REED_TRANSFER_WIDTH, ROD_OVER_STROKE, TRANSFER_WIDTH, twoStrokePorts, type TwoStrokePorts } from './twoStroke';
 import { valveSizes } from './valves';
 import { camKey, camShift } from './cam';
 import { type EngineFamily, familyOf, raceRodMm } from './machine';
@@ -41,6 +41,8 @@ export function plugScale(layout: Pick<EngineLayout, 'family' | 'fuel' | 'twoStr
 const PETROL_INJECTION_DEG = IVO + 40;
 /** Module des dents de couronne (mm) : 12 au pouce diamétral, la norme des démarreurs. */
 const RING_MODULE = 2.117;
+/** Sous cette cylindrée, démarreur, couronne et accessoires sont ceux d'un petit moteur : recopie de `kSmallEngineCc`. */
+export const SMALL_ENGINE_CC = 500;
 /**
  * Longueur d'un piston de deux-temps, rapportée à la course : plus que la course, pour qu'au point mort haut sa jupe recouvre
  * encore la lumière d'échappement, sans quoi le carter s'y viderait.
@@ -50,6 +52,9 @@ const TWO_STROKE_PISTON = 1.12;
 const TWO_STROKE_PITCH = 1.25;
 /** Demi-largeur du bloc d'un deux-temps, en part de l'alésage : là où les lumières sortent du cylindre. */
 const TWO_STROKE_MOUTH = 0.66;
+/** La hauteur d'une boîte à clapets, en part de l'alésage ; sa largeur donne la section du conduit. */
+const REED_BOX_HEIGHT = 0.3;
+const REED_BOX_MOUTH = 0.84;
 
 /** Le placement des numéros : rangée A (β = −b), rangée B (β = +b), de l'avant vers l'arrière. */
 interface Placement {
@@ -216,12 +221,16 @@ export interface EngineLayout {
   valve: ValveGeometry;
   /** Le calage de cette came, dans le cycle de 720° : celui d'origine (`EVO`… de `fluidGas.ts`), décalé de ce que la came change. */
   timing: { evo: number; evc: number; ivo: number; ivc: number };
+  /** Levée de l'admission sur celle de l'échappement : moins de 1 sur une came d'admission écourtée (cycle de Miller). */
+  intakeLift: number;
   /** Couronne du volant : dents du C++ (`EngineConfig::toProfile`), rayon primitif. */
   ring: { z: number; width: number; teeth: number; radius: number };
   pinion: { teeth: number; radius: number; angle: number; x: number; y: number };
   /** Sans chaîne de distribution, sur un deux-temps : `z` est vide. */
   sprocket: { crankTeeth: number; camTeeth: number; crankRadius: number; camRadius: number; z: number[] };
   pulleyZ: number;
+  /** Une courroie d'accessoires devant le moteur. Sous un demi-litre, il n'y en a pas : le volant magnétique charge la batterie. */
+  belted: boolean;
   /** Un cycle de chaque cylindre, en degrés de vilebrequin : 720, ou 360 sur un deux-temps. */
   cycleDeg: number;
   /** Les lumières et le carter d'un deux-temps ; `null` sur un quatre-temps, qui a des soupapes. */
@@ -235,6 +244,8 @@ export interface EngineLayout {
  */
 export interface TwoStrokeGeometry {
   ports: TwoStrokePorts;
+  /** À clapets : l'air entre dans le carter, sous le cylindre, par des lamelles ; `inletFloor` et `inletTop` sont celles de leur boîte. */
+  reeds: boolean;
   /** La course depuis le point mort haut (part de la course) au-delà de laquelle l'échappement et les transferts s'ouvrent, et en deçà de laquelle l'admission l'est : celles du gaz. */
   exhaustFrom: number;
   transferFrom: number;
@@ -251,6 +262,8 @@ export interface TwoStrokeGeometry {
   inletWidth: number;
   /** Où les conduits sortent du cylindre, en travers (mm), et à quelle hauteur : le milieu de leur lumière. */
   mouthX: number;
+  /** L'admission sort au même endroit, ou au bout de sa boîte à clapets. */
+  inletMouthX: number;
   exhaustMouthY: number;
   inletMouthY: number;
   /** Le carter fermé : le rayon de sa paroi autour du vilebrequin. Les transferts y puisent, au bas du cylindre. */
@@ -429,10 +442,10 @@ export function starterTeeth(cylinders: number, displacementCc: number): { ring:
 }
 
 /** Ce qui fait changer les pièces du moteur : à clé égale, les mêmes maillages. */
-/** Recopie `stackLengthM` (core/src/air_filter.cpp) : accordée à 72 % du régime maximal. Une erreur ne change que le dessin. */
+/** Recopie `stackLengthM` (core/src/air_filter.cpp) : accordée à 72 % du régime maximal, sur la troisième demi-période, ou la première si le tube serait trop court. Une erreur ne change que le dessin. */
 export function stackLengthMm(boreMm: number, redlineRpm: number): number {
-  const tuned = (1.5 * 0.72 * redlineRpm) / 25;
-  const length = 343 / (4 * tuned) - 0.61 * 0.25 * (boreMm / 1000);
+  const tunedTo = (peak: number) => 343 / ((4 * peak * 0.72 * redlineRpm) / 25) - 0.61 * 0.25 * (boreMm / 1000);
+  const length = tunedTo(1.5) < 0.12 ? tunedTo(0.5) : tunedTo(1.5);
   return Math.min(Math.max(length, 0.12), 0.5) * 1000;
 }
 
@@ -451,7 +464,7 @@ export function layoutKey(config: EngineConfig): string {
   // La longueur des cornets dépend du régime qu'on vise : eux seuls font reconstruire le moteur quand il change.
   const filter = config.airFilter === 'stacks' ? `stacks${config.redlineRpm}` : config.airFilter ?? 'stock';
   // Sur un deux-temps, la hauteur des lumières suit aussi le régime maximal.
-  const cycle = isTwoStroke(config) ? `two_stroke${config.redlineRpm}` : 'four_stroke';
+  const cycle = isTwoStroke(config) ? `two_stroke${config.redlineRpm}${hasReeds(config) ? 'reeds' : ''}` : 'four_stroke';
   return `${config.cylinders}|${config.layout}|${oddFire(config)}|${crossInline(config)}|${config.displacementCc}|${config.boreMm}|${config.fuel}|${config.aspiration}|${config.turboSize}|${config.turboRelease}|${config.boxFlywheel}|${filter}|${config.turboPipeMm}|${config.camshaft ?? 'dohc'}|${config.superchargerKind}|${carburetorOf(config)?.kind ?? ''}|${carburetorOf(config) ? config.redlineRpm : ''}|${config.intercooler ?? 'air_to_air'}${twinCharged(config) ? `|${config.turboLayout}|${config.variableGeometry ? 'vgt' : ''}` : ''}|${camKey(config)}|${cycle}${raceKey(config)}`;
 }
 
@@ -937,8 +950,10 @@ export function engineLayout(config: EngineConfig): EngineLayout {
 
   // ── Volant, démarreur ──
   const teeth = starterTeeth(count, config.displacementCc);
-  const ringRadius = (teeth.ring * RING_MODULE) / 2;
-  const pinionRadius = (teeth.pinion * RING_MODULE) / 2;
+  // Un petit moteur a la même démultiplication, à des dents plus fines : sinon son volant serait celui d'une voiture.
+  const ringModule = RING_MODULE * Math.min(1, Math.cbrt(config.displacementCc / SMALL_ENGINE_CC));
+  const ringRadius = (teeth.ring * ringModule) / 2;
+  const pinionRadius = (teeth.pinion * ringModule) / 2;
   const ringZ = rearZ - bore * 0.22;
   const pinionAngle = 205 * DEG;
   // Les contrepoids s'arrêtent avant de toucher une jupe de piston au point mort bas.
@@ -977,9 +992,14 @@ export function engineLayout(config: EngineConfig): EngineLayout {
     const skirtHigh = crank + rod - pistonBottom;
     const swing = Math.max(crank * 1.25 + bore * 0.1, mainRadius * 1.6);
     const exhaustTop = crownLow + ports.exhaustHeight * stroke;
-    const inletFloor = skirtHigh - ports.inletTravel * stroke;
+    // Le bas du cylindre, sous la jupe au point mort bas : les transferts y puisent dans le carter.
+    const ductBottom = deck - stroke - pistonTop - pistonBottom - bore * 0.02;
+    const reeds = hasReeds(config);
+    const inletTop = reeds ? ductBottom - bore * 0.05 : skirtHigh;
+    const inletFloor = reeds ? inletTop - bore * REED_BOX_HEIGHT : skirtHigh - ports.inletTravel * stroke;
     ported = {
       ports,
+      reeds,
       exhaustFrom: 1 - ports.exhaustHeight,
       transferFrom: 1 - ports.transferHeight,
       inletTravel: ports.inletTravel,
@@ -988,16 +1008,16 @@ export function engineLayout(config: EngineConfig): EngineLayout {
       transferFloor: crownLow,
       transferTop: crownLow + ports.transferHeight * stroke,
       inletFloor,
-      inletTop: skirtHigh,
+      inletTop,
       exhaustWidth: EXHAUST_WIDTH * bore,
-      transferWidth: (TRANSFER_WIDTH * bore) / 2,
-      inletWidth: INLET_WIDTH * bore,
+      transferWidth: ((reeds ? REED_TRANSFER_WIDTH : TRANSFER_WIDTH) * bore) / 2,
+      inletWidth: reeds ? ((REED_DUCT_SHARE * Math.PI) / 4 / REED_BOX_HEIGHT) * bore : INLET_WIDTH * bore,
       mouthX: bore * TWO_STROKE_MOUTH,
+      inletMouthX: bore * (reeds ? REED_BOX_MOUTH : TWO_STROKE_MOUTH),
       exhaustMouthY: (crownLow + exhaustTop) / 2,
-      inletMouthY: (inletFloor + skirtHigh) / 2,
+      inletMouthY: (inletFloor + inletTop) / 2,
       caseRadius: swing + bore * 0.08,
-      // Le bas du cylindre, sous la jupe au point mort bas : le conduit y puise dans le carter.
-      ductBottom: deck - stroke - pistonTop - pistonBottom - bore * 0.02,
+      ductBottom,
       ductWall: (rowPitch - bore) / 2,
     };
   }
@@ -1069,11 +1089,13 @@ export function engineLayout(config: EngineConfig): EngineLayout {
     throwAngles,
     valve,
     timing: { evo: EVO + cam.evo, evc: EVC + cam.evc, ivo: IVO + cam.ivo, ivc: IVC + cam.ivc },
+    intakeLift: cam.intakeLift,
     ring: freewheel ? { z: rearZ - 10, width: 8, teeth: freewheelTeeth, radius: freewheelRadius } : { z: ringZ, width: bore * 0.14, teeth: teeth.ring, radius: ringRadius },
     pinion: { teeth: teeth.pinion, radius: pinionRadius, angle: pinionAngle, x: Math.cos(pinionAngle) * pinionDistance, y: Math.sin(pinionAngle) * pinionDistance },
     // Un seul arbre dans le bloc : une seule chaîne, courte.
     sprocket: { crankTeeth, camTeeth, crankRadius: crankSprocket, camRadius: crankSprocket * 2, z: twoStroke ? [] : banks === 2 && !pushrods ? [frontZ + bore * 0.3, frontZ + bore * 0.12] : [frontZ + bore * 0.18] },
     pulleyZ: frontZ + bore * 0.62,
+    belted: config.displacementCc >= SMALL_ENGINE_CC,
     cycleDeg,
     twoStroke: ported,
   };
@@ -1087,7 +1109,7 @@ export function engineLayout(config: EngineConfig): EngineLayout {
 export function portMouth(out: { [i: number]: number }, layout: EngineLayout, exhaust: boolean): void {
   const ported = layout.twoStroke;
   if (ported) {
-    out[0] = ported.mouthX;
+    out[0] = exhaust ? ported.mouthX : ported.inletMouthX;
     out[1] = exhaust ? ported.exhaustMouthY : ported.inletMouthY;
     return;
   }
@@ -1302,6 +1324,8 @@ export interface PoseGas {
   cylIntake: ArrayLike<number>;
   /** Sur un deux-temps, ce que le carter aspire par sa lumière d'admission. */
   caseInlet?: ArrayLike<number>;
+  /** Sur un deux-temps à clapets, la levée des lamelles, de 0 à 1. */
+  reedLift?: ArrayLike<number>;
 }
 
 export type EngineState = 'stopped' | 'cranking' | 'cut' | 'stalled' | 'running';
@@ -1356,7 +1380,7 @@ export class EnginePose {
   rodAngle: Float64Array;
   /**
    * Levée des soupapes (0 à 1). Sur un deux-temps, la part découverte des transferts et de la lumière d'échappement, comme
-   * `cylLiftIn` et `cylLiftEx` du gaz ; `inlet`, celle de la lumière d'admission du carter, 1 au point mort haut.
+   * `cylLiftIn` et `cylLiftEx` du gaz ; `inlet`, celle de la lumière d'admission du carter, 1 au point mort haut, ou de ses lamelles.
    */
   liftIn: Float64Array;
   liftEx: Float64Array;
@@ -1468,10 +1492,11 @@ export class EnginePose {
         const travel = (crank + rod - distance) / (2 * crank);
         this.liftEx[i] = travel > ported.exhaustFrom ? (travel - ported.exhaustFrom) / (1 - ported.exhaustFrom) : 0;
         this.liftIn[i] = travel > ported.transferFrom ? (travel - ported.transferFrom) / (1 - ported.transferFrom) : 0;
-        this.inlet[i] = travel < ported.inletTravel ? (ported.inletTravel - travel) / ported.inletTravel : 0;
+        // Des lamelles s'ouvrent quand le piston remonte ; le gaz, s'il tourne, en donne la vraie levée.
+        this.inlet[i] = ported.reeds ? Math.max(0, -Math.sin(pinRad - betaRad)) : travel < ported.inletTravel ? (ported.inletTravel - travel) / ported.inletTravel : 0;
         continue;
       }
-      this.liftIn[i] = valveLift(theta, layout.timing.ivo, layout.timing.ivc);
+      this.liftIn[i] = valveLift(theta, layout.timing.ivo, layout.timing.ivc) * layout.intakeLift;
       this.liftEx[i] = valveLift(theta, layout.timing.evo, layout.timing.evc);
       if (layout.valve.sohc) {
         this.rockerIn[i] = rockerAngle(layout.valve, this.liftIn[i] * layout.valve.lift);
@@ -1572,6 +1597,7 @@ export class EnginePose {
         this.jetIn[i] = gas.cylIntake[i] / (mass * rate);
         this.jetEx[i] = gas.cylExhaust[i] / (mass * rate);
         this.jetCase[i] = twoStroke && gas.caseInlet && gas.caseInlet.length > i ? gas.caseInlet[i] / (mass * rate) : 0;
+        if (layout.twoStroke?.reeds && gas.reedLift && gas.reedLift.length > i) this.inlet[i] = gas.reedLift[i];
       }
     } else {
       this.flame.fill(0);

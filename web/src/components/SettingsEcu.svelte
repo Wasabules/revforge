@@ -3,7 +3,7 @@
   import SettingsSection from './SettingsSection.svelte';
   import Slider from './Slider.svelte';
   import TunedSlider from './TunedSlider.svelte';
-  import { LIMITS, ON_OFF, REV_LIMITERS, TRACTION_CONTROLS, isRotary, type EngineConfig } from '../lib/config';
+  import { LIMITS, ON_OFF, REV_LIMITERS, TRACTION_CONTROLS, isRotary, isTwoStroke, leanCapable, leanLimit, type EngineConfig } from '../lib/config';
   import type { Spec } from '../lib/engine';
   import { fixed, t, whole } from '../lib/i18n.svelte';
 
@@ -37,15 +37,30 @@
       <p class="help" data-testid="lambda-carb">{t('builder.lambda.carb')}</p>
     {:else}
       <!-- 0 : la carte d'origine. Le curseur part de la richesse d'origine de ce moteur à pleine charge. -->
-      <TunedSlider label={t('builder.lambda')} value={shown.fullLoadLambda} {...LIMITS.fullLoadLambda} start={stockLambda} testid="lambda"
+      <TunedSlider label={t('builder.lambda')} value={shown.fullLoadLambda} {...LIMITS.fullLoadLambda} max={leanCapable(config) ? leanLimit(config) : 1.1} start={stockLambda} testid="lambda"
         format={(value) => t('builder.lambda.value', { lambda: fixed(value, 2) })} help={t('builder.lambda.help')}
         onlive={(fullLoadLambda) => onlive({ fullLoadLambda })} onapply={(fullLoadLambda) => onapply({ fullLoadLambda })} />
+      {#if leanCapable(config)}
+        <TunedSlider label={t('builder.lean')} value={shown.leanLambda} {...LIMITS.leanLambda} max={leanLimit(config)} start={1.4} none valueLabel={t('builder.lean.lambda')} testid="lean"
+          format={(value) => t('builder.lambda.value', { lambda: fixed(value, 2) })} help={t('builder.lean.help')}
+          onlive={(leanLambda) => onlive({ leanLambda })} onapply={(leanLambda) => onapply({ leanLambda })} />
+      {/if}
     {/if}
     {#if spec.ecu.rpm > 0}
       <!-- Ce que la carte donne, calculé par le C++ : rien n'est écrit à la main. -->
       <p class="figures" data-testid="ecu-figures">
         {t('builder.ecu.figures', { rpm: whole(spec.ecu.rpm), deg: whole(spec.ecu.sparkDeg), share: fixed(spec.ecu.fullShare, 3), egt: whole(spec.ecu.exhaustC), stock: whole(spec.ecu.stockExhaustC) })}
       </p>
+    {/if}
+  {/if}
+  {#if !carburetted && !isTwoStroke(config)}
+    <TunedSlider label={t('builder.fuelFlow')} value={shown.fuelFlowKgH} {...LIMITS.fuelFlowKgH} start={100} none valueLabel={t('builder.fuelFlow.most')} testid="fuel-flow"
+      format={(value) => `${value} ${t('unit.kgPerH')}`} help={t('builder.fuelFlow.help')}
+      onlive={(fuelFlowKgH) => onlive({ fuelFlowKgH })} onapply={(fuelFlowKgH) => onapply({ fuelFlowKgH })} />
+    {#if config.fuelFlowKgH !== 0}
+      <TunedSlider label={t('builder.fuelFlowRpm')} value={shown.fuelFlowRpm} {...LIMITS.fuelFlowRpm} start={Math.round((config.redlineRpm * 0.8) / 100) * 100} none valueLabel={t('builder.fuelFlowRpm.from')} testid="fuel-flow-rpm"
+        format={(value) => `${value} ${t('unit.rpm')}`} help={t('builder.fuelFlowRpm.help')}
+        onlive={(fuelFlowRpm) => onlive({ fuelFlowRpm })} onapply={(fuelFlowRpm) => onapply({ fuelFlowRpm })} />
     {/if}
   {/if}
   <TunedSlider label={t('builder.idle')} value={shown.idleRpm} {...LIMITS.idleRpm} start={1200} valueLabel={t('builder.idle.rpm')} testid="idle"

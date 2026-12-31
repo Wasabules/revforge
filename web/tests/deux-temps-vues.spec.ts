@@ -379,7 +379,11 @@ const round = (_: string, v: unknown) => (typeof v === 'number' ? Math.round(v *
  */
 function fourStrokePrint(config: EngineConfig): string {
   const layout = engineLayout(config);
-  const { key: _key, cycleDeg: _cycle, twoStroke: _ported, family: _family, race: _race, head: _head, weightRadius: _weights, ...shape } = layout as any;
+  const { key: _key, cycleDeg: _cycle, twoStroke: _ported, family: _family, race: _race, head: _head, weightRadius: _weights, intakeLift, belted, ...shape } = layout as any;
+  // La came d'origine lève autant à l'admission qu'à l'échappement : le champ ajouté pour les cycles d'Atkinson et de Miller n'y change rien.
+  expect(intakeLift).toBe(1);
+  // La courroie d'accessoires, que seuls les moteurs de moins d'un demi-litre n'ont pas.
+  expect(belted).toBe(true);
   const { finger: _finger, pneumatic: _pneumatic, ...valve } = shape.valve;
   shape.valve = valve;
   const parts: string[] = [JSON.stringify(shape, round)];

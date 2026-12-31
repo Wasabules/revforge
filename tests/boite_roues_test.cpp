@@ -109,7 +109,7 @@ struct Trip {
             if (drivenWheel(m.driveline().drive, i)) slipMs = std::max(slipMs, std::fabs(car.output().wheels[static_cast<std::size_t>(i)].slipSpeedX));
         }
         if (gear > 0 && m.meshed()) carShare = std::max(carShare, speed() / m.driveline().radiusM * m.gearing().overall[static_cast<std::size_t>(gear - 1)] * 60.0 / 6.283185307179586 / m.redlineRpm());
-        const bool bites = m.box().kind != GearboxKind::Converter && m.meshed() && gear > 0 && m.clutch() > 0.02;
+        const bool bites = m.box().kind != GearboxKind::Converter && m.box().kind != GearboxKind::Cvt && m.meshed() && gear > 0 && m.clutch() > 0.02;
         if (bites && !biting && down) biteRpm = std::max(biteRpm, std::fabs(m.rpm() - wheelRpm(gear)));
         biting = bites;
     }
@@ -160,7 +160,8 @@ TEST_CASE("boîte, roues d'un hôte : l'aller et le retour d'un passage gardent 
     int crossed = 0, engines = 0;
     for (std::size_t k = 0; k < count; ++k) {
         const Powertrain p = test::withMemo(all[k].powertrain());
-        if (p.electric) continue;
+        // Un variateur à galets n'a aucun rapport à passer.
+        if (p.electric || p.gearbox.kind == GearboxKind::Rollers) continue;
         ++engines;
         const ShiftMap m = buildShiftMap(p, gearingOf(p));
         // La cause : en normal, la première monte sous le plancher de la seconde (`CHECK` plus bas : sur presque toutes les boîtes).
@@ -223,7 +224,7 @@ TEST_CASE("boîte, véhicule : aucun aller-retour dans aucun mode ni sur aucune 
                 CAPTURE(std::string(kModeNames[k]));
                 CHECK(holdAt(preset(id), kModes[k], kmh, 0.25).hunts == 0);
             }
-            for (const GearboxKind kind : {GearboxKind::Synchro, GearboxKind::Sequential, GearboxKind::DualClutch, GearboxKind::Converter}) {
+            for (const GearboxKind kind : {GearboxKind::Synchro, GearboxKind::Sequential, GearboxKind::DualClutch, GearboxKind::Converter, GearboxKind::Cvt}) {
                 CAPTURE(static_cast<int>(kind));
                 const Held h = holdAt(preset(id, kind), ShiftMode::Normal, kmh, 0.25);
                 CHECK(h.hunts == 0);
@@ -235,7 +236,7 @@ TEST_CASE("boîte, véhicule : aucun aller-retour dans aucun mode ni sur aucune 
 
 TEST_CASE("boîte, véhicule : au freinage vers une épingle, le moteur est accordé aux roues avant que l'embrayage morde") {
     for (const char* id : kCars) {
-        for (const GearboxKind kind : {GearboxKind::Synchro, GearboxKind::DualClutch, GearboxKind::Converter}) {
+        for (const GearboxKind kind : {GearboxKind::Synchro, GearboxKind::DualClutch, GearboxKind::Converter, GearboxKind::Cvt}) {
             for (const ShiftMode mode : {ShiftMode::Normal, ShiftMode::Track}) {
                 Trip d(preset(id, kind), Path::straight(6000.0));
                 d.model().setShiftMode(mode);
@@ -251,7 +252,8 @@ TEST_CASE("boîte, véhicule : au freinage vers une épingle, le moteur est acco
                 // Rapport après rapport jusqu'en bas, sans jamais remonter.
                 CHECK(d.ups == 0);
                 CHECK(d.gear <= 2);
-                CHECK(d.shifts >= 2);
+                // Une CVT n'a de rapports, simulés, qu'en mode piste.
+                if (kind != GearboxKind::Cvt || mode == ShiftMode::Track) CHECK(d.shifts >= 2);
                 // Accordé à 100 tr/min (`kMatchedRpm`), plus ce que les roues ont bougé le temps que l'embrayage se ferme.
                 CHECK(d.biteRpm < 160.0);
                 // Le frein demande 0,4 g : le rapport qui entre n'ajoute pas de glissement. 1 m/s : 4 % de 90 km/h, 10 % de 36.
@@ -264,7 +266,7 @@ TEST_CASE("boîte, véhicule : au freinage vers une épingle, le moteur est acco
 
 TEST_CASE("boîte, véhicule : une montée pied léger ne fait pas glisser les pneus, et ne se défait pas") {
     for (const char* id : kCars) {
-        for (const GearboxKind kind : {GearboxKind::Synchro, GearboxKind::DualClutch, GearboxKind::Converter}) {
+        for (const GearboxKind kind : {GearboxKind::Synchro, GearboxKind::DualClutch, GearboxKind::Converter, GearboxKind::Cvt}) {
             Trip d(preset(id, kind), Path::straight(6000.0));
             d.pilot.setSpeed(100.0);
             // Le départ embraye depuis l'arrêt : on mesure ensuite.
@@ -275,7 +277,7 @@ TEST_CASE("boîte, véhicule : une montée pied léger ne fait pas glisser les p
             CAPTURE(std::string(id));
             CAPTURE(static_cast<int>(kind));
             MESSAGE(std::string(id) << ", boîte " << static_cast<int>(kind) << " : " << d.ups << " montées, glissement " << d.slipMs << " m/s");
-            CHECK(d.ups >= 1);
+            if (kind != GearboxKind::Cvt) CHECK(d.ups >= 1);
             CHECK(d.hunts == 0);
             CHECK(d.slipMs < 0.8);
         }
@@ -332,13 +334,14 @@ TEST_CASE("boîte, roues d'un hôte : pas de montée pendant que les roues patin
 
 TEST_CASE("boîte, véhicule : le kick-down descend de suite, ne remonte pas aussitôt et ne sur-régime pas") {
     for (const char* id : {"four_cyl_sport", "inline_six", "flat_six", "diesel_four"}) {
-        for (const GearboxKind kind : {GearboxKind::Synchro, GearboxKind::DualClutch, GearboxKind::Converter}) {
+        for (const GearboxKind kind : {GearboxKind::Synchro, GearboxKind::DualClutch, GearboxKind::Converter, GearboxKind::Cvt}) {
             Trip d(preset(id, kind), Path::straight(6000.0));
             d.model().setShiftMode(ShiftMode::Sport);
             d.roll(90.0 / 3.6);
             d.hold(6.0, 90.0);
             d.forget();
             const int from = d.gear;
+            const double began = d.model().rpm() / d.model().redlineRpm();
             double first = 0.0, top = 0.0;
             for (int i = 0; i < 1500; ++i) {
                 d.step(1.0, 0.0);
@@ -348,6 +351,8 @@ TEST_CASE("boîte, véhicule : le kick-down descend de suite, ne remonte pas aus
             CAPTURE(std::string(id));
             CAPTURE(static_cast<int>(kind));
             MESSAGE(std::string(id) << ", boîte " << static_cast<int>(kind) << " : de " << from << " à " << d.gear << ", au premier en " << first << " s, régime " << top << " du maximal, glissement " << d.slipMs << " m/s");
+            // Les rapports d'une CVT sont plus nombreux : un diesel y tourne déjà haut.
+            if (kind == GearboxKind::Cvt && began > 0.6) continue;
             CHECK(d.gear < from);
             // Le conducteur n'attend pas deux secondes et demie le rapport qu'il lui faut : en sport, deux rapports de moins à 90 km/h.
             CHECK((d.gear <= from - 2 || d.gear <= 3));
@@ -459,7 +464,7 @@ TEST_CASE("boîte, véhicule : arrêts et départs, marche arrière et boîte ma
         }
         // Reculer, s'arrêter, repartir en avant : le même robot dans les deux sens, sans vriller les arbres de roue ni caler. (Un turbo
         // diesel à convertisseur, qu'aucun préréglage ne monte, cale même en avant.)
-        for (const GearboxKind kind : {GearboxKind::Synchro, GearboxKind::DualClutch, GearboxKind::Converter}) {
+        for (const GearboxKind kind : {GearboxKind::Synchro, GearboxKind::DualClutch, GearboxKind::Converter, GearboxKind::Cvt}) {
             if (kind == GearboxKind::Converter && std::string(id) == "diesel_four") continue;
             Trip d(preset(id, kind), Path::straight(6000.0));
             d.pilot.setSpeed(30.0);

@@ -84,7 +84,7 @@ inline bool ecuAdvanceInKnockMap(const EngineConfig& e) { return !e.burnsDiesel(
 double mapRetardDeg(const EngineConfig& e, double knockRetardDeg = 0.0);
 /** Le rapport du couple indiqué de pleine charge à celui de la richesse d'origine. 1 sans réglage. */
 double lambdaFullLoadRatio(const EngineConfig& e);
-/** Le même, à ce remplissage : il ne joue qu'à partir de 85 %, là où la carte enrichit. */
+/** Le même, à ce remplissage : il ne joue qu'à partir de 85 %, là où la carte enrichit. Pas pour un mélange pauvre (`MixtureMap::lean`), où la pédale demande un couple. */
 double lambdaLoadRatio(const EngineConfig& e, double load);
 /** Le couple indiqué de pleine charge face à la carte d'origine : avance (cliquetis lu) et richesse. 1 sans réglage. */
 double ecuFullLoadShare(const EngineConfig& e, double knockRetardDeg = 0.0);
@@ -109,11 +109,13 @@ double ecuActionShare(const EcuAction& action, double mapRetard = 0.0);
 struct EcuExhaust {
     double mapRetardDeg = 0.0;          // la carte, face au meilleur couple (positif : plus tard), à tout remplissage
     double fullLoadHeatRatio = 1.0;     // échauffement à pleine charge, face à la richesse d'origine
+    double partLoadHeatRatio = 1.0;     // échauffement à charge partielle, face à λ = 1 : un mélange pauvre (lean_burn.hpp)
+    double partLoadAirRatio = 1.0;      // l'air qu'il a fallu à charge partielle pour le même couple : la bouffée d'un mélange pauvre est plus froide, mais plus grosse
     double retardDeg = 0.0;             // retard du pas
     double firedShare = 1.0;
     bool fuelOnCut = false;
     double efficiency = 0.375;          // rendement du cylindre, pour le travail que le retard lui retire
-    bool active() const { return mapRetardDeg != 0.0 || fullLoadHeatRatio != 1.0 || retardDeg != 0.0 || firedShare != 1.0; }
+    bool active() const { return mapRetardDeg != 0.0 || fullLoadHeatRatio != 1.0 || partLoadHeatRatio != 1.0 || retardDeg != 0.0 || firedShare != 1.0; }
 };
 
 /** La carte d'un moteur, sans action de pas : ce que voient les courbes à l'équilibre. */

@@ -32,6 +32,17 @@ export const INLET_WIDTH = 0.6;
 /** Taux géométrique et taux du carter. */
 export const GEOMETRIC_COMPRESSION = 7.5;
 export const CRANKCASE_COMPRESSION = 1.35;
+/** Un deux-temps à clapets (`kReed…` de two_stroke.cpp) : ses transferts, son carter, sa boîte à lamelles et leur loi. */
+export const REED_TRANSFER_WIDTH = 1.4;
+export const REED_CRANKCASE_COMPRESSION = 1.5;
+export const REED_DUCT_SHARE = 0.16;
+export const REED_CRACK_PA = 2000;
+export const REED_FULL_PA = 9000;
+export const REED_LAG_S = 0.4e-3;
+export const REED_LEAK = 0.02;
+
+/** Vrai sur un deux-temps dont le carter aspire par des lamelles, et non par une lumière que découvre la jupe. */
+export const hasReeds = (config: Pick<EngineConfig, 'cycle' | 'layout'> & { reedValves?: boolean }): boolean => isTwoStroke(config) && !!config.reedValves;
 /** L'huile mélangée à l'essence : 1 volume pour 50 (`kPremixRatio`). */
 export const PREMIX_RATIO = 50;
 /** Le gaz de la chambre de détente, et ses proportions (`kChamberGasK`…). */

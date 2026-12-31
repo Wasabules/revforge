@@ -99,8 +99,8 @@ cumulative ones (gear impacts and selector moves) are counted, so none is lost w
 advances in 128-sample steps, the decoupled sound is that of `revforge_car_process`, to the bit.
 
 When the two sides do not share memory (two WebAssembly modules, two processes), the state goes as bytes:
-`revforge_car_sound_frame` → `revforge_sound_push_frame` at each step (688 bytes, the four wheels of the chassis sounds
-included), and `revforge_car_sound_setup` → `revforge_sound_push_setup` whenever `revforge_car_generation` changes (1784 bytes).
+`revforge_car_sound_frame` → `revforge_sound_push_frame` at each step (712 bytes, the four wheels of the chassis sounds
+included), and `revforge_car_sound_setup` → `revforge_sound_push_setup` whenever `revforge_car_generation` changes (2168 bytes).
 A vehicle does the same with `revforge_vehicle_sound_frame` and `revforge_vehicle_sound_setup`. In the browser, the npm package does
 this with plain messages, without `SharedArrayBuffer`, which GitHub Pages cannot enable (no COOP/COEP headers):
 
@@ -247,7 +247,7 @@ angle of the front wheels and the rear caught when it slides (docs/model.md, "Th
 time. `revforge_vehicle_configure` puts another car under the same handle, at rest where the body was.
 
 **A motorcycle, a Formula 1 car.** `REVFORGE_BODY_MOTORCYCLE` and `REVFORGE_BODY_FORMULA` (or the `bike_*` and `formula_*` presets) go
-through the same calls. The Formula 1 car is a car. The motorcycle has a rider, without whom it would fall (docs/model.md, "The
+through the same calls. So does `REVFORGE_BODY_SCOOTER` (preset `scooter_50`), a motorcycle to the host in everything below. The Formula 1 car is a car. The motorcycle has a rider, without whom it would fall (docs/model.md, "The
 motorcycle on the road"), and five things change for the host:
 
 - `steering_wheel_rad` is then a **lean** (rad, positive to the left), not a steering wheel angle. The two assist functions already

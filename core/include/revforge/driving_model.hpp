@@ -11,6 +11,8 @@
 #include "revforge/cold_start.hpp"
 #include "revforge/combustion.hpp"
 #include "revforge/consumption.hpp"
+#include "revforge/cvt.hpp"
+#include "revforge/roller_variator.hpp"
 #include "revforge/driveline.hpp"
 #include "revforge/driver_scenarios.hpp"
 #include "revforge/ecu.hpp"
@@ -110,9 +112,20 @@ public:
     double speedKmh() const { return speedMs_ * 3.6; }
     double rpm() const;
     /** 0 = point mort, -1 = marche arrière. Le levier a déjà rejoint le nouveau rapport pendant la synchronisation. */
-    int gear() const { return gear_; }
+    /** Le rapport en prise. Une CVT : son rapport simulé s'il y en a un, sinon 1 (D). */
+    int gear() const { return gear_ > 0 && cvtStep_ > 0 ? cvtStep_ : gear_; }
     int gears() const { return gearing_.gears; }
     const GearboxSpec& box() const { return gearing_.box; }
+    // ── La CVT, et le variateur à galets ──
+    /** Le rapport du variateur à cet instant (0 : la boîte n'en a pas). */
+    double variatorRatio() const { return cvtBox_ || rollerBox_ ? cvtRatio_ : 0.0; }
+    /** Le rapport simulé en cours, 0 quand le rapport varie sans marche. */
+    int simulatedGear() const { return cvtStep_; }
+    /** Ce que la courroie glisse sur les poulies (m/s). */
+    double beltSlipMs() const { return beltSlipMs_; }
+    /** Le variateur à galets : la course de ses flasques (m), et la vitesse de la poulie menée (tr/min). */
+    double rollerTravelM() const { return rollerBox_ ? rollerTravelM_ : 0.0; }
+    double secondaryRpm() const;
     const Gearing& gearing() const { return gearing_; }
     /** Le rapport est vraiment en prise : les crabots sont entrés. */
     bool meshed() const { return meshed_; }
@@ -456,11 +469,47 @@ private:
     void freeStep(const TyreContact& tyre, double wheelInertia);
     void converterStep(const TyreContact& tyre, double wheelInertia);
     void converterTorque(double& pump, double& turbine) const;
+    // ── La CVT (driving_cvt.cpp) ──
+    /** Rapports simulés : modes sport, piste, palettes, et en manuelle. Sinon, le rapport varie sans marche. */
+    bool cvtStepped() const;
+    double cvtStepOverall(int step) const;
+    int cvtNearestStep() const;
+    /** Le rapport que lit la régulation de pression : le plus proche, sur une CVT. */
+    int boostGear() const { return cvtBox_ && gear_ > 0 ? cvtNearestStep() : gear_; }
+    void setCvtStep(int step);
+    /** La vitesse de la poulie secondaire que donne la voiture. */
+    double cvtRoadOmega() const;
+    double cvtTargetRatio() const;
+    /** Le mieux que le moteur donnerait à cette vitesse, au rapport qu'il faudrait (W). */
+    double cvtAvailableW() const;
+    /** Ce que le calculateur ouvre de plus que la pédale, le moteur tournant plus bas que là où il donnerait le plus. 0 : la pédale tient le papillon. */
+    double cvtBoost(double rpmNow) const;
+    double cvtThrottle(double throttle, double rpmNow) const;
+    void stepVariator();
+    void settleVariator();
+    void updateCvtBridge();
+    double cvtDrag() const;
+    void trackBelt(double passed, double needed, double capacity);
+    template <class Solve, class Commit>
+    void cvtShafts(const Solve& solve, const Commit& commit);
+    void cvtStep(const TyreContact& tyre, double wheelInertia);
+    void cvtWheels();
+    // ── Le variateur à galets (driving_rollers.cpp) ──
+    void settleRollers();
+    /** Ce que la courroie prend au moteur même à l'arrêt (Nm) : le ralenti se règle courroie en place. */
+    double rollerDragNm() const;
+    void stepRollers();
+    template <class Solve, class Commit>
+    void rollerShafts(const Solve& solve, const Commit& commit);
+    void rollerStep(const TyreContact& tyre, double wheelInertia);
+    void rollerWheels();
     bool coupled() const;
     bool settled() const;
     bool assisted() const { return !manual_ || clutchAssist_; }
     bool dogBox() const { return gearing_.box.kind == GearboxKind::Dog || gearing_.box.kind == GearboxKind::Sequential; }
-    bool powerShift() const { return gearing_.box.kind == GearboxKind::DualClutch || gearing_.box.kind == GearboxKind::Converter; }
+    /** Un convertisseur de couple entre le moteur et la boîte : une automatique, une CVT. */
+    bool converterBox() const { return gearing_.box.kind == GearboxKind::Converter || cvtBox_; }
+    bool powerShift() const { return gearing_.box.kind == GearboxKind::DualClutch || converterBox(); }
     bool shiftLiftsPedal() const;
     double stepSeconds(ShiftStep step) const;
     double inputDrag() const;
@@ -517,6 +566,11 @@ private:
     double clutchCapacity_ = 300.0;
     double efficiency_ = 0.9;
     double shiftPace_ = 0.3;
+    bool cvtBox_ = false;
+    CvtLine cvtLine_;
+    bool rollerBox_ = false;
+    double wheelInertia_ = 1.6;  // les roues motrices et ce qui tourne avec elles (kg·m²)
+    double converterStallRpm_ = 0.0;
     double converterK_ = 10.0;
     double rippleNm_ = 0.0;
     double rippleIdleNm_ = 0.0;
@@ -636,6 +690,18 @@ private:
     double coneTorque_ = 0.0;
     double grinding_ = 0.0;
     double clutchSlipKw_ = 0.0;
+    // La CVT : le rapport du variateur, le rapport simulé (0 : aucun), et une courroie qui glisse.
+    double cvtRatio_ = 1.0;
+    int cvtStep_ = 0;
+    bool beltSliding_ = false;
+    double beltSign_ = 1.0;
+    double beltSlipMs_ = 0.0;
+    // Le variateur à galets : la course de ses flasques, la poulie menée, et ce que tire sa courroie.
+    double rollerTravelM_ = 0.0;
+    double secondaryOmega_ = 0.0;
+    double beltTorque_ = 0.0;
+    RollerBelt belt_;
+    double cvtBlipNm_ = 0.0;  // ce que le calculateur donne pour monter le moteur au rapport simulé du dessous
     double impacts_ = 0.0;
     double selectorClicks_ = 0.0;
     double overload_ = 0.0;
@@ -686,6 +752,11 @@ private:
     bool sparkEngine_ = false;
     double mapRetard_ = 0.0;
     double lambdaRatio_ = 1.0;
+    // La richesse ne s'écarte qu'à pleine charge : le couple suit la même rampe. Un mélange pauvre, lui, donne le couple que demande la pédale (lean_burn.hpp).
+    bool lambdaRamp_ = false;
+    bool leanEngine_ = false;
+    FuelFlowCap flowCap_;
+    double flowShare_ = 1.0;  // la part de la pleine charge que le débit de carburant permet
     EcuAction ecu_;
     double ecuShare_ = 1.0;
     bool fuelOnCut_ = false;

@@ -36,7 +36,7 @@ public:
     void clear();
 
 private:
-    static constexpr int kSlots = 8;
+    static constexpr int kSlots = 9;
     void* slots_[kSlots] = {};
     void (*release_[kSlots])(void*) = {};
 };
@@ -51,6 +51,7 @@ enum MemoSlot : int {
     kMemoSizing = 5,       // supercharger.cpp : compresseurs dimensionnés
     kMemoTwoStroke = 6,    // two_stroke.cpp : tables du cycle à pleine charge
     kMemoWaterCooler = 7,  // charge_air.cpp : échangeur air-eau dimensionné
+    kMemoFuelFlow = 8,     // lean_burn.cpp : ce que permet un débit de carburant limité
 };
 
 /**

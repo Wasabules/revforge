@@ -40,6 +40,7 @@ struct SuperchargerSpec {
     double bypassArea = 2e-3;        // soupape de dérivation grande ouverte (m²)
     AirFilter inletFilter = AirFilter::Stock;  // ce qui fixe la température et la perte à l'entrée du compresseur
     EnginePlacement inletPlacement = EnginePlacement::Front;
+    bool inletOpenAir = false;  // une moto ou une monoplace : pas de compartiment moteur à respirer
     /** L'air du jour, où il aspire (voir `TurboSpec`). Le dimensionnement est fait dans l'air de référence. */
     double ambientPa = 101325.0;
     double ambientK = 293.0;

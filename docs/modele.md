@@ -760,7 +760,8 @@ en manuelle. Au-delà de ce qu'elle admet, elle s'use selon la règle de Miner, 
 C'est donc plus long sur un grand écart. Crabots : pas de cône, les crabots tombent tant que l'écart le permet, et le choc
 vaut ½J·Δω². Séquentielle : barillet, moins de 100 ms, allumage coupé à la montée, et à la descente le temps que les crabots sortent, pied au plancher ; l'embrayage reste
 fermé et patine sous le choc. Double embrayage : le rapport suivant est déjà engagé, le couple passe d'un disque à l'autre
-sans trou. Automatique : convertisseur de couple, qui multiplie par deux au décollage, puis se ponte. Électrique : un
+sans trou. Automatique : convertisseur de couple, qui multiplie par deux au décollage, puis se ponte. CVT : deux poulies et une
+courroie d'acier, sans rapports (« La CVT »). Électrique : un
 réducteur à deux étages.
 
 **Un passage a des étapes :** débrayage, sortie du rapport (impossible sous charge, les dents sont plaquées), course,
@@ -810,6 +811,116 @@ explosion, au-dessus de 1 kHz), et d'un ralenti de voiture de rallye dont les ai
 son ne suit pas la température de l'huile, ni l'usure, et les boîtes automatiques n'ont pas de train épicycloïdal : leurs
 raies sont celles d'une boîte à arbres parallèles. **Les mesures disent que la structure est celle d'un vrai bruit de boîte, pas que
 cela sonne juste : l'oreille tranche.**
+
+### La CVT
+
+Deux poulies dont les joues s'écartent, et entre elles une courroie d'acier qui pousse : quelques centaines d'éléments enfilés sur deux jeux d'anneaux.
+L'une des poulies s'ouvre, la courroie y descend, l'autre se ferme et la courroie y monte : le rapport glisse de 2,65 à 0,38 sans jamais couper
+le couple. Devant, le convertisseur de couple de l'automatique ; derrière, un réducteur et le pont (`GearboxKind::Cvt`, `cvt.hpp`).
+
+**La géométrie décide.** La longueur de la courroie est fixe : au rapport i, ses deux rayons s'en déduisent (`cvtRadii`), et la vitesse de la courroie,
+la place des joues et le couple admissible avec eux. La poulie primaire est la plus petite au rapport le plus court : c'est là, au départ, qu'elle passe
+le moins de couple. La boîte de référence est une Jatco CVT8 ; une autre taille s'en déduit par le couple admissible (les longueurs au cube, comme les
+autres boîtes).
+
+**Ses pertes sont mesurées.** Le banc de l'EPA (2019, essais de FEV) donne le rendement, la pression et la pompe de cette boîte, à 85 °C. Le serrage
+suit T/R au-dessus d'un plancher (`cvtClampBar`, 1 bar d'écart type sur 294 points) ; la pompe se paie selon la pression et le régime ; les anneaux
+et les éléments, qui ne vont pas à la même vitesse sur deux rayons différents, frottent d'autant plus qu'on les serre. Le tout retrouve les
+couples perdus à 1,3 Nm près (écart type) sur les points gardés par le test. C'est ce qui la distingue d'une boîte à pignons : au rapport 0,4 et à 2000 tr/min, la
+boîte mesurée prend déjà 10 Nm pour en passer 25 (60 % de rendement), et pas même le double pour en passer 150 (88 %).
+
+**Le calculateur** cherche, pour la puissance que demande le pied, le régime qui brûle le moins (`cvtLineOf`, tirée du même bilan que le compteur de
+consommation, sans table par voiture), avec un plancher vers 1150 tr/min (EPA). D'où l'effet élastique : pied au plancher, le moteur monte à son régime de
+puissance et y reste pendant que la voiture accélère ; à vitesse tenue, il tourne à peine, papillon très ouvert. L'accélérateur est électronique :
+la pédale demande une part de ce que la voiture peut donner à cette vitesse, pas une ouverture. Normal garde 20 % de réserve, Éco aucune. En **Sport**,
+en **Piste**, aux **palettes** et en manuelle, il imite des rapports (sept, réglable de 2 à 10), que le variateur rejoint sans couper le couple.
+
+**Le rapport ne change pas instantanément.** La pompe doit remplir la poulie qui se ferme, et la courroie ne change de rayon qu'en tournant : une
+reprise monte d'abord en régime, puis pousse, et le calculateur borne ce que l'inertie du moteur reprend aux roues. Un arrêt d'urgence ne laisse pas le
+temps de revenir au rapport court.
+
+**Ses limites.** Au-delà du couple admissible, la courroie glisse sur la poulie primaire, chauffe, se raye, puis casse. La boîte d'origine est dimensionnée
+pour son moteur et ne glisse jamais ; une boîte choisie trop faible, si.
+
+**Son bruit** (`VariatorSound`) : chaque élément se cale en entrant dans une poulie, puis s'en va. La raie est à la vitesse de la courroie divisée par
+l'épaisseur d'un élément : 2,7 kHz à 4 m/s, avec les 1,5 mm d'une courroie récente. Les premières, de 2,2 mm, sonnaient à 2,27 kHz à 5 m/s
+(SAE 2004-40-0032), ce que donne la même division. Elle glisse avec la vitesse, sans marche de passage. S'y ajoutent l'ondulation de la pompe,
+le bruit de frottement d'une courroie qui glisse, et les pignons du réducteur et du pont.
+
+Mesuré par `--scenario wltc --fuel 1`, `--scenario cruise --kmh 100` (`--gearbox cvt`, `converter`, `synchro`) :
+
+| Moteur | Boîte | WLTC (l/100 km) | 100 km/h tenus (l/100 km) | Régime à 100 km/h | 0 à 100 km/h |
+|---|---|---|---|---|---|
+| `city_14` | CVT | 5,55 | 4,61 | 1935 | 12,0 s |
+| | automatique | 6,71 | 6,33 | 3310 | 13,4 s |
+| | synchros | 6,76 | 6,12 | 3258 | 13,5 s |
+| `hot_hatch_na` | CVT | 6,47 | 5,29 | 1614 | 7,7 s |
+| | automatique | 8,84 | 7,67 | 3062 | 8,7 s |
+| | synchros | 9,06 | 7,43 | 3013 | 9,0 s |
+| `inline_six` | CVT | 8,69 | 6,34 | 1428 | 6,1 s |
+| | automatique | 12,33 | 9,33 | 2674 | 6,9 s |
+| | synchros | 13,07 | 9,04 | 2628 | 6,9 s |
+
+**À lire avec prudence** : une bonne part de cet écart vient des autres boîtes, que le simulateur étage court (leur dernier rapport tombe près de la vitesse de
+pointe), et non de la CVT seule. Une automatique récente à huit ou neuf rapports a une ouverture proche de la sienne, et l'écart y serait bien plus petit.
+
+**Supposé, faute de source** : l'entraxe (171 mm) et le plus petit rayon (32,5 mm), les surfaces des pistons, la part du débit de la pompe qui bouge les
+poulies, les parts d'inertie que s'autorise le calculateur, l'énergie qui détruit une courroie, l'inertie de la poulie d'entrée, et, dans le son, la part de
+l'échelon qui reste à la fréquence de passage, les défauts des éléments, l'ondulation de la pompe et la rugosité du glissement. Les pertes sont celles d'une
+boîte chaude : elles ne suivent pas la température de l'huile. **Aucun enregistrement isolé n'a servi : l'oreille tranche.**
+
+Sources : [EPA, « 2013 Nissan Jatco CVT8 Transmission - Test Data Package »](https://19january2021snapshot.epa.gov/sites/static/files/2019-07/2013-nissan-jatco-cvt8-transmission-test-data-package-dated-07-15-19.zip) ;
+[SAE 2016-01-1141](https://19january2021snapshot.epa.gov/sites/static/files/2016-10/documents/2016-01-1141-model-mid-size-car-w-cvt-using-alpha.pdf) (le plancher de régime) ;
+[Honda R&D 31-2](https://global.honda/en/technical-review/PDF/031-2/31-2_74e.pdf) (l'angle de 11°) ;
+[SAE 2004-40-0032](https://saemobilus.sae.org/content/2004-40-0032) (la fréquence de passage).
+
+### Le variateur à galets
+
+La boîte d'un scooter (`GearboxKind::Rollers`, `roller_variator.hpp`, `driving_rollers.cpp`) : une courroie de caoutchouc entre deux poulies, sans
+calculateur, sans pompe et sans convertisseur. Personne ne commande le rapport, il sort d'un équilibre.
+
+**Deux poussées qui s'opposent.** Dans la poulie menante, six galets que la rotation chasse vers l'extérieur montent une rampe et serrent les flasques :
+plus le moteur tourne, plus la courroie monte. Derrière, un ressort et une came de couple serrent l'autre poulie et la font redescendre. Le régime où les deux
+s'équilibrent est celui que tient le moteur, à toute vitesse : des galets plus légers le font tourner plus haut, un ressort plus raide aussi. En côte, le
+couple pousse sur la came, et la boîte rétrograde seule.
+
+**La courroie.** Sa longueur est fixe : ses deux rayons et la course des flasques s'en déduisent au rapport i (`rollerRadii`, `rollerTravelAt`). Son effort
+suit Euler le long de l'arc qui glisse (`rollerBelt`). Elle perd ce qu'elle dépense à se coincer dans les gorges et à en sortir : un seul coefficient
+(0,122) rend les 500, 750 et 1000 W mesurés à 3150, 4560 et 6000 tr/min par Łatas et Kot. Elle glisse de 8 % au rapport court et de 2 % au long, à pleine
+charge (Honda) : la même loi rend les deux.
+
+**L'embrayage centrifuge** est derrière, sur la poulie menée. Ses masselottes frottent dans une cloche au-dessus d'un régime (`rollerClutchNm`) : le moteur
+tourne donc au ralenti sans avancer, et sans pédale. En dessous, roues et moteur sont séparés : un scooter n'a pas de frein moteur jusqu'à l'arrêt.
+La courroie, elle, tourne toujours : la régulation de ralenti compte ce qu'elle prend, comme une vis de ralenti réglée courroie en place.
+
+**Le dimensionnement** (`designRollers`) part du moteur : la courroie grandit avec le couple, le ressort et la came avec elle, et la masse des galets est
+celle qui tient le régime de puissance maximale. Quatre réglages s'en écartent : la masse d'un galet, le régime de prise, la raideur du ressort, et les deux
+rapports extrêmes. Une courroie trop chargée glisse, chauffe, puis casse, comme celle de la CVT.
+
+Sur `scooter_50` (`--scenario launch --seconds 40 --trace`), régime du moteur à chaque vitesse, départ arrêté gaz en grand :
+
+| Masse d'un galet | 20 km/h | 30 km/h | 40 km/h | 50 km/h | 40 km/h atteints à (ralenti du début compris) |
+|---|---:|---:|---:|---:|---:|
+| 4,5 g | 7938 | 7850 | 7752 | 7716 | 10,3 s |
+| 6,3 g (d'origine) | 7168 | 6966 | 6859 | 6806 | 9,4 s |
+| 8 g | 6422 | 6130 | 6018 | 6394 | 10,4 s |
+
+Trop légers ou trop lourds, les galets coûtent une seconde : le moteur n'est plus à son meilleur régime. À 8 g, la boîte est au bout de sa course avant
+50 km/h, et le régime remonte avec la vitesse. Les 6,3 g calculés tombent dans la plage du commerce pour un 50 (4 à 8 g), et la prise à 3190 tr/min dans
+celle d'un Yamaha Vino 125 (3200 ± 300).
+
+**Son bruit** (`VariatorSound`, le même que la CVT, avec du caoutchouc) : les crans qui entrent dans les poulies, moulés donc réguliers, amortis dix fois plus que
+l'acier, et le frottement d'une courroie qui glisse. **Aucune mesure isolée n'a été trouvée : l'oreille tranche.**
+
+**Supposé, faute de source** : la rampe des galets et leur course (27 à 39,5 mm de l'axe), l'angle de la came (elle fait la moitié de la poussée au rapport
+court), la raideur du ressort, le pas des crans (9 mm), le frottement du caoutchouc (0,26), la part de la flexion perdue, les inerties de la poulie menée et de la
+cloche, le régime où l'embrayage passe tout le couple, la vitesse des flasques, l'énergie qui détruit une courroie, et tout le niveau du bruit. La courroie
+ne s'use pas et son frottement ne suit pas sa température.
+
+Sources : [Łatas et Kot, 2023](https://journals.pan.pl/Content/127898/PDF/BPASTS_2023_71_5_3457.pdf) (courroie de 17,5 × 765 mm, 0,13 kg/m, ses pertes) ;
+[Honda R&D 17-1](https://global.honda/en/technical-review/PDF/017-1/017-1_73e.pdf) (l'angle, le glissement) ;
+[Yamaha Technical Review 28](https://global.yamaha-motor.com/jp/design_technology/technical/pdf/chapters/YMC-TR28_Product_01.pdf) (les rapports 2,493 à 0,789) ;
+[les galets d'un 50](https://scooterfocus.bobatkins.com/scooter_variator_tuning_roller_weight.html).
 
 ## Les modes de la boîte automatique
 
@@ -927,7 +1038,8 @@ puissance du carburant = (couple au frein + frottements + pompage derrière le p
   pression moyenne au plus. Il dépend de la pression du collecteur, elle-même du travail demandé : une droite, résolue
   directement. Au-dessus de la pleine charge atmosphérique, plus de papillon. Un diesel n'en a pas.
 - **Rendement indiqué :** 0,405 en essence atmosphérique, 0,375 en turbo (moins de compression), 0,46 en diesel. Il perd jusqu'à
-  8 % sous 2000 tr/min (le gaz cède sa chaleur aux parois) et jusqu'à 22 % à faible remplissage (10 % en diesel).
+  8 % sous 2000 tr/min (le gaz cède sa chaleur aux parois) et jusqu'à 22 % à faible remplissage (10 % en diesel). Une came qui n'est pas
+  celle d'origine le multiplie par le travail qu'elle tire de chaque gramme d'air (« La came »).
 - **Enrichissement :** à partir de 85 % de la pleine charge, jusqu'à λ = 0,88 en atmosphérique et 0,82 en turbo, d'autant plus que la
   puissance est élevée. Le diesel reste pauvre.
 - **Carburant :** essence 0,745 kg/L, 42,9 MJ/kg, 3,17 g de CO₂ par gramme ; diesel 0,832 kg/L, 43,1 MJ/kg, 3,15 g/g. Valeurs courantes,
@@ -1082,11 +1194,11 @@ Quatre filtres (`AirFilter`, `core/src/air_filter.cpp`) : papier d'origine dans 
 
 `k` dépend du moteur. Une boîte grandit comme une boîte, sa surface en V^(2/3) : un 5 L n'a pas une boîte 2,5 fois plus grande qu'un 2 L, et il y perd plus. Le constructeur ne dépasse quand même pas 5 kPa sur un filtre neuf, car la limite usuelle d'un filtre chargé est de 20 à 25 po d'eau, soit 5 à 6 kPa (ordre de grandeur lu dans un brevet de filtration). Sur un turbo, `k` est celui du turbo existant, 3 kPa au débit nominal, multiplié par le rapport de ce tableau.
 
-**La température.** Sans boîte, le filtre respire l'air du compartiment moteur. Sa hausse suit un bilan : ce qui est rejeté suit la puissance, donc le régime, et ce qui ventile suit la vitesse de la voiture, avec une part de ventilateur (`kFanShare`, 35 %, supposé). À pleine charge, en rapportant le régime `r` au point nominal, `ΔT = ΔT₀ · r / (0,35 + 0,65·r)`. `ΔT₀` vaut 12 K sur un moteur avant, 16 K à l'arrière, 20 K au centre, où l'échappement est enfermé avec le moteur : **ces valeurs sont supposées**. On n'a pas trouvé d'essai contrôlé capot fermé ; les récits vont de 10 à 30 K, et un banc capot ouvert ne voit presque rien, ce qui explique que le cône « gagne » au banc et perde sur la route. La température ne dépend ni de la charge ni de la vitesse réelle : c'est le chiffre à pleine charge, que voit aussi la fiche, sans inertie thermique. L'accumulation de chaleur à l'arrêt n'est pas simulée, ni l'encrassement.
+**La température.** Sans boîte, le filtre respire l'air du compartiment moteur. Sa hausse suit un bilan : ce qui est rejeté suit la puissance, donc le régime, et ce qui ventile suit la vitesse de la voiture, avec une part de ventilateur (`kFanShare`, 35 %, supposé). À pleine charge, en rapportant le régime `r` au point nominal, `ΔT = ΔT₀ · r / (0,35 + 0,65·r)`. `ΔT₀` vaut 12 K sur un moteur avant, 16 K à l'arrière, 20 K au centre, où l'échappement est enfermé avec le moteur : **ces valeurs sont supposées**. On n'a pas trouvé d'essai contrôlé capot fermé ; les récits vont de 10 à 30 K, et un banc capot ouvert ne voit presque rien, ce qui explique que le cône « gagne » au banc et perde sur la route. La température ne dépend ni de la charge ni de la vitesse réelle : c'est le chiffre à pleine charge, que voit aussi la fiche, sans inertie thermique. L'accumulation de chaleur à l'arrêt n'est pas simulée, ni l'encrassement. Une moto, un scooter et une monoplace n'ont pas de capot : leur filtre respire l'air du dehors, quel qu'il soit (`openAir`).
 
 **Le couple.** Sur un atmosphérique, la masse d'air admise suit la pression et la densité derrière le filtre, et n'agit que sur le travail des gaz : `C = (C_réf + C_frott)·r_remplissage − C_frott`, plus le pompage en moins (`ΔP·V/4π`). Sur un turbo, la soupape de décharge tient la pression : la perte n'enlève pas de couple au plateau, elle change l'arbre. L'air entre au compresseur à `inletPa` et à sa température, ce qui change le débit réduit, la hauteur et la sortie du compresseur (`TurboSpec::inletFilter`). Seule la température de la charge touche le couple, atténuée par l'échangeur (`turboChargeDensityShare`). Le turbo reste dimensionné sur le papier d'origine, et la boîte de vitesses aussi : changer de filtre ne change pas les rapports (`gearingOf`).
 
-**Les cornets.** Leur longueur se choisit : accordée à 72 % du régime maximal, elle vaut 28 cm sur un 2 L à 6800 tr/min, soit un quart d'onde de `f = c/(4(L + 0,61a))`, 294 Hz. L'onde qui revient dans le tube change ce que trouve la soupape à sa fermeture (accord par inertie : Heywood, *Internal Combustion Engine Fundamentals*, § 7.6, cité de mémoire et non relu). Le modèle en tire `−A·cos(2π·f·25/N)`, amorti avec le nombre d'allers-retours (`A` = 3 %, `Q` = 6, **supposés**). Le pic de couple se déplace donc vers le régime accordé, avec un creux au-dessus. Les cornets d'un turbo sont une seule bouche sur l'entrée du compresseur : ni accord, ni plénum retiré.
+**Les cornets.** Leur longueur se choisit : accordée à 72 % du régime maximal, elle vaut 28 cm sur un 2 L à 6800 tr/min, soit un quart d'onde de `f = c/(4(L + 0,61a))`, 294 Hz. L'onde qui revient dans le tube change ce que trouve la soupape à sa fermeture (accord par inertie : Heywood, *Internal Combustion Engine Fundamentals*, § 7.6, cité de mémoire et non relu). Le modèle en tire `−A·cos(2π·f·25/N)`, amorti avec le nombre d'allers-retours (`A` = 3 %, `Q` = 6, **supposés**). Le pic de couple se déplace donc vers le régime accordé, avec un creux au-dessus. Au-delà de 14 700 tr/min environ, cette longueur tomberait sous les 12 cm qui séparent la soupape de la bouche : le tube s'accorde alors sur la première demi-période de l'onde au lieu de la troisième (30 cm sur un V10 à 19 000 tr/min), et l'onde, qui a fait moins d'allers-retours, y est plus forte. Coupé trop court, comme avant, il tirait de l'air au mauvais moment. Les cornets d'un turbo sont une seule bouche sur l'entrée du compresseur : ni accord, ni plénum retiré.
 
 **Le son.** C'est l'effet le plus marqué. `IntakePath` (`core/src/intake_path.cpp`) calcule par matrices de transfert les deux trajets, de la soupape à l'air libre : conduit, boîte, élément, prise d'air, bouche pour le papier ; conduit court, élément et cône pour le cône ; un tube par cylindre pour les cornets. Comme le niveau du papier est calibré, seul leur **rapport** passe, à phase minimale, sur tout ce qui sort de l'admission (bruit de bouche, raies, sifflement et décharge du turbo). Il n'y a ni nouveau bruit, ni nouveau tirage. La boîte fuit par ses parois (loi de masse, 2,5 kg/m²) : c'est ce qui borne le gain à la retirer, et aucun niveau n'est saisi par filtre. Au-dessus de 3 kHz, le rapport retombe : la boîte cachait là une partie de la source que le modèle n'a jamais décrite, et sans cela les cornets faisaient un bruit blanc tout près du bloc (8-16 kHz à 3 dB sous 0,5-2 kHz au ralenti, 21 dB une fois corrigé, contre 14 dB avec le papier). Ces 3 kHz sont un choix, voisin de `kNoiseTopHz`.
 
@@ -1560,7 +1672,7 @@ C_h dT_h/dt = a·P_f + G_mh·(T_m − T_h) − G_ha·(T_h − T_air) − Q_eh
 
 **Viscosité, loi de Vogel.** μ = a·exp(b/(T + c)), a = 3,477·10⁻⁵ Pa·s, b = 1345,6 K, c = 144,9 °C, ajustée exactement sur trois points de la fiche d'une 5W-30 synthétique (Motorcraft, « Product typicals », lue) : 60 mm²/s à 40 °C, 10,5 mm²/s à 100 °C, 4250 mPa·s à −30 °C (viscosité au démarreur), densité 0,853 et dilatation de 6,5·10⁻⁴/K. À 20 °C, elle est 14 fois plus épaisse qu'à 100 °C ; une revue italienne citée parle de « jusqu'à 15 fois ».
 
-**Frottements hydrodynamiques.** Ceux du modèle de Patton, Nitschke et Heywood (SAE 890836) : paliers 3,03·10⁻⁴·N·D³·L·n_b/(B²·S·n_c) et jupes 294·v̄_p/B, en kPa, mm, tr/min et m/s, avec des paliers de 0,67 × 0,25 alésage (ligne) et 0,56 × 0,22 alésage (bielles). Ces coefficients sont ceux que reproduisent les travaux qui en partent, pas relus dans l'article. Vérification : Petroff (couple = π·μ·ω·D³·L/(4c), jeu radial de 1 ‰ du rayon, huile à 100 °C) donne 5,7 kPa pour les paliers de la citadine à 2000 tr/min, la formule 5,9 kPa. Ils sont proportionnels au régime.
+**Frottements hydrodynamiques.** Ceux du modèle de Patton, Nitschke et Heywood (SAE 890836) : paliers 3,03·10⁻⁴·N·D³·L·n_b/(B²·S·n_c) et jupes 294·v̄_p/B, en kPa, mm, tr/min et m/s, avec des paliers de 0,67 × 0,25 alésage (ligne) et 0,56 × 0,22 alésage (bielles). Ces coefficients sont ceux que reproduisent les travaux qui en partent, pas relus dans l'article. Vérification : Petroff (couple = π·μ·ω·D³·L/(4c), jeu radial de 1 ‰ du rayon, huile à 100 °C) donne 5,7 kPa pour les paliers de la citadine à 2000 tr/min, la formule 5,9 kPa. Ils sont proportionnels au régime. Un deux-temps n'a que les jupes : son vilebrequin tourne sur des roulements.
 
 **Mise à l'échelle.** Comme Sandoval et Heywood (SAE 2003-01-0725), les termes hydrodynamiques suivent la viscosité : ici (μ/μ₁₀₀)^0,5. L'exposant est cité de mémoire ; leur résumé, lu, dit que l'huile froide donne « environ deux fois » les frottements du moteur chaud. Ici : 1,57 fois à 20 °C et 2000 tr/min, 2,15 fois à 0 °C (`frictionFactor`). Finitions : au-delà de 100 °C, le même rapport retire des frottements, 10 % de leur part hydrodynamique à 110 °C, 26 % à 130 °C (`coldViscosityExcess`, négatif). Le glissement vers le régime mixte (Stribeck), qui en rendrait une part sur une huile très fluide, n'est pas modélisé.
 
@@ -1660,7 +1772,9 @@ Le rendement indiqué suit le cycle air-carburant, puis ce que perdent les paroi
 Le second facteur est la surface de la chambre au point mort haut, rapportée à l'alésage : elle croît avec le taux, et la chaleur
 perdue avec elle. k = 0,00533 met l'optimum à 17:1 sur un moteur carré, comme l'ont mesuré Caris et Nelson (1959, cité par Heywood).
 De 10,5 à 12,5:1, le rendement gagne 2,5 % ; un diesel à 18:1 est déjà près de son optimum, et 16:1 ne lui coûte que 0,75 %, ce que
-montrent les diesels récents descendus à 15,5 ou 16:1. Sur un rotatif, le même calcul passe par sa chambre allongée
+montrent les diesels récents descendus à 15,5 ou 16:1. Ces essais ont été faits à 2000 tr/min, sur un moteur de 86 mm : au-dessus de
+9500 tr/min de zone rouge, un cycle dure cinq à dix fois moins, et ce qu'il laisse aux parois suit la loi de Woschni, donc
+B^−1,2·C^0,8·N^−0,2 à forme et pression égales (`raceWallShare`, introduit progressivement de 9500 à 12 000). Sur un rotatif, le même calcul passe par sa chambre allongée
 (`rotaryCycleEfficiency`, voir « Le moteur rotatif »).
 
 Ce rapport `η(r)/η(r₀)` multiplie le travail des gaz, pas les frottements, dans `fullLoadTorqueNm` ; la consommation multiplie son
@@ -1933,7 +2047,7 @@ Le travail que le piston ne reçoit pas part dans le gaz, moins 20 % dans les pa
 
 ### La richesse
 
-`--lambda` règle la richesse à pleine charge ; 0 garde celle d'origine, 0,88 (0,82 suralimenté), celle de `ConsumptionModel`. Le couple par kilogramme d'air suit la courbe que lit déjà le carburateur (`torqueOfRichness`, d'après Heywood, chap. 5) : un sommet plat vers λ 0,87, puis −6,3 % à λ 1, −12,7 % à λ 1,1 et −3,4 % à λ 0,70 face à λ 0,88. La richesse ne s'écarte de la boucle fermée (λ 1) qu'au-dessus de 85 % de remplissage, la rampe de la consommation : le couple à charge partielle ne change pas. Un carburateur dose par ses gicleurs, un diesel brûle toujours en excès d'air : le réglage ne leur fait rien, et le site le cache.
+`--lambda` règle la richesse à pleine charge, de 0,70 à ce que l'allumage enflamme (« Le mélange pauvre et la préchambre ») ; 0 garde celle d'origine, 0,88 (0,82 suralimenté), celle de `ConsumptionModel`. Le couple par kilogramme d'air suit la courbe que lit déjà le carburateur (`torqueOfRichness`, d'après Heywood, chap. 5) : un sommet plat vers λ 0,87, puis −6,3 % à λ 1, −12,7 % à λ 1,1 et −3,4 % à λ 0,70 face à λ 0,88. La richesse ne s'écarte de la boucle fermée (λ 1) qu'au-dessus de 85 % de remplissage, la rampe de la consommation : le couple à charge partielle ne change pas. Un carburateur dose par ses gicleurs, un diesel brûle toujours en excès d'air : le réglage ne leur fait rien, et le site le cache.
 
 L'échauffement du gaz suit la température de flamme adiabatique d'un hydrocarbure dans l'air à 298 K (tables usuelles, ordre de grandeur) : un sommet vers φ = 1,05, −2 % à λ 0,88, −6 % à 0,82, −14 % à 0,70. **Limite :** sur un vrai moteur, enrichir refroidit davantage l'échappement, en partie parce que cela permet d'avancer sans cliquetis : cette part reviendra au cliquetis.
 
@@ -2016,6 +2130,33 @@ Tout passe par `setEcu` : la pression à l'ouverture des cylindres allumés (ret
 
 Télémétrie : `rf_ecu_advance`, `rf_ecu_lambda`, `rf_ecu_fired`, `rf_ecu_limiter`, `rf_ecu_launch`, `rf_ecu_flat`, `rf_ecu_traction` (voyants et tableau des grandeurs) ; fiche : `rf_ecu_full_share`, `rf_ecu_spark_deg`, `rf_ecu_exhaust_c`. `--trace` en écrit les colonnes.
 
+## Le mélange pauvre et la préchambre
+
+Quatre réglages (`core/src/lean_burn.cpp`, `lean_burn.hpp`), pour n'importe quel moteur à étincelle que dose un calculateur : la préchambre (`prechamber`, `--prechamber none|passive|active`), le λ à charge partielle (`leanLambda`, `--lean`), le débit d'essence permis (`fuelFlowKgH`, `--fuel-flow`, en kg/h) et le régime où il est permis en entier (`fuelFlowRpm`, `--fuel-flow-rpm`). `fullLoadLambda` peut maintenant dépasser 1. Au défaut, rien ne s'exécute. Un diesel, un carburateur et un deux-temps n'ont ni mélange pauvre ni préchambre, et un rotatif n'a pas de préchambre.
+
+**Ce que gagne un mélange pauvre.** Dilués dans plus d'air, les gaz brûlent moins chaud : ils se dissocient moins et se détendent mieux. Le rendement vient d'un cycle air-carburant d'isooctane calculé à l'équilibre chimique (`tools/lean_fits.py`, avec Cantera) : +6,6 % à λ 1,4, +11,2 % à λ 2, +12,8 % à λ 2,3, à 12:1 ; un peu plus si le moteur comprime moins. Mais le même air porte moins d'essence, et le couple par gramme d'air baisse comme η/λ : −24 % à λ 1,4. À charge partielle, le calculateur ouvre donc davantage le papillon pour rendre le même couple (`airAtLoad`), et le moteur pompe moins. Quand l'air vient à manquer, le mélange se resserre, sans marche, jusqu'à la richesse de pleine charge (`MixtureMap::richness`).
+
+**Jusqu'où l'on va.** Il faut que la flamme prenne : λ 1,4 à la bougie, 1,5 avec une préchambre passive, 2,3 avec une préchambre qui a son propre injecteur (`leanLimitLambda`). Les deux derniers chiffres viennent de la revue *Energies* 16(3):1236, lue ; celui de la bougie en est rapproché.
+
+**La durée de la combustion** (`leanBurnDeg`) va de 45 à 65° à la bougie, et de 32 à 45° avec une préchambre, dont les jets allument toute la chambre à la fois. **Ces quatre chiffres sont supposés** : on n'a trouvé aucune table publiée. Le travail que cela coûte ou rend (`burnWorkShare`) est ajusté sur le cycle de la carte du cliquetis, qui reçoit la même durée et le même λ : une combustion plus courte laisse moins de temps aux gaz en bout de chambre.
+
+**Le débit limité.** `fuelFlowLimitGps` suit la règle de la Formule 1 (règlement technique 2022, article 5.2.4, lu) : 100 kg/h au-dessus de 10 500 tr/min, 0,009·N + 5,5 au-dessous. Pour un autre débit, la règle garde ses proportions. `FuelFlowCap` cherche, régime par régime, le travail qui remplit juste ce débit ; la fiche s'y borne, et la conduite referme le papillon d'autant (`flowShare_`). Le compteur de consommation, qui ne sait rien de cette borne, ne lit jamais plus de 99,5 kg/h pied au plancher, passages de rapport compris.
+
+Mesuré sur `hot_hatch_na` (2,0 L), consommation en WLTC, à chaud :
+
+| | Couple | Puissance | WLTC | λ moyen |
+|---|---|---|---|---|
+| D'origine | 194,1 Nm | 117,8 kW | 9,06 L/100 km | 1,01 |
+| Mélange pauvre à la bougie, λ 1,4 | 194,1 | 117,8 | 8,20 (−9 %) | 1,39 |
+| Préchambre passive, sans mélange pauvre | 196,2 | 119,2 | 8,98 (−1 %) | 1,02 |
+| Préchambre passive, λ 1,5 | 196,2 | 119,2 | 7,91 (−13 %) | 1,48 |
+| Préchambre alimentée, λ 2,2 | 196,2 | 119,2 | 7,12 (−21 %) | 1,98 |
+| Préchambre alimentée, λ 2,2, 13:1 | 203,8 | 124,3 | 6,95 (−23 %) | 2,00 |
+
+**Le capteur de cliquetis.** Un moteur à injection directe a maintenant le sien : seule l'injection indirecte en avait un, ce qui était un oubli. Un carburateur n'en a toujours pas.
+
+**Ce qui manque.** Les oxydes d'azote, que λ 1,4 n'évite pas et qui interdisent ce réglage à un catalyseur trois voies. L'irrégularité d'un cycle à l'autre près de la limite, au couple comme au son. L'essence que prend l'injecteur de la préchambre, et la chaleur que perdent ses parois. L'enrichissement à froid ne change pas : un moteur pauvre démarre et chauffe comme un autre. Au son, le mélange pauvre n'agit que par la charge et la pression à l'ouverture de l'échappement.
+
 ## L'injection
 
 `FuelSystem::Direct` (injection directe d'essence), `DieselInjection` (pompe mécanique, la référence, ou rampe commune), `egr` et `particulateFilter`. `core/src/injection.cpp`, `core/src/particulate_filter.cpp`, `core/src/injector_sound.cpp`. Au défaut (injection indirecte, pompe mécanique, sans recirculation ni filtre), rien de ce qui suit ne s'exécute : les 29 empreintes d'origine ne bougent pas. Tout est écrit en fonctions pures qui reçoivent la température d'eau, le carburant et l'air de charge en paramètres, à leur valeur de référence tant que leurs agents ne sont pas branchés.
@@ -2068,14 +2209,14 @@ Le conduit est accordé pour la came d'origine : sa longueur sort de la résonan
 
 | 2 L, 86 × 86, 6800 tr/min, compacte de 1200 kg | Couple maximal | Puissance | 0 à 100 km/h | WLTC (`hot_hatch_na`) | Ralenti : collecteur, résiduels, COV |
 |---|---|---|---|---|---|
-| Origine, 240°/10,3 mm/110° | 173,4 Nm à 4100 | 96,8 kW à 6250 | 9,53 s | 9,07 L | 38,9 kPa, 15 %, 3,0 % |
-| Route rapide, 265°/11/110° | 162,8 Nm à 4850 | 95,5 kW à 6550 | 10,10 s | 8,96 L | 44,5 kPa, 21 %, 5,2 % |
-| Course, 280°/12/106° | 150,8 Nm à 4850 | 91,7 kW à 6800 | 10,60 s | 8,85 L | 49,4 kPa, 31 %, 20 % |
+| Origine, 240°/10,3 mm/110° | 173,4 Nm à 4100 | 96,8 kW à 6250 | 9,53 s | 9,06 L | 38,9 kPa, 15 %, 3,0 % |
+| Route rapide, 265°/11/110° | 162,8 Nm à 4850 | 95,5 kW à 6550 | 10,10 s | 9,19 L | 44,5 kPa, 21 %, 5,2 % |
+| Course, 280°/12/106° | 150,8 Nm à 4850 | 91,7 kW à 6800 | 10,60 s | 9,25 L | 49,4 kPa, 31 %, 20 % |
 | Origine, rupteur à 8000 | 193,1 Nm à 4800 | 126,7 kW à 7350 | 8,14 s | | |
 | Course, rupteur à 8000 | 172,1 Nm à 5650 | 129,3 kW à 8000 | 9,05 s | | |
-| Déphaseur | 183,0 Nm à 3650 | 97,2 kW à 6300 | 9,37 s | 9,12 L | comme l'origine |
-| Deux profils, bascule à 5200 | 184,0 Nm à 3600 | 96,8 kW à 6800 | 9,52 s | 9,14 L | 34,7 kPa, 14 %, 2,7 % |
-| Déphaseur et deux profils | 190,1 Nm à 3600 | 97,3 kW à 6800 | 9,47 s | 9,17 L | 34,7 kPa, 14 %, 2,7 % |
+| Déphaseur | 183,0 Nm à 3650 | 97,2 kW à 6300 | 9,37 s | 9,03 L | comme l'origine |
+| Deux profils, bascule à 5200 | 184,0 Nm à 3600 | 96,8 kW à 6800 | 9,52 s | 9,00 L | 34,7 kPa, 14 %, 2,7 % |
+| Déphaseur et deux profils | 190,1 Nm à 3600 | 97,3 kW à 6800 | 9,47 s | 8,99 L | 34,7 kPa, 14 %, 2,7 % |
 
 Une came de course ne donne rien sans régime : à 6800 tr/min, elle perd 13 % de couple et 5 % de puissance ; avec un rupteur à 8000, elle gagne 2 % de puissance et déplace le pic de couple de 850 tr/min. C'est le sens connu (une came « route rapide » déplace le pic de 500 à 1000 tr/min et coûte du bas, d'après les catalogues de préparateurs, de mémoire), sans y avoir été calé. **Aucune courbe publiée d'un même moteur, came d'origine contre came de course, n'a pu être recoupée** : les chiffres ci-dessus sont ceux du calcul.
 
@@ -2087,11 +2228,40 @@ Une came de course ne donne rien sans régime : à 6800 tr/min, elle perd 13 % d
 
 **Le calage variable.** Le déphaseur d'admission a ± 20° de vilebrequin autour du calage de base (40° en tout, de l'ordre d'un VVT-i, de mémoire). Son meilleur calage à pleine charge sort du même cycle : trois calages, puis le sommet de la parabole qui passe par eux. Il avance l'admission en bas (de + 16 à + 20° sous 4000 tr/min) et la retarde en haut (− 9° à 7000, − 18° à 8000). Pied levé et au ralenti, il reste en butée retard, le moins de croisement possible ; il tourne à 150°/s (supposé). Une came à deux profils encadre le profil réglé : 25° et 15 % de levée de moins pour le doux, autant de plus pour le pointu (supposé, de l'ordre d'un VTEC). La bascule a lieu là où leurs courbes de couple se croisent, calculé, avec ± 2 % d'hystérésis, et seulement au-dessus de 60 % de remplissage (supposé). Le couple de la fiche est le meilleur des deux ; dans la bande d'hystérésis, les deux diffèrent de moins de 1 %, et le modèle de conduite ne le compte pas. À la bascule, chaque cylindre verrouille son culbuteur à sa prochaine fermeture d'admission, revenu sur le cercle de base : un tic à 4,5 kHz, de la moitié de l'énergie du tic du siège (une goupille de 5 g à 1 m/s contre une soupape de 40 g à 0,5 m/s, supposés), à son propre générateur.
 
+**Fermer l'admission à part : les cycles d'Atkinson et de Miller** (`intakeClosingDeg`, `--intake-closing`, −110 à +80°). La came d'origine a la même durée des deux côtés : l'allonger pour fermer l'admission plus tard ouvrait aussi l'échappement plus tôt, et perdait à la détente ce qu'elle gagnait à la compression. Ce réglage ne touche que l'admission (`shiftedIntakeClosing`). Il n'y a pas de « moteur Atkinson » dans le modèle : le nom se lit sur le réglage, et le site pose d'un bouton la fermeture, le taux et la pression qui le font (`web/src/lib/cycles.ts`).
+
+- **Plus tard, came fixe :** l'ouverture ne bouge pas, la came tient la soupape plus longtemps. **Plus tard, avec un déphaseur :** la came tourne d'autant, l'admission ouvre donc aussi plus tard et le croisement devient négatif (l'EPA lit de −35 à −10° sur les vrais, sauf à pleine charge). Ce calage tardif devient la butée retard, et la course va jusqu'à 20° au-delà de la came d'origine ; cinq calages y sont calculés au lieu de trois. **Plus tôt :** une came plus courte, qui lève moins dans le rapport des durées. C'est la vitesse de levée qui borne un bossage sur un poussoir ; les ressorts sont supposés dimensionnés pour cette came, et l'affolement ne la voit pas.
+- **Le rapport d'Atkinson** est la détente effective sur la compression effective, à 1 mm de levée (`atkinsonRatio`, la définition de l'EPA) : 1,0 sur la came d'origine, 1,54 à +45°, 1,97 à +60°.
+- **La consommation** voit maintenant ce que chaque gramme d'air donne : la pression moyenne du cycle calculé sur le remplissage, face à la came d'origine, multiplie le rendement. Le papillon n'étrangle que ce que la came laisse entrer. Avec un déphaseur, le calculateur prend à chaque charge le calage le plus sobre parmi ceux qui laissent entrer assez d'air (`ConsumptionModel::chooseCam`), et `DrivingModel` y mène la palette : c'est ce calage que le son entend. Au ralenti et pied levé, cela redonne la butée retard, ou presque.
+- **Le cliquetis** part de cette fermeture, au calage de pleine charge du déphaseur s'il y en a un.
+
+| Le même 1,8 L (80,5 mm, 6400 tr/min) | Couple maximal | Compression, détente effectives | Meilleur point | 2000 tr/min, 4 bar |
+|---|---|---|---|---|
+| Otto, 10:1 | 148,6 Nm | 8,8 et 8,8 | 247 g/kWh | 314 g/kWh |
+| Otto, 13:1 | 155,8 Nm | 11,4 et 11,4 | 236 g/kWh | 304 g/kWh |
+| Atkinson, 13:1, +45°, came fixe | 121,3 Nm | 7,4 et 11,4 | 267 g/kWh | 300 g/kWh |
+| Atkinson, 13:1, +60°, déphaseur | 164,4 Nm | 5,8 et 11,4 | 231 g/kWh | 302 g/kWh |
+
+**Face aux moteurs publiés, sans réglage.** Toyota a fait ce 1,8 L dans les deux cycles : 173 Nm à 10:1 en Otto, 142 Nm à 13:1 en Atkinson, soit 0,82 ; le modèle donne 0,82 ici, 0,81 dans le test (alésage de 81 mm). Un même moteur passé de 10,5 à 13:1 avec une fermeture tardive tombe de 250 à 234,5 g/kWh au meilleur point, soit −6,2 % (SAE 2016-01-0680, résumé) ; le modèle, de 245 à 232, soit −5,6 %. L'EPA mesure sur un 2,5 L à 13:1 une compression effective de 7:1 à charge partielle et de plus de 11:1 à pleine charge (SAE 2019-01-0249) : 7,4 et 11,4 ici, à +45°. **Le niveau absolu, lui, est plus haut que les meilleurs :** ce 2,5 L atteint 39,8 % de rendement, le modèle 36,3 % ; ses frottements sont ceux d'un moteur ordinaire, et il n'a ni recirculation refroidie, ni combustion accélérée par un fort tourbillon.
+
+**Ce que le cycle seul rapporte est petit.** À taux égal, la fermeture tardive gagne de 1 à 1,5 % à charge moyenne : le papillon étrangle moins, mais il étrangle encore. Le reste vient du taux plus haut qu'elle autorise. Sur `hot_hatch_na`, le cycle WLTC passe de 9,06 à 8,81 L avec 13:1, et à 8,77 avec 13:1, +60° et un déphaseur ; avec une came fixe à +45°, à 8,96 seulement, parce que le moteur, moins fort, passe plus de temps à pleine charge et s'y enrichit. Un hybride y échappe par son moteur électrique, qui n'est pas modélisé.
+
+**Miller : les deux écoles.** Un 1,5 L turbo à 10,5:1 et 0,9 bar, puis à 12,5:1 et 1,3 bar. La marge au cliquetis est lue à 2500 tr/min, à pleine charge :
+
+| | Couple à 1500, 3500 et 5500 tr/min | Puissance | Marge | Meilleur point |
+|---|---|---|---|---|
+| Otto, 10,5:1, 0,9 bar | 193, 220, 188 Nm | 108 kW | +1,2° | 238,5 g/kWh |
+| 12,5:1, 1,3 bar, came d'origine | 238, 272, 232 Nm | 134 kW | −4,7° | 228,5 g/kWh |
+| 12,5:1, 1,3 bar, fermeture +30° | 101, 220, 215 Nm | 129 kW | +7,4° | 234,5 g/kWh |
+| 12,5:1, 1,3 bar, fermeture −100° | 224, 166, 71 Nm | 62 kW | +1,9° | 228,9 g/kWh |
+
+Fermer tard renvoie de l'air et laisse un moteur creux en bas ; fermer très tôt garde le bas et étouffe le haut. Le second est le choix du 1.5 TSI evo de Volkswagen (12,5:1, 96 kW), et **le modèle y perd trop de puissance** : sa came d'origine est longue pour un petit turbo, et son déphaseur n'a que 20° pour rouvrir le haut. Une fermeture avancée de 50 à 70° n'est pas un cycle de Miller : elle ferme près du point mort bas, remplit mieux à bas régime et cliquette davantage.
+
 **Ce que la came expose aux autres sujets**, en fonctions pures de `cam.hpp` : `intakeClosingAbdcDeg`, `effectiveCompressionRatio`, `valveOverlapDeg`, `overlapFactor` et `residualGasFraction` (qui reçoivent les pressions en paramètres), `combustionCov`, `camDurationAtLiftDeg`, `camProfileOf` (levée et durée effectives), `camNoseDecelerationMs2`. Elle lit le régime d'affolement des soupapes en paramètre de `camSwitchRpm` : un second profil qui ne servirait qu'au-delà ne bascule pas. Elle lit aussi `compressionRatio`.
 
 **L'air du jour** (finitions). Le cycle respire l'air du jour (atmosphère) : pression et température au plénum, vitesse du son de l'amortissement du conduit, et une perte de la ligne qui suit ρv², donc la pression où le gaz débouche. Le conduit, accordé dans l'air de référence, garde sa longueur. En altitude seule, toutes les pressions changent ensemble, et un écoulement compressible à même température n'en dépend pas : sur le 2 L à deux profils, la bascule reste à 5178 tr/min à 3000 m. La chaleur déplace l'accord comme la vitesse du son, en √T, et la bascule un peu plus : 4963 tr/min par −20 °C, 5555 par 45 °C (√T donnerait −7 % et +4 % ; le croisement de deux courbes se déplace plus ou moins que chacune). Dans l'air de référence, rien ne change au bit près.
 
-**Ce qui n'est pas modélisé.** Le tube primaire n'est pas accordé à la came : le balayage par l'onde d'échappement reste celui d'un tube amorti. Le cycle n'a qu'un γ et pas de transfert de chaleur. La consommation ne voit que le couple : une came de course y gagne 2,4 %, parce que son couple maximal plus bas fait travailler le moteur plus près de sa pleine charge, alors qu'en réel ses gaz résiduels la feraient plutôt perdre. Le gaz à l'écran et le dessin suivent le profil de base, sans le déphaseur ni la bascule en direct, et le gaz ne suit pas la levée. L'affolement n'a ici aucune conséquence : il appartient aux culbuteurs. **Rien n'a été écouté** : à faire, `revforge-render --out ralenti.wav --preset hot_hatch_na --scenario idle --seconds 8 --cam-duration 300 --cam-lift 13 --lsa 104`, la même chose sans les options de came, et `--vvt two_step --scenario launch --listener bay` pour la bascule.
+**Ce qui n'est pas modélisé.** Le tube primaire n'est pas accordé à la came : le balayage par l'onde d'échappement reste celui d'un tube amorti. Le cycle n'a qu'un γ et pas de transfert de chaleur. La consommation lit le travail tiré de l'air au meilleur calage de chaque profil, sans les gaz résiduels en plus qu'une came de course garde à charge partielle. Le gaz à l'écran et le dessin suivent le profil de base, sans le déphaseur ni la bascule en direct, et le gaz ne suit pas la levée. L'affolement n'a ici aucune conséquence : il appartient aux culbuteurs. **Rien n'a été écouté** : à faire, `revforge-render --out ralenti.wav --preset hot_hatch_na --scenario idle --seconds 8 --cam-duration 300 --cam-lift 13 --lsa 104`, la même chose sans les options de came, et `--vvt two_step --scenario launch --listener bay` pour la bascule.
 
 ## Les culbuteurs et l'affolement
 
@@ -2543,13 +2713,17 @@ La réponse sonore se calcule depuis cette géométrie par les mêmes matrices d
 
 | Préréglage (Saab 96 en 3 cyl. 841 cm³, 813 kg) | Couple | Puissance | 0 à 100 km/h | 90 km/h | WLTC | Huile, 90 km/h |
 |---|---|---|---|---|---|---|
-| Ligne d'origine | 56,5 Nm à 3050 | 20,2 kW à 3800 | 33,3 s | 7,73 L/100 | 11,83 L/100 (22,9 km sur 23,3) | 1,5 L/1000 km |
-| Chambre de détente | 60,9 Nm à 3050 | 26,1 kW à 4900 | 26,9 s | 8,00 L/100 | 12,35 L/100 | 1,6 L/1000 km |
-| Injection dans le cylindre | 59,2 Nm à 3050 | 21,5 kW à 3800 | 30,2 s | 4,67 L/100 | 6,21 L/100 | 0,9 L/1000 km |
-| Même moteur en quatre temps | 62,9 Nm à 2600 | 24,5 kW à 4550 | 26,1 s | 4,93 L/100 | 6,24 L/100 | 34 mL/1000 km |
+| Ligne d'origine | 55,5 Nm à 2900 | 20,1 kW à 3800 | 33,1 s | 7,73 L/100 | 11,77 L/100 (22,9 km sur 23,3) | 1,5 L/1000 km |
+| Chambre de détente | 60,9 Nm à 3050 | 26,1 kW à 4900 | 26,2 s | 7,93 L/100 | 12,14 L/100 | 1,6 L/1000 km |
+| Injection dans le cylindre | 60,3 Nm à 3050 | 22,2 kW à 3800 | 28,5 s | 4,66 L/100 | 6,25 L/100 | 0,9 L/1000 km |
+| Même moteur en quatre temps | 62,9 Nm à 2600 | 24,5 kW à 4550 | 25,9 s | 4,94 L/100 | 6,25 L/100 | 34 mL/1000 km |
 | Saab 96, 1960-1966 (musée Saab, lu) | 79 Nm à 3000 | 38 ch (28 kW) à 4250 | 0 à 97 km/h en 25,6 s | 32,3 mpg en essai | | |
 
-Le modèle lit 28 % sous la Saab en couple et en puissance, et sous le même moteur en quatre temps, quand de vrais deux-temps de l'époque faisaient mieux par litre. Le piégeage calculé au couple maximal (0,53) est en bas de la plage d'un balayage en boucle ; le taux réel de 5,6, le court-circuit de 0,12 et les largeurs de lumières sont supposés ; rien n'a été réglé pour coller à la Saab. Le meilleur point de la carte (492 g/kWh, à faible régime, 267 en quatre temps) et la consommation à 90 km/h (7,7 L/100, contre 32,3 mpg, soit 7,3 L/100 en gallons américains ou 8,7 en gallons impériaux, la source ne le dit pas) disent la perte par court-circuit : injectée dans le cylindre, la même essence fait 40 % de chemin en plus, de l'ordre de ce qu'annonçaient les deux-temps à injection directe (Orbital, de mémoire). Au WLTC, le préréglage ne suit pas la fin du cycle (22,9 km sur 23,3) : 20 kW ne tiennent pas 131 km/h. Ralenti : 1,0 L/h.
+Le modèle lit 28 à 30 % sous la Saab en couple et en puissance, et sous le même moteur en quatre temps, quand de vrais deux-temps de l'époque faisaient mieux par litre. Le piégeage calculé au couple maximal (0,53) est en bas de la plage d'un balayage en boucle ; le taux réel de 5,6, le court-circuit de 0,12 et les largeurs de lumières sont supposés ; rien n'a été réglé pour coller à la Saab. Le meilleur point de la carte (492 g/kWh, à faible régime, 267 en quatre temps) et la consommation à 90 km/h (7,7 L/100, contre 32,3 mpg, soit 7,3 L/100 en gallons américains ou 8,7 en gallons impériaux, la source ne le dit pas) disent la perte par court-circuit : injectée dans le cylindre, la même essence fait 40 % de chemin en plus, de l'ordre de ce qu'annonçaient les deux-temps à injection directe (Orbital, de mémoire). Au WLTC, le préréglage ne suit pas la fin du cycle (22,9 km sur 23,3) : 20 kW ne tiennent pas 131 km/h. Ralenti : 1,0 L/h.
+
+**Les clapets (`reedValves`).** L'admission par la jupe reste ouverte aussi longtemps après le point mort haut qu'avant : à bas régime, le carter recrache par le carburateur une part de ce qu'il a pris. Une boîte à clapets la remplace par des lamelles qui s'ouvrent quand le carter aspire et se referment quand il pousse. Elle laisse la jupe libre pour des transferts de plus (1,4 alésage de large au lieu de 0,95), et le carter peut serrer davantage (1,5 au lieu de 1,35). Les lamelles se lèvent de 2 à 9 kPa de dépression, avec 0,4 ms de retard, et fuient de 2 % une fois fermées. Tous ces chiffres sont supposés, dans les plages courantes : aucune mesure trouvée sur un 50. Sur `scooter_50` : 4,1 Nm et 2,8 kW, contre 3,6 Nm et 2,5 kW sans clapets (`--reed 0`). Absents par défaut, ils ne changent rien au bit près. Le gaz à l'écran a les mêmes lamelles, et la vue du moteur les montre bouger.
+
+**Le froid.** Le vilebrequin tourne sur des roulements, et il n'y a pas d'huile au fond du carter : le froid n'épaissit que le film des jupes, à la température du métal, qui chauffe bien plus vite qu'un bain d'huile. Avant ce correctif, un deux-temps froid traînait les paliers lisses et l'huile d'une voiture : gaz en grand après une nuit à 20 °C, le scooter n'était qu'à 48 km/h au bout de 30 s, contre 55 maintenant. Trois empreintes du tricylindre en changent ; entre les deux rendus, le niveau ne bouge que de 0,1 dB et les octaves de 0,43 dB au plus.
 
 **Les cas à part.**
 - **Le deux-temps diesel** (Detroit Diesel, à balayage en équicourant par soufflante Roots et soupapes d'échappement) n'est pas simulé : son balayage ne passe pas par un carter, ni ses lumières par le seul piston. `coherentTwoStroke` (C++, CLI et WASM) et `coherentConfig` (site) ramènent un deux-temps diesel à l'essence, comme un rotatif.
@@ -2559,7 +2733,7 @@ Le modèle lit 28 % sous la Saab en couple et en puissance, et sous le même mot
 
 **À l'écran.** Le gaz (`GasNetwork`) calcule chaque cylindre et son carter, un volume à zéro dimension qui suit le piston, avec les trois lumières découvertes par lui et les mêmes coefficients que le cycle C++ : on y voit le carter monter au-dessus de l'atmosphère piston en bas, le mélange passer par les transferts, et du mélange frais filer jusqu'à la sortie. La chambre de détente y est accordée sur le moteur (`expansionSections`), ses cônes en quelques marches de 3 cellules au moins ; `EXHAUST_LINES.expansion` n'est que celle du préréglage, pour le dessin. La vue du gaz trace ses cônes en pente. La fumée bleue est le traceur des suies du diesel, teinté de bleu : d'autant plus épaisse que le gaz qui sort est frais (l'huile ne brûle qu'à moitié dans la charge enfermée, supposé). La voiture dessine la chambre à ses vraies dimensions sous le plancher.
 
-**Ce qui reste simplifié.** Pas de clapets ni de disque rotatif à l'admission, seulement la jupe du piston. Pas de ralenti en roue libre (les Saab deux-temps en avaient une, pour que l'huile arrive pied levé). L'huile ne lubrifie rien dans le calcul : sans mélange, rien ne grippe. Les bouffées des autres cylindres ne passent pas dans la ligne du cycle intégré : chacun n'a que sa part de la ligne commune. L'onde est linéaire : la vitesse des grandes amplitudes n'y est pas. La pureté minimale et sa dispersion sont supposées, et l'écoute dira si le ring-ding en sort. Sources lues : fiche du musée Saab (saabmuseum.com, Saab 96 1960-1966), fiche de la Westsächsische Hochschule Zwickau (Trabant P 601 : 594 cm³, 72 × 73, 26 ch à 4240 tr/min, 7 L/100 km, 620 kg), Wikipédia anglaise (Trabant 601 : 54 Nm à 3000 tr/min, taux de 7,8, mélange 1:50). De mémoire ou vu cité : Benson et Brandham (1969), Blair (*Design and Simulation of Two-Stroke Engines*, 1996), Jennings (*Two-Stroke Tuner's Handbook*), Heywood (1988), l'étude SAE 911249.
+**Ce qui reste simplifié.** À l'admission, la jupe du piston ou des clapets, pas de disque rotatif. Pas de ralenti en roue libre (les Saab deux-temps en avaient une, pour que l'huile arrive pied levé). L'huile ne lubrifie rien dans le calcul : sans mélange, rien ne grippe. Les bouffées des autres cylindres ne passent pas dans la ligne du cycle intégré : chacun n'a que sa part de la ligne commune. L'onde est linéaire : la vitesse des grandes amplitudes n'y est pas. La pureté minimale et sa dispersion sont supposées, et l'écoute dira si le ring-ding en sort. Sources lues : fiche du musée Saab (saabmuseum.com, Saab 96 1960-1966), fiche de la Westsächsische Hochschule Zwickau (Trabant P 601 : 594 cm³, 72 × 73, 26 ch à 4240 tr/min, 7 L/100 km, 620 kg), Wikipédia anglaise (Trabant 601 : 54 Nm à 3000 tr/min, taux de 7,8, mélange 1:50). De mémoire ou vu cité : Benson et Brandham (1969), Blair (*Design and Simulation of Two-Stroke Engines*, 1996), Jennings (*Two-Stroke Tuner's Handbook*), Heywood (1988), l'étude SAE 911249.
 
 ## Quand les réglages se rencontrent (2)
 
@@ -2638,7 +2812,7 @@ Deux engins que le modèle ne savait pas faire : une sportive d'un litre qui pre
 - **Le ralenti** (`idleRpm`, `--idle`, de 500 à 5000 tr/min ; 0, celui de la cylindrée). Une came longue et un volant léger ne tiennent pas 900 tr/min. Le convertisseur, si on en monte un, cale au moins au double.
 - **La masse en rotation** (`flywheelPercent`, `--flywheel-mass`, de 15 à 200 %). Volant, embrayage et vilebrequin, face à un moteur de voiture de cette cylindrée. À 30 %, la moto passe du ralenti à 9000 tr/min en 0,33 s au point mort, contre 0,66 à 100 %.
 - **Le rappel pneumatique** (`valveSprings: pneumatic`). Un vérin d'azote à la place des spires : un cinquième de la masse mobile du ressort et de sa coupelle (supposé). Dimensionné avec la même marge qu'un ressort d'acier, il tient le même régime en poussant moins fort, et la came frotte d'autant moins. Le modèle ne sait pas qu'un ressort d'acier entre en résonance vers 19 000 tr/min : il n'interdit donc pas ce qu'aucun constructeur ne ferait.
-- **Le turbo électrique** (`electricTurboKw`, `--electric-turbo`, sur un turbo simple). Un moteur sur l'arbre, dans le même bilan de puissance que la turbine et le compresseur. Gaz ouverts, il pousse tant que la pression manque ; pied levé, moteur haut, il tient l'arbre à 62 % de sa vitesse nominale (supposé). Sur le V6, 80 % de la pression revient en 0,32 s avec 60 kW, en 0,83 s sans.
+- **Le turbo électrique** (`electricTurboKw`, `--electric-turbo`, sur un turbo simple). Un moteur sur l'arbre, dans le même bilan de puissance que la turbine et le compresseur. Gaz ouverts, il pousse tant que la pression manque ; pied levé, moteur haut, il tient l'arbre à 62 % de sa vitesse nominale (supposé). Sur le V6, 80 % de la pression revient en 0,35 s avec 60 kW, en 0,99 s sans.
 
 ### Les frottements au-delà de 9500 tr/min
 
@@ -2652,17 +2826,17 @@ L'avance demandée grandit aussi avec le régime : la carte du cliquetis allait 
 
 | | Moto | Monoplace |
 |---|---|---|
-| Cx·S | 0,33 m² (pilote couché) | 1,25 m² |
-| Appui (−Cz·S) | 0 | 4,0 m² |
+| Cx·S | 0,33 m² (pilote couché) | 1,56 m² |
+| Appui (−Cz·S) | 0 | 4,88 m², 45 % devant |
 | Empattement, longueur | 1,42 m, 2,07 m | 3,60 m, 5,50 m |
 | Centre de gravité | 0,62 m, pilote compris | 0,30 m |
 | Pneus | sport (17 pouces) | slicks (1,60 fois l'adhérence du pneu d'origine) |
 
-Ce sont des ordres de grandeur, pas les mesures d'un modèle précis.
+Ce sont des ordres de grandeur, pas les mesures d'un modèle précis. La traînée, l'appui et sa répartition sont ceux du simulateur de temps au tour de l'université technique de Munich (TUMFTM/laptime-simulation, `F1_Shanghai.ini`, lu), et la forme du pneu de la monoplace aussi (`TyreShape::Racing`) : il perd moins d'adhérence sous la charge qu'un pneu de route, et l'arrière, plus large, tient 18 % de plus que l'avant.
 
 **Le cabrage.** Sur une moto, la roue avant quitte le sol avant que la roue arrière ne patine : F = m·g·(part avant)·empattement/hauteur, soit 11,2 m/s² ici. Au-delà, le modèle à une dimension n'a rien à montrer d'utile ; c'est le pilote qui dose (la brique véhicule, elle, cabre pour de bon : « La moto qui roule »). `riderThrottle` retient la pédale à 95 % de cette limite, et l'embrayage au départ aussi. C'est ce qui borne le 0 à 100 km/h des trois motos, pas la puissance.
 
-**L'appui.** Il grandit avec le carré de la vitesse et charge les roues motrices : il égale le poids de la monoplace vers 205 km/h. Sur une voiture, il est nul, comme avant.
+**L'appui.** Il grandit avec le carré de la vitesse et charge les roues motrices : il égale le poids de la monoplace vers 185 km/h. Sur une voiture, il est nul, comme avant.
 
 **Le départ d'un moteur de course.** L'embrayage patinait jusqu'à 25 km/h ; à 19 000 tr/min et avec une première longue, le serrer là vidait le volant dans les roues. Au-dessus de 9500 tr/min de zone rouge, il patine jusqu'à ce que la première rattrape le moteur.
 
@@ -2670,20 +2844,19 @@ Ce sont des ordres de grandeur, pas les mesures d'un modèle précis.
 
 ### Face aux vrais
 
-Puissance et 0 à 100 km/h mesurés par la fiche. Les chiffres publiés sont ceux d'engins comparables, de mémoire : un ordre de grandeur, jamais une cible.
+Puissance et 0 à 100 km/h mesurés par la fiche. Les chiffres publiés sont ceux d'engins comparables : un ordre de grandeur, jamais une cible. Ceux des Formule 1 et la came des motos ont été lus, les autres sont de mémoire.
 
-| Préréglage | Couple | Puissance | 0 à 100 km/h | Publié (engin comparable, de mémoire) |
+| Préréglage | Couple | Puissance | 0 à 100 km/h | Publié (engin comparable) |
 |---|---|---|---|---|
-| `bike_four` | 116 N·m à 10 000 tr/min | 140 kW à 12 400 | 3,23 s | 131 kW à 12 000, 3,0 à 3,2 s |
-| `bike_crossplane` | 108 N·m à 11 250 | 149 kW à 14 100 | 3,26 s | 147 kW à 13 500 |
-| `bike_supercharged` | 145 N·m à 12 400 | 188 kW à 12 400 | 3,71 s | 170 kW à 11 500, 2,9 à 3 s |
-| `formula_v6` | 591 N·m à 7900 | 730 kW à 13 000 | 3,13 s | 600 à 630 kW, 2,6 s |
-| `formula_v10` | 312 N·m à 16 600 | 576 kW à 18 350 | 3,11 s | 650 à 690 kW à 18 500 |
+| `bike_four` | 127 N·m à 9600 tr/min | 143 kW à 12 100 | 3,29 s | 131 kW à 12 000, 3,0 à 3,2 s |
+| `bike_crossplane` | 127 N·m à 10 200 | 151 kW à 12 850 | 3,29 s | 147 kW à 13 500 |
+| `bike_supercharged` | 146 N·m à 11 950 | 183 kW à 12 000 | 3,53 s | 170 kW à 11 500, 2,9 à 3 s |
+| `formula_v6` | 463 N·m à 4150 | 459 kW à 10 600 | 3,31 s | 575 kW à 11 400 (TU München), 2,6 s |
+| `formula_v10` | 362 N·m à 16 950 | 685 kW à 18 400 | 3,19 s | environ 700 kW à 18 700 (Honda RA005E, 2005) |
 
-Trois écarts à connaître :
-
-- **Le V6 donne trop, et trop en haut.** Le règlement de ces moteurs limite le débit d'essence à 100 kg/h, ce qui plafonne la puissance dès 10 500 tr/min. Le modèle n'a pas de débitmètre : sa pression reste constante jusqu'au rupteur. Il n'a pas non plus de moteur électrique sur le vilebrequin (120 kW sur les vrais), et son taux est de 10:1, là où une préchambre permet jusqu'à 18:1.
-- **Le V10 donne trop peu**, d'environ 15 %. Son remplissage ne profite pas de trompettes et de tubulures accordées comme sur un vrai.
+- **Le V6 est borné par son essence, comme les vrais.** À 100 kg/h, sa puissance ne dépend plus que de ce qu'il tire de chaque gramme : mélange pauvre (λ 1,4), préchambre passive, 13:1. Il en tire 38,5 %, quand les 575 kW publiés en demandent 48 : il lui manque 20 % de puissance. Le règlement permet 18:1, que ces moteurs approchent ; à 14:1, celui-ci cliquette déjà. Il n'a pas non plus le moteur électrique de 120 kW que les vrais ont sur le vilebrequin. Avant cette limite, il donnait 730 kW, beaucoup trop.
+- **Le V10 est à 2 % près.** Il lui manquait un cinquième de sa puissance, pour trois raisons : ses cornets étaient coupés trop courts, son filtre respirait l'air chaud d'un capot qu'il n'a pas, et ses parois prenaient à ses gaz autant de chaleur que sur un moteur lent (« Le taux de compression »). Sa came est maintenant celle d'un vrai (316° et 13,5 mm, 13:1 : Honda RA005E, *Grand Prix Engines*, note 121, lue). Rien d'autre n'est réglé pour lui.
+- **Les motos ont la came d'une vraie** (244° à 1 mm, 8,9 mm : Honda CBR1000RR 2004, fiche du constructeur, lue), et donnent 2 à 9 % de trop. Leur avance est en retrait de 4 à 5° sur la carte d'origine, qui ferait cliqueter leur taux de 12 à 13:1 à bas régime.
 - **La moto à compresseur part plus lentement** que ses 3 s publiées : elle est plus lourde, sa première est plus longue, et sa puissance vient haut.
 
 ### Le son, face à des enregistrements
@@ -2746,26 +2919,43 @@ Un joueur au clavier appuie à fond et lâche d'un coup. La poignée et le levie
 
 | Essai | Mesuré | Repère |
 |---|---|---|
-| 0 à 100 km/h, `bike_four`, `bike_crossplane`, `bike_supercharged` | 3,27, 3,30, 3,75 s | 3,23, 3,26, 3,71 s par la fiche |
+| 0 à 100 km/h, `bike_four`, `bike_crossplane`, `bike_supercharged` | 3,33, 3,33, 3,57 s | 3,29, 3,29, 3,53 s par la fiche |
 | Accélération la plus forte | 9,8 m/s² | 11,2 m/s², où la roue avant quitte le sol |
 | 100 à 0 km/h, aides en marche | 42 m, 0,97 g une fois le frein serré | 0,80 à 0,86 g en moyenne au frein avant (SAE) |
 | 200 à 0 km/h | 145 m | — |
 | Équilibre | droite et penchée, de 8 à 300 km/h, hôte à 60 et à 120 pas par seconde | — |
-| Clavier au hasard (gaz, frein, direction), 15 h simulées sur sol plan ou en pente | aucune chute | — |
-| Le même, sur une route très bosselée, 10 h | 1 chute | — |
-| Clavier au hasard, touches de poids comprises, sur sol plan ou bosselé, 10 h | 70 chutes, une toutes les 8 min | — |
+| Clavier au hasard (gaz, frein, direction), 8 h simulées sur sol plan ou en pente | aucune chute | — |
+| Le même, sur une route très bosselée, 4 h | 2 chutes | — |
+| Clavier au hasard, touches de poids comprises, sur sol plan, en pente ou bosselé, 5 h | 42 chutes, une toutes les 7 min (31 sur les mêmes trajets avec les cames et le pneu d'avant) | — |
 | Tourner à fond, gaz en grand, à l'instant où la roue avant se lève (1 296 essais de 20 à 100 km/h) | touches : aucune chute ; stick : 2 ; sans aide de direction, la commande à fond d'un coup : 8 | — |
-| `formula_v6`, 290 à 0 km/h | 116 m | — |
-| `formula_v10`, 290 à 0 km/h | 101 m | — |
-| `formula_v6`, `formula_v10` : cercle de 45,72 m (`--scenario skidpad --seconds 240`) | 2,0 et 2,2 g | — |
+| Un vibreur de 3 à 5 cm pris penché jusqu'à la limite, de 80 à 200 km/h | aucune chute sur 216 passages | — |
+| `formula_v6`, 290 à 0 km/h | 101 m | — |
+| `formula_v10`, 290 à 0 km/h | 91 m | — |
+| `formula_v6`, `formula_v10` : grande courbe, à 220 et 215 km/h | 3,6 et 4,2 g | 4,5 à 6 g de 250 à 290 km/h |
+| `formula_v6`, `formula_v10` : cercle de 45,72 m (`--scenario skidpad --seconds 240`) | 2,3 et 2,6 g | — |
 
 Ces essais ne disent pas ce qu'on sent en la conduisant : seul un essai au clavier ou à la manette en juge.
 
+### Le scooter
+
+Le même modèle, avec d'autres cotes (`Body::Scooter`, préréglage `scooter_50`) : 1,16 m d'empattement, des roues de 10 pouces, 150 kg pilote compris, le moteur et la boîte sur le bras oscillant, 26,5° de chasse et 8 cm au sol. Le pilote est assis droit, les pieds sur un marchepied qui touche à 40° d'inclinaison ; il se décale à peine, et ses gestes au guidon sont plus légers. Deux tambours, sans antiblocage.
+
+| | Mesuré | Publié |
+|---|---|---|
+| Couple, puissance | 4,1 Nm à 5500 tr/min, 2,8 kW à 7250 | 6,6 Nm à 6500 (Yamaha YV50H), 5,1 kW à 7000 (le même scooter, fiche d'un essayeur) ; 3,5 kW (Łatas et Kot, un autre 49 cm³) |
+| Régime tenu de 22 à 50 km/h, gaz en grand | 6800 à 7150 tr/min | — |
+| Vitesse de pointe | 58,9 km/h à 7520 tr/min | — |
+| 0 à 40 km/h | 8,4 s, 8,5 s chez un hôte | — |
+| 30 km/h tenus | 2,11 L/100 km | 1,67 L/100 km (Yamaha, 60 km/L) |
+| Freinage | 0,63 à 0,70 g | — |
+
+**Il lui manque de la puissance** : 20 % de moins que le moteur de Łatas et Kot, 45 % de moins que le Yamaha, un des plus poussés de son époque. C'est l'écart déjà lu sur le tricylindre (« Le deux-temps »), et rien n'a été réglé pour le cacher. Supposés aussi : les ressorts et les amortisseurs, l'inertie des roues, la traînée (0,55 m²), le poids du pilote. Le vrai est refroidi par air : le modèle lui prête son circuit d'eau. Par −30 °C, il prend, puis cale. Pas de kick.
+
 ### Ce qui manque
 
-- **La Formule 1 manque d'appui dans les virages rapides** : environ 2,5 g à 220 km/h, quand une vraie dépasse 3,5 g (de mémoire).
+- **La Formule 1 tourne encore un peu moins fort qu'une vraie** : volant monté à fond, 3,9 g vers 245 km/h pour le V6 et 5,4 g vers 255 km/h pour le V10, plus léger. Elle en restait à 2,5 g : son appui était trop faible, son pneu perdait trop sous la charge, et surtout l'ESP ignorait les ailerons et freinait la roue avant extérieure dans chaque grande courbe. L'avant lâche avant l'arrière.
 - À 300 km/h et 45° d'inclinaison, la moto ondule légèrement. Un freinage à fond, penchée, sur la glace la fait tomber.
-- Un trottoir ou une bordure pris penché peut la faire tomber : elle n'a ni enveloppement du pneu, ni pilote qui se lève sur ses repose-pieds.
+- Un vibreur ne la couche plus : le pneu enveloppe ce qui est plus court que son empreinte (`envelopedRelief`, la même longueur que pour les sons du châssis). Restent les chutes sur une bordure de 7 cm prise à la limite (une sur quinze environ), sur l'herbe au-delà du vibreur, penchée, et le scooter, dont les petites roues ne passent pas un vibreur à 35° d'inclinaison (une chute sur quatre). Le pilote ne se lève pas sur ses repose-pieds.
 - Les gains du pilote ont été cherchés pour qu'il tienne, pas relevés sur quelqu'un. La vitesse de ses mains, les marges qu'il garde et son buste d'un seul bloc sont supposés.
 - Ni passager, ni souplesse du cadre, ni échauffement des pneus.
 - Les essais `skidpad`, `step-steer`, `brake` et `slalom` de la ligne de commande refusent une moto, qui n'a pas de volant à braquer.
@@ -2895,12 +3085,12 @@ Mesuré par `measurePerformance` : `revforge-render --out none --preset X --scen
 | `w12_continental` (406 kW, 2385 kg, 4 roues) | 5,28 | 5,33 | 5,33 | 5,33 | 5,33 | 5,15 → 5,16 → **5,05** | 4,86 → 4,88 | 4,8 s (Continental GT 2003) |
 | `w16_hypercar` (671 kW, 1888 kg, 4 roues) | 3,60 | 4,16 → 4,33 → **4,11** | 4,19 → 4,33 → **4,11** | 3,65 → 3,67 | 3,80 → 3,83 | 4,04 → 4,17 → **3,95** | 3,47 → 3,55 | 2,5 s (Veyron 16.4) |
 | `v16_cadillac` (138 kW, 2400 kg, propulsion) | 12,31 | 12,20 → 12,40 | 12,82 → 12,90 → **12,60** | 12,42 → 12,48 | 12,55 → 12,57 | 15,17 → 15,14 → **12,64** | 12,42 → 12,34 | — |
-| `two_stroke_triple` (20 kW, 813 kg, traction) | 32,80 | 32,76 | 32,76 | 32,76 | 32,76 | 32,53 | 32,53 | 25,6 s à 97 km/h (Saab 96, 28 kW) |
-| `bike_four` (140 kW, 278 kg avec le pilote, arrière) | — | 3,23 | 3,23 | 3,23 | 3,23 | 4,35 | 4,14 | 3,0 à 3,2 s (sportives d'un litre, de mémoire) |
-| `bike_crossplane` (149 kW, 276 kg, arrière) | — | 3,26 | 3,26 | 3,26 | 3,26 | 3,48 | 3,48 | — |
-| `bike_supercharged` (188 kW, 313 kg, arrière) | — | 3,71 | 3,71 | 3,71 | 3,71 | 4,32 | 4,53 | 2,9 à 3 s (de mémoire) |
-| `formula_v6` (730 kW, 800 kg, propulsion) | — | 3,13 | 3,68 | 3,13 | 3,51 | 4,02 | 3,61 | 2,6 s (de mémoire) |
-| `formula_v10` (576 kW, 605 kg, propulsion) | — | 3,11 | 3,76 | 3,11 | 3,58 | 4,06 | 3,37 | — |
+| `two_stroke_triple` (20 kW, 813 kg, traction) | 32,80 | 32,76 → 33,07 | 32,76 → 33,07 | 32,76 → 33,07 | 32,76 → 33,07 | 32,53 → 32,74 | 32,53 → 32,74 | 25,6 s à 97 km/h (Saab 96, 28 kW) |
+| `bike_four` (143 kW, 278 kg avec le pilote, arrière) | — | 3,29 | 3,29 | 3,29 | 3,29 | 4,35 | 4,56 | 3,0 à 3,2 s (sportives d'un litre, de mémoire) |
+| `bike_crossplane` (151 kW, 276 kg, arrière) | — | 3,29 | 3,29 | 3,29 | 3,29 | 4,41 | 4,58 | — |
+| `bike_supercharged` (183 kW, 313 kg, arrière) | — | 3,53 | 3,53 | 3,53 | 3,53 | 4,32 | 4,48 | 2,9 à 3 s (de mémoire) |
+| `formula_v6` (459 kW, 800 kg, propulsion) | — | 3,31 | 3,68 | 3,31 | 3,68 | 4,11 | 3,70 | 2,6 s (de mémoire) |
+| `formula_v10` (685 kW, 605 kg, propulsion) | — | 3,19 | 3,74 | 3,19 | 3,71 | 4,01 | 3,41 | — |
 
 Ce qui se lit :
 - **Ce que les coefficients de TNO changent** (première flèche). La fiche bouge de −0,08 à +0,33 s (`flat_six` à `twin_rotor_13`), +0,06 s en moyenne ; les voitures qui ne patinent pas ne bougent pas d'un centième. Le sommet est plus loin et 0,7 % plus bas, mais l'essentiel vient de la chute : de 40 à 200 % de glissement, le pneu tient de 1 à 7 % de moins. Pied au plancher sans antipatinage, l'effet dépassait parfois la seconde, par seuil, la boîte montant en patinant (`hot_hatch_na` 9,21 → 10,24 s, troisième à 36 km/h).
@@ -3055,6 +3245,8 @@ E = 11,8 + 0,9·SOC     dq/dt = I − q/60 s     R(T) ∝ exp(706 K·(1/T − 1/
 
 Moteur à courant continu : `I = (E − V_p − k·ω)/(R_bat + R_câbles + R_induit)`, `T = k·I` au pignon, puis la réduction et la couronne (`starterTeeth`). La droite d'origine fixe `k = E_réf/ω_libre` et la résistance totale `E_réf²/(4P)`, celle qui donne la puissance du démarreur ; les câbles font 1,5 mΩ, l'induit le reste. Son cuivre (60 % de sa résistance, supposé) suit 0,393 %/K : par −30 °C, il compense presque la batterie. Le démarreur est à mi-chemin entre l'air et l'eau (supposé). Le régime d'entraînement sort de l'équilibre de ce couple face aux compressions (`compressionLoadNm`) et aux frottements de l'huile à sa température.
 
+**Un petit moteur a un petit démarreur.** Sous 500 cm³, la puissance du démarreur et le courant de la batterie suivent la cylindrée à la puissance 2/3 (`smallEngineShare`, supposé : aucune fiche trouvée pour un 50), et l'inertie de l'induit la suit davantage : un démarreur de voiture lançait un 49 cm³ comme une toupie, trop vite pour qu'il prenne. Au-dessus de 500 cm³, rien ne change.
+
 ### L'huile de chaque époque
 
 Une loi de Vogel par grade, ajustée sur trois points : KV40 et KV100 d'une huile typique, et la limite CCS de la SAE J300 de sa classe W (0W : 6200 mPa·s à −35 °C, 10W et 15W : 7000 à −25 et −20 °C, 20W : 9500 à −15 °C), à la même marge que la 5W-30 de référence (4250 mPa·s pour 6600 à −30 °C). La monograde SAE 30, sans classe d'hiver, prend l'extrapolation ASTM D341 (Walther) à −10 °C. À −20 °C : 0W-20 1,0 Pa·s, 5W-30 1,7, 10W-40 2,9, 15W-40 4,5, 20W-50 10, SAE 30 19.
@@ -3078,7 +3270,7 @@ Huile sous 80 °C, le calculateur se synchronise en tours, autant que le démarr
 - **Diesel.** La fin de compression s'intègre de la fermeture de l'admission au point mort haut, avec les pertes aux parois de Hohenberg (qui gardent un échange piston presque immobile) et une fuite aux segments calée sur l'essai de compression (14,7 bar à 10,5:1, 31,6 bar à 18:1 à 250 tr/min moteur chaud ; manuels : 12 à 14 et 25 à 31 bar). Par −30 °C à 150 tr/min : 24 bar, 490 K, exposant 1,25 ; à 90 tr/min, 16 bar, 406 K, exposant 1,18. Le délai est celui du modèle existant (Hardenberg et Hase) ; l'injection rate s'il dépasse 30° (supposé, dispersé de ±20 %). La bougie de préchauffage (métallique : 1000 °C, 3 s) chauffe jusqu'à 850 °C sous 20 °C d'eau, environ 5,8 s, et réchauffe du quart de l'écart le gaz où naît la flamme (supposé).
 - **L'explosion** dégage la moitié de la chaleur de la charge à sa richesse (parois froides, flamme lente : supposé) ; ajoutée en pression au point mort haut et détendue en 1,3, elle rend le travail d'un cycle d'Otto. Le moteur a pris quand il dépasse la vitesse libre du pignon, ou une fois et demie son régime d'entraînement (et au moins 150 tr/min : le conducteur l'entend partir, supposé) ; le modèle de conduite reprend la main, la part des cycles qui allument en plus tant qu'il n'a pas atteint son ralenti. S'il retombe, la clé tenue, le pignon le relance.
 
-**Deux-temps et rotatif.** Batterie, démarreur et huile valent pour eux ; l'huile d'un deux-temps est mêlée à l'essence et ses paliers roulent : il garde la loi de référence (limite). Le deux-temps passe par son carburateur et ses compressions de lumière, une explosion par tour et par cylindre ; le rotatif par son injection, une par rotor et par tour d'arbre, ses chambres se détendant sur 270°. Ni le noyage d'un rotatif, ni l'essence qui mouille le carter d'un deux-temps ne sont modélisés.
+**Deux-temps et rotatif.** Batterie, démarreur et huile valent pour eux ; l'huile d'un deux-temps est mêlée à l'essence et ses paliers roulent : seul le film de ses jupes s'épaissit, à la température du métal (« Le deux-temps »), et son grade ne compte pas (limite). Le deux-temps passe par son carburateur et ses compressions de lumière, une explosion par tour et par cylindre ; le rotatif par son injection, une par rotor et par tour d'arbre, ses chambres se détendant sur 270°. Ni le noyage d'un rotatif, ni l'essence qui mouille le carter d'un deux-temps ne sont modélisés.
 
 ### La clé
 
@@ -3116,7 +3308,8 @@ Départ à froid, tout à la température de l'air, batterie pleine : `revforge-
 | `w12_continental` | 5W-30 | 170, 0,95 s, 0/1, 9,2 V | 155, 1,05 s, 0/2, 8,3 V | 139, 1,15 s, 0/1, 7,9 V | 111, 1,41 s, 0/1, 7,5 V |
 | `w16_hypercar` | 5W-30 | 162, 0,99 s, 1/2, 8,3 V | 147, 1,04 s, 0/2, 7,3 V | 133, 1,15 s, 0/2, 6,9 V | 106, 1,40 s, 0/1, 6,5 V |
 | `v16_cadillac` | SAE 30 | 154, 1,07 s, 1/3, 8,7 V | 103, 1,46 s, 0/3, 7,7 V | 55 tr/min, **ne démarre pas** (108 explosions en 10 s), 7,3 V | 16 tr/min, **ne démarre pas**, 6,8 V |
-| `two_stroke_triple` | 5W-30 | 310, 1,00 s, 0/1, 9,5 V | 271, 1,41 s, 3/2, 8,6 V | 232, 1,76 s, 3/4, 8,2 V | 169, 2,57 s, 10/7, 7,8 V |
+| `two_stroke_triple` | 5W-30 | 312, 1,00 s, 0/1, 9,5 V | 280, 1,36 s, 3/2, 8,6 V | 247, 1,68 s, 4/3, 8,2 V | 189, 2,77 s, 9/4, 7,8 V |
+| `scooter_50` | 5W-30 | 350, 1,05 s, 0/1, 9,7 V | 329, 1,12 s, 0/1, 8,8 V | 304, 1,22 s, 0/1, 8,4 V | 255, 1,45 s, 0/1, 8,0 V, puis il cale |
 
 | Mesure | Modèle | Publié | Source |
 |---|---|---|---|
@@ -3638,6 +3831,7 @@ Le pneu de Rill (`tmeasy.hpp`), en glissement combiné : un glissement général
 | `Tno` | 21,7 ; 0,12 ; 1,04 puis 23,5 ; 0,12 ; 0,96 | 13,3 ; 0,160 ; 0,88 puis 7,6 ; 0,230 ; 0,81 | années 80 (195/60R14) | TNO 205/60R15, le plus ancien (calculé) |
 | `HighProfile` | 20,9 ; 0,126 ; 1,04 puis 24,1 ; 0,126 ; 0,95 | 15,4 ; 0,156 ; 0,91 puis 10,2 ; 0,213 ; 0,80 | citadine (185/65R15), fourgon (215/65R16C) | moyenne de TNO, de MSC PAC2002 235/60R16 (× 0,895) et de Chrono « 70 » (× 0,92) (lus, calculé) |
 | `LowProfile` | 29,9 ; 0,098 ; 1,04 puis 34,7 ; 0,063 ; 0,93 | 19,6 ; 0,0945 ; 0,953 puis 13,4 ; 0,090 ; 0,746 | compacte (225/45R17), coupé, supercar | Continental UC6 225/50R18, MF 6.2, 2020 (Tencent TAD_Sim, coefficients lus ; × 0,843, le banc étant 10 à 16 % au-dessus de la route, SAE 2026-26-0578) |
+| `Racing` | 0,97 puis 0,81 (F_xM) | 1,09 puis 0,94 (F_yM) | monoplace (slicks, F_N 5 kN) | TU München, `F1_Shanghai.ini` (lu : μ de 1,65 et 1,85 à 3 kN, 0,05 de moins par kN), divisé par les 1,60 d'un slick ; pentes et glissements de `LowProfile` (supposé) |
 
 Le glissement franc suit : F_xS/F_xM 0,71 à 0,74 (TNO), 0,82 et 0,80 (UC6) ; F_yS/F_yM 0,83 et 0,85 (Chrono). La chasse du pneu bas est la sienne (33 mm à 4,49 kN, 0,21 de la longueur de contact). Ce qui reste discutable : les trois jeux sont des exemples d'éditeurs de logiciels, l'UC6 est le seul pneu récent public et n'est qu'un pneu, son rapport banc/route n'est pas connu en travers, et la seule mesure routière latérale lue (Klempau, Darmstadt 2004 : μ_y 0,85 à 3,5 kN sur un 195/65R15) est sous tous ces jeux.
 
@@ -3793,7 +3987,7 @@ Une première version s'en tenait au virage d'un conducteur ordinaire (85ᵉ cen
 | Montée de la pression | 0,17 s de zéro au maximum : plus de 550 bar/s à l'avant au freinage d'urgence, 60 à 100 bar pendant la régulation (TRL PPR 227, 2008, lu) ; le maximum, 104 bar, fait 1,3 fois la pression de blocage | calculé |
 | ABS | sur ce que mesure un vrai : le glissement λ = 1 − r·Ω/v et l'accélération de la roue. Lâche au-delà de −40 m/s² avec λ > 0,09, ou de λ > 0,17 ; tient dès +20 m/s² ; remonte d'un coup à 90 % de la pression du lâcher, puis lentement. −500 bar/s, +275, puis 15 bar/s qui croissent avec le temps sans glissement. Les seuils d'accélération, la remontée et son coude sont ceux d'un ABS Bosch relevé sur une BMW Série 5 ; la baisse, celle du frein hydraulique de son banc (Gérard, TU Delft 2011, § 4.6, lu) ; les seuils de glissement, la montée à 90 % et sa croissance sont supposés. Il ne demande plus que la roue touche le sol : avant, une roue en l'air recevait la pleine pression et se bloquait jusqu'à son retour | Gérard 2011 |
 | Antipatinage par les freins | freine la roue motrice qui patine au-delà de s_x = 0,2 (supposé), comme un différentiel qui se bloque | |
-| ESP | consigne v·δ/(L·(1 + v²/v_ch²)), v_ch tirée de 3 °/g, bornée par 0,85·μ·g/v, le dévers de la route et la charge qu'il ajoute compris ; survirage : la roue avant extérieure freinée, sous-virage : l'arrière intérieure ; au-delà de 5° de dérive, plus fort | Rajamani (de mémoire) ; brevet US 5 671 143 (lu) ; seuils et gain supposés |
+| ESP | consigne v·δ/(L·(1 + v²/v_ch²)), v_ch tirée de 3 °/g, bornée par 0,85·μ·g/v, le dévers de la route et la charge qu'il ajoute compris, comme l'appui des ailerons s'il y en a ; survirage : la roue avant extérieure freinée, sous-virage : l'arrière intérieure ; au-delà de 5° de dérive, plus fort | Rajamani (de mémoire) ; brevet US 5 671 143 (lu) ; seuils et gain supposés |
 
 Chaque aide se coupe (`VehicleAids`). L'ABS cycle de 3,6 à 6 fois par seconde (2 à 15 publiés, 2,4 relevés sur la Série 5), sa pression balançant de ±8 %, et tire 93 à 97 % de ce que donneraient les quatre pneus à leur sommet à chaque instant. Cinq voitures américaines atteignaient 0,81 à 0,90 du μ de leur pneu à la remorque (DOT HS 809 747, 2005, lu) : il n'est pas à améliorer.
 

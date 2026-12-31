@@ -15,7 +15,7 @@ namespace revforge {
  * `Motorcycle` et `Formula` sont à ciel ouvert (`BodySpec::open`) : la tête est dehors, le moteur n'a pas de capot. L'ordre compte : la position est la
  * valeur envoyée par le site.
  */
-enum class Body { City, Compact, Coupe, Supercar, Van, Retro, Motorcycle, Formula };
+enum class Body { City, Compact, Coupe, Supercar, Van, Retro, Motorcycle, Formula, Scooter };
 enum class Drive { Front, Rear, All };
 /**
  * Ce qui relie les deux sorties d'un différentiel, en plus de ses satellites : rien (libre), tout (bloqué), des disques serrés
@@ -80,9 +80,11 @@ struct BodySpec {
     EnginePlacement naturalPlacement;
     // Ce que l'air appuie sur les roues (−Cz × surface frontale, m²) : zéro sur une voiture de route, dans ce modèle.
     double downforceArea = 0.0;
-    // Un flanc de pneu plus haut que celui d'une voiture (m) : une monoplace.
+    // Un flanc de pneu plus haut que celui d'une voiture (m) : une monoplace ; plus bas : un scooter.
     double sidewallM = 0.0;
     OpenBody open{};
+    // La roue motrice et ce qui tourne avec elle (kg·m²) ; 0 : deux roues de voiture et leur pont.
+    double wheelInertia = 0.0;
 };
 
 const BodySpec& bodySpec(Body body);
@@ -200,6 +202,8 @@ double wheelieLimitN(const CarConfig& car);
 Gearing gearingOf(const Powertrain& p);
 /** Résistance à l'avancement à cette vitesse (N). */
 double roadLoadN(const Powertrain& p, double speedMs);
+/** Variateur à galets : le régime que tient le moteur pleins gaz à ce rapport, là où les galets et la courroie s'équilibrent. 0 sur une autre boîte. */
+double rollerHeldRpm(const Powertrain& p, double ratio);
 
 struct Performance {
     double zeroTo100S = 0.0;  // 0 si jamais atteint

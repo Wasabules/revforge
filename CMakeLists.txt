@@ -37,11 +37,16 @@ add_library(revforge_core STATIC
   core/src/sound_sheet.cpp
   core/src/starter_sound.cpp
   core/src/gearbox.cpp
+  core/src/cvt.cpp
+  core/src/roller_variator.cpp
   core/src/gearbox_sound.cpp
+  core/src/variator_sound.cpp
   core/src/chassis_sound.cpp core/src/tyre_sound.cpp
   core/src/chassis_bench.cpp
   core/src/driving_model.cpp
   core/src/driving_wheels.cpp
+  core/src/driving_cvt.cpp
+  core/src/driving_rollers.cpp
   core/src/driveline.cpp
   core/src/line_host.cpp
   core/src/shift_logic.cpp
@@ -66,6 +71,7 @@ add_library(revforge_core STATIC
   core/src/open_gate.cpp
   core/src/exhaust_gas.cpp
   core/src/ecu.cpp
+  core/src/lean_burn.cpp
   core/src/injection.cpp
   core/src/injector_sound.cpp
   core/src/particulate_filter.cpp
@@ -110,7 +116,7 @@ if(EMSCRIPTEN)
     --no-entry -O3 -sSTANDALONE_WASM -sFILESYSTEM=0 -sMALLOC=emmalloc
     -sALLOW_MEMORY_GROWTH=0 -sINITIAL_MEMORY=4MB -sSTACK_SIZE=128KB
     -sERROR_ON_UNDEFINED_SYMBOLS=1
-    "-sEXPORTED_FUNCTIONS=_rf_init,_rf_buffer,_rf_render,_rf_set_config,_rf_set_tuning,_rf_set_electric,_rf_set_car,_rf_set_mode,_rf_set_shift_mode,_rf_set_scenario,_rf_leg_kind,_rf_leg_target,_rf_grade_pct,_rf_underpowered,_rf_scenario_seconds,_rf_set_controls,_rf_set_transmission,_rf_shift,_rf_crank,_rf_set_listener,_rf_set_manual_rpm,_rf_set_volume,_rf_rpm,_rf_speed,_rf_gear,_rf_throttle,_rf_load,_rf_boost,_rf_turbine,_rf_turbo_release,_rf_turbo_rpm,_rf_turbo_charge,_rf_turbo_plenum,_rf_turbo_outlet,_rf_turbo_inlet,_rf_turbo_exhaust,_rf_turbo_wastegate,_rf_turbo_blowoff,_rf_turbo_flow,_rf_turbo_out_c,_rf_turbo_cool_c,_rf_turbo_gas_c,_rf_intake_air_c,_rf_intake_drop_kpa,_rf_turbo_wheel_mm,_rf_turbo_inertia,_rf_torque,_rf_power,_rf_clutch,_rf_wheel_rpm,_rf_slip,_rf_pops,_rf_cut,_rf_shifting,_rf_cranking,_rf_stalled,_rf_lugging,_rf_starter_direct,_rf_starter_kw,_rf_starter_ring,_rf_starter_pinion,_rf_starter_helix,_rf_torque_at,_rf_power_at,_rf_peak_torque,_rf_peak_torque_rpm,_rf_peak_power,_rf_peak_power_rpm,_rf_idle_rpm,_rf_redline,_rf_gears,_rf_overall_ratio,_rf_zero_to_100,_rf_top_speed,_rf_clutch_input_rpm,_rf_clutch_slip_kw,_rf_clutch_torque,_rf_line_impulse,_rf_line_impulse_length,_rf_set_gearbox,_rf_set_gear_ratio,_rf_set_clutch_assist,_rf_repair_gearbox,_rf_input_rpm,_rf_output_rpm,_rf_meshed,_rf_shift_step,_rf_grinding,_rf_overload,_rf_box_wear,_rf_box_broken,_rf_reverse_ratio,_rf_box_ratio,_rf_box_driver,_rf_box_driven,_rf_box_contact,_rf_box_mesh_hz,_rf_box_final,_rf_box_final_pinion,_rf_box_final_ring,_rf_box_input_driver,_rf_box_input_driven,_rf_box_direct,_rf_box_kind,_rf_box_limit,_rf_box_module,_rf_box_helix,_rf_box_center,_rf_box_inertia,_rf_box_efficiency,_rf_box_pending,_rf_box_cone_slip,_rf_box_rattle,_rf_box_loose,_rf_box_three_shafts,_rf_box_hypoid,_rf_box_face,_rf_box_dog_teeth,_rf_box_cone_radius,_rf_box_reverse_teeth,_rf_wheel_radius,_rf_buffer_right,_rf_render_stereo,_rf_set_listener_position,_rf_set_windows,_rf_set_road_noise,_rf_level_dba,_rf_listener_x,_rf_listener_y,_rf_listener_z,_rf_car_length,_rf_car_width,_rf_car_height,_rf_seat_x,_rf_seat_y,_rf_seat_z,_rf_engine_x,_rf_engine_z,_rf_source_x,_rf_source_y,_rf_source_z,_rf_placement,_rf_sheet_level,_rf_sheet_line_loss,_rf_fuel_lph,_rf_fuel_l_per_100km,_rf_fuel_trip_l,_rf_fuel_avg_l_per_100km,_rf_trip_km,_rf_co2_g_per_km,_rf_oil_gph,_rf_oil_trip_ml,_rf_oil_ml_per_1000km,_rf_energy_kwh_per_100km,_rf_energy_avg_kwh_per_100km,_rf_energy_trip_kwh,_rf_reset_trip,_rf_antilag_active,_rf_antilag_heat_kw,_rf_antilag_air_flow,_rf_antilag_lost_nm,_rf_supercharger_rpm,_rf_supercharger_kw,_rf_supercharger_spill,_rf_supercharger_ratio,_rf_supercharger_volume,_rf_supercharger_wheel_mm,_rf_carb_throats,_rf_carb_throat_mm,_rf_carb_drop_kpa,_rf_coolant_c,_rf_oil_c,_rf_metal_c,_rf_thermostat,_rf_fan,_rf_oil_viscosity,_rf_cold_friction_nm,_rf_cold_idle_rpm,_rf_cold_enrichment,_rf_warm_friction_nm,_rf_compression_ratio,_rf_compression_efficiency,_rf_knock_sensor,_rf_knock_margin_deg,_rf_knock_margin_rpm,_rf_spark_advance,_rf_knock_limit,_rf_knock_retard,_rf_knock_share,_rf_ecu_advance,_rf_ecu_lambda,_rf_ecu_fired,_rf_ecu_limiter,_rf_ecu_launch,_rf_ecu_flat,_rf_ecu_traction,_rf_ecu_full_share,_rf_ecu_spark_deg,_rf_ecu_exhaust_c,_rf_injection_figure,_rf_dpf_kpa_at,_rf_dpf_load,_rf_dpf_kpa,_rf_dpf_regen,_rf_dpf_c,_rf_egr_share,_rf_cam_spec,_rf_cam_high,_rf_cam_phaser,_rf_valve_sheet,_rf_boost_target,_rf_boost_charge,_rf_boost_duty,_rf_turbo_units,_rf_turbo2_rpm,_rf_turbo2_exhaust,_rf_turbo2_wastegate,_rf_turbo2_flow,_rf_turbo2_gas_c,_rf_turbo_vane,_rf_turbo2_vane,_rf_twin_stage,_rf_twin_valve,_rf_twin_online,_rf_charger_clutch,_rf_charger_flap,_rf_charger_interstage,_rf_charger_off_rpm,_rf_charge_c,_rf_charge_water_c,_rf_water_gps,_rf_nitrous_bar,_rf_nitrous_kg,_rf_nitrous_flow,_rf_nitrous_refill,_rf_nitrous_activation_rpm,_rf_start_thermal,_rf_soak,_rf_rest_thermal,_rf_release_key,_rf_battery_v,_rf_starter_a,_rf_start_failed,_rf_preheat,_rf_battery_state,_rf_rest_battery_v")
+    "-sEXPORTED_FUNCTIONS=_rf_init,_rf_buffer,_rf_render,_rf_set_config,_rf_set_tuning,_rf_set_electric,_rf_set_car,_rf_set_mode,_rf_set_shift_mode,_rf_set_scenario,_rf_leg_kind,_rf_leg_target,_rf_grade_pct,_rf_underpowered,_rf_scenario_seconds,_rf_set_controls,_rf_set_transmission,_rf_shift,_rf_crank,_rf_set_listener,_rf_set_manual_rpm,_rf_set_volume,_rf_rpm,_rf_speed,_rf_gear,_rf_throttle,_rf_load,_rf_boost,_rf_turbine,_rf_turbo_release,_rf_turbo_rpm,_rf_turbo_charge,_rf_turbo_plenum,_rf_turbo_outlet,_rf_turbo_inlet,_rf_turbo_exhaust,_rf_turbo_wastegate,_rf_turbo_blowoff,_rf_turbo_flow,_rf_turbo_out_c,_rf_turbo_cool_c,_rf_turbo_gas_c,_rf_intake_air_c,_rf_intake_drop_kpa,_rf_turbo_wheel_mm,_rf_turbo_inertia,_rf_torque,_rf_power,_rf_clutch,_rf_wheel_rpm,_rf_slip,_rf_pops,_rf_cut,_rf_shifting,_rf_cranking,_rf_stalled,_rf_lugging,_rf_starter_direct,_rf_starter_kw,_rf_starter_ring,_rf_starter_pinion,_rf_starter_helix,_rf_torque_at,_rf_power_at,_rf_peak_torque,_rf_peak_torque_rpm,_rf_peak_power,_rf_peak_power_rpm,_rf_idle_rpm,_rf_redline,_rf_gears,_rf_overall_ratio,_rf_zero_to_100,_rf_top_speed,_rf_clutch_input_rpm,_rf_clutch_slip_kw,_rf_clutch_torque,_rf_line_impulse,_rf_line_impulse_length,_rf_set_gearbox,_rf_set_gear_ratio,_rf_set_clutch_assist,_rf_repair_gearbox,_rf_input_rpm,_rf_output_rpm,_rf_meshed,_rf_shift_step,_rf_grinding,_rf_overload,_rf_box_wear,_rf_box_broken,_rf_reverse_ratio,_rf_box_ratio,_rf_box_driver,_rf_box_driven,_rf_box_contact,_rf_box_mesh_hz,_rf_box_final,_rf_box_final_pinion,_rf_box_final_ring,_rf_box_input_driver,_rf_box_input_driven,_rf_box_direct,_rf_box_kind,_rf_box_limit,_rf_box_module,_rf_box_helix,_rf_box_center,_rf_box_inertia,_rf_box_efficiency,_rf_box_pending,_rf_box_cone_slip,_rf_box_rattle,_rf_box_loose,_rf_cvt_ratio,_rf_cvt_step,_rf_cvt_clamp_bar,_rf_cvt_slip_ms,_rf_cvt_spec,_rf_cvt_radius,_rf_roller_travel,_rf_secondary_rpm,_rf_roller_spec,_rf_roller_radius,_rf_box_three_shafts,_rf_box_hypoid,_rf_box_face,_rf_box_dog_teeth,_rf_box_cone_radius,_rf_box_reverse_teeth,_rf_wheel_radius,_rf_buffer_right,_rf_render_stereo,_rf_set_listener_position,_rf_set_windows,_rf_set_road_noise,_rf_level_dba,_rf_listener_x,_rf_listener_y,_rf_listener_z,_rf_car_length,_rf_car_width,_rf_car_height,_rf_seat_x,_rf_seat_y,_rf_seat_z,_rf_engine_x,_rf_engine_z,_rf_source_x,_rf_source_y,_rf_source_z,_rf_placement,_rf_sheet_level,_rf_sheet_line_loss,_rf_fuel_lph,_rf_fuel_l_per_100km,_rf_fuel_trip_l,_rf_fuel_avg_l_per_100km,_rf_trip_km,_rf_co2_g_per_km,_rf_oil_gph,_rf_oil_trip_ml,_rf_oil_ml_per_1000km,_rf_energy_kwh_per_100km,_rf_energy_avg_kwh_per_100km,_rf_energy_trip_kwh,_rf_reset_trip,_rf_antilag_active,_rf_antilag_heat_kw,_rf_antilag_air_flow,_rf_antilag_lost_nm,_rf_supercharger_rpm,_rf_supercharger_kw,_rf_supercharger_spill,_rf_supercharger_ratio,_rf_supercharger_volume,_rf_supercharger_wheel_mm,_rf_carb_throats,_rf_carb_throat_mm,_rf_carb_drop_kpa,_rf_coolant_c,_rf_oil_c,_rf_metal_c,_rf_thermostat,_rf_fan,_rf_oil_viscosity,_rf_cold_friction_nm,_rf_cold_idle_rpm,_rf_cold_enrichment,_rf_warm_friction_nm,_rf_compression_ratio,_rf_compression_efficiency,_rf_knock_sensor,_rf_knock_margin_deg,_rf_knock_margin_rpm,_rf_spark_advance,_rf_knock_limit,_rf_knock_retard,_rf_knock_share,_rf_ecu_advance,_rf_ecu_lambda,_rf_ecu_fired,_rf_ecu_limiter,_rf_ecu_launch,_rf_ecu_flat,_rf_ecu_traction,_rf_ecu_full_share,_rf_ecu_spark_deg,_rf_ecu_exhaust_c,_rf_injection_figure,_rf_dpf_kpa_at,_rf_dpf_load,_rf_dpf_kpa,_rf_dpf_regen,_rf_dpf_c,_rf_egr_share,_rf_cam_spec,_rf_cam_high,_rf_cam_phaser,_rf_valve_sheet,_rf_boost_target,_rf_boost_charge,_rf_boost_duty,_rf_turbo_units,_rf_turbo2_rpm,_rf_turbo2_exhaust,_rf_turbo2_wastegate,_rf_turbo2_flow,_rf_turbo2_gas_c,_rf_turbo_vane,_rf_turbo2_vane,_rf_twin_stage,_rf_twin_valve,_rf_twin_online,_rf_charger_clutch,_rf_charger_flap,_rf_charger_interstage,_rf_charger_off_rpm,_rf_charge_c,_rf_charge_water_c,_rf_water_gps,_rf_nitrous_bar,_rf_nitrous_kg,_rf_nitrous_flow,_rf_nitrous_refill,_rf_nitrous_activation_rpm,_rf_start_thermal,_rf_soak,_rf_rest_thermal,_rf_release_key,_rf_battery_v,_rf_starter_a,_rf_start_failed,_rf_preheat,_rf_battery_state,_rf_rest_battery_v")
 
   # La bibliothèque en WebAssembly (packages/revforge) : l'interface de revforge.h, tirée de l'en-tête lui-même, plus l'allocation des
   # tampons. Mémoire fixe, sans croissance, sans import, sans exceptions : de quoi faire tourner plusieurs voitures (docs/integration.md).
@@ -143,7 +149,7 @@ else()
   target_link_libraries(revforge-render PRIVATE revforge_core)
 
   enable_testing()
-  add_executable(revforge_tests tests/main.cpp tests/engine_sound_test.cpp tests/engine_config_test.cpp tests/driving_model_test.cpp tests/powertrain_test.cpp tests/gearbox_test.cpp tests/acoustics_test.cpp tests/starter_test.cpp tests/shift_modes_test.cpp tests/turbo_test.cpp tests/consumption_test.cpp tests/retro_body_test.cpp tests/air_filter_test.cpp tests/turbo_pipe_test.cpp tests/anti_lag_test.cpp tests/valvetrain_test.cpp tests/supercharger_test.cpp tests/carburetor_test.cpp tests/rotary_test.cpp tests/jonctions_test.cpp tests/architecture_test.cpp tests/atmosphere_test.cpp tests/thermal_test.cpp tests/combustion_test.cpp tests/ecu_test.cpp tests/injection_test.cpp tests/cam_test.cpp tests/valve_float_test.cpp tests/boost_control_test.cpp tests/twin_turbo_test.cpp tests/charge_air_test.cpp tests/two_stroke_test.cpp tests/tyre_test.cpp tests/cold_start_test.cpp tests/depart_test.cpp tests/demarreur_test.cpp tests/roues_test.cpp tests/chassis_sound_test.cpp tests/preset_reader_test.cpp tests/library_test.cpp tests/tmeasy_test.cpp tests/vehicule_test.cpp tests/conduite_test.cpp tests/tyre_sound_test.cpp tests/boite_roues_test.cpp tests/souffle_test.cpp tests/surge_sound_test.cpp tests/open_gate_test.cpp tests/exhaust_gas_test.cpp tests/moto_test.cpp tests/moto_roule_test.cpp)
+  add_executable(revforge_tests tests/main.cpp tests/engine_sound_test.cpp tests/engine_config_test.cpp tests/driving_model_test.cpp tests/powertrain_test.cpp tests/gearbox_test.cpp tests/cvt_test.cpp tests/acoustics_test.cpp tests/starter_test.cpp tests/shift_modes_test.cpp tests/turbo_test.cpp tests/consumption_test.cpp tests/retro_body_test.cpp tests/air_filter_test.cpp tests/turbo_pipe_test.cpp tests/anti_lag_test.cpp tests/valvetrain_test.cpp tests/supercharger_test.cpp tests/carburetor_test.cpp tests/rotary_test.cpp tests/jonctions_test.cpp tests/architecture_test.cpp tests/atmosphere_test.cpp tests/thermal_test.cpp tests/combustion_test.cpp tests/ecu_test.cpp tests/injection_test.cpp tests/cam_test.cpp tests/valve_float_test.cpp tests/boost_control_test.cpp tests/twin_turbo_test.cpp tests/charge_air_test.cpp tests/two_stroke_test.cpp tests/tyre_test.cpp tests/cold_start_test.cpp tests/depart_test.cpp tests/demarreur_test.cpp tests/roues_test.cpp tests/chassis_sound_test.cpp tests/preset_reader_test.cpp tests/library_test.cpp tests/tmeasy_test.cpp tests/vehicule_test.cpp tests/conduite_test.cpp tests/tyre_sound_test.cpp tests/boite_roues_test.cpp tests/souffle_test.cpp tests/surge_sound_test.cpp tests/open_gate_test.cpp tests/exhaust_gas_test.cpp tests/moto_test.cpp tests/moto_roule_test.cpp tests/scooter_test.cpp tests/lean_burn_test.cpp)
   target_include_directories(revforge_tests PRIVATE tests/vendor core/src)
   target_link_libraries(revforge_tests PRIVATE revforge_core)
   target_compile_definitions(revforge_tests PRIVATE REVFORGE_PRESETS_JSON="${CMAKE_CURRENT_SOURCE_DIR}/presets/presets.json")
@@ -431,15 +437,15 @@ else()
   golden(injection_petrol_egr 54836114 --preset city_14 --egr 1 --scenario lap --seconds 20)
   # La came : ralenti d'une came pointue, bascule de deux profils, déphaseur sur un tour.
   # Finitions : 84564533 -> 6693b901. thermique et air : réseau thermique branché moteur chaud, carte du cliquetis à l'eau réelle. Niveau +0,33 dB face à l'intégration.
-  golden(cam_race_idle dd6fa0cc --preset hot_hatch_na --scenario idle --seconds 6 --cam-duration 300 --cam-lift 13 --lsa 104)
+  golden(cam_race_idle 667a52a0 --preset hot_hatch_na --scenario idle --seconds 6 --cam-duration 300 --cam-lift 13 --lsa 104)
   # Finitions : 8f78b11d -> 11622649. régulation : le cycle du cliquetis perd sa chaleur aux parois (Woschni) : la marge la plus faible passe de −2,8 à −2,3° ; thermique et air : réseau thermique branché moteur chaud, carte du cliquetis à l'eau réelle ; conduite : pneu à sommet. Niveau −0,19 dB face à l'intégration.
   # Pneu de TNO : 11622649 -> 2ed0b6ba. les roues motrices patinent au-delà du sommet (κ jusqu'à 7,6), où le pneu tient moins : 88 km/h à la fin au lieu de 90. Niveau −0,09 dB.
   # Boîte du site : 0c3906b2 -> 8a5938f8. la boîte ne monte plus un rapport pendant que les roues motrices patinent au-delà du sommet du pneu. Niveau +0,05 dB.
-  golden(cam_two_step_launch 7a935c60 --preset hot_hatch_na --vvt two_step --scenario launch --seconds 10)
+  golden(cam_two_step_launch 08bf839c --preset hot_hatch_na --vvt two_step --scenario launch --seconds 10)
   # Finitions : 6b59c2ee -> 48d0daf2. thermique et air : réseau thermique branché moteur chaud, carte du cliquetis à l'eau réelle ; conduite : pneu à sommet. Niveau +0,01 dB face à l'intégration.
   # Pneu de TNO : 48d0daf2 -> b76667b1. les roues motrices patinent au-delà du sommet (κ jusqu'à 3,0), où le pneu tient moins. Niveau −0,06 dB.
   # Boîte du site : e00cb38a -> 575cc389. de même. Niveau −0,12 dB.
-  golden(cam_phased_lap d570b9a3 --preset hot_hatch_na --vvt phased --scenario lap --seconds 20)
+  golden(cam_phased_lap 6a5513d8 --preset hot_hatch_na --vvt phased --scenario lap --seconds 20)
   # Les culbuteurs : le choc des poussoirs au ralenti sous le capot, puis un tour avec des ressorts raides. L'affolement :
   # le son seul, tenu au-delà (8140 tr/min sur ce moteur), là où aucun rupteur ne l'arrête.
   golden(ohv_idle_bay 27bb244e --preset v8_cross_plane --cam ohv --scenario steady --rpm 900 --listener bay --seconds 2)
@@ -489,24 +495,29 @@ else()
   # Le deux-temps : son cycle intégré, ses lumières, ses ratés (à leur propre générateur), puis sa chambre de détente.
   # Finitions : 6d847fab -> 0af7a40d. thermique et air : réseau thermique branché moteur chaud ; conduite : pneu à sommet. Niveau 0,00 dB face à l'intégration.
   # Pneu de TNO : 0af7a40d -> 7e10b8e0. sous le sommet, le glissement qui passe la même force change à peine (κ jusqu'à 0,026, 0,026 avant). Niveau −0,02 dB.
-  golden(lap_two_stroke 5ed4d39b --preset two_stroke_triple --scenario lap --seconds 20)
+  # Scooter : 5ed4d39b -> 98698f7d. le film d'huile d'un deux-temps est sur son cylindre, à la température du métal, et son vilebrequin sur des roulements. Niveau ±0,09 dB.
+  golden(lap_two_stroke 98698f7d --preset two_stroke_triple --scenario lap --seconds 20)
   # Finitions : fc2d68ae -> 3dbb4d96. thermique et air : réseau thermique branché moteur chaud. Niveau −0,16 dB face à l'intégration.
-  golden(idle_two_stroke 305408cf --preset two_stroke_triple --scenario idle --seconds 10)
+  # Scooter : 305408cf -> e9eeb19a. de même. Niveau ±0,10 dB.
+  golden(idle_two_stroke e9eeb19a --preset two_stroke_triple --scenario idle --seconds 10)
   # Finitions : fde00d9e -> 0ad085b7. thermique et air : réseau thermique branché moteur chaud ; conduite : pneu à sommet. Niveau −0,06 dB face à l'intégration.
   # Pneu de TNO : 0ad085b7 -> 10f9ffe6. sous le sommet, le glissement qui passe la même force change à peine (κ jusqu'à 0,034, 0,034 avant). Niveau −0,02 dB.
-  golden(lap_two_stroke_expansion 1df94257 --preset two_stroke_triple --exhaust expansion --scenario lap --seconds 20)
+  # Scooter : 1df94257 -> b80dd9b1. de même. Niveau ±0,02 dB.
+  golden(lap_two_stroke_expansion b80dd9b1 --preset two_stroke_triple --exhaust expansion --scenario lap --seconds 20)
   # Un bicylindre comme la Trabant, sans modèle de conduite : la charge déduite du régime, et ses ratés.
   golden(steady_two_stroke_twin 941e217b --cylinders 2 --cc 595 --bore 72 --redline 4500 --cycle two_stroke --carb single --scenario steady --rpm 900 --seconds 3)
   # Les motos et les monoplaces : manetons croisés, équipage léger, ralenti à soi, turbo à moteur électrique, rappel pneumatique,
   # appui des ailerons, roue avant qui se lève, carrosserie ouverte. Nouvelles, sans rien changer aux autres.
-  golden(lap_bike_four 583babe9 --preset bike_four --scenario lap --seconds 20)
-  golden(steady_cross_pins 22ed33e0 --preset bike_four --cross-pins 1 --scenario steady --rpm 5000 --seconds 2)
-  golden(idle_bike_crossplane 655488da --preset bike_crossplane --scenario idle --seconds 6)
-  golden(lap_bike_crossplane 27f90c54 --preset bike_crossplane --scenario lap --seconds 20)
-  golden(launch_bike_supercharged 9fe03b2b --preset bike_supercharged --scenario launch --seconds 12)
-  golden(lap_formula_v6 ef54ad83 --preset formula_v6 --scenario lap --seconds 20)
-  golden(lap_formula_v10 19de07b2 --preset formula_v10 --scenario lap --seconds 20)
-  golden(steady_formula_v10 917a7aac --preset formula_v10 --scenario steady --rpm 17000 --seconds 2)
+  golden(lap_bike_four b8e357e9 --preset bike_four --scenario lap --seconds 20)
+  golden(steady_cross_pins f9e72a2e --preset bike_four --cross-pins 1 --scenario steady --rpm 5000 --seconds 2)
+  golden(idle_bike_crossplane d5b7b1b9 --preset bike_crossplane --scenario idle --seconds 6)
+  golden(lap_bike_crossplane ccfa5517 --preset bike_crossplane --scenario lap --seconds 20)
+  golden(launch_bike_supercharged a221610b --preset bike_supercharged --scenario launch --seconds 12)
+  golden(lap_formula_v6 7cb87100 --preset formula_v6 --scenario lap --seconds 20)
+  golden(lap_formula_v10 30c7188a --preset formula_v10 --scenario lap --seconds 20)
+  golden(steady_formula_v10 a4ae4f73 --preset formula_v10 --scenario steady --rpm 17000 --seconds 2)
+  golden(lean_lap 90a7ce28 --preset hot_hatch_na --lean 1.4 --prechamber passive --scenario lap --seconds 15)
+  golden(lean_wltc_active 2574afe4 --preset hot_hatch_na --lean 2.2 --prechamber active --compression 13 --grade ron98 --scenario wltc --seconds 40)
   # Les roues d'un hôte (driving_wheels.cpp, driveline.cpp) : la caisse à une dimension à 60 Hz, quatre roues, leurs différentiels.
   # La traction et son différentiel libre ; l'intégrale de 16 cylindres, son central Torsen. Nouvelles, sans rien changer aux autres.
   # Les sons du châssis (chassis_sound.cpp, tyre_sound.cpp), sur leur banc (chassis_bench.cpp).
@@ -514,6 +525,16 @@ else()
   # Pneu de TNO : 4d029895 -> 1caa2df9. les roues motrices patinent au-delà du sommet (κ jusqu'à 6,7), où le pneu tient moins : 59 km/h à la fin au lieu de 65. Niveau −0,72 dB.
   # Boîte sur les roues d'un hôte : 406a62f4 -> 9e0fd87d. elle ne monte plus pendant que les roues patinent : 64 km/h à la fin au lieu de 59. Niveau +0,49 dB.
   golden(host_city b2a4fe8e --preset city_14 --scenario host --seconds 8)
+  # La CVT (cvt.cpp, driving_cvt.cpp, variator_sound.cpp) : le trajet du site, ses rapports simulés en sport, et les roues d'un hôte. Nouvelles, sans rien
+  # changer aux autres : rien d'elle ne s'exécute sur une autre boîte.
+  golden(cvt_lap 14d66d2d --preset hot_hatch_na --gearbox cvt --scenario lap)
+  golden(cvt_country_sport 3d0963fb --preset city_14 --gearbox cvt --scenario lap --seconds 40 --drive-scenario country --shift-mode sport)
+  golden(host_cvt 0a0190af --preset city_14 --gearbox cvt --scenario host --seconds 8)
+  # Le scooter (roller_variator.cpp, driving_rollers.cpp) : son trajet, un départ après une nuit dehors, sans ses clapets, et les roues d'un hôte.
+  golden(scooter_lap 6aabfb0f --preset scooter_50 --scenario lap --seconds 20)
+  golden(scooter_cold 4198a6be --preset scooter_50 --scenario idle --start cold --seconds 6)
+  golden(scooter_no_reed e9ae2386 --preset scooter_50 --reed 0 --scenario launch --seconds 8)
+  golden(host_scooter 062af7df --preset scooter_50 --scenario host --seconds 12)
   # Pneu de TNO : 773e8cb6 -> b4bbba47. les roues motrices patinent au-delà du sommet (κ jusqu'à 2,4), où le pneu tient moins : 120 km/h à la fin au lieu de 125. Niveau −0,01 dB.
   # Boîte sur les roues d'un hôte : f22c9c80 -> c66b2522. de même : 0 à 100 km/h en 4,15 s au lieu de 4,36. Niveau −0,08 dB.
   golden(host_w16_torsen 049a56ce --preset w16_hypercar --scenario host --center-diff torsen --seconds 6)
@@ -565,7 +586,7 @@ else()
   golden(vehicle_slalom_host 5d09b7e0 --preset hot_hatch_turbo --scenario slalom --host on)
   # Boîte sur les roues d'un hôte : 267297a7 -> f86d29e0. de même. Niveau −0,15 dB.
   # Suspension au son : f86d29e0 -> f42ab8a6. de même. Niveau 0,00 dB.
-  golden(vehicle_step_semislick 71990ba0 --preset flat_six --scenario step-steer --tyre semislick)
+  golden(vehicle_step_semislick 170de85c --preset flat_six --scenario step-steer --tyre semislick)
   # Boîte sur les roues d'un hôte : 8a44c1f2 -> 2a8a9bba. les rétrogradages du freinage accordent le moteur au lieu de le lancer plusieurs
   # centaines de tours trop haut. Niveau −1,04 dB.
   # Suspension au son : 2a8a9bba -> d8b1d6d9. de même. Niveau 0,00 dB.

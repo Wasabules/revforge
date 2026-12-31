@@ -68,9 +68,12 @@ float sinc(float x) {
 
 float wrapTurns(float turns) { return turns - km::floor(turns); }
 
+/** Une courroie dans la boîte, d'acier ou de caoutchouc : le premier étage de dents vient après elle. */
+bool belted(const GearboxSpec& spec) { return spec.cvt.fitted || spec.roller.fitted; }
+
 }  // namespace
 
-GearboxSound::GearboxSound(float sampleRate) : sr_(sampleRate), dt_(1.0f / sampleRate), sine_(dsp::sineTable()) {
+GearboxSound::GearboxSound(float sampleRate) : sr_(sampleRate), dt_(1.0f / sampleRate), sine_(dsp::sineTable()), variator_(sampleRate) {
     noise_.state = 0x6B1A73u;
     const float controlSeconds = static_cast<float>(kControlSamples) / sr_;
     smoothFast_ = 1.0f - km::exp(-controlSeconds / 0.002f);
@@ -207,12 +210,14 @@ void GearboxSound::setup(const GearboxSpec& spec) {
     spec_ = spec;
     ready_ = true;
     buildHousing(spec);
+    variator_.setup(spec);
     const bool spur = spec.form == ToothForm::Spur;
     const float error = spur ? kSpurError : kHelicalError;
     // Les corrections de profil visent un couple moyen sur la route ; une boîte de course travaille près de son maximum.
     const float design = spur ? 0.5f : 0.35f;
     const float limit = static_cast<float>(spec.limitNm);
-    for (int i = 0; i < spec.gears; ++i) {
+    // Un variateur n'a qu'une paire dans la boîte, son étage réducteur : ses autres rapports sont simulés.
+    for (int i = 0; i < (belted(spec) ? 1 : spec.gears); ++i) {
         const GearPair& pair = spec.pairs[static_cast<std::size_t>(i)];
         // Une boîte de route est rectifiée et corrigée pour le silence : à rapport de conduite égal, elle fait encore moins de bruit.
         if (pair.driver > 1) pairVoice_[static_cast<std::size_t>(i)] = makeVoice(pair, spec.moduleMm, spec.helixDeg, limit, error, design, spur ? 1.0f : kRoadFinish, spur);
@@ -260,6 +265,15 @@ void GearboxSound::chooseStages() {
         add(&finalVoice_, static_cast<float>(1.0 / spec_.pairs[0].ratio()), false, 0.0f);
         return;
     }
+    if (belted(spec_)) {
+        // L'étage réducteur et le pont, derrière la courroie : ils suivent les roues, dans les deux sens.
+        if (gear == 0) return;
+        const float first = static_cast<float>(spec_.pairs[0].ratio());
+        add(&pairVoice_[0], 1.0f, true, 0.2f);
+        add(&finalVoice_, 1.0f / first, true, 0.2f);
+        stage_[1].after = first;
+        return;
+    }
     if (gear < 0) {
         const float input = spec_.threeShafts ? static_cast<float>(1.0 / spec_.inputPair.ratio()) : 1.0f;
         if (spec_.threeShafts) add(&inputVoice_, 1.0f, false, 1.0f);
@@ -293,7 +307,8 @@ void GearboxSound::control() {
     outputStep_ = (target_.outputOmega - outputOmega_) * smoothFast_ / static_cast<float>(kControlSamples);
     torque_ += (target_.torqueNm - torque_) * smoothFast_;
     acyclism_ += (target_.acyclism - acyclism_) * smoothSlow_;
-    const float limit = km::max(static_cast<float>(spec_.limitNm), 50.0f);
+    // Un variateur à galets passe quelques newtons-mètres : ses dents s'appuient à la mesure de ce qu'il porte.
+    const float limit = km::max(static_cast<float>(spec_.limitNm), spec_.roller.fitted ? 2.0f : 50.0f);
     const float torqueAbs = km::abs(torque_);
     for (std::size_t k = 0; k < wander_.size(); ++k) {
         wander_[k] += (noise_.next() * 2.0f - wander_[k]) * wanderCoef_;
@@ -320,8 +335,9 @@ void GearboxSound::control() {
         // La force moyenne sur la dent, et ce que la déformation y ajoute une fois retranchées les corrections de profil.
         // Un arbre plus lent porte d'autant plus de couple.
         const float through = s.fromOutput ? static_cast<float>(spec_.boxRatio[static_cast<std::size_t>(std::clamp(activeGear_ - 1, 0, spec_.gears - 1))]) : 1.0f / km::max(s.speedFactor, 0.05f);
-        const float mean = torqueAbs * through / km::max(v.pitchRadius, 0.005f);
-        const float deform = km::abs(mean - v.designForce * (s.fromOutput ? 1.0f : through));
+        const float mean = torqueAbs * (belted(spec_) ? target_.variatorRatio * s.after : through) / km::max(v.pitchRadius, 0.005f);
+        // Les étages d'une CVT portent ce que le variateur multiplie : leurs dents sont corrigées pour cela.
+        const float deform = km::abs(mean - v.designForce * (belted(spec_) ? s.after : (s.fromOutput ? 1.0f : through)));
         const float speed = km::min(toothHz / kReferenceToothHz, 6.0f);
         int count = 0;
         for (int h = 0; h < v.harmonics; ++h) {
@@ -356,6 +372,7 @@ void GearboxSound::control() {
     releaseLevel_ = kReleaseBearing * target_.pedal * (target_.running ? 1.0f : 0.0f);
     coneLevel_ = kConeForce * km::sqrt(km::max(target_.coneSlip, 0.0f) * km::max(target_.coneTorque, 0.0f) * 0.001f);
     grindLevel_ = target_.grind;
+    variator_.control(target_, kControlSamples);
 }
 
 /** Une dent arrive : ses défauts sont fixes, et le prochain tour les retrouvera. */
@@ -559,6 +576,7 @@ float GearboxSound::sample(float enginePhase) {
     if (acyclism_ > 1.0f || strike_ > 0.0f) force += rattle(enginePhase);
     else fm_ *= 0.997f;
     force += transients();
+    if (variator_.fitted()) force += variator_.sample(fm_);
 
     // Le souffle de l'huile, des roulements et du contact des dents : un seul bruit, large, que le carter colore.
     const float broad = contactLevel_ + bearingLevel_;

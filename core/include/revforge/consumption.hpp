@@ -2,9 +2,11 @@
 
 #include <array>
 
+#include "revforge/cam.hpp"
 #include "revforge/carburetor.hpp"
 #include "revforge/engine_config.hpp"
 #include "revforge/injection.hpp"
+#include "revforge/lean_burn.hpp"
 
 namespace revforge {
 
@@ -43,6 +45,12 @@ public:
     /** Électrique : puissance tirée de la batterie (W), négative quand elle récupère. */
     double batteryW(double motorNm, double omega) const;
 
+    /**
+     * Le calage du déphaseur d'admission que choisit la carte du calculateur : le plus sobre à cette charge, le meilleur couple à pleine charge (degrés
+     * d'avance). 0 sans déphaseur. `brakeNm` et `fullGrossNm` : comme `fuelGps`.
+     */
+    double phaserDeg(double rpm, double brakeNm, double frictionNm, double fullGrossNm) const;
+
     /** Pleine charge à ce régime sans turbo, frottements compris (Nm) : c'est la pression atmosphérique. */
     double naturalGrossNm(double rpm) const;
 
@@ -52,6 +60,7 @@ public:
     /** L'huile d'un mélange à `kPremixRatio` pour ce débit d'essence (g/s). */
     double premixOilGps(double fuelGps) const;
     const FuelSpec& fuel() const { return *fuel_; }
+    const MixtureMap& mixture() const { return mixture_; }
 
 private:
     static constexpr int kCurvePoints = 33;
@@ -69,6 +78,31 @@ private:
     double peakNaturalNm_ = 1.0;
     double peakGrossW_ = 1.0;
     std::array<double, kCurvePoints> naturalCurve_{};
+    /**
+     * Une came qui n'est pas d'origine, régime par régime : le travail brut du même moteur avec sa came d'origine, puis, à chaque calage du déphaseur (un
+     * seul sans lui), le travail brut papillon grand ouvert et le travail tiré de chaque gramme d'air, face à la came d'origine. En dernier, le meilleur
+     * calage à pleine charge.
+     */
+    struct CamPoint {
+        double stockGrossNm = 1.0;
+        std::array<double, kCamPhases + 1> grossNm{};
+        std::array<double, kCamPhases + 1> workPerAir{};
+    };
+    bool cam_ = false;
+    int camPhases_ = 1;
+    std::array<double, kCamPhases + 1> camPhaseDeg_{};
+    std::array<CamPoint, kCurvePoints> camCurve_{};
+    CamPoint camAt(double rpm) const;
+    /** Le calage retenu : ce qu'il laisse entrer papillon grand ouvert, ce qu'il tire de l'air, et son avance. */
+    struct CamChoice {
+        double unthrottledNm = 1.0;
+        double workPerAir = 1.0;
+        double phaserDeg = 0.0;
+        /** Aucun calage sobre ne suffit : le meilleur couple. */
+        bool full = false;
+    };
+    CamChoice chooseCam(const CamPoint& cam, double rpm, double onPistonsNm, double fullGrossNm) const;
+    double partLoadShare(double rpm, double fill) const;
     // Carburateur : son mélange, ce que le circuit de ralenti débite encore pied levé, et l'air que le venturi retire au remplissage.
     bool carburetor_ = false;
     CarburetorSpec carbSpec_;
@@ -82,6 +116,8 @@ private:
     bool ecuMap_ = false;
     double sparkEfficiency_ = 1.0;
     double lambdaRatio_ = 1.0;
+    // Un mélange pauvre ou une préchambre : moins de papillon, et plus de travail par gramme (lean_burn.hpp).
+    MixtureMap mixture_;
     // L'injection : une rampe commune brûle plus vite qu'une pompe mécanique, la recirculation dilue la charge partielle.
     bool commonRail_ = false;
     bool egr_ = false;

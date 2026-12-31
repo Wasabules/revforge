@@ -120,7 +120,8 @@ double hydrodynamicNmPerRpm(const EngineConfig& e) {
     const double main = kMainDiameter * bore;
     const double rod = kRodDiameter * bore;
     const double journals = main * main * main * kMainWidth * bore * mains + rod * rod * rod * kRodWidth * bore * cylinders;
-    const double bearingsKpa = kBearingKpa * journals / (bore * bore * stroke * cylinders);
+    // Un deux-temps balayé par son carter tourne sur des roulements, que le mélange graisse : pas de palier lisse, ni d'huile à cisailler.
+    const double bearingsKpa = isTwoStroke(e) ? 0.0 : kBearingKpa * journals / (bore * bore * stroke * cylinders);
     // Vitesse moyenne du piston : 2 · S · N / 60, en m/s pour S en mm.
     const double skirtKpa = isRotary(e) ? 0.0 : kSkirtKpa * stroke / 30000.0 / bore;
     const double nmPerKpa = 1000.0 * e.sweptCcPerTwoTurns() * 1e-6 / (4.0 * kPi);

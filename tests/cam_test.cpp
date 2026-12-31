@@ -7,6 +7,8 @@
 
 #include "doctest.h"
 #include "revforge/cam.hpp"
+#include "revforge/combustion.hpp"
+#include "revforge/consumption.hpp"
 #include "revforge/driving_model.hpp"
 #include "revforge/engine_sound.hpp"
 #include "revforge/powertrain.hpp"
@@ -467,6 +469,175 @@ TEST_CASE("came : temps réel et blocs, came pointue, deux profils et déphaseur
         whole.render(buffer.data(), 4096);
     }
     CHECK(g_allocations.load() == before);
+}
+
+namespace {
+
+/** Le 1,8 L carré-long de la comparaison publiée : 80,5 mm d'alésage, 1798 cm³ (Toyota 2ZR-FE à 10:1, 2ZR-FXE à 13:1). */
+Powertrain oneEight(float ratio, int closingDeg, ValveTiming timing) {
+    Powertrain p = twoLitre();
+    p.engine.displacementCc = 1798;
+    p.engine.boreMm = 81;
+    p.engine.redlineRpm = 6400;
+    p.engine.compressionRatio = ratio;
+    p.engine.intakeClosingDeg = closingDeg;
+    p.engine.valveTiming = timing;
+    return test::withMemo(p);
+}
+
+double peakTorque(const Powertrain& p) {
+    double best = 0.0;
+    for (double rpm = 1000.0; rpm <= p.engine.redlineRpm; rpm += 200.0) best = std::max(best, fullLoadTorqueNm(p, rpm, steadyBoost(p, rpm)));
+    return best;
+}
+
+/** g/kWh à ce régime et à cette pression moyenne effective ; 0 si le moteur ne la donne pas. */
+double bsfcOf(const ConsumptionModel& m, const Powertrain& p, double rpm, double bar) {
+    const double torque = bar * 1e5 * p.engine.displacementCc * 1e-6 / (4.0 * 3.141592653589793);
+    const double friction = frictionTorqueNm(p, rpm);
+    const double full = fullLoadTorqueNm(p, rpm, steadyBoost(p, rpm));
+    if (torque > full) return 0.0;
+    return m.fuelGps(rpm, torque, friction, full + friction) * 3.6e6 / (torque * rpm * 3.141592653589793 / 30.0);
+}
+
+double bestBsfc(const Powertrain& p) {
+    ConsumptionModel m;
+    m.configure(p);
+    double best = 1e9;
+    for (double rpm = 1200.0; rpm <= 3600.0; rpm += 200.0) {
+        for (double bar = 4.0; bar < 24.0; bar += 0.5) {
+            const double here = bsfcOf(m, p, rpm, bar);
+            if (here > 0.0) best = std::min(best, here);
+        }
+    }
+    return best;
+}
+
+}  // namespace
+
+TEST_CASE("admission décalée : la came d'échappement ne bouge pas, et zéro redonne le moteur d'origine au bit près") {
+    const Powertrain base = twoLitre();
+    const CamProfile stock = camProfileOf(base.engine);
+    for (const int closing : {-110, -60, -30, 30, 45, 80}) {
+        for (const ValveTiming timing : {ValveTiming::Fixed, ValveTiming::Phased}) {
+            CAPTURE(closing);
+            Powertrain p = withTiming(base, timing);
+            p.engine.intakeClosingDeg = closing;
+            CHECK_FALSE(camIsStock(p.engine));
+            const CamProfile cam = camProfileOf(p.engine);
+            CHECK(cam.evoDeg == stock.evoDeg);
+            CHECK(cam.evcDeg == stock.evcDeg);
+            CHECK(intakeClosingAbdcDeg(cam) == doctest::Approx(50.0 + closing).epsilon(0.02));
+            // Avec un déphaseur, une fermeture tardive décale aussi l'ouverture ; sinon, elle ne bouge pas.
+            const bool turned = closing > 0 && timing == ValveTiming::Phased;
+            CHECK(cam.ivoDeg == doctest::Approx(stock.ivoDeg + (turned ? closing : 0)).epsilon(0.005));
+            // La soupape est posée au point mort haut d'allumage, à toute butée.
+            for (const double advance : {0.0, turned ? camPhaserAdvanceDeg(p.engine) : 0.0}) CHECK(camValveLiftMm(advancedIntake(cam, advance), 0.0, true) < 0.25);
+        }
+    }
+    // Fermée plus tôt, la même vitesse de levée : la levée suit la durée.
+    Powertrain early = base;
+    early.engine.intakeClosingDeg = -60;
+    const CamProfile cam = camProfileOf(early.engine);
+    CHECK(cam.intakeLiftMm / stock.liftMm == doctest::Approx(cam.intakeDurationDeg / stock.durationDeg).epsilon(0.001));
+    // Un rotatif et un deux-temps n'ont pas de soupapes : le réglage y reste sans effet.
+    Powertrain rotary = base;
+    rotary.engine.layout = Layout::Rotary;
+    rotary.engine.intakeClosingDeg = 45;
+    CHECK(camIsStock(rotary.engine));
+}
+
+TEST_CASE("cycle d'Atkinson : le moteur comprime moins qu'il ne détend") {
+    const CamProfile otto = camProfileOf(oneEight(13.0f, 0, ValveTiming::Fixed).engine);
+    const CamProfile late = camProfileOf(oneEight(13.0f, 45, ValveTiming::Fixed).engine);
+    CHECK(atkinsonRatio(13.0, otto) == doctest::Approx(1.0).epsilon(0.02));
+    // L'EPA (SAE 2019-01-0249) lit sur un 2,5 L à 13:1 une compression effective de 7:1 au plus bas, et un rapport d'Atkinson de 2,1 au plus.
+    CHECK(atkinsonRatio(13.0, late) > 1.4);
+    CHECK(atkinsonRatio(13.0, late) < 2.1);
+    CHECK(effectiveCompressionRatio(13.0, intakeClosingAbdcDeg(late)) == doctest::Approx(7.4).epsilon(0.05));
+}
+
+TEST_CASE("cycle d'Atkinson : le couple perdu et l'essence gagnée sont ceux des vrais moteurs") {
+    const Powertrain otto = oneEight(10.0f, 0, ValveTiming::Fixed);
+    const Powertrain late = oneEight(13.0f, 45, ValveTiming::Fixed);
+    const Powertrain phased = oneEight(13.0f, 45, ValveTiming::Phased);
+    const double base = peakTorque(otto);
+    // Le même bloc de 1,8 L : 173 Nm en cycle d'Otto à 10:1, 142 Nm en cycle d'Atkinson à 13:1, soit 0,82.
+    MESSAGE("couple : ", base, " Nm, fermeture tardive ", peakTorque(late), " Nm, avec un déphaseur ", peakTorque(phased), " Nm");
+    CHECK(peakTorque(late) / base == doctest::Approx(142.0 / 173.0).epsilon(0.05));
+    // Un déphaseur à grande course rend le couple à pleine charge.
+    CHECK(peakTorque(phased) > base);
+    // SAE 2016-01-0680 : le même moteur, de 10,5 à 13:1, passe de 250 à 234,5 g/kWh au meilleur point (−6,2 %).
+    const double before = bestBsfc(oneEight(10.5f, 0, ValveTiming::Fixed)), after = bestBsfc(phased);
+    MESSAGE("meilleur point : ", before, " puis ", after, " g/kWh");
+    CHECK(after / before > 0.92);
+    CHECK(after / before < 0.965);
+}
+
+TEST_CASE("cycle d'Atkinson : à charge partielle, la came dose l'air à la place du papillon") {
+    const Powertrain otto = oneEight(13.0f, 0, ValveTiming::Phased), late = oneEight(13.0f, 60, ValveTiming::Phased);
+    ConsumptionModel a, b;
+    a.configure(otto);
+    b.configure(late);
+    double gain = 0.0;
+    for (const double bar : {2.0, 3.0, 4.0, 5.0, 6.0}) {
+        const double before = bsfcOf(a, otto, 2000.0, bar), after = bsfcOf(b, late, 2000.0, bar);
+        CAPTURE(bar);
+        // Le calculateur ne choisit jamais un calage qui coûte plus que celui d'origine, à la finesse de ses cinq calages près.
+        CHECK(after < 1.005 * before);
+        gain = std::max(gain, 1.0 - after / before);
+    }
+    CHECK(gain > 0.005);
+    // Le calage suit la charge : tard en bas, avancé au-delà de la came d'origine à pleine charge.
+    const double friction = frictionTorqueNm(late, 2000.0), full = fullLoadTorqueNm(late, 2000.0, 0.0) + friction;
+    double last = -1.0;
+    for (const double share : {0.55, 0.7, 0.85, 0.99}) {
+        const double deg = b.phaserDeg(2000.0, share * full - friction, friction, full);
+        CAPTURE(share);
+        CHECK(deg >= last - 1e-9);
+        last = deg;
+    }
+    CHECK(last > 60.0);
+}
+
+TEST_CASE("cycle de Miller : fermer autrement et souffler plus garde le couple, consomme moins et éloigne le cliquetis") {
+    Powertrain otto = twoLitre();
+    otto.engine.displacementCc = 1498;
+    otto.engine.boreMm = 74;
+    otto.engine.redlineRpm = 6000;
+    otto.engine.aspiration = Aspiration::Turbo;
+    otto.engine.turboSize = TurboSize::Small;
+    otto.engine.fuelSystem = FuelSystem::Direct;
+    otto.engine.boostBar = 0.9f;
+    otto.engine.compressionRatio = 10.5f;
+    otto = test::withMemo(otto);
+    Powertrain boosted = otto;
+    boosted.engine.compressionRatio = 12.5f;
+    boosted.engine.boostBar = 1.3f;
+    Powertrain late = boosted, early = boosted;
+    late.engine.intakeClosingDeg = 30;
+    early.engine.intakeClosingDeg = -100;
+    boosted = test::withMemo(boosted);
+    late = test::withMemo(late);
+    early = test::withMemo(early);
+    // À 1,3 bar au lieu de 0,9, l'air reparti est remplacé.
+    CHECK(peakTorque(late) > peakTorque(otto));
+    CHECK(bestBsfc(late) < bestBsfc(otto));
+    CHECK(bestBsfc(early) < bestBsfc(otto));
+    // À la même pression et au même taux, le cylindre comprime moins : plus d'avance avant le cliquetis, qu'on ferme tard ou très tôt.
+    const KnockMapRef tight = knockMapOf(boosted), lateMap = knockMapOf(late), earlyMap = knockMapOf(early);
+    REQUIRE(tight);
+    REQUIRE(lateMap);
+    REQUIRE(earlyMap);
+    for (const double rpm : {1500.0, 2500.0, 3500.0, 5000.0}) {
+        CAPTURE(rpm);
+        CHECK(lateMap->at(rpm, 1.0).limitDeg > tight->at(rpm, 1.0).limitDeg + 3.0);
+        CHECK(earlyMap->at(rpm, 1.0).limitDeg > tight->at(rpm, 1.0).limitDeg + 2.0);
+    }
+    // Les deux caractères : très tôt, tout en bas et vite à bout de souffle ; tard, creux en bas et plein en haut.
+    const auto torque = [](const Powertrain& p, double rpm) { return fullLoadTorqueNm(p, rpm, steadyBoost(p, rpm)); };
+    CHECK(torque(early, 1500.0) > torque(late, 1500.0));
+    CHECK(torque(early, 5000.0) < torque(late, 5000.0));
 }
 
 TEST_CASE("came : figures de la documentation (affichage)" * doctest::skip()) {

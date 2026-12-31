@@ -164,7 +164,7 @@ double compressorHead(const TurboSpec& spec, double inletK, double flow, double 
 /** La température à l'entrée du compresseur : l'air extérieur, sauf si le filtre respire sous le capot. */
 double inletTemperature(const TurboSpec& spec, double rpm) {
     if (spec.inletFilter == AirFilter::Stock) return spec.ambientK;
-    return spec.ambientK + airFilterRiseK(spec.inletFilter, spec.inletPlacement, rpm / (kRatedShare * spec.redlineRpm));
+    return spec.ambientK + airFilterRiseK(spec.inletFilter, spec.inletPlacement, rpm / (kRatedShare * spec.redlineRpm), spec.inletOpenAir);
 }
 
 double pressureRatio(double head, double inletK) {

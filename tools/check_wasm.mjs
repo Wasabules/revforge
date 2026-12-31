@@ -22,7 +22,7 @@ const LAYOUT = { inline: 0, v: 1, cross_plane: 2, boxer: 3, rotary: 4, vr: 5, w:
 const EXHAUST = { stock: 0, sport: 1, straight: 2, no_muffler: 3, no_resonator: 4, quiet: 5, expansion: 6, short: 7, valved: 8 };
 const CAMSHAFT = { dohc: 0, sohc: 1, ohv: 2 };
 const FUEL_SYSTEM = { injection: 0, single: 1, multi: 2, direct: 3 };
-const BODY = { city: 0, compact: 1, coupe: 2, supercar: 3, van: 4, retro: 5, motorcycle: 6, formula: 7 };
+const BODY = { city: 0, compact: 1, coupe: 2, supercar: 3, van: 4, retro: 5, motorcycle: 6, formula: 7, scooter: 8 };
 const DRIVE = { front: 0, rear: 1, all: 2 };
 const PLACEMENT = { front: 0, mid: 1, rear: 2 };
 const INSULATION = { stripped: 0, light: 1, standard: 2, comfort: 3, luxury: 4 };
@@ -31,7 +31,7 @@ const ROUTING = { single: 0, dual: 1, h: 2, x: 3 };
 // Même ordre que `TurboSize` en C++.
 const TURBO = { small: 0, medium: 1, large: 2 };
 const LISTENER = { outside: 0, cabin: 1, bay: 2, front: 3, side: 4, far: 5, pipe: 6, mic: 7 };
-const BOX = { synchro: 0, dog: 1, sequential: 2, dual_clutch: 3, converter: 4 };
+const BOX = { synchro: 0, dog: 1, sequential: 2, dual_clutch: 3, converter: 4, cvt: 5, rollers: 6 };
 const FAMILY = { matched: 0, short: 1, close: 2, long: 3, custom: 4 };
 const TEETH = { helical: 0, spur: 1 };
 // Même ordre que `ShiftMode` et `DriveScenario` en C++.
@@ -50,6 +50,7 @@ const TURBO_LAYOUT = { single: 0, twin_parallel: 1, twin_sequential: 2, twinchar
 const BOOST_CONTROL = { spring: 0, electronic: 1, by_gear: 2 };
 const INTERCOOLER = { air: 0, water: 1, none: 2 };
 const CYCLE = { four_stroke: 0, two_stroke: 1 };
+const PRECHAMBER = { none: 0, passive: 1, active: 2 };
 const HEADERS = { stock: 0, equal: 1, long: 2, cast: 3, cast_center: 4 };
 const TYRE = { touring: 0, summer: 1, sport: 2, semislick: 3, drag: 4, slick: 5 };
 const OIL = { '5w30': 0, '0w20': 1, '10w40': 2, '15w40': 3, '20w50': 4, sae30: 5 };
@@ -59,7 +60,8 @@ const TUNING = {
   launchRpm: 0, flatShift: 0, tractionControl: 0, dieselInjection: 0, egr: 0, particulateFilter: 0, camDurationDeg: 0, camLiftMm: 0,
   lobeSeparationDeg: 0, valveTiming: 0, valveSprings: 0, turboLayout: 0, variableGeometry: 0, boostControl: 0, intercooler: 0,
   waterInjection: 0, nitrousKw: 0, cycle: 0, oilGrade: 0, openWastegate: 0, sharedPins: 0, headers: 0, twinScroll: 0,
-  mufflerPercent: 100, crossPins: 0, idleRpm: 0, flywheelPercent: 100, electricTurboKw: 0,
+  mufflerPercent: 100, crossPins: 0, idleRpm: 0, flywheelPercent: 100, electricTurboKw: 0, intakeClosingDeg: 0, reedValves: 0,
+  prechamber: 0, leanLambda: 0, fuelFlowKgH: 0, fuelFlowRpm: 0,
 };
 // Les noms et l'ordre de `TUNING` sont ceux de la signature de `rf_set_tuning` : un écart décalerait tous les réglages qui suivent.
 {
@@ -157,7 +159,7 @@ function check(label, wasm, expected) {
   const rf = load();
   rf.rf_set_car(BODY.supercar, 1500, 20, DRIVE.all, PLACEMENT.mid, INSULATION.stripped);
   // Comme le préréglage : double embrayage.
-  rf.rf_set_gearbox(BOX.dual_clutch, 0, 0, 0, 0, 0, 0, 0, 0);
+  rf.rf_set_gearbox(BOX.dual_clutch, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
   rf.rf_set_config(10, LAYOUT.v, 5204, 85, 8500, EXHAUST.straight, 0, 0, 0, 2, 0, 1, ROUTING.single, TURBO.medium, 0, 0, 400, 0, 0);
   rf.rf_set_mode(3);
   check('tour complet, V10', render(rf, 60, 128), native('--preset', 'v10_open', '--scenario', 'lap'));
@@ -214,7 +216,7 @@ function citadine() {
 function sixCylinders(kind, family, teeth, limit) {
   const rf = load();
   rf.rf_set_car(BODY.coupe, 1500, 18, DRIVE.rear, PLACEMENT.front, INSULATION.light);
-  rf.rf_set_gearbox(kind, 0, family, 0, teeth, 0, 0, limit, 0);
+  rf.rf_set_gearbox(kind, 0, family, 0, teeth, 0, 0, limit, 0, 0, 0, 0);
   rf.rf_set_config(6, LAYOUT.inline, 3246, 87, 8000, EXHAUST.sport, 0, 0, 0, 0, 0, 1, ROUTING.single, TURBO.medium, 0, 0, 400, 0, 0);
   return rf;
 }
@@ -232,6 +234,16 @@ const TICK_S = 128 / 44100;
   const rf = sixCylinders(BOX.converter, FAMILY.matched, TEETH.helical, 0);
   rf.rf_set_mode(FRESH);
   check('tour, convertisseur', render(rf, 60, 128), native('--preset', 'inline_six', '--scenario', 'lap', '--gearbox', 'converter'));
+}
+// CVT : le rapport qui glisse, la courroie, puis la consommation, que son point de fonctionnement change.
+{
+  const rf = sixCylinders(BOX.cvt, FAMILY.matched, TEETH.helical, 0);
+  rf.rf_set_mode(FRESH);
+  check('tour, CVT', render(rf, 60, 128), native('--preset', 'inline_six', '--scenario', 'lap', '--gearbox', 'cvt'));
+  const again = sixCylinders(BOX.cvt, FAMILY.matched, TEETH.helical, 0);
+  again.rf_set_mode(FRESH);
+  driveLikeNative(again, 60);
+  checkFigures('tour, CVT, consommation', again, nativeFigures('--preset', 'inline_six', '--scenario', 'lap', '--seconds', '60', '--gearbox', 'cvt'));
 }
 // Le claquement au point mort : embrayé, débrayé, embrayé.
 {
@@ -331,7 +343,7 @@ function checkFigures(label, rf, native) {
 {
   const rf = load();
   rf.rf_set_car(BODY.supercar, 1500, 20, DRIVE.all, PLACEMENT.mid, INSULATION.stripped);
-  rf.rf_set_gearbox(BOX.dual_clutch, 0, 0, 0, 0, 0, 0, 0, 0);
+  rf.rf_set_gearbox(BOX.dual_clutch, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
   rf.rf_set_config(10, LAYOUT.v, 5204, 85, 8500, EXHAUST.straight, 0, 0, 0, 2, 0, 1, ROUTING.single, 1, 0, 0, 400, 0, 0);
   rf.rf_set_mode(3);
   driveLikeNative(rf, 60);
@@ -340,7 +352,7 @@ function checkFigures(label, rf, native) {
 {
   const rf = load();
   rf.rf_set_car(BODY.van, 1950, 16, DRIVE.front, PLACEMENT.front, INSULATION.standard);
-  rf.rf_set_gearbox(BOX.synchro, 0, 0, 0, 0, 0, 0, 0, 1);
+  rf.rf_set_gearbox(BOX.synchro, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0);
   rf.rf_set_config(4, LAYOUT.inline, 2000, 85, 4500, EXHAUST.stock, 1, 1, 0, 0, 0, 1.8, ROUTING.single, TURBO.medium, 0, 0, 400, 0, 0);
   rf.rf_set_mode(3);
   driveLikeNative(rf, 60);
@@ -605,7 +617,7 @@ for (const [name, system] of [['single', 1], ['multi', 2]]) {
   rf.rf_set_car(BODY.compact, 1285, 15, DRIVE.front, PLACEMENT.front, INSULATION.standard);
   // Comme le préréglage : ses rapports, posés avant la boîte qui les lit.
   [3.3, 1.94, 1.31, 1.03, 0.84].forEach((ratio, gear) => rf.rf_set_gear_ratio(gear + 1, ratio));
-  rf.rf_set_gearbox(BOX.synchro, 5, FAMILY.custom, 3.68, TEETH.helical, 0, 0, 0, 0);
+  rf.rf_set_gearbox(BOX.synchro, 5, FAMILY.custom, 3.68, TEETH.helical, 0, 0, 0, 0, 0, 0, 0);
   rf.rf_set_config(6, LAYOUT.vr, 2792, 81, 6500, EXHAUST.stock, 0, 0, 0, 0, 0, 1, ROUTING.single, TURBO.medium, 0, 0, 400, CAMSHAFT.sohc, 0, 0);
   rf.rf_set_mode(3);
   check('tour complet, VR6', render(rf, 30, 128), native('--preset', 'vr6_golf', '--scenario', 'lap', '--seconds', '30'));
@@ -697,7 +709,7 @@ for (const [label, changes, options, pipe] of [
 {
   const rf = load();
   rf.rf_set_car(BODY.van, 1950, 16, DRIVE.front, PLACEMENT.front, INSULATION.standard);
-  rf.rf_set_gearbox(BOX.synchro, 0, 0, 0, 0, 0, 0, 0, 1);
+  rf.rf_set_gearbox(BOX.synchro, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0);
   tune(rf, { compressionRatio: 15 });
   rf.rf_set_config(4, LAYOUT.inline, 2000, 85, 4500, EXHAUST.stock, 1, 1, 0, 0, 0, 1.8, ROUTING.single, TURBO.medium, 0, 0, 400, 0, 0);
   rf.rf_set_mode(1);
@@ -825,7 +837,7 @@ for (const [label, changes, options, pipe] of [
   const railed = () => {
     const rf = load();
     rf.rf_set_car(BODY.van, 1950, 16, DRIVE.front, PLACEMENT.front, INSULATION.standard);
-    rf.rf_set_gearbox(BOX.synchro, 0, 0, 0, 0, 0, 0, 0, 1);
+    rf.rf_set_gearbox(BOX.synchro, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0);
     tune(rf, { dieselInjection: DIESEL_INJECTION.common_rail, egr: 1, particulateFilter: 1 });
     rf.rf_set_config(4, LAYOUT.inline, 2000, 85, 4500, EXHAUST.stock, 1, 1, 0, 0, 0, 1.8, ROUTING.single, TURBO.medium, 0, 0, 400, 0, 0, 0);
     rf.rf_set_mode(3);
@@ -873,6 +885,52 @@ const camLoad = (changes) => {
   rf.rf_set_mode(2);
   const hash = render(rf, 12, 128, (step) => rf.rf_set_controls(step * TICK_S >= 1 ? 1 : 0, 0, 0));
   check('came, deux profils et déphaseur, plein gaz', hash, native(...camArgs, '--vvt', 'phased_two_step', '--scenario', 'launch', '--seconds', '12'));
+}
+// L'admission décalée : le cycle d'Atkinson avec un déphaseur à grande course, puis celui de Miller, admission fermée tôt.
+{
+  const atkinson = { intakeClosingDeg: 60, compressionRatio: 13, valveTiming: VVT.phased };
+  const options = ['--intake-closing', '60', '--compression', '13', '--vvt', 'phased'];
+  const rf = camLoad(atkinson);
+  rf.rf_set_mode(3);
+  check("cycle d'Atkinson, tour", render(rf, 20, 128), native(...camArgs, ...options, '--scenario', 'lap', '--seconds', '20'));
+  const figures = camLoad(atkinson);
+  figures.rf_set_mode(3);
+  driveLikeNative(figures, 20);
+  checkFigures("cycle d'Atkinson, consommation", figures, nativeFigures(...camArgs, ...options, '--scenario', 'lap', '--seconds', '20'));
+  const miller = load();
+  miller.rf_set_car(BODY.compact, 1200, 16, DRIVE.front, PLACEMENT.front, INSULATION.standard);
+  tune(miller, { intakeClosingDeg: -100, compressionRatio: 12.5 });
+  miller.rf_set_config(4, LAYOUT.inline, 1500, 74, 6000, EXHAUST.stock, 1, 0, 0, 0, 0, 1.3, ROUTING.single, TURBO.small, 0, 0, 400, 0, 0, 0);
+  miller.rf_set_mode(3);
+  check('cycle de Miller, tour', render(miller, 20, 128), native('--cylinders', '4', '--cc', '1500', '--bore', '74', '--redline', '6000', '--exhaust', 'stock', '--aspiration', 'turbo', '--boost', '1.3', '--turbo', 'small',
+    '--body', 'compact', '--mass', '1200', '--rim', '16', '--intake-closing', '-100', '--compression', '12.5', '--scenario', 'lap', '--seconds', '20'));
+}
+// Le mélange pauvre et la préchambre, au son comme à la consommation, puis un débit d'essence limité sur un turbo.
+{
+  const active = { leanLambda: 2.2, prechamber: PRECHAMBER.active, compressionRatio: 13, fuelGrade: GRADE.ron98 };
+  const options = ['--lean', '2.2', '--prechamber', 'active', '--compression', '13', '--grade', 'ron98', '--scenario', 'lap', '--seconds', '20'];
+  const rf = camLoad(active);
+  rf.rf_set_mode(3);
+  check('mélange pauvre, préchambre alimentée, tour', render(rf, 20, 128), native(...camArgs, ...options));
+  const figures = camLoad(active);
+  figures.rf_set_mode(3);
+  driveLikeNative(figures, 20);
+  checkFigures('mélange pauvre, préchambre alimentée, consommation', figures, nativeFigures(...camArgs, ...options));
+  const flow = { fullLoadLambda: 1.4, leanLambda: 1.4, prechamber: PRECHAMBER.passive, fuelFlowKgH: 40, fuelFlowRpm: 5000 };
+  const limits = ['--lambda', '1.4', '--lean', '1.4', '--prechamber', 'passive', '--fuel-flow', '40', '--fuel-flow-rpm', '5000'];
+  const turboArgs = ['--cylinders', '4', '--cc', '2000', '--bore', '86', '--redline', '7000', '--exhaust', 'sport', '--aspiration', 'turbo', '--boost', '1.5', '--body', 'compact', '--mass', '1200', '--rim', '16'];
+  const limited = () => {
+    const turbo = load();
+    turbo.rf_set_car(BODY.compact, 1200, 16, DRIVE.front, PLACEMENT.front, INSULATION.standard);
+    tune(turbo, flow);
+    turbo.rf_set_config(4, LAYOUT.inline, 2000, 86, 7000, EXHAUST.sport, 1, 0, 0, 0, 0, 1.5, ROUTING.single, TURBO.medium, 0, 0, 400, 0, 0, 0);
+    turbo.rf_set_mode(3);
+    return turbo;
+  };
+  check("débit d'essence limité, tour de turbo", render(limited(), 20, 128), native(...turboArgs, ...limits, '--scenario', 'lap', '--seconds', '20'));
+  const metered = limited();
+  driveLikeNative(metered, 20);
+  checkFigures("débit d'essence limité, consommation", metered, nativeFigures(...turboArgs, ...limits, '--scenario', 'lap', '--seconds', '20'));
 }
 // Finitions : le cycle de la came dans l'air du jour (par 40 °C, la bascule des deux profils monte avec la vitesse du son).
 {
@@ -955,7 +1013,7 @@ for (const [name, code] of [['electronic', BOOST_CONTROL.electronic], ['by_gear'
   // Le diesel vient du préréglage, comme pour sa consommation plus haut (`--fuel diesel` donne aussi un diesel : voir plus bas).
   const rf = load();
   rf.rf_set_car(BODY.van, 1950, 16, DRIVE.front, PLACEMENT.front, INSULATION.standard);
-  rf.rf_set_gearbox(BOX.synchro, 0, 0, 0, 0, 0, 0, 0, 1);
+  rf.rf_set_gearbox(BOX.synchro, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0);
   tune(rf, { variableGeometry: 1 });
   rf.rf_set_config(4, LAYOUT.inline, 2000, 85, 4500, EXHAUST.stock, 1, 1, 0, 0, 0, 1.8, ROUTING.single, TURBO.medium, 0, 0, 400, 0, 0);
   check('diesel à aubes', turboStab(rf, 24), native('--preset', 'diesel_four', '--vgt', '1', '--scenario', 'turbo', '--seconds', '24'));
@@ -994,7 +1052,7 @@ for (const [name, code] of [['electronic', BOOST_CONTROL.electronic], ['by_gear'
   const twoStroke = (exhaust) => {
     const rf = load();
     rf.rf_set_car(BODY.retro, 813, 15, DRIVE.front, PLACEMENT.front, INSULATION.light);
-    rf.rf_set_gearbox(BOX.synchro, 4, 0, 0, 0, 0, 0, 0, 0);
+    rf.rf_set_gearbox(BOX.synchro, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
     tune(rf, { cycle: 1 });
     rf.rf_set_config(3, LAYOUT.inline, 841, 70, 5000, exhaust, 0, 0, 0, 0, 0, 1, ROUTING.single, TURBO.medium, 0, 0, 400, 0, 0, FUEL_SYSTEM.single);
     rf.rf_set_mode(3);
@@ -1111,27 +1169,30 @@ for (const [cylinders, headers] of [[6, 'equal'], [10, 'long']]) {
 // Les motos et les monoplaces : leurs réglages sont ceux du fichier des préréglages, posés ici par l'interface C comme le site les pose.
 {
   const file = JSON.parse(readFileSync(new URL('../presets/presets.json', import.meta.url), 'utf-8'));
-  const CODES = { fuelGrade: GRADE, valveSprings: SPRINGS, tractionControl: TRACTION, intercooler: INTERCOOLER, headers: HEADERS };
+  const CODES = { cycle: CYCLE, fuelGrade: GRADE, valveSprings: SPRINGS, tractionControl: TRACTION, intercooler: INTERCOOLER, headers: HEADERS, boostControl: BOOST_CONTROL, prechamber: PRECHAMBER };
   const ASPIRATION = { natural: 0, turbo: 1, supercharger: 2 };
   const CHARGER = { roots: 0, screw: 1, centrifugal: 2 };
   const FILTER = { stock: 0, panel: 1, cone: 2, stacks: 3 };
-  const presetOf = (id) => {
-    const p = (file.presets ?? file).find((item) => item.id === id);
+  const presetOf = (id, changes = {}) => {
+    const p = { ...(file.presets ?? file).find((item) => item.id === id), ...changes };
     const rf = load();
-    rf.rf_set_car(BODY[p.body], p.massKg, p.rimInch, DRIVE[p.drive], PLACEMENT[p.placement], INSULATION[p.insulation], TYRE[p.tyre]);
+    rf.rf_set_car(BODY[p.body], p.massKg, p.rimInch, DRIVE[p.drive], PLACEMENT[p.placement], INSULATION[p.insulation], TYRE[p.tyre ?? 'touring']);
     p.boxRatios.split(',').forEach((ratio, i) => rf.rf_set_gear_ratio(i + 1, Number(ratio)));
-    rf.rf_set_gearbox(BOX[p.boxKind], p.boxGears, FAMILY[p.boxFamily], p.boxFinal, TEETH[p.boxTeeth ?? 'helical'], 0, 0, 0, 0);
+    rf.rf_set_gearbox(BOX[p.boxKind], p.boxGears, FAMILY[p.boxFamily], p.boxFinal, TEETH[p.boxTeeth ?? 'helical'], 0, 0, 0, 0, p.boxRollerG ?? 0, p.boxClutchIn ?? 0, p.boxContraSpring ?? 0);
     tune(rf, Object.fromEntries(Object.entries(p).filter(([key]) => key in TUNING).map(([key, value]) => [key, CODES[key]?.[value] ?? Number(value)])));
     rf.rf_set_config(p.cylinders, LAYOUT[p.layout], p.displacementCc, p.boreMm, p.redlineRpm, EXHAUST[p.exhaust], ASPIRATION[p.aspiration ?? 'natural'], 0, 0, 0, 0,
       p.boostBar ?? 1, ROUTING[p.routing ?? 'single'], TURBO[p.turboSize ?? 'medium'], CHARGER[p.superchargerKind ?? 'roots'], 0, 400, 0, FILTER[p.airFilter ?? 'stock'], FUEL_SYSTEM[p.fuelSystem ?? 'injection']);
     rf.rf_set_mode(3);
     return rf;
   };
-  for (const id of ['bike_four', 'bike_crossplane', 'bike_supercharged', 'formula_v6', 'formula_v10']) {
+  for (const id of ['bike_four', 'bike_crossplane', 'bike_supercharged', 'formula_v6', 'formula_v10', 'scooter_50']) {
     check(`${id}, tour`, render(presetOf(id), 15, 128), native('--preset', id, '--scenario', 'lap', '--seconds', '15'));
     const rf = presetOf(id);
     driveLikeNative(rf, 15);
     checkFigures(`${id}, consommation`, rf, nativeFigures('--preset', id, '--scenario', 'lap', '--seconds', '15'));
   }
+  // Un variateur à galets préparé : d'autres galets, un embrayage et un ressort plus durs. Et le même moteur à jupe de piston, sans clapets.
+  check('scooter préparé, tour', render(presetOf('scooter_50', { boxRollerG: 4.5, boxClutchIn: 4000, boxContraSpring: 140, reedValves: false }), 15, 128),
+    native('--preset', 'scooter_50', '--gearbox', 'rollers', '--ratios', '2.493,0.789', '--final', '11.93', '--roller-mass', '4.5', '--clutch-in', '4000', '--contra-spring', '140', '--reed', '0', '--scenario', 'lap', '--seconds', '15'));
 }
 process.exit(failed ? 1 : 0);

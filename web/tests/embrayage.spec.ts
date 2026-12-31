@@ -636,7 +636,7 @@ test.describe('la vue sur la page', () => {
   });
 
   test('convertisseur et électrique : un message honnête, pas de disque inventé ni de boutons', async ({ page }) => {
-    for (const hash of [boxLink('converter', 'single'), `#m=electric~${CAR}`]) {
+    for (const hash of [boxLink('converter', 'single'), boxLink('cvt', 'single'), `#m=electric~${CAR}`]) {
       await open(page, hash);
       await expect(page.getByTestId('clutch-mode-3d')).toHaveCount(0);
       await expect(page.getByTestId('clutch-state')).toHaveCount(0);

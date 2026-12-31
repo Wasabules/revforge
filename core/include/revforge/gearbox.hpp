@@ -14,7 +14,9 @@ enum class GearboxKind {
     Sequential,  // à crabots et barillet : un rapport à la fois, coupure d'allumage à la montée
     DualClutch,  // deux embrayages : le rapport suivant est déjà engagé, le couple passe de l'un à l'autre
     Converter,   // automatique : convertisseur de couple et embrayages sous charge
-    Reducer,     // voiture électrique : un seul rapport, deux étages
+    Cvt,         // à variation continue : un convertisseur, puis une courroie poussante entre deux poulies qui s'ouvrent et se ferment (cvt.hpp)
+    Rollers,     // variateur à galets d'un scooter : une courroie de caoutchouc, des galets, et un embrayage centrifuge (roller_variator.hpp)
+    Reducer,     // voiture électrique : un seul rapport, deux étages. En dernier : le site ne le choisit pas
 };
 
 enum class ToothForm { Helical, Spur };
@@ -40,6 +42,10 @@ struct GearboxConfig {
     float moduleMm = 0.0f;                   // 0 : selon la taille de la boîte
     float limitNm = 0.0f;                    // 0 : dimensionnée pour le moteur
     Flywheel flywheel = Flywheel::Single;
+    // Le variateur à galets seulement. 0 : d'origine, choisi pour le moteur.
+    float rollerG = 0.0f;                    // masse d'un des six galets (g) : plus légers, le moteur tourne plus haut
+    float clutchInRpm = 0.0f;                // le régime du moteur où l'embrayage centrifuge commence à prendre
+    float contraSpring = 0.0f;               // ressort de la poulie menée, en pour cent de celui d'origine
 
     bool operator==(const GearboxConfig&) const = default;
 };
@@ -67,6 +73,56 @@ struct LooseGear {
 };
 
 inline constexpr int kLooseGears = 4;
+
+/**
+ * Le variateur d'une CVT : deux poulies à flasques coniques, une courroie d'acier de longueur fixe. Rien n'y est propre à une voiture : la boîte
+ * mesurée par l'agence américaine de l'environnement (docs/modele.md, « La CVT »), agrandie ou réduite selon le couple à passer.
+ */
+struct CvtSpec {
+    bool fitted = false;
+    int steps = 0;             // rapports simulés, en modes sport, piste, palettes et en manuelle
+    double low = 0.0;          // rapport du variateur le plus court (vitesse primaire / secondaire)
+    double high = 0.0;         // le plus long
+    double scale = 1.0;        // ce que cette boîte passe, face à celle qui a été mesurée
+    double centerMm = 0.0;     // entraxe des poulies
+    double beltMm = 0.0;       // longueur de la courroie
+    double elementMm = 0.0;    // épaisseur d'un élément
+    int elements = 0;          // combien elle en a
+    double secondaryInertia = 0.0;  // poulie secondaire et ce qu'elle entraîne, à sa vitesse (kg·m²)
+
+    bool operator==(const CvtSpec&) const = default;
+};
+
+/** Le variateur à galets : ses pièces, une fois dimensionnées (roller_variator.hpp). */
+struct RollerSpec {
+    static constexpr int kRampPoints = 17;
+    bool fitted = false;
+    double low = 0.0;               // rapport le plus court (vitesse de la poulie menante sur celle de la menée)
+    double high = 0.0;              // le plus long
+    double size = 1.0;              // face à la courroie d'un 50 cm³
+    double centerMm = 0.0;          // entraxe des poulies
+    double beltMm = 0.0;            // longueur de la courroie
+    double beltWidthMm = 0.0;
+    double beltKgPerM = 0.0;
+    double cogMm = 0.0;             // pas des crans
+    int cogs = 0;
+    int rollers = 0;
+    double rollerG = 0.0;           // un galet (g), et celui d'origine
+    double stockRollerG = 0.0;
+    double travelM = 0.0;           // course des flasques menants
+    std::array<double, kRampPoints> rampM{};  // R·dR/dx de la rampe, le long de cette course
+    double springN = 0.0;           // ressort de la poulie menée, au rapport le plus court
+    double springNPerM = 0.0;       // ce qu'il gagne sur la course
+    double camNPerNm = 0.0;         // came de couple : poussée par Nm à la poulie menée
+    double clutchInRpm = 0.0;       // régime du moteur où l'embrayage prend, et celui d'origine
+    double stockClutchInRpm = 0.0;
+    double clutchInOmega = 0.0;     // le même, à la poulie menée (rad/s)
+    double clutchNmPerRad2 = 0.0;
+    double secondaryInertia = 0.0;  // poulie menée et masselottes (kg·m²)
+    double drumInertia = 0.0;       // cloche : du côté des roues
+
+    bool operator==(const RollerSpec&) const = default;
+};
 
 /** La boîte telle qu'elle a été construite : tout ce qui découle des réglages. */
 struct GearboxSpec {
@@ -97,6 +153,8 @@ struct GearboxSpec {
     double meshEfficiency = 1.0;             // rendement sous charge, jusqu'aux roues
     int dogTeeth = 0;                        // dents de la couronne d'engagement
     std::array<LooseGear, kLooseGears> loose{};
+    CvtSpec cvt;                             // `Cvt` seulement
+    RollerSpec roller;                       // `Rollers` seulement
 
     bool operator==(const GearboxSpec&) const = default;
 
@@ -125,12 +183,20 @@ struct GearboxDrive {
     float pedal = 0.0f;          // butée d'embrayage appuyée, 0 à 1
     double impacts = 0.0;        // énergie cumulée des chocs : engagement, crabots, reprise du jeu (J)
     double selectorClicks = 0.0; // nombre cumulé de mouvements du baladeur, pour l'étouffer selon la force
+    float variatorRatio = 0.0f;  // CVT, variateur à galets : le rapport du variateur à cet instant (0 : pas de variateur)
+    float beltMs = 0.0f;         // les mêmes : vitesse de la courroie (m/s)
+    float beltSlipMs = 0.0f;     // les mêmes : ce qu'elle glisse sur les poulies (m/s)
+    float clampBar = 0.0f;       // CVT : pression qui serre la courroie (bar)
+    float beltPullN = 0.0f;      // variateur à galets : ce que tirent ensemble les deux brins (N)
 };
 
 /** Ce que le moteur et la voiture imposent à une boîte : rien de tout cela n'est fixé par elle. */
 struct GearboxContext {
     int defaultGears = 5;
     double engineTorqueNm = 200.0;
+    double topTorqueNm = 180.0;  // couple et régime de la puissance maximale, et ralenti : ce que règle un variateur à galets
+    double topRpm = 6000.0;
+    double idleRpm = 800.0;
     double topOverall = 0.0;     // démultiplication totale qui atteint la puissance maximale à la vitesse de pointe
     bool rearOrAll = false;      // propulsion ou intégrale : boîte longitudinale, pont conique
     bool allWheels = false;

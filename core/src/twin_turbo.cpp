@@ -95,6 +95,7 @@ void withFilter(TurboSpec& unit, const TurboSpec& reference, AirFilter filter) {
     unit.filterDrop *= airFilterDropShare(filter);
     unit.inletFilter = reference.inletFilter;
     unit.inletPlacement = reference.inletPlacement;
+    unit.inletOpenAir = reference.inletOpenAir;
 }
 
 /** Le turbo d'une moitié du moteur : la moitié du débit, une roue √2 plus petite, une inertie 2^(5/2) plus faible. */
@@ -293,6 +294,7 @@ TwinTurboSpec twinTurboSpecOf(const Powertrain& p) {
             c.filterDrop *= airFilterDropShare(e.airFilter);
             c.inletFilter = e.airFilter;
             c.inletPlacement = placementOf(p.car);
+            c.inletOpenAir = bodySpec(p.car.body).open.open;
         }
         s.charger = c;
         const double volume = c.kind == SuperchargerKind::Centrifugal ? kRotorVolumeRef : c.rotorVolumeM3;

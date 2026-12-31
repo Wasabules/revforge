@@ -299,16 +299,18 @@ void applyTwoStroke(const EngineConfig& e, EngineProfile& p) {
     p.portEvc = static_cast<float>((360.0 - ports.exhaustOpenDeg) / 720.0);
     p.portTo = static_cast<float>(ports.transferOpenDeg / 720.0);
     p.portTc = static_cast<float>((360.0 - ports.transferOpenDeg) / 720.0);
-    p.portIo = static_cast<float>((360.0 - ports.inletOpenBtdcDeg) / 720.0);
-    p.portIc = static_cast<float>((360.0 + ports.inletOpenBtdcDeg) / 720.0);
+    // Des clapets s'ouvrent peu après le point mort bas et se ferment après le point mort haut, tant que l'air lancé les tient (de 140° avant à 70° après,
+    // supposé) ; la jupe du piston, symétriquement.
+    p.portIo = static_cast<float>((360.0 - (ports.reed ? 140.0 : ports.inletOpenBtdcDeg)) / 720.0);
+    p.portIc = static_cast<float>((360.0 + (ports.reed ? 70.0 : ports.inletOpenBtdcDeg)) / 720.0);
     p.rodOverStroke = static_cast<float>(ports.rodOverStroke);
     for (int k = 0; k < kTwoStrokePoints; ++k) {
         const TwoStrokeCharge charge = twoStrokeFullLoad(e, twoStrokeTableRpm(e, k));
         p.delivery[static_cast<std::size_t>(k)] = static_cast<float>(charge.delivery);
         p.purity[static_cast<std::size_t>(k)] = static_cast<float>(charge.scavenging);
     }
-    p.scavengeDisplacement = static_cast<float>(kScavengeDisplacement);
-    p.scavengeShortCircuit = static_cast<float>(kScavengeShortCircuit);
+    p.scavengeDisplacement = static_cast<float>(ports.scavengeDisplacement);
+    p.scavengeShortCircuit = static_cast<float>(ports.scavengeShortCircuit);
     // La bouffée : le volume du cylindre à l'ouverture, face à la section de la lumière, rapportés au cylindre de référence du son.
     const double sweptCc = static_cast<double>(e.displacementCc) / pistons;
     const double strokeCm = static_cast<double>(e.strokeMm()) / 10.0;
@@ -319,6 +321,9 @@ void applyTwoStroke(const EngineConfig& e, EngineProfile& p) {
     // Le démarreur ne comprime que ce que la lumière d'échappement enferme.
     p.starter.compressionRatio = static_cast<float>(ports.trappedCompression);
 }
+
+/** En dessous, un moteur n'a plus les accessoires d'une voiture. */
+constexpr double kSmallEngineCc = 500.0;
 
 }  // namespace
 
@@ -573,6 +578,14 @@ EngineProfile EngineConfig::toProfile() const {
         s.motorFreeRpm = 16500.0f;
         s.motorInertia = 0.00008f + 0.00001f * litres;
     }
+    // Sous un demi-litre, un démarreur de voiture serait bien trop gros : son induit, vu à travers sa réduction, pèserait trente fois le vilebrequin d'un 50,
+    // et ses explosions se perdraient à l'entraîner. La puissance suit alors la cylindrée comme une surface (0,35 kW pour un 125, 0,2 pour un 50), et
+    // l'induit garde ses proportions : la puissance en cube de sa taille, l'inertie en puissance cinq (supposé).
+    if (smallEngineShare() < 1.0) {
+        const double share = smallEngineShare();
+        s.powerKw *= static_cast<float>(share);
+        s.motorInertia *= static_cast<float>(portable::exp(portable::log(share) * 5.0 / 3.0));
+    }
     if (layout == Layout::Rotary) applyRotary(*this, p);
     else if (twoStroke()) applyTwoStroke(*this, p);
     // Un VR, un W, ou plus de douze cylindres : l'ordre d'allumage réel, ses intervalles et ses culasses (quatre temps seulement).
@@ -586,6 +599,11 @@ EngineProfile EngineConfig::toProfile() const {
     // La came, si ce n'est pas celle d'origine : son calage, sa bouffée, ses gaz résiduels.
     if (!camIsStock(*this)) applyCam(*this, p);
     return p;
+}
+
+double EngineConfig::smallEngineShare() const {
+    if (displacementCc >= kSmallEngineCc) return 1.0;
+    return portable::exp(portable::log(std::max(static_cast<double>(displacementCc), 1.0) / kSmallEngineCc) * 2.0 / 3.0);
 }
 
 EngineProfile electricProfile() {

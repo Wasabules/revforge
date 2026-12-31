@@ -41,6 +41,10 @@ constexpr double kTravelSecondsRpm = 25.0;
 // La dépression lancée à mi-course revient en surpression à la moitié d'une période, puis à chaque période de plus.
 // Le premier maximum à une soupape de ces dimensions est le second : trois demi-périodes.
 constexpr double kFirstPeak = 1.5;
+// Au-delà de 15000 tr/min, ce second maximum demanderait un conduit plus court que celui de la culasse : le tube s'accorde sur le premier, trois fois plus long.
+constexpr double kEarlyPeak = 0.5;
+constexpr double kShortestStackM = 0.12;
+constexpr double kLongestStackM = 0.5;
 constexpr double kRamAmplitude = 0.03;  // Heywood : quelques % de remplissage. Bas : la boîte d'origine est déjà accordée.
 constexpr double kRamQ = 6.0;
 constexpr double kRunnerToBore = 0.5;
@@ -61,7 +65,8 @@ const AirFilterSpec& airFilterSpec(AirFilter filter) {
 
 double airFilterDropShare(AirFilter filter) { return airFilterSpec(filter).designDropPa / kRatedDropPa; }
 
-double airFilterRiseK(AirFilter filter, EnginePlacement placement, double regime) {
+double airFilterRiseK(AirFilter filter, EnginePlacement placement, double regime, bool openAir) {
+    if (openAir) return 0.0;
     const double share = airFilterSpec(filter).bayAirShare;
     if (share <= 0.0) return 0.0;
     const double bay = placement == EnginePlacement::Mid ? kBayRiseMidK : (placement == EnginePlacement::Rear ? kBayRiseRearK : kBayRiseFrontK);
@@ -69,11 +74,11 @@ double airFilterRiseK(AirFilter filter, EnginePlacement placement, double regime
     return share * bay * r / (kFanShare + (1.0 - kFanShare) * r);
 }
 
-AirInlet airInletBehind(AirFilter filter, EnginePlacement placement, double flowKgS, double ratedFlowKgS, double regime, double ambientPa, double ambientK) {
+AirInlet airInletBehind(AirFilter filter, EnginePlacement placement, double flowKgS, double ratedFlowKgS, double regime, double ambientPa, double ambientK, bool openAir) {
     AirInlet in;
     const double share = flowKgS / ratedFlowKgS;
     in.pressurePa = ambientPa - kRatedDropPa * airFilterDropShare(filter) * share * share;
-    in.temperatureK = ambientK + airFilterRiseK(filter, placement, regime);
+    in.temperatureK = ambientK + airFilterRiseK(filter, placement, regime, openAir);
     return in;
 }
 
@@ -86,10 +91,20 @@ double naturalFilterCoefficient(double displacementM3, double ratedFlowKgS) {
 
 double stackRadiusM(const EngineConfig& engine) { return 0.5 * kRunnerToBore * engine.effectiveBoreMm() / 1000.0; }
 
+namespace {
+
+/** La demi-période où tombe l'accord : la troisième, ou la première si le tube serait trop court. */
+double stackPeak(const EngineConfig& engine) {
+    const double tuned = kFirstPeak * kTunedShare * static_cast<double>(engine.redlineRpm) / kTravelSecondsRpm;
+    return kSoundSpeed / (4.0 * tuned) - 0.61 * stackRadiusM(engine) < kShortestStackM ? kEarlyPeak : kFirstPeak;
+}
+
+}  // namespace
+
 double stackLengthM(const EngineConfig& engine) {
     // Le maximum d'accord tombe là où l'aller-retour a duré ce qu'il faut : f·25/N = 1,5.
-    const double tuned = kFirstPeak * kTunedShare * static_cast<double>(engine.redlineRpm) / kTravelSecondsRpm;
-    return clampTo(kSoundSpeed / (4.0 * tuned) - 0.61 * stackRadiusM(engine), 0.12, 0.5);
+    const double tuned = stackPeak(engine) * kTunedShare * static_cast<double>(engine.redlineRpm) / kTravelSecondsRpm;
+    return clampTo(kSoundSpeed / (4.0 * tuned) - 0.61 * stackRadiusM(engine), kShortestStackM, kLongestStackM);
 }
 
 double stackResonanceHz(const EngineConfig& engine) {
@@ -101,7 +116,8 @@ double stackResonanceHz(const EngineConfig& engine) {
 double stackRamGain(const EngineConfig& engine, double rpm) {
     if (rpm < 200.0) return 0.0;
     const double trips = stackResonanceHz(engine) * kTravelSecondsRpm / rpm;
-    const double late = trips > kFirstPeak ? trips - kFirstPeak : 0.0;
+    const double peak = stackPeak(engine);
+    const double late = trips > peak ? trips - peak : 0.0;
     return -kRamAmplitude * portable::cos(2.0 * portable::kPi * trips) * portable::exp(-portable::kPi * late / kRamQ);
 }
 

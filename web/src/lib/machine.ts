@@ -14,6 +14,9 @@ export function familyOf(config: Pick<EngineConfig, 'body'>): EngineFamily {
   return config.body === 'motorcycle' ? 'motorcycle' : config.body === 'formula' ? 'formula' : 'car';
 }
 
+/** Le moteur respire l'air du dehors : ni capot ni compartiment autour (`BodySpec::open` en C++). */
+export const breathesOutside = (config: Pick<EngineConfig, 'body'>): boolean => config.body === 'scooter' || familyOf(config) !== 'car';
+
 /** Une canette de 33 cl (mm) : le repère de taille posé à côté du moteur, le même partout. */
 export const SIZE_REFERENCE = { diameter: 66, height: 115 };
 

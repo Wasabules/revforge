@@ -71,14 +71,16 @@ void usage() {
         "                       Ignored on a rotary, which has no stroke; --bore and --cam are ignored there too.\n"
         "          Each option below overrides a --preset, as --layout (on the preset's cylinders), --exhaust, --routing,\n"
         "          --supercharger, --antilag, --turbo-pipe, --cam, --filter and --fuel-system do. A number at 0 keeps the engine's own value.\n"
-        "          Architecture: --cycle four_stroke|two_stroke\n"
+        "          Architecture: --cycle four_stroke|two_stroke --reed 0|1 (reed-valve induction, two_stroke)\n"
         "                        --shared-pins 0|1 (a 90-degree V2, V6 or V10 with common crankpins: uneven firing)\n"
         "                        --cross-pins 0|1 (an inline 2 or 4 with crankpins at 90 degrees: uneven firing)\n"
         "                        --flywheel-mass 15..200 (what turns with the crankshaft, in % of a car engine of this size)\n"
         "          Exhaust:      --headers stock|equal|long|cast|cast_center (the manifold: tubes of equal length, or a cast log)\n"
         "                        --muffler-size 30..200 (the rear silencer's volume, in % of the one this exhaust comes with)\n"
         "          Combustion:   --compression X (6 to 24) --grade ron95|ron98|race102|e85|methanol\n"
-        "          Valvetrain:   --cam-duration DEG --cam-lift MM --lsa DEG --vvt fixed|phased|two_step|phased_two_step\n"
+        "                        --prechamber none|passive|active --lean LAMBDA (at part load; 0: none, at most 1.4, 1.5 or 2.3)\n"
+        "                        --fuel-flow KG_PER_H (0: no limit) --fuel-flow-rpm RPM (below it, the limit falls with engine speed)\n"
+        "          Valvetrain:   --cam-duration DEG --cam-lift MM --lsa DEG --intake-closing DEG --vvt fixed|phased|two_step|phased_two_step\n"
         "                        --springs stock|stiff|pneumatic\n"
         "          Fueling:      --diesel-injection mechanical|common_rail --egr 0|1 --dpf 0|1\n"
         "          Charging:     --turbo-layout single|twin_parallel|twin_sequential|twincharger --vgt 0|1\n"
@@ -94,14 +96,15 @@ void usage() {
         "          Starting:     --oil 5w30|0w20|10w40|15w40|20w50|sae30 (the preset's oil otherwise)\n"
         "                        --battery PCT (state of charge, 100) --crank-max S (key held at most, 10)\n"
         "                        --attempts N (with --scenario start: retries after 30 s, 1) --crank FILE (CSV every 10 ms)\n"
-        "Car:      --body city|compact|coupe|supercar|van|retro|motorcycle|formula --mass KG --rim INCHES --drive front|rear|all\n"
+        "Car:      --body city|compact|coupe|supercar|van|retro|motorcycle|formula|scooter --mass KG --rim INCHES --drive front|rear|all\n"
         "          --placement front|mid|rear --insulation stripped|light|standard|comfort|luxury --windows open|closed\n"
         "          --front-diff|--rear-diff|--center-diff open|locked|clutch|torsen|viscous --center-split FRONT_SHARE (0.5)\n"
         "          (the differentials: read only by the wheels of a host, --scenario host)\n"
         "          --tyre touring|summer|sport|semislick|drag|slick  how much of the engine the road lets through (touring); also over a --preset\n"
-        "Gearbox:  --gearbox synchro|dog|sequential|dual_clutch|converter --gears N --family matched|short|close|long\n"
+        "Gearbox:  --gearbox synchro|dog|sequential|dual_clutch|converter|cvt|rollers --gears N --family matched|short|close|long\n"
         "          --ratios 3.2,2.0,1.4,1.1,0.9 --final X --teeth helical|spur --helix DEG --module MM --limit NM\n"
         "          --flywheel single|dual_mass\n"
+        "          rollers (a scooter's roller variator): --roller-mass G (one of the six) --clutch-in RPM --contra-spring PCT\n"
         "Listener: --listener outside|front|side|far|pipe|mic|cabin|bay  or  --at X,Y,Z (m: x forward, y left, z up)\n"
         "          --stereo 1: two ears (otherwise one microphone at the centre of the head)\n"
         "          --wind-noise 0|1, --tyre-noise 0|1: hear the wind and the rolling tyres, or not (1); skidding tyres still squeal\n"
@@ -211,7 +214,8 @@ void traceHeader() {
     std::fputs("t,rpm,throttle,gear,boost,shaft_rpm,t3_c,turbine_kw,compressor_kw,air_g_s,heat_kw,fuel_g_s,torque_nm,lost_nm,antilag,kmh,flow_kg_s,blowoff,wastegate,charge_bar,exhaust_bar,trip_l,pops,advance_deg,knock_limit_deg,knock_retard_deg,knock_share,knocks,"
                "ecu_advance_deg,lambda,fired,limiter,launch,flat,traction,slip_ms,target_abs_bar,charge_abs_bar,duty,"
                "shaft2_rpm,exhaust2_bar,stage,vane,vane2,clutch,charger_nm,interstage_bar,flap,"
-               "charge_c,water_loop_c,water_g_s,nitrous_g_s,bottle_bar,bottle_kg\n", g_trace);
+               "charge_c,water_loop_c,water_g_s,nitrous_g_s,bottle_bar,bottle_kg,"
+               "input_rpm,variator,clamp_bar,belt_slip_ms,secondary_rpm,belt_pull_n,clutch_slip_kw\n", g_trace);
 }
 
 void traceLine(const DrivingModel& model, const EngineSound& sound, double t) {
@@ -236,9 +240,14 @@ void traceLine(const DrivingModel& model, const EngineSound& sound, double t) {
     // L'air de charge : la charge au collecteur, la boucle d'eau, l'eau et le protoxyde injectés, la bouteille (pression relative).
     const ChargeAir& charge = model.chargeAir();
     const bool charged = model.chargeAirEngine();
-    std::fprintf(g_trace, "%.2f,%.2f,%.3f,%.3f,%.3f,%.4f\n", model.manifoldCharge().temperatureK - 273.15, charge.waterLoopK() - 273.15,
+    std::fprintf(g_trace, "%.2f,%.2f,%.3f,%.3f,%.3f,%.4f,", model.manifoldCharge().temperatureK - 273.15, charge.waterLoopK() - 273.15,
                  charged ? charge.waterGps() : 0.0, charged ? charge.nitrousKgS() * 1000.0 : 0.0,
                  charged ? (charge.bottle().pressurePa - 101325.0) / 1e5 : 0.0, charged ? charge.bottle().massKg : 0.0);
+    // La CVT : l'arbre d'entrée de la boîte, le rapport du variateur (0 sans lui), ce qui serre la courroie et ce qu'elle glisse.
+    const GearboxDrive box = model.gearboxDrive();
+    // Le variateur à galets : sa poulie menée, ce que tirent les deux brins, ce que dissipe l'embrayage.
+    std::fprintf(g_trace, "%.1f,%.4f,%.2f,%.3f,%.1f,%.1f,%.4f\n", model.inputRpm(), model.variatorRatio(), static_cast<double>(box.clampBar), model.beltSlipMs(), model.secondaryRpm(),
+                 static_cast<double>(box.beltPullN), model.clutchSlipKw());
 }
 
 /** `--thermal` : les températures et ce que le moteur froid change, pour mesurer la mise en température sans rien écouter. */
@@ -728,7 +737,10 @@ void printFuel(const DrivingModel& model, const Powertrain& powertrain, double s
         }
     }
     const PowerSummary peak = powerSummary(powertrain);
-    std::printf("Engine: %.1f Nm at %.0f rpm, %.1f kW at %.0f rpm, 0-100 km/h in %.2f s\n", peak.peakTorqueNm, peak.peakTorqueRpm, peak.peakPowerKw, peak.peakPowerRpm, measurePerformance(powertrain).zeroTo100S);
+    const double sprint = measurePerformance(powertrain).zeroTo100S;
+        std::printf("Engine: %.1f Nm at %.0f rpm, %.1f kW at %.0f rpm, ", peak.peakTorqueNm, peak.peakTorqueRpm, peak.peakPowerKw, peak.peakPowerRpm);
+        if (sprint > 0.0) std::printf("0-100 km/h in %.2f s\n", sprint);
+        else std::printf("never reaches 100 km/h\n");
     // Au bit près, pour tools/check_wasm.mjs.
     // Le réseau thermique aussi : l'électrique n'en a pas, il lit l'air ambiant, comme rf_coolant_c.
     const double ambient = static_cast<double>(powertrain.engine.ambientC);
@@ -1232,7 +1244,7 @@ int main(int argc, char** argv) {
         else if (arg == "--placement") { car.placement = pick<EnginePlacement>(value, {{"front", EnginePlacement::Front}, {"mid", EnginePlacement::Mid}, {"rear", EnginePlacement::Rear}}); customCar = true; }
         else if (arg == "--insulation") { car.insulation = pick<Insulation>(value, {{"stripped", Insulation::Stripped}, {"light", Insulation::Light}, {"standard", Insulation::Standard}, {"comfort", Insulation::Comfort}, {"luxury", Insulation::Luxury}}); customCar = true; }
         else if (arg == "--windows") { car.windowsOpen = value == "open"; customCar = true; }
-        else if (arg == "--body") { car.body = pick<Body>(value, {{"city", Body::City}, {"compact", Body::Compact}, {"coupe", Body::Coupe}, {"supercar", Body::Supercar}, {"van", Body::Van}, {"retro", Body::Retro}, {"motorcycle", Body::Motorcycle}, {"formula", Body::Formula}}); customCar = true; }
+        else if (arg == "--body") { car.body = pick<Body>(value, {{"city", Body::City}, {"compact", Body::Compact}, {"coupe", Body::Coupe}, {"supercar", Body::Supercar}, {"van", Body::Van}, {"retro", Body::Retro}, {"motorcycle", Body::Motorcycle}, {"formula", Body::Formula}, {"scooter", Body::Scooter}}); customCar = true; }
         else if (arg == "--mass") { car.massKg = std::atoi(value.c_str()); customCar = true; }
         else if (arg == "--rim") { car.rimInch = std::atoi(value.c_str()); customCar = true; }
         else if (arg == "--drive") { car.drive = pick<Drive>(value, {{"front", Drive::Front}, {"rear", Drive::Rear}, {"all", Drive::All}}); customCar = true; }
@@ -1252,7 +1264,7 @@ int main(int argc, char** argv) {
         else if (arg == "--tcs") vehicleTrial.aids.tractionBrakes = value != "off";
         else if (arg == "--steer-deg") vehicleTrial.steerDeg = std::atof(value.c_str());
         else if (arg == "--host") vehicleTrial.host = value != "off";
-        else if (arg == "--gearbox") { box.kind = pick<GearboxKind>(value, {{"synchro", GearboxKind::Synchro}, {"dog", GearboxKind::Dog}, {"sequential", GearboxKind::Sequential}, {"dual_clutch", GearboxKind::DualClutch}, {"converter", GearboxKind::Converter}}); customBox = true; }
+        else if (arg == "--gearbox") { box.kind = pick<GearboxKind>(value, {{"synchro", GearboxKind::Synchro}, {"dog", GearboxKind::Dog}, {"sequential", GearboxKind::Sequential}, {"dual_clutch", GearboxKind::DualClutch}, {"converter", GearboxKind::Converter}, {"cvt", GearboxKind::Cvt}, {"rollers", GearboxKind::Rollers}}); customBox = true; }
         else if (arg == "--gears") { box.gears = std::atoi(value.c_str()); customBox = true; }
         else if (arg == "--family") { box.family = pick<GearFamily>(value, {{"matched", GearFamily::Matched}, {"short", GearFamily::Short}, {"close", GearFamily::Close}, {"long", GearFamily::Long}}); customBox = true; }
         else if (arg == "--ratios") {
@@ -1271,6 +1283,9 @@ int main(int argc, char** argv) {
         else if (arg == "--teeth") { box.form = pick<ToothForm>(value, {{"helical", ToothForm::Helical}, {"spur", ToothForm::Spur}}); customBox = true; }
         else if (arg == "--helix") { box.helixDeg = static_cast<float>(std::atof(value.c_str())); customBox = true; }
         else if (arg == "--module") { box.moduleMm = static_cast<float>(std::atof(value.c_str())); customBox = true; }
+        else if (arg == "--roller-mass") { box.rollerG = static_cast<float>(std::atof(value.c_str())); customBox = true; }
+        else if (arg == "--clutch-in") { box.clutchInRpm = static_cast<float>(std::atof(value.c_str())); customBox = true; }
+        else if (arg == "--contra-spring") { box.contraSpring = static_cast<float>(std::atof(value.c_str())); customBox = true; }
         else if (arg == "--limit") { box.limitNm = static_cast<float>(std::atof(value.c_str())); customBox = true; }
         else if (arg == "--flywheel") { box.flywheel = pick<Flywheel>(value, {{"single", Flywheel::Single}, {"dual_mass", Flywheel::DualMass}}); customBox = true; }
         else {
@@ -1325,6 +1340,7 @@ int main(int argc, char** argv) {
             else if (arg == "--cam-duration") later(&EngineConfig::camDurationDeg, whole(value));
             else if (arg == "--cam-lift") later(&EngineConfig::camLiftMm, number(value));
             else if (arg == "--lsa") later(&EngineConfig::lobeSeparationDeg, whole(value));
+            else if (arg == "--intake-closing") later(&EngineConfig::intakeClosingDeg, whole(value));
             else if (arg == "--vvt") later(&EngineConfig::valveTiming, pick<ValveTiming>(value, {{"fixed", ValveTiming::Fixed}, {"phased", ValveTiming::Phased}, {"two_step", ValveTiming::TwoStep}, {"phased_two_step", ValveTiming::PhasedTwoStep}}));
             else if (arg == "--springs") later(&EngineConfig::valveSprings, pick<ValveSprings>(value, {{"stock", ValveSprings::Stock}, {"stiff", ValveSprings::Stiff}, {"pneumatic", ValveSprings::Pneumatic}}));
             else if (arg == "--turbo-layout") later(&EngineConfig::turboLayout, pick<TurboLayout>(value, {{"single", TurboLayout::Single}, {"twin_parallel", TurboLayout::TwinParallel}, {"twin_sequential", TurboLayout::TwinSequential}, {"twincharger", TurboLayout::Twincharger}}));
@@ -1333,6 +1349,11 @@ int main(int argc, char** argv) {
             else if (arg == "--intercooler") later(&EngineConfig::intercooler, pick<Intercooler>(value, {{"air", Intercooler::AirToAir}, {"water", Intercooler::AirToWater}, {"none", Intercooler::None}}));
             else if (arg == "--water") later(&EngineConfig::waterInjection, value != "0");
             else if (arg == "--nitrous") later(&EngineConfig::nitrousKw, whole(value));
+            else if (arg == "--prechamber") later(&EngineConfig::prechamber, pick<Prechamber>(value, {{"none", Prechamber::None}, {"passive", Prechamber::Passive}, {"active", Prechamber::Active}}));
+            else if (arg == "--lean") later(&EngineConfig::leanLambda, number(value));
+            else if (arg == "--fuel-flow") later(&EngineConfig::fuelFlowKgH, whole(value));
+            else if (arg == "--fuel-flow-rpm") later(&EngineConfig::fuelFlowRpm, whole(value));
+            else if (arg == "--reed") later(&EngineConfig::reedValves, whole(value) != 0);
             else if (arg == "--cycle") later(&EngineConfig::cycle, pick<EngineCycle>(value, {{"four_stroke", EngineCycle::FourStroke}, {"two_stroke", EngineCycle::TwoStroke}}));
             else if (arg == "--oil") later(&EngineConfig::oilGrade, pick<OilGrade>(value, {{"5w30", OilGrade::Sae5W30}, {"0w20", OilGrade::Sae0W20}, {"10w40", OilGrade::Sae10W40}, {"15w40", OilGrade::Sae15W40}, {"20w50", OilGrade::Sae20W50}, {"sae30", OilGrade::Sae30}}));
             else if (arg == "--fuel") config.fuel = pick<Fuel>(value, {{"petrol", Fuel::Petrol}, {"diesel", Fuel::Diesel}});

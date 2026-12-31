@@ -38,19 +38,21 @@ struct AirInlet {
  * référence par défaut (atmosphere.hpp).
  */
 AirInlet airInletBehind(AirFilter filter, EnginePlacement placement, double flowKgS, double ratedFlowKgS, double regime, double ambientPa = 101325.0,
-                        double ambientK = 293.0);
+                        double ambientK = 293.0, bool openAir = false);
 
 /**
  * Ce que l'air gagne en température avant d'atteindre le filtre, à pleine charge (K). Bilan du compartiment : ce qui y est
  * rejeté suit la puissance, donc le régime ; ce qui le ventile, un ventilateur et la vitesse. `regime` est rapporté au
- * point nominal, et la voiture supposée rouler assez vite pour tenir ce régime sur un rapport intermédiaire.
+ * point nominal, et la voiture supposée rouler assez vite pour tenir ce régime sur un rapport intermédiaire. `openAir` : une moto ou une
+ * monoplace n'a pas de compartiment, sa prise d'air est dans le vent.
  */
-double airFilterRiseK(AirFilter filter, EnginePlacement placement, double regime);
+double airFilterRiseK(AirFilter filter, EnginePlacement placement, double regime, bool openAir = false);
 
 /** Coefficient de perte du papier d'origine d'un moteur atmosphérique (Pa par (kg/s)²), selon la taille de sa boîte. */
 double naturalFilterCoefficient(double displacementM3, double ratedFlowKgS);
 
-/** La longueur des cornets, de la soupape à la bouche (m), telle qu'on la choisit : accordée à 72 % du régime maximal. */
+/** La longueur des cornets, de la soupape à la bouche (m), telle qu'on la choisit : accordée à 72 % du régime maximal, sur la première onde
+ * qui laisse la place d'un conduit. */
 double stackLengthM(const EngineConfig& engine);
 /** Le rayon de la bouche d'un cornet (m). */
 double stackRadiusM(const EngineConfig& engine);

@@ -1,5 +1,8 @@
 #include "revforge/powertrain.hpp"
 
+#include "revforge/cvt.hpp"
+#include "revforge/roller_variator.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -15,6 +18,7 @@
 #include "revforge/driving_model.hpp"
 #include "revforge/ecu.hpp"
 #include "revforge/injection.hpp"
+#include "revforge/lean_burn.hpp"
 #include "revforge/particulate_filter.hpp"
 #include "revforge/valve_float.hpp"
 #include "revforge/twin_turbo.hpp"
@@ -77,11 +81,10 @@ double bmepToNm(const EngineConfig& e, double bar) { return bar * 1e5 * liters(e
  * compte, plus le régime. On passe de l'un à l'autre entre 9500 et 12000 tr/min de zone rouge, face à la course de 86 mm d'un deux litres carré.
  */
 double frictionKrpm(const EngineConfig& e, double rpm) {
-    constexpr double kRoadRedline = 9500.0, kRaceRedline = 12000.0, kRoadStrokeMm = 86.0;
+    constexpr double kRoadStrokeMm = 86.0;
     const double k = rpm / 1000.0;
-    const double redline = static_cast<double>(e.redlineRpm);
-    if (redline <= kRoadRedline || isRotary(e)) return k;
-    const double race = std::min((redline - kRoadRedline) / (kRaceRedline - kRoadRedline), 1.0);
+    const double race = e.raceShare();
+    if (race <= 0.0) return k;
     return k * (1.0 + race * (clamp(static_cast<double>(e.strokeMm()) / kRoadStrokeMm, 0.3, 1.0) - 1.0));
 }
 
@@ -190,6 +193,7 @@ EngineConfig withStockCam(const EngineConfig& e) {
     stock.camDurationDeg = 0;
     stock.camLiftMm = 0.0f;
     stock.lobeSeparationDeg = 0;
+    stock.intakeClosingDeg = 0;
     stock.valveTiming = ValveTiming::Fixed;
     return stock;
 }
@@ -214,10 +218,16 @@ const BodySpec& bodySpec(Body body) {
     // Une sportive d'un litre, pilote couché : Cx·S de 0,33 m², la moitié du poids sur chaque roue pilote compris. Voir « La moto » dans docs/modele.md.
     static const BodySpec motorcycle{0.33, 1.42, 0.62, 0.50, 0.3f, 0.08, 6, 2.07f, 0.72f, 1.14f, 0.32f, 0.42f, EnginePlacement::Mid, 0.0, 0.015,
                                      {true, true, 0.72f, 0.5f, 0.78f, 1.25f, -0.06f, -0.22f, 1.45f, 0.85f, 0.8f}};
-    // Une monoplace : ses ailerons freinent plus que tout le reste, et appuient trois fois plus. Voir « La monoplace » dans docs/modele.md.
-    static const BodySpec formula{1.25, 3.6, 0.30, 0.455, 0.3f, 0.04, 8, 5.5f, 2.0f, 0.95f, 0.95f, 0.5f, EnginePlacement::Mid, 4.0, 0.045,
+    // Une monoplace : ses ailerons freinent plus que tout le reste, et appuient trois fois plus (1,56 et 4,88 m², la Formule 1 de la TU München). Voir
+    // « La monoplace » dans docs/modele.md.
+    static const BodySpec formula{1.56, 3.6, 0.30, 0.455, 0.3f, 0.04, 8, 5.5f, 2.0f, 0.95f, 0.95f, 0.5f, EnginePlacement::Mid, 4.88, 0.045,
                                   {true, false, 0.95f, 0.35f, 2.05f, 0.82f, -0.4f, 0.0f, 1.65f, 0.95f, 0.62f}};
+    // Un scooter de 50 cm³, pilote assis droit : le moteur sur le bras oscillant, la moitié plus de poids derrière que devant, des pneus 80/90-10 et une
+    // roue de 0,1 kg·m². Voir « Le scooter » dans docs/modele.md.
+    static const BodySpec scooter{0.55, 1.16, 0.60, 0.40, 0.2f, 0.3, 2, 1.64f, 0.65f, 1.03f, 0.27f, 0.30f, EnginePlacement::Mid, 0.0, -0.031,
+                                  {true, true, 0.45f, 0.30f, 0.33f, 1.45f, -0.20f, -0.20f, 0.48f, 0.42f, 0.72f}, 0.1};
     switch (body) {
+        case Body::Scooter: return scooter;
         case Body::Compact: return compact;
         case Body::Coupe: return coupe;
         case Body::Supercar: return supercar;
@@ -421,6 +431,7 @@ TurboSpec turboSpecOf(const Powertrain& p) {
         spec.filterDrop *= airFilterDropShare(p.engine.airFilter);
         spec.inletFilter = p.engine.airFilter;
         spec.inletPlacement = placementOf(p.car);
+        spec.inletOpenAir = bodySpec(p.car.body).open.open;
     }
     const AmbientAir air = ambientAirOf(p.engine);
     spec.ambientPa = air.pressurePa;
@@ -448,7 +459,7 @@ double ratedRegime(const EngineConfig& e, double rpm) { return rpm / (kRatedShar
 double withAirFilter(const Powertrain& p, double rpm, double boost, double brakeNm) {
     const EngineConfig& e = p.engine;
     const double friction = frictionTorqueNm(p, rpm);
-    const double rise = airFilterRiseK(e.airFilter, placementOf(p.car), ratedRegime(e, rpm));
+    const double rise = airFilterRiseK(e.airFilter, placementOf(p.car), ratedRegime(e, rpm), bodySpec(p.car.body).open.open);
     if (e.aspiration == Aspiration::Turbo) {
         return (brakeNm + friction) * turboChargeDensityShare(static_cast<double>(e.boostBar), boost, rise, clamp(ratedRegime(e, rpm), 0.0, 1.5)) - friction;
     }
@@ -487,7 +498,7 @@ double ambientChargeShare(const Powertrain& p, double rpm, double boost) {
     const AmbientAir air = ambientAirOf(e);
     if (air.reference()) return 1.0;
     // Le compartiment moteur réchauffe d'autant l'air de n'importe quel jour.
-    const double rise = airFilterRiseK(e.airFilter, placementOf(p.car), ratedRegime(e, rpm));
+    const double rise = airFilterRiseK(e.airFilter, placementOf(p.car), ratedRegime(e, rpm), bodySpec(p.car.body).open.open);
     switch (e.aspiration) {
         case Aspiration::Turbo:
             return turboAmbientChargeShare(static_cast<double>(e.boostBar), boost, rise, clamp(ratedRegime(e, rpm), 0.0, 1.5), air.pressurePa, air.temperatureK);
@@ -502,7 +513,7 @@ double intakeAirK(const Powertrain& p, double rpm) {
     // L'air du jour : 293 K à 20 °C, comme l'air de référence.
     const double ambientK = ambientAirOf(p.engine).temperatureK;
     if (p.electric) return ambientK;
-    return ambientK + airFilterRiseK(p.engine.airFilter, placementOf(p.car), ratedRegime(p.engine, rpm));
+    return ambientK + airFilterRiseK(p.engine.airFilter, placementOf(p.car), ratedRegime(p.engine, rpm), bodySpec(p.car.body).open.open);
 }
 
 double intakeDropPa(const Powertrain& p, double rpm) {
@@ -520,7 +531,7 @@ double intakeDropPa(const Powertrain& p, double rpm) {
         return spec.filterDrop * flow * flow;
     }
     // Le débit de l'air de référence, puis ce qu'en laisse l'air du jour.
-    double flow = naturalFlowKgS(e, rpm) * kInletK / (kInletK + airFilterRiseK(e.airFilter, placementOf(p.car), ratedRegime(e, rpm)));
+    double flow = naturalFlowKgS(e, rpm) * kInletK / (kInletK + airFilterRiseK(e.airFilter, placementOf(p.car), ratedRegime(e, rpm), bodySpec(p.car.body).open.open));
     if (!referenceAirOf(e)) flow *= ambientChargeShare(p, rpm, 0.0);
     return naturalFilterCoefficient(liters(e) * 1e-3, naturalFlowKgS(e, kRatedShare * static_cast<double>(e.redlineRpm))) * flow * flow * airFilterDropShare(e.airFilter);
 }
@@ -572,6 +583,7 @@ SuperchargerSpec superchargerSpecOf(const Powertrain& p) {
         spec.filterDrop *= airFilterDropShare(p.engine.airFilter);
         spec.inletFilter = p.engine.airFilter;
         spec.inletPlacement = placementOf(p.car);
+        spec.inletOpenAir = bodySpec(p.car.body).open.open;
     }
     const AmbientAir air = ambientAirOf(p.engine);
     spec.ambientPa = air.pressurePa;
@@ -736,10 +748,52 @@ double plainTorqueCurveNm(const Powertrain& p, double rpm) {
 
 }  // namespace
 
+namespace {
+
+/** Le couple au frein que laisse un débit de carburant limité : l'air en trop n'entre pas, et ce qui frotte ou entraîne reste à payer. */
+double flowLimitedTorqueNm(const Powertrain& p, double rpm, double torqueNm, double limitNm) {
+    const EngineConfig& e = p.engine;
+    double drive = 0.0, back = 0.0, boost = 0.0;
+    if (e.aspiration == Aspiration::Supercharger) {
+        const SuperchargerSteady steady = superchargerSteady(superchargerSpecOf(p), rpm, breathing(e, rpm));
+        drive = steady.driveNm;
+        boost = steady.boost;
+    } else if (usesTwinTurbo(e)) {
+        const TwinTurboSteady steady = twinTurboSteady(twinTurboSpecOf(p), rpm, breathingOf(p, rpm));
+        drive = steady.chargerNm;
+        back = steady.backPressureNm;
+        boost = steady.boost;
+    } else if (e.aspiration == Aspiration::Turbo) {
+        const TurboSteady steady = fullLoadTurboSteady(p, rpm);
+        back = turboBackPressureNm(turboSpecOf(p), steady.chargePa, steady.turbineInPa, steady.flow, 1.0);
+        boost = steady.boost;
+    }
+    if (injectionChanges(p)) drive += injectionLossNm(p, rpm, boost);
+    const KnockMapRef knock = knockMapOf(p);
+    const double kept = knock ? knock->steadyTorqueShare(rpm) : 1.0;
+    // Le travail des gaz, avant ce que le cliquetis en retire : c'est l'air, donc le carburant.
+    const double gross = (torqueNm + frictionTorqueNm(p, rpm) + drive + back) / std::max(kept, 0.05);
+    double allowed = limitNm + back;
+    if (gross <= allowed) return torqueNm;
+    // Moins d'air, donc moins de pression au bout de la chambre : l'avance peut revenir.
+    const double keptAtLimit = knock ? knock->steadyTorqueShare(rpm, allowed / gross) : 1.0;
+    // Sans suralimentation à baisser, c'est le papillon qui se ferme, et il coûte.
+    if (e.aspiration == Aspiration::Natural) {
+        const double throttling = pumpingTorqueNm(p, rpm, allowed / gross);
+        allowed = std::min(limitNm + throttling, gross);
+        drive += throttling;
+    }
+    return allowed * keptAtLimit - frictionTorqueNm(p, rpm) - drive - back;
+}
+
+}  // namespace
+
 double torqueCurveNm(const Powertrain& p, double rpm) {
     const double plain = plainTorqueCurveNm(p, rpm);
     // L'échangeur, l'eau, le protoxyde : rien de cela ne s'exécute au défaut (charge_air.cpp).
-    return chargeAirActive(p) ? chargeAirTorqueNm(p, rpm, plain) : plain;
+    const double torque = chargeAirActive(p) ? chargeAirTorqueNm(p, rpm, plain) : plain;
+    const double limit = fuelFlowGrossNm(p, rpm);
+    return limit < std::numeric_limits<double>::infinity() ? flowLimitedTorqueNm(p, rpm, torque, limit) : torque;
 }
 
 double frictionTorqueNm(const Powertrain& p, double rpm) {
@@ -768,7 +822,9 @@ double engineInertia(const Powertrain& p) {
     if (p.electric) return 0.05;
     const double light = clamp(6500.0 / static_cast<double>(p.engine.redlineRpm), 0.6, 1.2);
     // Un deux-temps allume deux fois plus souvent, de moitié moins fort : il lui faut le volant de sa cylindrée, pas de son volume balayé.
-    double inertia = (0.03 + 0.055 * (p.engine.twoStroke() ? static_cast<double>(p.engine.displacementCc) / 1000.0 : liters(p.engine))) * light;
+    // La part fixe, volant et vilebrequin d'une voiture, suit la cylindrée sous un demi-litre : un 50 n'a que quelques g·m².
+    const double fixed = 0.03 * std::min(static_cast<double>(p.engine.displacementCc) / 500.0, 1.0);
+    double inertia = (fixed + 0.055 * (p.engine.twoStroke() ? static_cast<double>(p.engine.displacementCc) / 1000.0 : liters(p.engine))) * light;
     if (p.engine.flywheelPercent != 100) inertia *= p.engine.flywheelShare();
     if (p.engine.valvetrain() == Camshaft::Ohv) return inertia + ohvInertiaDelta(p.engine);
     return p.engine.valvetrain() == Camshaft::Sohc ? inertia + sohcInertiaDelta(p.engine) : inertia;
@@ -784,11 +840,16 @@ ExhaustState exhaustStateOf(const Powertrain& p, double rpm, double fill, double
     const double charged = e.aspiration == Aspiration::Natural ? 1.0 : 1.0 + static_cast<double>(e.boostBar) * boost;
     const double share = clamp(fill, 0.0, 1.0);
     // Un diesel n'a pas de papillon : il avale tout, et dose son gazole. Un essence dose l'air, à richesse 1, plus riche à fond.
-    const double air = naturalFlowKgS(e, rpm) * charged * (diesel ? 1.0 : std::max(share, 0.08));
+    double air = naturalFlowKgS(e, rpm) * charged * (diesel ? 1.0 : std::max(share, 0.08));
     if (diesel) {
         out.lambda = smokeLambdaOf(p, rpm) / std::max(share, 0.05);
     } else {
         out.lambda = share > 0.85 ? 0.88 : 1.0;
+        const MixtureMap mixture = mixtureMapOf(e);
+        if (mixture.lean) {
+            out.lambda = 1.0 / mixture.richness(share);
+            air *= mixture.airAtLoad(share);
+        }
     }
     const double fuelPerAir = 1.0 / ((diesel ? 14.5 : 14.7) * out.lambda);
     out.fuelGps = air * fuelPerAir * 1000.0;
@@ -846,7 +907,7 @@ double wheelRadiusM(const CarConfig& car) {
     const double rim = static_cast<double>(car.rimInch);
     const double radius = rim * 0.0127 + 0.095 - 0.002 * (rim - 14.0);
     const double sidewall = bodySpec(car.body).sidewallM;
-    return sidewall > 0.0 ? radius + sidewall : radius;
+    return sidewall != 0.0 ? radius + sidewall : radius;
 }
 
 double downforceN(const Powertrain& p, double speedMs) {
@@ -867,6 +928,9 @@ double roadLoadN(const Powertrain& p, double speedMs) {
     const double density = kAirDensity * airDensityRatioOf(p.engine);
     return 0.5 * density * body.dragArea * speedMs * speedMs + rolling;
 }
+
+/** Ce que garde la courroie d'un variateur à galets à la vitesse de pointe, pour choisir son pont (supposé ; `rollerLossNm` le calcule ensuite). */
+constexpr double kRollerBeltShare = 0.75;
 
 Gearing gearingOf(const Powertrain& given) {
     const LinkedPowertrain linked(given);
@@ -896,7 +960,8 @@ Gearing gearingOf(const Powertrain& given) {
     const bool allWheels = p.car.drive == Drive::All;
     const GearboxKind kind = p.electric ? GearboxKind::Reducer : p.gearbox.kind;
     const double efficiency = drivelineEfficiency(kind, p.gearbox.form, rearOrAll, allWheels);
-    const double available = peak.peakPowerKw * 1000.0 * efficiency;
+    // Une courroie de caoutchouc prend sa part à pleine charge, que le rendement des engrenages ne compte pas.
+    const double available = peak.peakPowerKw * 1000.0 * efficiency * (kind == GearboxKind::Rollers ? kRollerBeltShare : 1.0);
     // Vitesse où la puissance équilibre la résistance, par dichotomie.
     double low = 5.0, high = 150.0;
     for (int i = 0; i < 40; ++i) {
@@ -907,6 +972,9 @@ Gearing gearingOf(const Powertrain& given) {
     GearboxContext context;
     context.defaultGears = body.gears;
     context.engineTorqueNm = peak.peakTorqueNm;
+    context.topTorqueNm = peak.peakPowerKw * 1000.0 / std::max(peak.peakPowerRpm * 2.0 * kPi / 60.0, 1.0);
+    context.topRpm = peak.peakPowerRpm;
+    context.idleRpm = idleRpmOf(sized);
     context.rearOrAll = rearOrAll;
     context.allWheels = allWheels;
     context.electric = p.electric;
@@ -919,6 +987,20 @@ Gearing gearingOf(const Powertrain& given) {
     for (int i = 0; i < g.gears; ++i) g.overall[static_cast<std::size_t>(i)] = g.box.boxRatio[static_cast<std::size_t>(i)] * g.box.finalDrive;
     g.reverseOverall = g.box.reverseRatio * g.box.finalDrive;
     return g;
+}
+
+double rollerHeldRpm(const Powertrain& given, double ratio) {
+    const LinkedPowertrain linked(given);
+    const Powertrain& p = *linked;
+    const RollerSpec v = gearingOf(p).box.roller;
+    if (!v.fitted || p.electric) return 0.0;
+    // Au-dessous, les galets ne poussent pas assez ; au-dessus, ils allongent. Le couple dépend du régime : la dichotomie cherche les deux à la fois.
+    double low = idleRpmOf(p), high = redlineRpmOf(p);
+    for (int i = 0; i < 30; ++i) {
+        const double rpm = 0.5 * (low + high);
+        (rollerBalanceRpm(v, ratio, torqueCurveNm(p, rpm)) > rpm ? low : high) = rpm;
+    }
+    return 0.5 * (low + high);
 }
 
 namespace {
@@ -948,8 +1030,12 @@ double testerZeroTo100(const Powertrain& warm, double launch, bool dosing, doubl
     const int steps = bestS > 0.0 ? std::min(40 * 100, static_cast<int>(bestS / kPerformanceStep + 0.5)) : 40 * 100;
     DrivingModel model(warm, warm.engine.memo.memo);
     const ShiftMap map = buildShiftMap(withReferenceAir(warm), model.gearing());
-    model.setManual(true);
-    model.requestShift(1);
+    // Une CVT n'a rien à passer : elle reste en D, et l'essayeur ne garde que son pied.
+    const bool variator = model.box().cvt.fitted || model.box().roller.fitted;
+    if (!variator) {
+        model.setManual(true);
+        model.requestShift(1);
+    }
     const double peak = tyrePeakSlip();
     double slipFelt[kDelay] = {};
     double speedFelt[kDelay] = {};
@@ -961,7 +1047,7 @@ double testerZeroTo100(const Powertrain& warm, double launch, bool dosing, doubl
     for (int i = 0; i < 100 && !model.meshed(); ++i) model.stepPedal(kPerformanceStep, foot, 0.0);
     for (int i = 0; i < steps; ++i) {
         const int gear = model.gear();
-        if (!model.shifting() && gear >= 1 && gear < model.gears() && model.rpm() >= upshiftPoint(map, ShiftMode::Normal, gear, 1.0) && model.wheelSlipRatio() <= peak) model.requestShift(1);
+        if (!variator && !model.shifting() && gear >= 1 && gear < model.gears() && model.rpm() >= upshiftPoint(map, ShiftMode::Normal, gear, 1.0) && model.wheelSlipRatio() <= peak) model.requestShift(1);
         model.stepPedal(kPerformanceStep, foot, 0.0);
         if (model.speedKmh() >= 100.0) return static_cast<double>(i) * kPerformanceStep;
         // Ce qu'il sent maintenant s'est passé il y a τ : le patinage (m/s), face à ce que le pneu tient à son sommet.
@@ -1039,6 +1125,49 @@ double topSpeedKmh(const Powertrain& given) {
     const Gearing gearing = gearingOf(p);
     const double radius = wheelRadiusM(p.car);
     const double redline = redlineRpmOf(p);
+    if (gearing.box.cvt.fitted) {
+        // Un variateur prend, à chaque vitesse, le rapport qu'il lui faut : on cherche, régime par régime, si l'un d'eux suffit.
+        const CvtSpec& v = gearing.box.cvt;
+        for (double kmh = 20.0; kmh <= 500.0; kmh += 0.5) {
+            const double speed = kmh / 3.6;
+            const double secondary = speed / radius * gearing.box.finalDrive;
+            const double needed = roadLoadN(p, speed) * radius / (gearing.box.finalDrive * gearing.box.meshEfficiency);
+            for (int i = 0; i <= 40; ++i) {
+                const double ratio = v.high * (1.0 + (v.low / v.high - 1.0) * i * i / 1600.0);
+                const double omega = secondary * ratio;
+                const double rpm = omega * 60.0 / (2.0 * kPi);
+                if (rpm > redline) break;
+                const double torque = torqueCurveNm(p, rpm);
+                if ((torque - cvtLossNm(v, ratio, torque, omega)) * ratio >= needed) {
+                    top = kmh;
+                    break;
+                }
+            }
+        }
+        return top;
+    }
+    if (gearing.box.roller.fitted) {
+        // Les galets fixent le rapport : à chaque vitesse, là où ils tiennent la courroie, pied au plancher.
+        const RollerSpec& v = gearing.box.roller;
+        for (double kmh = 10.0; kmh <= 250.0; kmh += 0.5) {
+            const double speed = kmh / 3.6;
+            const double secondary = speed / radius * gearing.box.finalDrive;
+            double low = 0.0, high = v.travelM;
+            double pull = 0.0;
+            for (int i = 0; i < 14; ++i) {
+                const double travel = 0.5 * (low + high);
+                const double ratio = rollerRatioAt(v, travel);
+                const double omega = secondary * ratio;
+                const double rpm = omega * 60.0 / (2.0 * kPi);
+                const double torque = rpm > redline ? 0.0 : torqueCurveNm(p, rpm);
+                const RollerBelt belt = rollerBelt(v, ratio, torque);
+                pull = (torque - rollerLossNm(v, ratio, belt)) * ratio * (1.0 - rollerCreep(belt));
+                (rollerThrustN(v, travel, omega) > belt.thrustN ? low : high) = travel;
+            }
+            if (pull * gearing.box.finalDrive * gearing.box.meshEfficiency / radius >= roadLoadN(p, speed)) top = kmh;
+        }
+        return top;
+    }
     for (int gear = 0; gear < gearing.gears; ++gear) {
         const double ratio = gearing.overall[static_cast<std::size_t>(gear)];
         for (double kmh = 20.0; kmh <= 500.0; kmh += 0.5) {

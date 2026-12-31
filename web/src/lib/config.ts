@@ -1,6 +1,6 @@
 import presetData from '../../../presets/presets.json';
 import { presetText, t } from './i18n.svelte';
-import { DISPLACEMENT_LIMITS, STROKE_LIMITS, engineStroke } from './stroke';
+import { boreLimits, DISPLACEMENT_LIMITS, displacementLimits, STROKE_LIMITS, engineStroke } from './stroke';
 import { isRotary, ROTOR_COUNTS } from './rotary';
 import { builtLayout, VR_CYLINDERS, W_CYLINDERS } from './architecture';
 import { isTwoStroke, TWO_STROKE_MAX_CYLINDERS } from './twoStroke';
@@ -37,12 +37,13 @@ export type TurboLayout = 'single' | 'twin_parallel' | 'twin_sequential' | 'twin
 export type BoostControl = 'spring' | 'electronic' | 'by_gear';
 export type Intercooler = 'air_to_air' | 'air_to_water' | 'none';
 export type EngineCycle = 'four_stroke' | 'two_stroke';
+export type Prechamber = 'none' | 'passive' | 'active';
 /** Le collecteur d'échappement. */
 export type Headers = 'stock' | 'equal' | 'long' | 'cast' | 'cast_center';
 export type OilGrade = '5w30' | '0w20' | '10w40' | '15w40' | '20w50' | 'sae30';
-export type Body = 'city' | 'compact' | 'coupe' | 'supercar' | 'van' | 'retro' | 'motorcycle' | 'formula';
+export type Body = 'city' | 'compact' | 'coupe' | 'supercar' | 'van' | 'retro' | 'motorcycle' | 'formula' | 'scooter';
 export type Drive = 'front' | 'rear' | 'all';
-export type BoxKind = 'synchro' | 'dog' | 'sequential' | 'dual_clutch' | 'converter';
+export type BoxKind = 'synchro' | 'dog' | 'sequential' | 'dual_clutch' | 'converter' | 'cvt' | 'rollers';
 export type BoxFamily = 'matched' | 'short' | 'close' | 'long' | 'custom';
 export type BoxTeeth = 'helical' | 'spur';
 export type BoxFlywheel = 'single' | 'dual_mass';
@@ -131,6 +132,18 @@ export interface EngineConfig {
   flywheelPercent: number;
   /** Le moteur électrique sur l'arbre d'un turbo simple (kW) ; 0 : sans. */
   electricTurboKw: number;
+  /** La fermeture de l'admission, décalée de tant de degrés : plus tard (cycle d'Atkinson) ou plus tôt (Miller) ; 0, celle de la came. */
+  intakeClosingDeg: number;
+  /** Un deux-temps aspire par des clapets, au lieu d'une lumière que découvre la jupe du piston. */
+  reedValves: boolean;
+  /** La préchambre : l'étincelle y allume un petit volume, qui lance des jets de flamme dans la chambre. Elle tient un mélange plus pauvre. */
+  prechamber: Prechamber;
+  /** Le λ à charge partielle ; 0 : sans mélange pauvre. */
+  leanLambda: number;
+  /** Le débit de carburant permis (kg/h) ; 0 : sans limite. */
+  fuelFlowKgH: number;
+  /** Le régime à partir duquel ce débit est permis en entier (tr/min) ; 0 : à tout régime. */
+  fuelFlowRpm: number;
   electric: boolean;
   body: Body;
   massKg: number;
@@ -150,6 +163,10 @@ export interface EngineConfig {
   boxModule: number;
   boxLimit: number;
   boxFlywheel: BoxFlywheel;
+  /** Un variateur à galets : la masse d'un galet (g), le régime où l'embrayage prend, le ressort de la poulie menée (%) ; 0, d'origine. */
+  boxRollerG: number;
+  boxClutchIn: number;
+  boxContraSpring: number;
   /** Le chemin des gaz : une ligne, ou deux, reliées ou non. */
   routing: Routing;
   /** Où est monté le moteur. */
@@ -325,6 +342,11 @@ export const BOOST_CONTROLS: { value: BoostControl; label: string; help: string 
   { value: 'electronic', get label() { return t('boostControl.electronic'); }, get help() { return t('boostControl.electronic.help'); } },
   { value: 'by_gear', get label() { return t('boostControl.by_gear'); }, get help() { return t('boostControl.by_gear.help'); } },
 ];
+export const PRECHAMBERS: { value: Prechamber; label: string; help: string }[] = [
+  { value: 'none', get label() { return t('prechamber.none'); }, get help() { return t('prechamber.none.help'); } },
+  { value: 'passive', get label() { return t('prechamber.passive'); }, get help() { return t('prechamber.passive.help'); } },
+  { value: 'active', get label() { return t('prechamber.active'); }, get help() { return t('prechamber.active.help'); } },
+];
 export const INTERCOOLERS: { value: Intercooler; label: string; help: string }[] = [
   { value: 'air_to_air', get label() { return t('intercooler.air_to_air'); }, get help() { return t('intercooler.air_to_air.help'); } },
   { value: 'air_to_water', get label() { return t('intercooler.air_to_water'); }, get help() { return t('intercooler.air_to_water.help'); } },
@@ -367,8 +389,10 @@ export const BODIES: { value: Body; label: string; massKg: number; rimInch: numb
   // À ciel ouvert (`OpenBody` en C++) : ni habitacle ni capot, et une seule place pour le moteur. La masse de la moto compte son pilote.
   { value: 'motorcycle', get label() { return t('body.motorcycle'); }, massKg: 275, rimInch: 17, drive: 'rear', placement: 'mid', insulation: 'light', tyre: 'sport', open: true },
   { value: 'formula', get label() { return t('body.formula'); }, massKg: 800, rimInch: 18, drive: 'rear', placement: 'mid', insulation: 'light', tyre: 'slick', open: true },
+  // 75 kg de scooter et 75 kg de pilote.
+  { value: 'scooter', get label() { return t('body.scooter'); }, massKg: 150, rimInch: 10, drive: 'rear', placement: 'mid', insulation: 'light', open: true },
 ];
-/** Une moto ou une monoplace : la tête est dehors, l'isolation et la place du moteur ne se choisissent pas. */
+/** Une moto, un scooter ou une monoplace : la tête est dehors, l'isolation et la place du moteur ne se choisissent pas. */
 export const isOpenBody = (c: Pick<EngineConfig, 'body'>): boolean => BODIES.find((item) => item.value === c.body)?.open === true;
 export const DRIVES: { value: Drive; label: string }[] = [
   { value: 'front', get label() { return t('drive.front'); } },
@@ -382,6 +406,8 @@ export const BOX_KINDS: { value: BoxKind; label: string; help: string }[] = [
   { value: 'sequential', get label() { return t('boxKind.sequential'); }, get help() { return t('boxKind.sequential.help'); } },
   { value: 'dual_clutch', get label() { return t('boxKind.dual_clutch'); }, get help() { return t('boxKind.dual_clutch.help'); } },
   { value: 'converter', get label() { return t('boxKind.converter'); }, get help() { return t('boxKind.converter.help'); } },
+  { value: 'cvt', get label() { return t('boxKind.cvt'); }, get help() { return t('boxKind.cvt.help'); } },
+  { value: 'rollers', get label() { return t('boxKind.rollers'); }, get help() { return t('boxKind.rollers.help'); } },
 ];
 export const BOX_FAMILIES: { value: BoxFamily; label: string; help: string }[] = [
   { value: 'matched', get label() { return t('boxFamily.matched'); }, get help() { return t('boxFamily.matched.help'); } },
@@ -432,29 +458,44 @@ export const BOX_MODELS: { id: string; label: string; note: string; settings: Pa
     settings: { boxKind: 'dual_clutch', boxGears: 7, boxFamily: 'custom', boxRatios: '3.75,2.38,1.72,1.34,1.11,0.96,0.84', boxFinal: 3.97, boxTeeth: 'helical', boxHelix: 0, boxModule: 0, boxLimit: 650, boxFlywheel: 'dual_mass' } },
   { id: 'zf_8', get label() { return t('boxModel.zf_8'); }, get note() { return t('boxModel.zf_8.note'); },
     settings: { boxKind: 'converter', boxGears: 8, boxFamily: 'custom', boxRatios: '4.71,3.14,2.11,1.67,1.29,1,0.84,0.67', boxFinal: 3.15, boxTeeth: 'helical', boxHelix: 0, boxModule: 0, boxLimit: 800, boxFlywheel: 'dual_mass' } },
+  { id: 'jatco_cvt8', get label() { return t('boxModel.jatco_cvt8'); }, get note() { return t('boxModel.jatco_cvt8.note'); },
+    settings: { boxKind: 'cvt', boxGears: 7, boxFamily: 'custom', boxRatios: '2.65,0.379', boxFinal: 4.83, boxTeeth: 'helical', boxHelix: 0, boxModule: 0, boxLimit: 550, boxFlywheel: 'single' } },
+  { id: 'scooter_50', get label() { return t('boxModel.scooter_50'); }, get note() { return t('boxModel.scooter_50.note'); },
+    settings: { boxKind: 'rollers', boxGears: 0, boxFamily: 'custom', boxRatios: '2.493,0.789', boxFinal: 11.93, boxTeeth: 'helical', boxHelix: 0, boxModule: 0, boxLimit: 0, boxFlywheel: 'single', boxRollerG: 0, boxClutchIn: 0, boxContraSpring: 0 } },
   { id: 'quaife_vag', get label() { return t('boxModel.quaife_vag'); }, get note() { return t('boxModel.quaife_vag.note'); },
     settings: { boxKind: 'sequential', boxGears: 5, boxFamily: 'custom', boxRatios: '2.538,1.611,1.263,1,0.87', boxFinal: 3.526, boxTeeth: 'spur', boxHelix: 0, boxModule: 0, boxLimit: 450, boxFlywheel: 'single' } },
   { id: 'hewland_ftr', get label() { return t('boxModel.hewland_ftr'); }, get note() { return t('boxModel.hewland_ftr.note'); },
     settings: { boxKind: 'sequential', boxGears: 6, boxFamily: 'custom', boxRatios: '2.75,2,1.625,1.333,1.13,1', boxFinal: 3.444, boxTeeth: 'spur', boxHelix: 0, boxModule: 0, boxLimit: 325, boxFlywheel: 'single' } },
 ];
 /** 14 et 16 : seulement en V et en W (`coherentConfig`). */
-export const CYLINDERS = [2, 3, 4, 5, 6, 8, 10, 12, 14, 16];
+export const CYLINDERS = [1, 2, 3, 4, 5, 6, 8, 10, 12, 14, 16];
 export { ROTOR_COUNTS } from './rotary';
 export const LIMITS = {
   displacementCc: DISPLACEMENT_LIMITS,
-  boreMm: { min: 60, max: 110, step: 1 },
+  boreMm: { min: 36, max: 110, step: 1 },
   /** La plage complète : `strokeRange` la resserre pour que la cylindrée reste dans ses limites. */
   strokeMm: STROKE_LIMITS,
   /** Jusqu'à 20 000 : un V10 de Formule 1 des années 2000 en prenait 19 000. */
   redlineRpm: { min: 3000, max: 20000, step: 100 },
   boostBar: { min: 0.3, max: 3.5, step: 0.1 },
   turboPipeMm: { min: 150, max: 3000, step: 50 },
-  /** Depuis 150 kg : une petite moto et son pilote. */
-  massKg: { min: 150, max: 3000, step: 25 },
+  /** Depuis 100 kg : un scooter et un pilote léger. */
+  massKg: { min: 100, max: 3000, step: 25 },
   rimInch: { min: 14, max: 22, step: 1 },
+  scooterRimInch: { min: 10, max: 14, step: 1 },
   boxGears: { min: 2, max: 8, step: 1 },
   boxRatio: { min: 0.4, max: 6, step: 0.01 },
   boxFinal: { min: 1.5, max: 7, step: 0.01 },
+  /** Les rapports extrêmes d'une CVT, ceux qu'accepte `fitVariator` (gearbox.cpp). */
+  cvtLow: { min: 1, max: 3.2, step: 0.01 },
+  cvtHigh: { min: 0.31, max: 1, step: 0.01 },
+  /** Un variateur à galets : ses rapports (`fitRollers`), sa réduction jusqu'à la roue, ce que passe sa courroie (Nm), et ses trois réglages. */
+  rollerHigh: { min: 0.5, max: 1, step: 0.01 },
+  rollerFinal: { min: 3, max: 16, step: 0.01 },
+  rollerLimit: { min: 3, max: 400, step: 0.5 },
+  boxRollerG: { min: 2, max: 60, step: 0.1 },
+  boxClutchIn: { min: 1500, max: 9000, step: 50 },
+  boxContraSpring: { min: 50, max: 250, step: 5 },
   boxHelix: { min: 5, max: 40, step: 1 },
   boxModule: { min: 1.25, max: 5, step: 0.05 },
   boxLimit: { min: 100, max: 1200, step: 10 },
@@ -463,7 +504,11 @@ export const LIMITS = {
   altitudeM: { min: 0, max: 4500, step: 100 },
   compressionRatio: { min: 4, max: 24, step: 0.1 },
   ignitionOffsetDeg: { min: -10, max: 10, step: 1 },
-  fullLoadLambda: { min: 0.7, max: 1.1, step: 0.01 },
+  /** Le plus pauvre dépend de l'allumage : `leanLimit`. */
+  fullLoadLambda: { min: 0.7, max: 2.3, step: 0.01 },
+  leanLambda: { min: 1.05, max: 2.3, step: 0.01 },
+  fuelFlowKgH: { min: 5, max: 300, step: 1 },
+  fuelFlowRpm: { min: 1000, max: 19000, step: 100 },
   launchRpm: { min: 2000, max: 12000, step: 100 },
   /** `kMufflerLeastPercent` et `kMufflerMostPercent` en C++. */
   mufflerPercent: { min: 30, max: 200, step: 5 },
@@ -471,15 +516,28 @@ export const LIMITS = {
   idleRpm: { min: 500, max: 5000, step: 50 },
   flywheelPercent: { min: 15, max: 200, step: 5 },
   electricTurboKw: { min: 0, max: 100, step: 5 },
+  /** `kIntakeClosingEarliestDeg` et `kIntakeClosingLatestDeg` en C++. */
+  intakeClosingDeg: { min: -110, max: 80, step: 5 },
   camDurationDeg: { min: 180, max: 320, step: 2 },
   camLiftMm: { min: 5, max: 16, step: 0.1 },
   lobeSeparationDeg: { min: 100, max: 120, step: 1 },
   nitrousKw: { min: 0, max: 150, step: 5 },
 };
 
+/** La réduction après un variateur à galets n'est pas celle d'un pont de voiture, ni sa courroie un pignon. */
+export const finalLimits = (kind: string) => (kind === 'rollers' ? LIMITS.rollerFinal : LIMITS.boxFinal);
+export const torqueLimits = (kind: string) => (kind === 'rollers' ? LIMITS.rollerLimit : LIMITS.boxLimit);
+export const rimLimits = (body: Body) => (body === 'scooter' ? LIMITS.scooterRimInch : LIMITS.rimInch);
+
 /** Le régime d'un launch control monté d'un geste : 4000 tr/min, moins sur un moteur qui ne monte pas assez haut pour s'y tenir. */
 export const launchRpmFor = (config: EngineConfig): number =>
   Math.max(LIMITS.launchRpm.min, Math.min(4000, Math.round((config.redlineRpm * 0.6) / 100) * 100));
+
+/** Le λ au-delà duquel les cycles deviennent trop irréguliers : recopie de `leanLimitLambda` (lean_burn.cpp). Un rotatif n'a pas de préchambre. */
+export const leanLimit = (c: Pick<EngineConfig, 'layout' | 'prechamber'>): number => (isRotary(c) || c.prechamber === 'none' ? 1.4 : c.prechamber === 'passive' ? 1.5 : 2.3);
+/** Un calculateur dose ce moteur : ni carburateur, ni diesel, ni deux-temps (`mixtureMapOf`). */
+export const leanCapable = (c: Pick<EngineConfig, 'layout' | 'fuel' | 'cycle' | 'fuelSystem'>): boolean =>
+  (isRotary(c) || c.fuel === 'petrol') && !isTwoStroke(c) && c.fuelSystem !== 'single' && c.fuelSystem !== 'multi';
 
 const DEFAULTS: EngineConfig = {
   cylinders: 4,
@@ -539,6 +597,12 @@ const DEFAULTS: EngineConfig = {
   idleRpm: 0,
   flywheelPercent: 100,
   electricTurboKw: 0,
+  intakeClosingDeg: 0,
+  reedValves: false,
+  prechamber: 'none',
+  leanLambda: 0,
+  fuelFlowKgH: 0,
+  fuelFlowRpm: 0,
   electric: false,
   body: 'city',
   massKg: 1100,
@@ -554,6 +618,9 @@ const DEFAULTS: EngineConfig = {
   boxModule: 0,
   boxLimit: 0,
   boxFlywheel: 'single',
+  boxRollerG: 0,
+  boxClutchIn: 0,
+  boxContraSpring: 0,
   routing: 'single',
   placement: 'front',
   insulation: 'standard',
@@ -595,6 +662,7 @@ export function strokeMm(c: EngineConfig): number {
   return engineStroke(c);
 }
 
+const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 /** Le nombre le plus proche dans une liste, le plus grand à égalité. */
 const nearest = (list: number[], value: number) => list.reduce((best, item) => (Math.abs(item - value) <= Math.abs(best - value) ? item : best), list[0]);
 
@@ -608,7 +676,7 @@ export function coherentConfig(given: EngineConfig): EngineConfig {
   // Le moteur d'une moto ou d'une monoplace a une seule place, et la roue avant n'y est pas motrice (`placementOf` en C++).
   const c = isOpenBody(given) && (given.placement !== 'mid' || given.drive !== 'rear') ? { ...given, placement: 'mid' as const, drive: 'rear' as const } : given;
   if (c.electric) return c;
-  const engine = coherentEngine(c);
+  const engine = ignitable(sized(coherentEngine(c)));
   // Deux turbos, un twincharger ou des aubes : l'anti-lag et le tube déporté ne sont modélisés que sur un turbo simple (C++ : `antiLagEngine_`).
   if (!usesTwinTurbo(engine) || (engine.antiLag === DEFAULTS.antiLag && engine.turboPipeMm === DEFAULTS.turboPipeMm)) return engine;
   return { ...engine, antiLag: DEFAULTS.antiLag, turboPipeMm: DEFAULTS.turboPipeMm };
@@ -619,17 +687,35 @@ export function usesTwinTurbo(c: Pick<EngineConfig, 'aspiration' | 'turboLayout'
   return c.aspiration === 'turbo' && (c.turboLayout !== 'single' || c.variableGeometry);
 }
 
+/** Un mélange que l'allumage n'enflamme plus revient à sa limite, comme en C++. */
+function ignitable(c: EngineConfig): EngineConfig {
+  const limit = leanLimit(c);
+  if (c.fullLoadLambda <= limit && c.leanLambda <= limit) return c;
+  return { ...c, fullLoadLambda: Math.min(c.fullLoadLambda, limit), leanLambda: Math.min(c.leanLambda, limit) };
+}
+
+/** Un moteur à plusieurs cylindres n'a pas les dimensions d'un 50, ni l'inverse. */
+function sized(c: EngineConfig): EngineConfig {
+  const cc = displacementLimits(c.cylinders);
+  const bore = boreLimits(c.cylinders);
+  const displacementCc = clamp(c.displacementCc, cc.min, cc.max);
+  const boreMm = clamp(c.boreMm, bore.min, bore.max);
+  return displacementCc === c.displacementCc && boreMm === c.boreMm ? c : { ...c, displacementCc, boreMm };
+}
+
 function coherentEngine(c: EngineConfig): EngineConfig {
   if (isTwoStroke(c)) {
     const cylinders = Math.min(c.cylinders, TWO_STROKE_MAX_CYLINDERS);
-    const layout = c.layout === 'cross_plane' || c.layout === 'vr' || c.layout === 'w' ? 'v' : c.layout;
+    const layout = cylinders === 1 ? 'inline' : c.layout === 'cross_plane' || c.layout === 'vr' || c.layout === 'w' ? 'v' : c.layout;
     if (cylinders === c.cylinders && layout === c.layout && c.fuel === 'petrol' && c.aspiration === 'natural') return c;
     return { ...c, cylinders, layout, fuel: 'petrol', aspiration: 'natural' };
   }
   if (!isRotary(c)) {
     const counts = c.layout === 'vr' ? VR_CYLINDERS : c.layout === 'w' ? W_CYLINDERS : c.layout === 'v' ? CYLINDERS : CYLINDERS.filter((n) => n <= 12);
     const cylinders = counts.includes(c.cylinders) ? c.cylinders : nearest(counts, c.cylinders);
-    return cylinders === c.cylinders ? c : { ...c, cylinders };
+    // Un seul cylindre n'a ni V ni plat : il est « en ligne ».
+    const layout = cylinders === 1 ? 'inline' : c.layout;
+    return cylinders === c.cylinders && layout === c.layout ? c : { ...c, cylinders, layout };
   }
   const cylinders = ROTOR_COUNTS.includes(c.cylinders) ? c.cylinders : 2;
   if (cylinders === c.cylinders && c.fuel === 'petrol') return c;
@@ -639,7 +725,24 @@ function coherentEngine(c: EngineConfig): EngineConfig {
 /** Les dispositions qui existent à ce nombre de cylindres : quand on le choisit, une disposition qui n'y existe pas devient un V. */
 export function layoutForCylinders(layout: Layout, cylinders: number): Layout {
   if (layout === 'rotary') return layout;
-  return builtLayout(layout, cylinders);
+  return cylinders === 1 ? 'inline' : builtLayout(layout, cylinders);
+}
+
+/**
+ * Changer de nombre de cylindres. D'un monocylindre à plusieurs, ou l'inverse, chaque cylindre garde sa taille, autant que les limites le permettent ;
+ * entre deux moteurs à plusieurs cylindres, la cylindrée reste, comme depuis toujours.
+ */
+export function withCylinders(c: Pick<EngineConfig, 'layout' | 'cylinders' | 'displacementCc' | 'boreMm'>, cylinders: number): Partial<EngineConfig> {
+  const layout = layoutForCylinders(c.layout, cylinders);
+  const change: Partial<EngineConfig> = layout === c.layout ? { cylinders } : { cylinders, layout };
+  if (cylinders === c.cylinders || (cylinders !== 1 && c.cylinders !== 1)) return change;
+  const cc = displacementLimits(cylinders);
+  const bore = boreLimits(cylinders);
+  return {
+    ...change,
+    displacementCc: clamp(Math.round(((c.displacementCc / c.cylinders) * cylinders) / cc.step) * cc.step, cc.min, cc.max),
+    boreMm: clamp(c.boreMm, bore.min, bore.max),
+  };
 }
 
 const index = (list: { value: string }[], value: string) => list.findIndex((item) => item.value === value);
@@ -672,7 +775,7 @@ export function configArgs(c: EngineConfig): number[] {
 
 // ── Les réglages du socle moteur : une seule table pour `rf_set_tuning` et le lien de partage ──
 
-type TuningKey = 'ambientC' | 'altitudeM' | 'startTemp' | 'compressionRatio' | 'fuelGrade' | 'ignitionOffsetDeg' | 'fullLoadLambda' | 'revLimiter' | 'launchRpm' | 'flatShift' | 'tractionControl' | 'dieselInjection' | 'egr' | 'particulateFilter' | 'camDurationDeg' | 'camLiftMm' | 'lobeSeparationDeg' | 'valveTiming' | 'valveSprings' | 'turboLayout' | 'variableGeometry' | 'boostControl' | 'intercooler' | 'waterInjection' | 'nitrousKw' | 'cycle' | 'oilGrade' | 'openWastegate' | 'sharedPins' | 'headers' | 'twinScroll' | 'mufflerPercent' | 'crossPins' | 'idleRpm' | 'flywheelPercent' | 'electricTurboKw';
+type TuningKey = 'ambientC' | 'altitudeM' | 'startTemp' | 'compressionRatio' | 'fuelGrade' | 'ignitionOffsetDeg' | 'fullLoadLambda' | 'revLimiter' | 'launchRpm' | 'flatShift' | 'tractionControl' | 'dieselInjection' | 'egr' | 'particulateFilter' | 'camDurationDeg' | 'camLiftMm' | 'lobeSeparationDeg' | 'valveTiming' | 'valveSprings' | 'turboLayout' | 'variableGeometry' | 'boostControl' | 'intercooler' | 'waterInjection' | 'nitrousKw' | 'cycle' | 'oilGrade' | 'openWastegate' | 'sharedPins' | 'headers' | 'twinScroll' | 'mufflerPercent' | 'crossPins' | 'idleRpm' | 'flywheelPercent' | 'electricTurboKw' | 'intakeClosingDeg' | 'reedValves' | 'prechamber' | 'leanLambda' | 'fuelFlowKgH' | 'fuelFlowRpm';
 interface TuningField {
   key: TuningKey;
   /** Son nom dans le lien de partage. Ne change jamais : les liens déjà partagés en dépendent. */
@@ -723,6 +826,12 @@ export const TUNING_FIELDS: readonly TuningField[] = [
   { key: 'idleRpm', code: 'idle', limits: LIMITS.idleRpm, zero: true },
   { key: 'flywheelPercent', code: 'fly', limits: LIMITS.flywheelPercent },
   { key: 'electricTurboKw', code: 'eturbo', limits: LIMITS.electricTurboKw },
+  { key: 'intakeClosingDeg', code: 'ivc', limits: LIMITS.intakeClosingDeg },
+  { key: 'reedValves', code: 'reed' },
+  { key: 'prechamber', code: 'pre', list: PRECHAMBERS },
+  { key: 'leanLambda', code: 'lean', limits: LIMITS.leanLambda, zero: true },
+  { key: 'fuelFlowKgH', code: 'flow', limits: LIMITS.fuelFlowKgH, zero: true },
+  { key: 'fuelFlowRpm', code: 'flowrpm', limits: LIMITS.fuelFlowRpm, zero: true },
 ];
 
 /** Arguments de rf_set_tuning, dans l'ordre du C : à envoyer juste avant rf_set_config ou rf_set_electric, qui les appliquent. */
@@ -752,6 +861,9 @@ export function gearboxArgs(c: EngineConfig): number[] {
     c.boxModule,
     c.boxLimit,
     index(BOX_FLYWHEELS, c.boxFlywheel),
+    c.boxRollerG,
+    c.boxClutchIn,
+    c.boxContraSpring,
   ];
 }
 
@@ -761,8 +873,6 @@ export function gearRatios(c: EngineConfig): number[] {
 }
 
 // ── Lien de partage : le moteur tient dans l'adresse ──
-
-const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 
 // Les champs ajoutés suivent après un « _ » : la pression, avant eux, peut contenir un point. Toujours à la fin, pour que les anciens liens restent valides.
 function encodeCar(c: EngineConfig): string {
@@ -814,6 +924,8 @@ function decodeTuning(text: string | undefined): Partial<EngineConfig> {
 /** La boîte, après un second `~` : rien si elle est celle par défaut, et les anciens liens n'en ont pas. */
 function encodeBox(c: EngineConfig): string {
   const parts = [c.boxKind, c.boxGears, c.boxFamily, c.boxFinal, c.boxTeeth, c.boxHelix, c.boxModule, c.boxLimit, c.boxFlywheel, c.boxRatios.replaceAll(',', '_')];
+  // Les galets, l'embrayage et le ressort suivent, seulement s'ils ne sont pas d'origine : les liens d'avant ne changent pas.
+  if (c.boxRollerG || c.boxClutchIn || c.boxContraSpring) parts.push(c.boxRollerG, c.boxClutchIn, c.boxContraSpring);
   const text = parts.join(',');
   const standard = [DEFAULTS.boxKind, DEFAULTS.boxGears, DEFAULTS.boxFamily, DEFAULTS.boxFinal, DEFAULTS.boxTeeth, DEFAULTS.boxHelix, DEFAULTS.boxModule, DEFAULTS.boxLimit, DEFAULTS.boxFlywheel, ''].join(',');
   return text === standard ? '' : `~${text}`;
@@ -821,7 +933,7 @@ function encodeBox(c: EngineConfig): string {
 
 function decodeBox(text: string | undefined): Partial<EngineConfig> {
   if (!text) return {};
-  const [kind, gears, family, final, teeth, helix, moduleMm, limit, flywheel, ratios = ''] = text.split(',');
+  const [kind, gears, family, final, teeth, helix, moduleMm, limit, flywheel, ratios = '', rollerG = '', clutchIn = '', contraSpring = ''] = text.split(',');
   const pickFrom = <T extends string>(list: { value: T }[], value: string, fallback: T): T => list.find((item) => item.value === value)?.value ?? fallback;
   const numberOr = (value: string, low: number, high: number) => {
     const n = Number(value);
@@ -831,11 +943,14 @@ function decodeBox(text: string | undefined): Partial<EngineConfig> {
     boxKind: pickFrom(BOX_KINDS, kind, DEFAULTS.boxKind),
     boxGears: numberOr(gears, LIMITS.boxGears.min, LIMITS.boxGears.max),
     boxFamily: pickFrom(BOX_FAMILIES, family, DEFAULTS.boxFamily),
-    boxFinal: numberOr(final, LIMITS.boxFinal.min, LIMITS.boxFinal.max),
+    boxFinal: numberOr(final, finalLimits(kind).min, finalLimits(kind).max),
     boxTeeth: pickFrom(BOX_TEETH, teeth, DEFAULTS.boxTeeth),
     boxHelix: numberOr(helix, LIMITS.boxHelix.min, LIMITS.boxHelix.max),
     boxModule: numberOr(moduleMm, LIMITS.boxModule.min, LIMITS.boxModule.max),
-    boxLimit: numberOr(limit, LIMITS.boxLimit.min, LIMITS.boxLimit.max),
+    boxLimit: numberOr(limit, torqueLimits(kind).min, torqueLimits(kind).max),
+    boxRollerG: numberOr(rollerG, LIMITS.boxRollerG.min, LIMITS.boxRollerG.max),
+    boxClutchIn: numberOr(clutchIn, LIMITS.boxClutchIn.min, LIMITS.boxClutchIn.max),
+    boxContraSpring: numberOr(contraSpring, LIMITS.boxContraSpring.min, LIMITS.boxContraSpring.max),
     boxFlywheel: pickFrom(BOX_FLYWHEELS, flywheel, DEFAULTS.boxFlywheel),
     boxRatios: ratios
       .split('_')
@@ -862,7 +977,7 @@ function decodeCar(text: string | undefined): Partial<EngineConfig> {
     body: chosenBody,
     drive: chosenDrive,
     massKg: clamp(Number(mass), LIMITS.massKg.min, LIMITS.massKg.max),
-    rimInch: clamp(Number(rim), LIMITS.rimInch.min, LIMITS.rimInch.max),
+    rimInch: clamp(Number(rim), rimLimits(chosenBody).min, rimLimits(chosenBody).max),
     ...(pressure.length && Number.isFinite(bar) ? { boostBar: clamp(bar, LIMITS.boostBar.min, LIMITS.boostBar.max) } : {}),
     // Les anciens liens n'ont rien de tout cela : la carrosserie dit où est le moteur, le reste garde sa valeur.
     placement: PLACEMENTS.find((item) => item.value === placement)?.value ?? BODIES.find((item) => item.value === body)!.placement,
@@ -909,8 +1024,8 @@ export function decodeConfig(link: string): EngineConfig | null {
     ...car,
     ...(parsed as Pick<EngineConfig, 'layout' | 'exhaust' | 'aspiration' | 'fuel' | 'pops' | 'turboRelease'>),
     cylinders: Number(cylinders),
-    displacementCc: clamp(numbers[0], LIMITS.displacementCc.min, LIMITS.displacementCc.max),
-    boreMm: clamp(numbers[1], LIMITS.boreMm.min, LIMITS.boreMm.max),
+    displacementCc: clamp(numbers[0], displacementLimits(Number(cylinders)).min, displacementLimits(Number(cylinders)).max),
+    boreMm: clamp(numbers[1], boreLimits(Number(cylinders)).min, boreLimits(Number(cylinders)).max),
     redlineRpm: clamp(numbers[2], LIMITS.redlineRpm.min, LIMITS.redlineRpm.max),
     multiplier: 0,
   });

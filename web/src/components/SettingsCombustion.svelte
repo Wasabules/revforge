@@ -2,7 +2,7 @@
   import Choices from './Choices.svelte';
   import SettingsSection from './SettingsSection.svelte';
   import TunedSlider from './TunedSlider.svelte';
-  import { FUEL_GRADES, FUELS, LIMITS, isRotary, type EngineConfig, isTwoStroke } from '../lib/config';
+  import { FUEL_GRADES, FUELS, LIMITS, PRECHAMBERS, coherentConfig, isRotary, leanCapable, type EngineConfig, isTwoStroke } from '../lib/config';
   import type { Spec } from '../lib/engine';
   import { fixed, t, whole } from '../lib/i18n.svelte';
   import { GEOMETRIC_COMPRESSION } from '../lib/twoStroke';
@@ -39,6 +39,12 @@
     const sensor = t(spec.combustion.sensor ? 'builder.combustion.sensor' : 'builder.combustion.noSensor');
     return t('builder.combustion.knocking', { share, deg: fixed(-margin, 1), rpm, sensor });
   });
+
+  /** Une autre bougie enflamme moins pauvre : les mélanges réglés reviennent à sa limite (`coherentConfig`), comme le fait le C++. */
+  function ignite(prechamber: EngineConfig['prechamber']) {
+    const { fullLoadLambda, leanLambda } = coherentConfig({ ...config, prechamber });
+    onapply({ prechamber, fullLoadLambda, leanLambda });
+  }
 </script>
 
 <SettingsSection id="combustion" title={t('builder.section.combustion')}>
@@ -53,6 +59,13 @@
     <div data-testid="fuel-grade">
       <Choices label={t('builder.fuelGrade')} options={FUEL_GRADES} value={config.fuelGrade} onchange={(fuelGrade) => onapply({ fuelGrade })} />
       <p class="help">{FUEL_GRADES.find((item) => item.value === config.fuelGrade)?.help}</p>
+    </div>
+  {/if}
+  <!-- Une préchambre se visse à la place de la bougie : ni rotatif, ni diesel, ni deux-temps, et un calculateur pour doser. -->
+  {#if !rotary && leanCapable(config)}
+    <div data-testid="prechamber">
+      <Choices label={t('builder.prechamber')} options={PRECHAMBERS} value={config.prechamber} onchange={ignite} />
+      <p class="help">{PRECHAMBERS.find((item) => item.value === config.prechamber)?.help}</p>
     </div>
   {/if}
   {#if figures}
