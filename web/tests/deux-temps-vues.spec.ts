@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import * as THREE from 'three';
 import type { EngineConfig } from '../src/lib/config';
-import { collectorPosition, engineLayout, EnginePose, layoutKey, plenumPosition, stackOf, type EngineLayout, type PoseClock, type PoseGas, type PoseTelemetry } from '../src/lib/engineLayout';
+import { collectorPosition, engineLayout, EnginePose, layoutKey, plenumPosition, portMouth, stackOf, type EngineLayout, type PoseClock, type PoseGas, type PoseTelemetry } from '../src/lib/engineLayout';
 import { GasNetwork, type GasInputs } from '../src/lib/fluidGas';
 import { firingOrder } from '../src/lib/motion';
 import { crankAngleForTravel, isTwoStroke, pistonTravel, ROD_OVER_STROKE, twoStrokePorts } from '../src/lib/twoStroke';
@@ -365,12 +365,23 @@ function fnv(text: string): string {
   return h.toString(16).padStart(8, '0');
 }
 
+const portMouthOf = (layout: EngineLayout, exhaust: boolean): number[] => {
+  const out = [0, 0];
+  portMouth(out, layout, exhaust);
+  return out;
+};
+
 const round = (_: string, v: unknown) => (typeof v === 'number' ? Math.round(v * 1e6) / 1e6 : v);
 
-/** Tout ce que les vues lisent d'un quatre-temps : la disposition (sans sa clé ni ce que le deux-temps y a ajouté), la pose sur deux tours, les étincelles. */
+/**
+ * Tout ce que les vues lisent d'un quatre-temps de voiture : la disposition (sans sa clé, ni ce que le deux-temps, puis les motos et les
+ * monoplaces y ont ajouté), la pose sur deux tours, les étincelles.
+ */
 function fourStrokePrint(config: EngineConfig): string {
   const layout = engineLayout(config);
-  const { key: _key, cycleDeg: _cycle, twoStroke: _ported, ...shape } = layout as any;
+  const { key: _key, cycleDeg: _cycle, twoStroke: _ported, family: _family, race: _race, head: _head, weightRadius: _weights, ...shape } = layout as any;
+  const { finger: _finger, pneumatic: _pneumatic, ...valve } = shape.valve;
+  shape.valve = valve;
   const parts: string[] = [JSON.stringify(shape, round)];
   parts.push(JSON.stringify([plenumPosition(layout), collectorPosition(layout, 0), layout.cylinders.map((c) => stackOf(layout, c))], round));
   const pose = new EnginePose(layout);
@@ -417,6 +428,13 @@ test.describe('un quatre-temps ne change pas', () => {
       const layout = engineLayout(make(over));
       expect(layout.twoStroke).toBeNull();
       expect(layout.cycleDeg).toBe(720);
+      // Rien d'une moto ni d'une monoplace sur une voiture.
+      expect(layout.family).toBe('car');
+      expect(layout.race).toBeNull();
+      expect(layout.valve.finger).toBeNull();
+      expect(layout.valve.pneumatic).toBe(false);
+      expect([layout.head.half, layout.head.shoulder, layout.head.inX, layout.head.exX].map((x) => x / layout.bore)).toEqual([1.04, 0.85, 1.04, 1.04].map((x) => expect.closeTo(x, 9)));
+      expect(portMouthOf(layout, true)).toEqual([expect.closeTo(layout.bore * 1.04, 9), expect.closeTo(layout.deck + layout.bore * 0.62, 9)]);
     }
   });
 });

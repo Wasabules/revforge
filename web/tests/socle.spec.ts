@@ -135,7 +135,7 @@ test.describe('le même ordre partout', () => {
       const { tuningArgs, config } = (window as any).__revforge;
       return tuningArgs({ ...config(), ...changed });
     }, CHANGED);
-    expect(args).toEqual([-12, 2400, 3, 12.3, 4, -7, 0.82, 2, 4800, 1, 1, 1, 1, 1, 286, 12.4, 106, 2, 1, 2, 1, 1, 2, 1, 110, 1, 5, 1, 1, 3, 1, 145]);
+    expect(args).toEqual([-12, 2400, 3, 12.3, 4, -7, 0.82, 2, 4800, 1, 1, 1, 1, 1, 286, 12.4, 106, 2, 1, 2, 1, 1, 2, 1, 110, 1, 5, 1, 1, 3, 1, 145, 1, 1850, 35, 45]);
   });
 });
 
