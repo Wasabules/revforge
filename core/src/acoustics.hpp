@@ -53,6 +53,11 @@ float headShadowAlpha(float theta);
 
 /** Gain (dB) de la bouche d'un tube non bafflé selon l'angle depuis l'axe, à ce ka : ce que réalise le filtre de directivité. */
 double outletFilterDb(double ka, double theta);
+/**
+ * Ce qu'un jet chaud retient du son qui part près de son axe (dB, zéro ou négatif). `pull` : ce qui courbe le son hors du jet, sa part de température et sa
+ * vitesse, (T_jet − T_air)/T_jet + M. Zéro sans jet.
+ */
+double jetShadowDb(double ka, double theta, double pull);
 
 /** Perte par transmission (dB) d'une plaque en champ diffus : loi de masse, plateau de coïncidence, et fuites. */
 double panelLossDb(double hz, double surfaceMass, double coincidenceHz, double dampingDb, double trimFromHz, double trimCapDb, double leak);
@@ -173,8 +178,11 @@ public:
     float bayOpen() const { return bayOpen_; }
     /** Ce que renvoie le lieu : pression réverbérée pour 1 Pa à 1 m. Les tests de propagation la coupent. */
     void setAmbient(float gain) { ambient_ = gain; }
-    /** Vitesse du gaz en sortie (m/s) : l'écoulement renforce le son vers l'aval et l'affaiblit vers l'amont. */
-    void setJetSpeed(float metresPerSecond) { jetSpeed_ = metresPerSecond; }
+    /**
+     * Le jet des sorties : sa vitesse (m/s) et sa température, en part de celle de l'air. L'écoulement renforce le son vers l'aval et l'affaiblit vers
+     * l'amont ; le jet chaud courbe les aigus hors de son axe (`jetShadowDb`).
+     */
+    void setJet(float metresPerSecond, float hot);
     /** Part de la pression dynamique du jet à cette oreille (0 : hors du jet). Voir `jetSignal`. */
     bool inJet() const { return jetExposed_; }
     /** La pression du vent et des bouffées dans le jet, pour chaque sortie (Pa) : à donner avant `process` si `inJet`. */
@@ -202,6 +210,9 @@ private:
         int at = 0;
         int idle = 0;
         Shelf directivity, maskLow, maskHigh;
+        Shelf shadow;             // ce que le jet chaud retient dans son axe
+        float shadowReach = 0.0f;  // l'inverse de la fréquence (Hz) où cette ombre commence, pour `jetPull_` = 1
+        float excess = 0.0f;       // le détour autour de la caisse (m), en train de rejoindre celui de la géométrie
         float air = 0.0f;
         float airCoef = 1.0f;
         std::array<Ear, 2> ears{};
@@ -214,6 +225,7 @@ private:
 
     void updateGeometry(int controlSamples, bool snap, bool cut = false);
     void updateEmitter(Emitter& emitter, int index, int controlSamples, bool snap);
+    void updateShadow(Emitter& emitter);
     /** `process` pendant le fondu d'un saut : l'ancien chemin et le nouveau, mêlés. */
     void processFading(const std::array<float, kSources>& in, float& left, float& right);
     /** Le saut lui-même : les chemins d'avant figés, puis la tête à sa nouvelle place. */
@@ -242,9 +254,19 @@ private:
     float outsideGain_ = 1.0f;
     float outsideStep_ = 0.0f;
     float jetSpeed_ = 0.0f;
+    float jetPull_ = 0.0f;       // (T_jet − T_air)/T_jet + M
+    float jetPullUsed_ = 0.0f;   // celui des filtres `shadow`
     bool jetExposed_ = false;
     std::array<float, 2> jetSignal_{};
-    std::array<std::array<float, 2>, 2> jetGain_{};  // par sortie, par oreille
+    /** La part du jet que reçoit une oreille : en rampe comme les autres gains, sans quoi entrer dans le jet claque. */
+    struct JetGain {
+        float value = 0.0f;
+        float step = 0.0f;
+        float old = 0.0f;  // celle de l'ancien point d'écoute, le temps du fondu d'un saut
+    };
+    /** Le vent du jet à cette oreille, et sa rampe avancée d'un échantillon. `share` : la part du nouveau point d'écoute. */
+    float jetWind(int side, float share);
+    std::array<std::array<JetGain, 2>, 2> jetGain_{};  // par sortie, par oreille
 
     // Le mode jeu (`setPose`) : la trajectoire en cours, en échantillons, et l'axe des oreilles donné.
     bool tracking_ = false;

@@ -7,23 +7,13 @@
 
 #include "exhaust_line.hpp"
 #include "revforge/presets.hpp"
+#include "revforge/twin_turbo.hpp"
 #include "test_support.hpp"
 
 using namespace revforge;
 using namespace test;
 
 namespace {
-
-double brightness(const EngineConfig& c) {
-    EngineSound core(kRate);
-    core.setProfile(c.toProfile());
-    core.setVolume(0.7f);
-    core.setTargetRpm(3000.0f);
-    Samples x(kRate * 2);
-    core.render(x.data(), static_cast<int>(x.size()));
-    const Samples played = slice(x, kRate / 2, x.size());
-    return slopeRms(played) / rms(played);
-}
 
 double powerAt(const Samples& x, double hz) {
     constexpr double kPi = 3.141592653589793;
@@ -93,6 +83,53 @@ std::pair<float, double> loudestPop(const EngineConfig& c, float volume = 0.7f) 
     return {peak(window), slopeRms(window) / rms(window)};
 }
 
+/** Le gain d'une ligne (dB) de `fromHz` à `toHz`, tous les `stepHz`. */
+std::vector<double> gainDb(const std::vector<float>& impulse, double fromHz, double toHz, double stepHz) {
+    constexpr double kPi = 3.141592653589793;
+    std::vector<double> level;
+    for (double hz = fromHz; hz <= toHz; hz += stepHz) {
+        double re = 0.0, im = 0.0;
+        for (std::size_t i = 0; i < impulse.size(); ++i) {
+            const double a = 2.0 * kPi * hz * static_cast<double>(i) / kRate;
+            re += impulse[i] * std::cos(a);
+            im += impulse[i] * std::sin(a);
+        }
+        level.push_back(10.0 * std::log10(re * re + im * im + 1e-20));
+    }
+    return level;
+}
+
+/** Ce que ce gain a de bosses et de creux (dB) : sa pente ôtée, prise sur `octaves` autour de chaque point, puis sa moyenne. */
+std::vector<double> reliefDb(const std::vector<double>& level, double fromHz, double stepHz, double octaves) {
+    const int count = static_cast<int>(level.size());
+    const double reach = std::pow(2.0, octaves / 2.0);
+    std::vector<double> relief(level.size());
+    double mean = 0.0;
+    for (int i = 0; i < count; ++i) {
+        const double hz = fromHz + stepHz * i;
+        double sum = 0.0;
+        int inside = 0;
+        for (int j = 0; j < count; ++j) {
+            const double other = fromHz + stepHz * j;
+            if (other > hz / reach && other < hz * reach) {
+                sum += level[static_cast<std::size_t>(j)];
+                ++inside;
+            }
+        }
+        relief[static_cast<std::size_t>(i)] = level[static_cast<std::size_t>(i)] - sum / inside;
+        mean += relief[static_cast<std::size_t>(i)] / count;
+    }
+    for (double& value : relief) value -= mean;
+    return relief;
+}
+
+/** L'écart type d'un relief, de `from` à `to` (indices). */
+double heightDb(const std::vector<double>& relief, std::size_t from, std::size_t to) {
+    double sum = 0.0;
+    for (std::size_t i = from; i < to; ++i) sum += relief[i] * relief[i];
+    return std::sqrt(sum / static_cast<double>(to - from));
+}
+
 }  // namespace
 
 TEST_CASE("la course découle de la cylindrée et de l'alésage") {
@@ -114,10 +151,33 @@ TEST_CASE("de gros cylindres sonnent plus grave") {
     }
 }
 
-TEST_CASE("un échappement libre est plus brillant") {
-    EngineConfig stock, straight;
-    straight.exhaust = Exhaust::Straight;
-    CHECK(brightness(straight) > brightness(stock));
+TEST_CASE("un échappement libre laisse sortir les aigus") {
+    // Leur niveau, pas leur part : sans silencieux, les graves montent encore plus, et dehors c'est le bloc qu'on entend derrière une ligne d'origine.
+    // En moyenne sur cinq régimes : à un seul, un creux ou une bosse de la ligne déplace l'écart.
+    const auto treble = [](Exhaust exhaust) {
+        Powertrain p = referencePowertrain();
+        p.engine.exhaust = exhaust;
+        double mean = 0.0;
+        for (const float rpm : {2000.0f, 2500.0f, 3000.0f, 3500.0f, 4000.0f}) {
+            EngineSound core(kRate);
+            core.setProfile(p.profile());
+            core.setVolume(0.7f);
+            core.setListener(Listener::Microphone);
+            core.setTargetRpm(rpm);
+            core.setDrive(1.0f, 0.0f, false, false);
+            Samples x(kRate * 2);
+            core.render(x.data(), static_cast<int>(x.size()));
+            const Samples played = slice(x, x.size() - 16384, x.size());
+            double high = 0.0, all = 0.0;
+            for (double hz = 50.0; hz < 12000.0; hz += 25.0) (hz < 1500.0 ? all : high) += powerAt(played, hz);
+            mean += 0.2 * (static_cast<double>(core.levelDbA()) + 10.0 * std::log10(high / (all + high)));
+        }
+        return mean;
+    };
+    const double stock = treble(Exhaust::Stock), sport = treble(Exhaust::Sport), straight = treble(Exhaust::Straight);
+    MESSAGE("au-dessus de 1,5 kHz, au micro : origine " << stock << ", sport " << sport << ", tube droit " << straight << " dB");
+    CHECK(sport > stock + 3.0);
+    CHECK(straight > sport + 6.0);
 }
 
 TEST_CASE("toutes les combinaisons jouent proprement") {
@@ -355,7 +415,7 @@ TEST_CASE("un silencieux garni retient les aigus, une ligne directe les laisse p
     // Le niveau sort maintenant de la physique : on compare ce que chaque ligne retient, plus un timbre égalisé.
     ExhaustLine line(kRate);
     const auto heldBack = [&line](Exhaust exhaust) {
-        line.compute(exhaust, 1.0f, 0.002);
+        line.compute(exhaust, 1.0f, 0.05);
         return line.lossDb(2000.0, 6000.0);
     };
     MESSAGE("retenu entre 2 et 6 kHz : origine " << heldBack(Exhaust::Stock) << " dB, sport " << heldBack(Exhaust::Sport) << " dB, directe " << heldBack(Exhaust::Straight) << " dB");
@@ -383,57 +443,69 @@ TEST_CASE("la matrice d'une chambre retrouve la perte par transmission analytiqu
 // Le défaut « canette » : une ligne calculée en ondes planes forme un peigne de bosses régulières et fixes dans les
 // médiums, qui reviennent tous les 600 Hz environ. De vrais moteurs ont un relief de 1,3 à 3,5 dB, sans cette régularité.
 TEST_CASE("la ligne ne forme pas de peigne régulier dans les médiums") {
-    constexpr double kPiLocal = 3.141592653589793;
-    constexpr double kStepHz = 20.0;
-    constexpr int kFirstHz = 800;
+    constexpr double kStepHz = 20.0, kFirstHz = 800.0;
     ExhaustLine line(kRate);
-    for (const Exhaust exhaust : {Exhaust::Stock, Exhaust::Sport, Exhaust::Straight, Exhaust::MufflerDelete, Exhaust::ResonatorDelete, Exhaust::Quiet}) {
+    for (const Exhaust exhaust : {Exhaust::Stock, Exhaust::Sport, Exhaust::Straight, Exhaust::MufflerDelete, Exhaust::ResonatorDelete, Exhaust::Quiet, Exhaust::Short, Exhaust::Valved}) {
         INFO(static_cast<int>(exhaust));
-        const std::vector<float>& impulse = line.compute(exhaust, 1.0f, 0.002);
-        std::vector<double> level;
-        for (double hz = kFirstHz; hz <= 6000.0; hz += kStepHz) {
-            double re = 0.0, im = 0.0;
-            for (std::size_t i = 0; i < impulse.size(); ++i) {
-                const double a = 2.0 * kPiLocal * hz * static_cast<double>(i) / kRate;
-                re += impulse[i] * std::cos(a);
-                im += impulse[i] * std::sin(a);
-            }
-            level.push_back(10.0 * std::log10(re * re + im * im + 1e-20));
-        }
         // On retire la pente, sur une octave autour de chaque point.
-        const int count = static_cast<int>(level.size());
-        std::vector<double> relief(level.size());
-        double mean = 0.0;
-        for (int i = 0; i < count; ++i) {
-            const double hz = kFirstHz + kStepHz * i;
-            double sum = 0.0;
-            int inside = 0;
-            for (int j = 0; j < count; ++j) {
-                const double other = kFirstHz + kStepHz * j;
-                if (other > hz / std::sqrt(2.0) && other < hz * std::sqrt(2.0)) {
-                    sum += level[static_cast<std::size_t>(j)];
-                    ++inside;
-                }
-            }
-            relief[static_cast<std::size_t>(i)] = level[static_cast<std::size_t>(i)] - sum / inside;
-            mean += relief[static_cast<std::size_t>(i)];
-        }
-        mean /= count;
-        double variance = 0.0;
-        for (double& value : relief) {
-            value -= mean;
-            variance += value * value;
-        }
+        const std::vector<double> relief = reliefDb(gainDb(line.compute(exhaust, 1.0f, 0.05), kFirstHz, 6000.0, kStepHz), kFirstHz, kStepHz, 1.0);
+        const double height = heightDb(relief, 0, relief.size()), energy = height * height * static_cast<double>(relief.size());
         // La régularité : le relief ressemble-t-il à lui-même, décalé de 400 à 1500 Hz ?
         double regular = 0.0;
-        for (int lag = 20; lag < 75; ++lag) {
+        for (std::size_t lag = 20; lag < 75; ++lag) {
             double same = 0.0;
-            for (int i = 0; i + lag < count; ++i) same += relief[static_cast<std::size_t>(i)] * relief[static_cast<std::size_t>(i + lag)];
-            regular = std::max(regular, same / variance);
+            for (std::size_t i = 0; i + lag < relief.size(); ++i) same += relief[i] * relief[i + lag];
+            regular = std::max(regular, same / energy);
         }
-        MESSAGE("relief " << std::sqrt(variance / count) << " dB, régularité " << regular);
-        CHECK(regular < 0.53);
+        MESSAGE("relief " << height << " dB, régularité " << regular);
+        // Un tube nu garde des vaguelettes régulières, trop petites pour s'entendre.
+        if (height > 1.0) CHECK(regular < 0.53);
     }
+}
+
+// Une chambre disperse les aigus et les rend en retard. Ses rebonds étant toujours les mêmes, leurs creux et leurs bosses restaient au même endroit à tous
+// les régimes : 3 à 5 dB d'écart type vers 4 kHz, « un son dans un tube ». Sur dix-neuf vraies montées en régime, le spectre moyen s'écarte de sa pente
+// de 0,8 dB à cette octave et de 0,6 à la suivante, 1,8 et 1,5 pour le pire sur dix. Contre-épreuve : `kDeepestNotch` à 10, qui n'égalise plus rien.
+TEST_CASE("un silencieux disperse les aigus sans y laisser de raies fixes") {
+    constexpr double kStepHz = 10.0, kFirstHz = 2400.0;
+    ExhaustLine line(kRate);
+    for (const Exhaust exhaust : {Exhaust::Stock, Exhaust::Sport, Exhaust::Straight, Exhaust::MufflerDelete, Exhaust::ResonatorDelete, Exhaust::Quiet, Exhaust::Short, Exhaust::Valved}) {
+        const std::vector<double> relief = reliefDb(gainDb(line.compute(exhaust, 1.0f, 0.05), kFirstHz, 13000.0, kStepHz), kFirstHz, kStepHz, 1.0 / 3.0);
+        const auto at = [](double hz) { return static_cast<std::size_t>((hz - kFirstHz) / kStepHz); };
+        const double four = heightDb(relief, at(2828.0), at(5657.0)), eight = heightDb(relief, at(5657.0), at(11314.0));
+        MESSAGE("ligne " << static_cast<int>(exhaust) << " : " << four << " dB à 4 kHz, " << eight << " dB à 8 kHz");
+        CHECK(four < 1.8);
+        CHECK(eight < 1.5);
+    }
+}
+
+TEST_CASE("un silencieux plus gros retient davantage, et une ligne sans silencieux n'en dépend pas") {
+    ExhaustLine line(kRate);
+    const double pipe = exhaustPipeM(EngineConfig{}.toProfile());
+    // Ce qui traverse la ligne, de 50 Hz à 5 kHz, en puissance.
+    const auto through = [&](Exhaust e, double size) {
+        const std::vector<double> gain = gainDb(line.compute(e, 1.0f, pipe, 4, 0.0, size), 50.0, 5000.0, 10.0);
+        double sum = 0.0;
+        for (const double g : gain) sum += std::pow(10.0, g / 10.0);
+        return 10.0 * std::log10(sum / static_cast<double>(gain.size()));
+    };
+    for (const Exhaust e : {Exhaust::Stock, Exhaust::Sport, Exhaust::ResonatorDelete, Exhaust::Quiet}) {
+        const double small = through(e, 0.5), own = through(e, 1.0), big = through(e, 2.0);
+        INFO("ligne " << static_cast<int>(e) << " : " << small << ", " << own << ", " << big << " dB");
+        CHECK(small > own + 0.5);
+        CHECK(own > big + 0.5);
+    }
+    for (const Exhaust e : {Exhaust::Straight, Exhaust::Short, Exhaust::MufflerDelete}) {
+        const std::vector<float> own = line.compute(e, 1.0f, pipe);
+        INFO("ligne " << static_cast<int>(e));
+        CHECK(line.compute(e, 1.0f, pipe, 4, 0.0, 0.3) == own);
+        CHECK(line.compute(e, 1.0f, pipe, 4, 0.0, 2.0) == own);
+    }
+    EngineConfig c;
+    c.mufflerPercent = 500;
+    CHECK(c.toProfile().mufflerSize == doctest::Approx(2.0f));
+    c.mufflerPercent = 0;
+    CHECK(c.toProfile().mufflerSize == doctest::Approx(0.3f));
 }
 
 TEST_CASE("la course se traduit en une cylindrée entière, et revient d'où elle vient") {
@@ -482,12 +554,66 @@ double levelAtFullLoad(int bore, Listener listener) {
 
 }  // namespace
 
-TEST_CASE("à cylindrée constante, la course décide de la force de la bouffée") {
-    // Le même volume rejeté en moins de temps : une pression plus forte, à l'échappement.
-    CHECK(levelAtFullLoad(96, Listener::Outside) > levelAtFullLoad(76, Listener::Outside) + 1.0);
+TEST_CASE("à cylindrée constante, l'alésage ne change pas le niveau de l'échappement") {
+    // La même masse de gaz, à la même pression, par une soupape qui s'ouvre au même angle : des soupapes plus larges ne changent que la fin de la décharge.
+    const double shortStroke = levelAtFullLoad(96, Listener::Outside), longStroke = levelAtFullLoad(76, Listener::Outside);
+    INFO("alésage 96 : " << shortStroke << ", alésage 76 : " << longStroke);
+    CHECK(std::fabs(shortStroke - longStroke) < 1.5);
 }
 
 TEST_CASE("à cylindrée constante, l'alésage décide du bruit du bloc") {
     // La loi d'Anderton suit l'alésage, pas la cylindrée : c'est ce qu'on entend dans le compartiment.
     CHECK(levelAtFullLoad(96, Listener::EngineBay) > levelAtFullLoad(76, Listener::EngineBay) + 3.0);
+}
+
+// Sur un six en ligne, l'allumage (1-5-3-6-2-4) passe à chaque explosion des trois cylindres avant aux trois arrière. À deux turbos, chaque moitié a sa turbine
+// et son trajet : le rang 4,5 naît de cet écart, et un collecteur unique ne l'a pas.
+TEST_CASE("un six en ligne biturbo a deux groupes d'échappement, l'arrière plus long ; les autres moteurs n'en ont qu'un") {
+    const EngineConfig twin = findPreset("iron_six_biturbo")->config;
+    EngineConfig single = twin;
+    single.turboLayout = TurboLayout::Single;
+    const EngineProfile a = twin.toProfile(), b = single.toProfile();
+    for (std::size_t i = 0; i < 6; ++i) CHECK(std::abs(a.headerM[i] - b.headerM[i] - (i % 2 == 1 ? 0.06f : 0.0f)) < 1e-5f);
+    // Un quatre cylindres (1-3-4-2) : le 3 et le 4 se suivent.
+    EngineConfig four = findPreset("hot_hatch_turbo")->config;
+    const EngineProfile one = four.toProfile();
+    four.turboLayout = TurboLayout::TwinParallel;
+    const EngineProfile two = four.toProfile();
+    for (std::size_t i = 0; i < 4; ++i) CHECK(std::abs(two.headerM[i] - one.headerM[i] - (i == 1 || i == 2 ? 0.06f : 0.0f)) < 1e-5f);
+}
+
+TEST_CASE("le six en ligne fonte biturbo retrouve la fiche d'un trois-litres séquentiel, ligne d'origine") {
+    Powertrain p = findPreset("iron_six_biturbo")->powertrain();
+    p.engine.exhaust = Exhaust::Stock;
+    // Annoncé : 427 Nm vers 4400 tr/min et 320 ch (235 kW) vers 5800.
+    double torque = 0.0, power = 0.0, at = 0.0;
+    for (double rpm = 1500.0; rpm <= 7200.0; rpm += 50.0) {
+        const double nm = torqueCurveNm(p, rpm);
+        torque = std::max(torque, nm);
+        if (nm * rpm > power) {
+            power = nm * rpm;
+            at = rpm;
+        }
+    }
+    power *= 0.10471976 / 1000.0;
+    MESSAGE(torque << " Nm, " << power << " kW à " << at << " tr/min");
+    CHECK(torque == doctest::Approx(427.0).epsilon(0.06));
+    CHECK(power == doctest::Approx(235.0).epsilon(0.06));
+    CHECK(std::abs(at - 5800.0) < 400.0);
+}
+
+TEST_CASE("le six en ligne fonte de 2 000 ch les tire du calcul : pression, méthanol et régime") {
+    const Powertrain p = findPreset("iron_six_warhorse")->powertrain();
+    CHECK_FALSE(usesTwinTurbo(p.engine));
+    double power = 0.0, at = 0.0;
+    for (double rpm = 3000.0; rpm <= 9500.0; rpm += 50.0) {
+        const double nm = torqueCurveNm(p, rpm);
+        if (nm * rpm > power) {
+            power = nm * rpm;
+            at = rpm;
+        }
+    }
+    power *= 0.10471976 / 1000.0;
+    MESSAGE(power << " kW à " << at << " tr/min");
+    CHECK(power == doctest::Approx(1471.0).epsilon(0.02));
 }

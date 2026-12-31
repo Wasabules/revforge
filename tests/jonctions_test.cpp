@@ -285,24 +285,26 @@ TEST_CASE("jonction carburateur et anti-lag : pied levé, le son reste celui de 
         for (int i = 0; i < 100; ++i) model.stepPedal(0.01, 0.0, 0.0);
         EngineSound sound(test::kRate);
         sound.setProfile(p.profile());
-        test::Samples out(static_cast<std::size_t>(test::kRate));
+        // À la sortie, en pascals : le gain de sortie, lui, resserre les écarts.
+        test::Samples out;
         constexpr int kSlice = 256;
-        for (std::size_t at = 0; at + kSlice <= out.size(); at += kSlice) {
+        while (out.size() < static_cast<std::size_t>(test::kRate)) {
             model.stepPedal(static_cast<double>(kSlice) / test::kRate, 0.0, 0.0);
             sound.setTargetRpm(static_cast<float>(model.rpm()));
             sound.setDrive(static_cast<float>(model.load()), static_cast<float>(model.boost()), model.cut(), model.cranking(), static_cast<float>(model.throttle()));
             sound.setTurbo(model.turboDrive());
-            sound.render(out.data() + at, kSlice);
+            test::addTrack(sound, Source::ExhaustA, out, kSlice);
         }
-        return bandDb(test::slice(out, out.size() / 2, out.size()), 80.0, 800.0);
+        return test::trackDbA(out, out.size() / 2);
     };
     // Le circuit de ralenti ne prend pas la place de l'anti-lag : ce n'est pas un moteur qui retient.
     const double carb = liftedSound(antiLagged(AntiLag::Retard, FuelSystem::Carburetor));
     const double injected = liftedSound(antiLagged(AntiLag::Retard));
     const double off = liftedSound(antiLagged(AntiLag::Off, FuelSystem::Carburetor));
-    MESSAGE("médiums pied levé : retard sur carburateur " << carb << " dB, retard en injection " << injected << " dB, carburateur sans anti-lag " << off << " dB");
-    CHECK(carb == doctest::Approx(injected).epsilon(0.05));
-    CHECK(carb > off + 3.0);
+    MESSAGE("à la sortie, pied levé : retard sur carburateur " << carb << " dB(A), retard en injection " << injected << ", carburateur sans anti-lag " << off);
+    // Son mélange moins riche brûle un peu moins : un peu moins fort que l'injection, plus qu'un moteur qui retient.
+    CHECK(std::fabs(carb - injected) < 3.0);
+    CHECK(carb > off + 1.0);
 }
 
 TEST_CASE("jonction anti-lag et tube : la chaleur traverse la paroi, et l'anti-lag reste utile, moins sur un tube long") {

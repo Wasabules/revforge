@@ -287,7 +287,10 @@ ChassisChoice chassisChoiceOf(Body body) {
     return c;
 }
 
-ChassisSpec chassisSpecOf(const Powertrain& p) { return chassisSpecOf(p, chassisChoiceOf(p.car.body)); }
+ChassisSpec chassisSpecOf(const Powertrain& p) {
+    // Les pneus de la voiture, s'ils sont choisis ; sinon ceux que sa carrosserie monte d'ordinaire.
+    return chassisSpecOf(p, p.car.tyre != TyreGrade::Touring ? p.car.tyre : chassisChoiceOf(p.car.body).grade);
+}
 
 ChassisSpec chassisSpecOf(const Powertrain& p, TyreGrade grade) {
     ChassisChoice c = chassisChoiceOf(p.car.body);
@@ -333,7 +336,9 @@ ChassisSpec chassisSpecOf(const Powertrain& p, const ChassisChoice& c) {
     s.inertia.y = iyy - 2.0 * mf * (xf * xf + cornerZ2) - 2.0 * mr * (xr * xr + cornerZ2) - ms * (xs * xs + zs * zs);
     s.inertia.z = izz - 2.0 * mf * (xf * xf + cornerY2) - 2.0 * mr * (xr * xr + cornerY2) - ms * xs * xs;
 
-    const double grip = tyreGradeGrip(c.grade);
+    // Un pneu de dragster a des flancs souples : en travers, il ne tient pas mieux qu'un semi-slick (supposé). Le reste ne vaut qu'en long.
+    const double grip = c.grade == TyreGrade::Drag ? tyreGradeGrip(TyreGrade::SemiSlick) : tyreGradeGrip(c.grade);
+    const double along = tyreGradeGrip(c.grade) / grip;
     const double brakeTotal = 1.3 * c.brakeGrip * m * kGravity * r;
     for (int a = 0; a < 2; ++a) {
         const bool front = a == 0;
@@ -364,6 +369,13 @@ ChassisSpec chassisSpecOf(const Powertrain& p, const ChassisChoice& c) {
         axle.tyre.nominalLoadN = front ? c.tyreLoadFront : c.tyreLoadRear;
         axle.tyre.verticalNPerM = front ? c.tyreVerticalFront : c.tyreVerticalRear;
         axle.tyre.grip = grip;
+        if (c.grade == TyreGrade::Drag) {
+            for (TmeasyCurve& x : axle.tyre.x) {
+                x.peakSlip *= along;
+                x.peak *= along;
+                x.slide *= along;
+            }
+        }
         // Le rayon libre : le rayon de roulement, plus le tiers de l'écrasement statique (Rill : r_D ≈ ⅔·r₀ + ⅓·r_S ; de mémoire).
         axle.tyre.radiusM = r + axle.staticLoadN / axle.tyre.verticalNPerM / 3.0;
         axle.brakeMaxNm = 0.5 * (front ? c.brakeFrontShare : 1.0 - c.brakeFrontShare) * brakeTotal;

@@ -6,6 +6,10 @@ namespace revforge {
 
 /** Le taux géométrique d'origine d'un deux-temps (préréglage, Saab 96) : celui que remplace `compressionRatio`. */
 inline constexpr double kTwoStrokeGeometricCompression = 7.5;
+/** Le régime visé, en part du maximal : celui de la puissance nominale, comme pour le turbo. */
+inline constexpr double kTwoStrokeRated = 0.88;
+/** Largeur de la lumière d'échappement, en part de l'alésage : ce qui retient encore le segment. */
+inline constexpr double kTwoStrokeExhaustWidth = 0.62;
 
 /**
  * Le deux-temps : des lumières dans la chemise au lieu des soupapes, un carter qui aspire puis refoule le mélange frais dans le
@@ -116,9 +120,9 @@ struct TwoStrokePartLoad {
 TwoStrokePartLoad twoStrokePartLoad(const EngineConfig& e, double rpm, double fill);
 
 /**
- * La pression à l'ouverture de la lumière à pleine charge, en part de celle d'un quatre-temps atmosphérique à l'ouverture de sa soupape
- * (10,5 de compression, remplissage de 0,92, ouverture à 0,821 de la course, même chaleur par kilo d'air que le cycle) : la force des
- * bouffées dans le son.
+ * Ce que la combustion ajoute à la pression du cylindre quand la lumière s'ouvre, à pleine charge et au régime nominal, en part de ce qu'elle
+ * ajoute à celle d'un quatre-temps atmosphérique à l'ouverture de sa soupape (10,5 de compression, remplissage de 0,92, ouverture à 0,821 de la
+ * course, même chaleur par kilo d'air que le cycle) : la force des bouffées dans le son.
  */
 double twoStrokeReleaseShare(const EngineConfig& e);
 

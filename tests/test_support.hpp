@@ -1,11 +1,13 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <functional>
 #include <vector>
 
+#include "acoustics.hpp"
 #include "revforge/engine_sound.hpp"
 #include "revforge/memo.hpp"
 #include "revforge/powertrain.hpp"
@@ -43,6 +45,27 @@ inline float peak(const Samples& x) {
     float top = 0.0f;
     for (float s : x) top = std::max(top, std::fabs(s));
     return top;
+}
+
+/** La piste sèche d'une source, en pascals à 1 m : ni trajet, ni gain de sortie. Un essai de niveau s'y lit, la sortie ramenant tout au sien. */
+inline void addTrack(revforge::EngineSound& core, revforge::Source source, Samples& out, int frames) {
+    Samples track(static_cast<std::size_t>(frames));
+    std::array<float*, static_cast<std::size_t>(revforge::kSources)> lines{};
+    lines[static_cast<std::size_t>(source)] = track.data();
+    core.renderSources(lines.data(), frames);
+    out.insert(out.end(), track.begin(), track.end());
+}
+
+/** Le niveau d'une piste sèche, en dB(A), à partir de `from`. */
+inline double trackDbA(const Samples& x, std::size_t from = 0) {
+    revforge::acoustics::AWeighting weighting;
+    weighting.init(kRate);
+    double energy = 0.0;
+    for (std::size_t i = 0; i < x.size(); ++i) {
+        const double y = weighting.process(static_cast<double>(x[i]));
+        if (i >= from) energy += y * y;
+    }
+    return 10.0 * std::log10(energy / static_cast<double>(x.size() - from) / 4e-10);
 }
 
 inline Samples slice(const Samples& x, std::size_t from, std::size_t to) {

@@ -450,14 +450,16 @@ TEST_CASE("le compresseur garde sa place au ralenti : ni devant l'échappement, 
     SuperchargerDrive open = stateFor(charged, idle, 0.01, 0.02);
     const Samples a = listen(plain, SuperchargerDrive{});
     const Samples b = listen(charged, open);
-    // Bande médiane et aigus : le niveau bouge à peine, ce qui est le signe qu'aucune source fixe n'est passée devant.
+    // Bande médiane et aigus : le niveau ne monte pas, ce qui est le signe qu'aucune source fixe n'est passée devant. Il peut baisser un peu : le
+    // moteur suralimenté a un tube plus large, dont la ligne ne résonne pas aux mêmes fréquences.
     const double low = decibels(filteredEnergy(b, 300.0f, 1.0f) / filteredEnergy(a, 300.0f, 1.0f));
     const double mid = decibels(filteredEnergy(b, 1000.0f, 0.67f) / filteredEnergy(a, 1000.0f, 0.67f));
     const double high = decibels(filteredEnergy(b, 11300.0f, 1.4f) / filteredEnergy(a, 11300.0f, 1.4f));
     MESSAGE("au ralenti, compresseur contre rien : ", low, " dB à 300 Hz, ", mid, " dB à 1 kHz, ", high, " dB à 11 kHz");
-    CHECK(std::fabs(low) < 1.5);
-    CHECK(std::fabs(mid) < 1.5);
-    CHECK(std::fabs(high) < 1.5);
+    for (const double band : {low, mid, high}) {
+        CHECK(band < 1.5);
+        CHECK(band > -3.0);
+    }
 }
 
 TEST_CASE("le son ne dépend pas de la taille des blocs, compresseur compris") {

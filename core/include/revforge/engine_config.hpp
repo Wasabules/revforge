@@ -12,6 +12,9 @@ inline constexpr int kMaxCylinders = 16;
 inline constexpr int kMaxRotors = 6;
 /** Un deux-temps balayé par son carter : au plus 6 cylindres (`coherentTwoStroke`), comme les rotors. */
 inline constexpr int kMaxTwoStrokeCylinders = 6;
+/** Les bornes d'`EngineConfig::mufflerPercent` (`LIMITS.mufflerPercent` sur le site). */
+inline constexpr int kMufflerLeastPercent = 30;
+inline constexpr int kMufflerMostPercent = 200;
 
 /**
  * `Rotary` : moteur à pistons rotatifs (Wankel). `cylinders` y compte les rotors, et `displacementCc` une chambre par rotor.
@@ -22,8 +25,9 @@ enum class Layout { Inline, V, CrossPlane, Boxer, Rotary, Vr, W };
 /**
  * `Expansion` : la chambre de détente d'un deux-temps, accordée sur lui (`expansionChamberFor`). Sur un quatre-temps, les soupapes
  * ferment le cylindre avant le retour de l'onde : la CLI et le site la ramènent à la ligne directe (`coherentTwoStroke`).
+ * `Short` : un mètre de tube nu, du collecteur ou de la turbine à l'air libre. Moteur à l'avant, il sort sur le flanc, derrière la roue avant.
  */
-enum class Exhaust { Stock, Sport, Straight, MufflerDelete, ResonatorDelete, Quiet, Expansion };
+enum class Exhaust { Stock, Sport, Straight, MufflerDelete, ResonatorDelete, Quiet, Expansion, Short, Valved };
 /** Le chemin des gaz : une seule ligne, deux lignes séparées (une par rangée), reliées par un pont en H ou en X. */
 enum class ExhaustRouting { Single, Dual, HPipe, XPipe };
 enum class Aspiration { Natural, Turbo, Supercharger };
@@ -81,6 +85,12 @@ enum class EngineCycle { FourStroke, TwoStroke };
  * 10W-40, 15W-40, 20W-50 et un monograde SAE 30. Elle ne change que le moteur froid : voir cold_start.hpp.
  */
 enum class OilGrade { Sae5W30, Sae0W20, Sae10W40, Sae15W40, Sae20W50, Sae30 };
+/**
+ * Le collecteur d'échappement : celui de série, des tubes égaux, des tubes longs et égaux, ou une fonte dont la sortie est au bout de la culasse ou en
+ * son milieu. Il décide de l'instant où chaque bouffée arrive dans la ligne, donc du son ; ni le couple ni la fiche n'en dépendent. Voir « Le collecteur »
+ * dans docs/modele.md.
+ */
+enum class Headers { Stock, Equal, Long, Cast, CastCenter };
 
 /**
  * Ce qui dépend de l'échappement en dehors de sa géométrie, calculée par ExhaustLine :
@@ -199,6 +209,8 @@ struct CarAcoustics {
     float cabinBackM = 0.9f;
     float cabinFrontM = 0.9f;
     float outletRadiusM = 0.03f;
+    /** Où souffle chaque sortie (vecteur unitaire) : vers l'arrière, ou de côté. */
+    std::array<Point3, 2> outletAxis{{{-1.0f, 0.0f, 0.0f}, {-1.0f, 0.0f, 0.0f}}};
     EnginePlacement placement = EnginePlacement::Front;
     Insulation insulation = Insulation::Standard;
     bool windowsOpen = false;
@@ -294,6 +306,11 @@ struct EngineProfile {
     float popForce = 1.0f;
     float popBodyHz = 110.0f;
     TurboRelease turboRelease = TurboRelease::DumpValve;
+    /** La wastegate a son propre tube, à l'air libre : ce qui contourne la turbine ne passe plus par la ligne. */
+    bool openWastegate = false;
+    /** Les turbines entre lesquelles se partagent les cylindres, et les entrées de chacune : les bouffées ne se rejoignent qu'après la roue. */
+    int turbines = 1;
+    int turbineEntries = 1;
     /** Pression maximale du turbo, au-dessus de la pression atmosphérique (bar). */
     float boostBar = 1.0f;
     /** Pas d'explosions : sifflement de l'onduleur et du moteur. */
@@ -335,7 +352,7 @@ struct EngineProfile {
      */
     bool rotary = false;
     int rotors = 0;
-    /** Durée de la bouffée, pleine charge : le volume de la chambre à l'ouverture, face à la section de la lumière (s). */
+    /** Une durée de référence, l'unité du gaz dans le son : le volume de la chambre à l'ouverture, face à la section de la lumière (s). */
     float blowdownS = 0.0f;
     /** Diesel : le claquement suit le délai d'auto-inflammation, rapporté à celui du taux d'origine (`dieselKnockScale`). */
     float dieselKnockScale = 1.0f;
@@ -349,6 +366,8 @@ struct EngineProfile {
     bool egr = false;
     /** Le filtre à particules dans la ligne : sa résistance, rapportée à ρc/S du tube. 0 : pas de filtre. */
     float filterResistance = 0.0f;
+    /** Le volume du silencieux, en part de celui de sa ligne (`EngineConfig::mufflerPercent`). */
+    float mufflerSize = 1.0f;
     /**
      * La came, quand elle n'est pas celle d'origine ou que son calage varie (voir `applyCam`, cam.hpp). Sans elle, rien de
      * ce qui suit n'est lu. Calage à 1 mm de levée, en part du cycle (ouverture et fermeture de l'échappement, puis de
@@ -383,7 +402,7 @@ struct EngineProfile {
      * Deux temps : `firing` reste un cycle de deux tours, avec deux explosions par cylindre à 360° l'une de l'autre, donc
      * `cylinders` et `firingCount` valent deux fois `pistons`, et les explosions i et i + pistons sont du même cylindre.
      * Les lumières, en part du cycle de 720° compté depuis l'explosion : échappement, transfert, admission dans le carter.
-     * `blowdownS` y vaut aussi pour la bouffée. Voir « Le deux-temps » dans docs/modele.md.
+     * `blowdownS` y vaut aussi. Voir « Le deux-temps » dans docs/modele.md.
      */
     bool twoStroke = false;
     int pistons = 0;
@@ -484,6 +503,22 @@ struct EngineConfig {
     EngineCycle cycle = EngineCycle::FourStroke;
     /** L'huile du carter (démarreur) : la référence, 5W-30, ne change rien au moteur chaud. */
     OilGrade oilGrade = OilGrade::Sae5W30;
+    /** Suralimentation : la wastegate d'un turbo décharge à l'air libre, par son propre tube, au lieu de revenir dans la ligne. */
+    bool openWastegate = false;
+    /** Architecture : un V à 90° sur manetons communs, donc des allumages inégaux (voir `oddFire`). */
+    bool sharedPins = false;
+    /** Échappement : le collecteur. Sans effet sur un rotatif, un deux-temps ou un moteur électrique. */
+    Headers headers = Headers::Stock;
+    /**
+     * Suralimentation : une turbine à double entrée (« twin-scroll »), dont chaque moitié reçoit un cylindre sur deux dans l'ordre d'allumage. Les bouffées
+     * gardent leur force jusqu'à la roue : elle se lance plus tôt, et la sortie claque au lieu de souffler.
+     */
+    bool twinScroll = false;
+    /**
+     * Échappement : la taille du silencieux arrière, en % du volume qu'il a dans cette ligne : des chambres plus larges, ou une garniture plus longue. Sans
+     * effet sur une ligne qui n'en a pas, ni sur une chambre de détente.
+     */
+    int mufflerPercent = 100;
     /** Où ranger les calculs coûteux de ce moteur (memo.hpp) : au propriétaire de la configuration. Hors de l'égalité. */
     MemoLink memo;
 
@@ -493,6 +528,8 @@ struct EngineConfig {
     /** Déduite de la cylindrée d'un cylindre et de son alésage. */
     float strokeMm() const;
     EngineProfile toProfile() const;
+    /** Le volume du silencieux, en part de celui de sa ligne. */
+    float mufflerSize() const { return static_cast<float>(mufflerPercent < kMufflerLeastPercent ? kMufflerLeastPercent : (mufflerPercent > kMufflerMostPercent ? kMufflerMostPercent : mufflerPercent)) / 100.0f; }
 
     /** Le nombre de rotors, borné à `kMaxRotors` (deux explosions par rotor et par cycle). N'a de sens que sur un rotatif. */
     int rotors() const { return cylinders < 1 ? 1 : (cylinders > kMaxRotors ? kMaxRotors : cylinders); }
@@ -532,6 +569,8 @@ struct RotaryGeometry {
 
 /** Déduite du volume d'une chambre, aux proportions du moteur de référence (R 105, e 15, b 80 : 654 cm³). */
 RotaryGeometry rotaryGeometry(double chamberCc);
+/** Section de la lumière d'échappement d'un rotor (m²), pour une chambre de ce volume. */
+double rotorPortM2(double chamberM3);
 /** Taux de compression géométrique : la forme de la chambre le borne, et il baisse sous pression. */
 float rotaryCompressionRatio(Aspiration aspiration);
 /** Surface de chambre sur volume au point mort haut, face à un cylindre carré de 500 cm³ : la cause des pertes aux parois. */

@@ -13,15 +13,15 @@
  * il ne le remplace pas et n'agit jamais sur le son. Les turbos sont ceux du C++ : un, ou deux (`twin_turbo.cpp`), chacun
  * avec sa turbine au bout de sa rangée et son chemin d'air jusqu'au plénum.
  */
-import { architectureOf, type Architecture } from './architecture';
+import { architectureOf, oddFire, type Architecture } from './architecture';
 import { ambientAirOf } from './atmosphere';
 import { carburetorOf } from './carburetor';
 import type { EngineConfig, Exhaust, Layout } from './config';
-import { EXHAUST_LINES, TURBO_SCALE } from './exhaustLines';
+import { EXHAUST_LINES, exhaustPipeM, lengthensMuffler, TURBO_SCALE } from './exhaustLines';
 import { WALL_RISE_K } from './heat';
 import { sohcSectionShare, twoValves } from './valves';
 import { camShift } from './cam';
-import { CRANKCASE_COMPRESSION, EXHAUST_WIDTH, expansionLine, GEOMETRIC_COMPRESSION, INLET_WIDTH, isTwoStroke, ROD_OVER_STROKE, TRANSFER_WIDTH, twoStrokePorts } from './twoStroke';
+import { baseLineArea, CRANKCASE_COMPRESSION, EXHAUST_WIDTH, expansionLine, GEOMETRIC_COMPRESSION, INLET_WIDTH, isTwoStroke, ROD_OVER_STROKE, TRANSFER_WIDTH, twoStrokePorts } from './twoStroke';
 import { CYCLE_PER_SHAFT, EXHAUST_PORT_SHARE, firingsPerCycle, INTAKE_PORT_SHARE, isRotary, rotaryCompression, rotaryShape, SHAFT_EVC, SHAFT_EVO, SHAFT_INTAKE_SWEEP, SHAFT_IVC, SHAFT_IVO, SHAFT_PORT_SWEEP, sweptCc, WALL_RATIO } from './rotary';
 
 export const GAMMA = 1.36;
@@ -104,12 +104,21 @@ function sectionsOf(exhaust: Exhaust): LineSection[] {
     if (part === 'cat') return { kind: 'cat', length, area, stretches: false };
     if (part === 'resonator') return { kind: 'res', length, area, stretches: false };
     if (part === 'muffler') return { kind: 'muffler', length, area, stretches: false };
-    if (i === parts.length - 1) return { kind: 'tail', length, area, stretches: !muffled };
+    if (i === parts.length - 1) return { kind: 'tail', length, area, stretches: !muffled && exhaust !== 'short' };
     return { kind: 'tube', length, area, stretches: i > 0 };
   });
 }
 
 export const LINE_SECTIONS = Object.fromEntries((Object.keys(EXHAUST_LINES) as Exhaust[]).map((exhaust) => [exhaust, sectionsOf(exhaust)])) as Record<Exhaust, LineSection[]>;
+
+/** La ligne de ce réglage, son silencieux à sa taille (`mufflerPercent`). */
+export function lineSections(config: Pick<EngineConfig, 'exhaust' | 'mufflerPercent'>): LineSection[] {
+  const size = (config.mufflerPercent ?? 100) / 100;
+  const line = LINE_SECTIONS[config.exhaust];
+  if (size === 1) return line;
+  const longer = lengthensMuffler(config.exhaust);
+  return line.map((section) => (section.kind !== 'muffler' ? section : longer ? { ...section, length: section.length * size } : { ...section, area: section.area * size }));
+}
 
 /**
  * La chambre de détente de ce moteur, accordée sur lui (`expansionLine`, recopie d'`expansionChamberFor`) : `LINE_SECTIONS.expansion`
@@ -304,31 +313,52 @@ export function intakeChainOf(config: Pick<EngineConfig, 'aspiration' | 'interco
   return null;
 }
 
-/**
- * Longueur de chaque collecteur (m) : mêmes ordres de grandeur que `EngineConfig::toProfile`. Un VR, un W et plus de douze
- * cylindres passent par leur architecture, comme `applyArchitecture` : la culasse, puis la rangée loin de l'échappement, dont le
- * conduit traverse la culasse de l'écart des deux rangées au plan de joint (`rowGap`).
- */
-function headerLength(layout: Layout, cylinder: number, architecture: Architecture | null, rowGap: number): number {
-  if (architecture) {
-    const head = architecture.heads === 2 ? architecture.head[cylinder] : 0;
-    const base = architecture.heads === 2 ? (head === 0 ? 0.55 : 0.72) : 0.62;
+/** Le trajet en plus du groupe arrière d'un moteur en ligne à deux turbos : `kRearGroupHeaderM` d'engine_config.cpp. */
+const REAR_GROUP_HEADER_M = 0.06;
+/** Recopie de `kEqualHeaderM`, `kLongHeaderM`, `kBorePitch` et `kStaggeredPitch` (engine_config.cpp). */
+export const HEADER_GEOMETRY = { equalM: 0.62, longM: 0.85, borePitch: 1.1, staggeredPitch: 0.8 };
+
+/** Longueur du collecteur de série d'un cylindre (m), par numéro : les ordres de grandeur de `EngineConfig::toProfile` et d'`applyArchitecture`. */
+function stockHeaderM(layout: Layout, cylinder: number, architecture: Architecture | null, own: boolean, rowGap: number): number {
+  // Une lumière par rotor, tout de suite un court tube : `headerM` de `applyRotary`.
+  if (!architecture) return 0.42;
+  const right = architecture.heads === 2 && architecture.head[cylinder] === 1;
+  if (own) {
+    // Manetons communs à 90° (`oddFire`) : la droite est la plus proche, comme dans `applyArchitecture`.
+    const near = architecture.sharedPins && architecture.headAngleDeg === 90 ? right : !right;
+    const base = architecture.heads === 2 ? (near ? 0.55 : 0.72) : 0.62;
     if (architecture.rowAngleDeg === 0) return base;
-    // L'échappement sort à droite d'une culasse seule, à l'extérieur d'un W.
-    const exhaustSide = architecture.heads === 2 ? (head === 0 ? -1 : 1) : 1;
-    const rowSide = architecture.row[cylinder] === 0 ? -1 : 1;
-    return rowSide === exhaustSide ? base : base + rowGap;
+    // L'échappement sort à droite d'une culasse seule, à l'extérieur d'un W ; la rangée d'en face traverse la culasse (`rowGap`).
+    const exhaustRow = architecture.heads === 2 && !right ? 0 : 1;
+    return architecture.row[cylinder] === exhaustRow ? base : base + rowGap;
   }
-  switch (layout) {
-    // Une lumière par rotor, tout de suite un court tube : `headerM` de `applyRotary`.
-    case 'rotary': return 0.42;
-    case 'inline': return 0.62;
-    case 'v': return cylinder % 2 === 0 ? 0.55 : 0.72;
-    case 'cross_plane': return cylinder % 2 === 0 ? 0.5 : 0.86;
-    case 'boxer': return cylinder % 2 === 0 ? 0.48 : 1.05;
-    case 'vr': return 0.62;
-    case 'w': return cylinder % 2 === 0 ? 0.55 : 0.72;
+  if (layout === 'inline') return 0.62;
+  if (layout === 'cross_plane') return right ? 0.86 : 0.5;
+  if (layout === 'boxer') return right ? 1.05 : 0.48;
+  return right ? 0.72 : 0.55;
+}
+
+/** Longueur de chaque collecteur (m), par numéro de cylindre : recopie d'`applyHeaders` quand il n'est pas de série. `split` : une turbine devant, une derrière. */
+export function headerLengthsM(config: Pick<EngineConfig, 'layout' | 'boreMm' | 'headers'>, count: number, architecture: Architecture | null, own: boolean, rowGap: number, split: boolean): number[] {
+  const group = Array.from({ length: count }, (_, i) => (split ? (i < count / 2 ? 0 : 1) : architecture && architecture.heads === 2 ? architecture.head[i] : 0));
+  const stock = group.map((g, i) => stockHeaderM(config.layout, i, architecture, own, rowGap) + (split && g === 1 ? REAR_GROUP_HEADER_M : 0));
+  const headers = config.headers ?? 'stock';
+  if (headers === 'stock' || !architecture) return stock;
+  if (headers === 'equal' || headers === 'long') return stock.map(() => (headers === 'long' ? HEADER_GEOMETRY.longM : HEADER_GEOMETRY.equalM));
+  const flat = config.layout === 'boxer';
+  const pitch = ((architecture.rowAngleDeg > 0 ? HEADER_GEOMETRY.staggeredPitch : HEADER_GEOMETRY.borePitch) * (flat ? 0.5 : 1) * config.boreMm) / 1000;
+  const out = stock.slice();
+  for (const g of [0, 1]) {
+    const members = group.flatMap((of, i) => (of === g ? [i] : []));
+    if (members.length === 0) continue;
+    const at = members.map((i) => architecture.position[i]);
+    const last = Math.max(...at);
+    const away = at.map((position) => (headers === 'cast' ? last - position : Math.abs(last - position - (last - Math.min(...at)) / 2)));
+    const reach = away.reduce((sum, value) => sum + value, 0) / away.length;
+    const mean = members.reduce((sum, i) => sum + (flat ? (g === 0 ? 0.55 : 0.72) : stock[i]), 0) / members.length;
+    members.forEach((i, k) => (out[i] = Math.max(0.08, mean + (away[k] - reach) * pitch)));
   }
+  return out;
 }
 
 // Entrées et sorties des petits calculs : des tableaux. Passer un nombre à virgule à une fonction que le
@@ -691,8 +721,10 @@ export class GasNetwork {
     // Tubes, plénum et turbine se dimensionnent sur l'air avalé en deux tours d'arbre.
     const litres = sweptCc(config) / 1000;
     const volume = litres * 1e-3;
-    this.pipeDiameter = Math.min(Math.max(0.05 * Math.sqrt(litres / 2), 0.032), 0.09);
-    const base = (Math.PI * this.pipeDiameter * this.pipeDiameter) / 4;
+    const base = baseLineArea(litres);
+    // La ligne suit la pleine charge (`exhaustPipeM`) ; le collecteur, le tube du turbo et l'admission gardent la mesure de la cylindrée.
+    this.pipeDiameter = exhaustPipeM(config);
+    const lineBase = (Math.PI * this.pipeDiameter * this.pipeDiameter) / 4;
     this.cylinders = count;
     const CELL_M = count >= 8 ? CELL_LARGE : CELL_SMALL;
     this.cell = CELL_M;
@@ -712,7 +744,7 @@ export class GasNetwork {
     // Une seule culasse (en ligne, VR) se coupe en avant et arrière, comme en C++ ; deux culasses gardent la leur.
     this.frontRear = this.twin && this.banks === 2 && (architecture ? architecture.heads === 1 : config.layout === 'inline');
     // Un VR, un W, plus de douze cylindres : leurs collecteurs suivent leur architecture (`applyArchitecture`).
-    const own = architecture && (config.layout === 'vr' || config.layout === 'w' || count > 12) ? architecture : null;
+    const own = architecture && (config.layout === 'vr' || config.layout === 'w' || count > 12 || oddFire(config)) ? architecture : null;
     // L'air du jour : le tube s'ouvre sur lui, l'admission l'avale, la soupape du turbo tient sa pression au-dessus de lui.
     const air = ambientAirOf(config);
     this.pAtm = air.pressurePa;
@@ -803,8 +835,10 @@ export class GasNetwork {
     // L'écart des deux rangées d'une culasse au plan de joint, comme `applyArchitecture` : bielle de 1,6 course, désaxage compris.
     const halfRow = own ? (own.rowAngleDeg / 2) * (Math.PI / 180) : 0;
     const rowGap = own ? 2 * ((2.1 * stroke + 0.36 * bore) * Math.sin(halfRow) + (own.rowOffsetMm / 1000) * Math.cos(halfRow)) : 0;
+    const split = this.twin && config.layout === 'inline' && runners >= 4;
+    const headerM = headerLengthsM(twoStroke ? { ...config, headers: 'stock' } : config, runners, architecture, own !== null, rowGap, split);
     for (let i = 0; i < runners; i++) {
-      runnerCells[i] = Math.max(8, Math.round(headerLength(config.layout, i, own, rowGap) / CELL_M));
+      runnerCells[i] = Math.max(8, Math.round(headerM[i] / CELL_M));
       cells += runnerCells[i];
     }
     this.runnerCells = runnerCells;
@@ -823,7 +857,7 @@ export class GasNetwork {
     const lineFirst = cells;
     const placed: PlacedSection[] = [];
     let at = 0;
-    for (const section of config.exhaust === 'expansion' ? expansionSections(config, base) : LINE_SECTIONS[config.exhaust]) {
+    for (const section of config.exhaust === 'expansion' ? expansionSections(config, lineBase) : lineSections(config)) {
       const length = section.length * (section.stretches ? scale : 1);
       const n = Math.max(3, Math.round(length / CELL_M));
       placed.push({ ...section, length, first: cells, count: n, from: at, to: at + n * CELL_M, diameter: this.pipeDiameter * Math.sqrt(section.area) });
@@ -953,7 +987,7 @@ export class GasNetwork {
     const dragList: number[] = [];
     const steps: number[] = [];
     placed.forEach((section, s) => {
-      const sectionArea = base * section.area;
+      const sectionArea = lineBase * section.area;
       // Le nid d'abeille freine fort et de façon égale ; les laines et chicanes un peu moins.
       const drag = section.kind === 'cat' ? 2400 : section.kind === 'muffler' ? 1500 : section.kind === 'res' ? 150 : 0;
       for (let k = 0; k < section.count; k++) {
@@ -962,7 +996,7 @@ export class GasNetwork {
         this.dragRate[cell] = drag;
         if (drag > 0) dragList.push(cell);
         this.wallDecay[cell] = Math.exp(-(section.from + k * CELL_M) / 2.6) * 0.45;
-        const nextArea = k + 1 < section.count ? sectionArea : s + 1 < placed.length ? base * placed[s + 1].area : 0;
+        const nextArea = k + 1 < section.count ? sectionArea : s + 1 < placed.length ? lineBase * placed[s + 1].area : 0;
         if (nextArea === sectionArea) this.faceA[cell] = sectionArea;
         else if (nextArea > 0) steps.push(cell);
       }
@@ -1068,7 +1102,7 @@ export class GasNetwork {
       if (this.twin) {
         // Une volute au bout de chaque collecteur ; les tubes d'après se rejoignent, puis la ligne.
         for (let b = 0; b < 2; b++) this.zV[zoneBank[b]] += volume * 0.75;
-        link(lineFirst, this.zoneJoin, -1, base * placed[0].area);
+        link(lineFirst, this.zoneJoin, -1, lineBase * placed[0].area);
       } else {
         // Plus court que la référence, ce qui manque au tube manque à ce volume ; déporté, le tube a ses cellules, et la volute reste contre la turbine.
         this.zV[this.zoneJoin] += volume * 1.5 + (pipeExtra < 0 ? base * pipeExtra : 0);
@@ -1087,7 +1121,7 @@ export class GasNetwork {
       if (this.twin) this.turbineArea *= 0.5;
       this.crossArea = this.sequential ? base : 0;
     } else {
-      link(lineFirst, this.zoneJoin, -1, base * placed[0].area);
+      link(lineFirst, this.zoneJoin, -1, lineBase * placed[0].area);
     }
     this.linkCell = Int32Array.from(linkCell);
     this.linkZone = Int32Array.from(linkZone);

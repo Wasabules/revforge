@@ -19,7 +19,7 @@ function load() {
 }
 
 const LAYOUT = { inline: 0, v: 1, cross_plane: 2, boxer: 3, rotary: 4, vr: 5, w: 6 };
-const EXHAUST = { stock: 0, sport: 1, straight: 2, no_muffler: 3, no_resonator: 4, quiet: 5, expansion: 6 };
+const EXHAUST = { stock: 0, sport: 1, straight: 2, no_muffler: 3, no_resonator: 4, quiet: 5, expansion: 6, short: 7, valved: 8 };
 const CAMSHAFT = { dohc: 0, sohc: 1, ohv: 2 };
 const FUEL_SYSTEM = { injection: 0, single: 1, multi: 2, direct: 3 };
 const BODY = { city: 0, compact: 1, coupe: 2, supercar: 3, van: 4, retro: 5 };
@@ -30,7 +30,7 @@ const ROUTING = { single: 0, dual: 1, h: 2, x: 3 };
 // Même ordre que `Listener` en C++.
 // Même ordre que `TurboSize` en C++.
 const TURBO = { small: 0, medium: 1, large: 2 };
-const LISTENER = { outside: 0, cabin: 1, bay: 2, front: 3, side: 4, far: 5, pipe: 6 };
+const LISTENER = { outside: 0, cabin: 1, bay: 2, front: 3, side: 4, far: 5, pipe: 6, mic: 7 };
 const BOX = { synchro: 0, dog: 1, sequential: 2, dual_clutch: 3, converter: 4 };
 const FAMILY = { matched: 0, short: 1, close: 2, long: 3, custom: 4 };
 const TEETH = { helical: 0, spur: 1 };
@@ -50,13 +50,16 @@ const TURBO_LAYOUT = { single: 0, twin_parallel: 1, twin_sequential: 2, twinchar
 const BOOST_CONTROL = { spring: 0, electronic: 1, by_gear: 2 };
 const INTERCOOLER = { air: 0, water: 1, none: 2 };
 const CYCLE = { four_stroke: 0, two_stroke: 1 };
+const HEADERS = { stock: 0, equal: 1, long: 2, cast: 3, cast_center: 4 };
+const TYRE = { touring: 0, summer: 1, sport: 2, semislick: 3, drag: 4 };
 const OIL = { '5w30': 0, '0w20': 1, '10w40': 2, '15w40': 3, '20w50': 4, sae30: 5 };
 /** Les arguments de `rf_set_tuning`, dans son ordre, à leur défaut : le moteur d'aujourd'hui. */
 const TUNING = {
   ambientC: 20, altitudeM: 0, startTemp: 0, compressionRatio: 0, fuelGrade: 0, ignitionOffsetDeg: 0, fullLoadLambda: 0, revLimiter: 0,
   launchRpm: 0, flatShift: 0, tractionControl: 0, dieselInjection: 0, egr: 0, particulateFilter: 0, camDurationDeg: 0, camLiftMm: 0,
   lobeSeparationDeg: 0, valveTiming: 0, valveSprings: 0, turboLayout: 0, variableGeometry: 0, boostControl: 0, intercooler: 0,
-  waterInjection: 0, nitrousKw: 0, cycle: 0, oilGrade: 0,
+  waterInjection: 0, nitrousKw: 0, cycle: 0, oilGrade: 0, openWastegate: 0, sharedPins: 0, headers: 0, twinScroll: 0,
+  mufflerPercent: 100,
 };
 // Les noms et l'ordre de `TUNING` sont ceux de la signature de `rf_set_tuning` : un écart décalerait tous les réglages qui suivent.
 {
@@ -188,7 +191,7 @@ function check(label, wasm, expected) {
 {
   const rf = load();
   rf.rf_set_car(BODY.coupe, 1700, 19, DRIVE.rear, PLACEMENT.front, INSULATION.light);
-  rf.rf_set_config(8, LAYOUT.cross_plane, 5000, 96, 6000, EXHAUST.sport, 0, 0, 0, 1, 0, 1, ROUTING.dual, TURBO.medium, 0, 0, 400, 0, 0);
+  rf.rf_set_config(8, LAYOUT.cross_plane, 5000, 96, 6000, EXHAUST.valved, 0, 0, 0, 1, 0, 1, ROUTING.dual, TURBO.medium, 0, 0, 400, 0, 0);
   rf.rf_set_mode(1);
   rf.rf_crank();
   check('démarrage, V8', render(rf, 5, 128), native('--preset', 'v8_cross_plane', '--scenario', 'start'));
@@ -503,7 +506,7 @@ for (const [name, code] of Object.entries(ANTI_LAG)) {
 {
   const rf = load();
   rf.rf_set_car(BODY.coupe, 1700, 19, DRIVE.rear, PLACEMENT.front, INSULATION.light);
-  rf.rf_set_config(8, LAYOUT.cross_plane, 5000, 96, 6000, EXHAUST.sport, 0, 0, 0, 1, 0, 1, ROUTING.dual, TURBO.medium, 0, 0, 400, 1, 0);
+  rf.rf_set_config(8, LAYOUT.cross_plane, 5000, 96, 6000, EXHAUST.valved, 0, 0, 0, 1, 0, 1, ROUTING.dual, TURBO.medium, 0, 0, 400, 1, 0);
   rf.rf_set_mode(3);
   check('simple arbre, tour de V8', render(rf, 60, 128), native('--preset', 'v8_cross_plane', '--cam', 'sohc', '--scenario', 'lap'));
 }
@@ -655,7 +658,7 @@ for (const [label, changes, options, pipe] of [
     const rf = load();
     rf.rf_set_car(BODY.coupe, 1700, 19, DRIVE.rear, PLACEMENT.front, INSULATION.light);
     tune(rf, { ambientC: 5, startTemp: START.cold });
-    rf.rf_set_config(8, LAYOUT.cross_plane, 5000, 96, 6000, EXHAUST.sport, 0, 0, 0, 1, 0, 1, ROUTING.dual, TURBO.medium, 0, 0, 400, 0, 0);
+    rf.rf_set_config(8, LAYOUT.cross_plane, 5000, 96, 6000, EXHAUST.valved, 0, 0, 0, 1, 0, 1, ROUTING.dual, TURBO.medium, 0, 0, 400, 0, 0);
     rf.rf_set_mode(1);
     rf.rf_crank();
     return rf;
@@ -885,7 +888,7 @@ const camLoad = (changes) => {
     const rf = load();
     rf.rf_set_car(BODY.coupe, 1700, 19, DRIVE.rear, PLACEMENT.front, INSULATION.light);
     tune(rf, changes);
-    rf.rf_set_config(8, LAYOUT.cross_plane, 5000, 96, 6000, EXHAUST.sport, 0, 0, 0, 1, 0, 1, ROUTING.dual, TURBO.medium, 0, 0, 400, CAMSHAFT.ohv, 0);
+    rf.rf_set_config(8, LAYOUT.cross_plane, 5000, 96, 6000, EXHAUST.valved, 0, 0, 0, 1, 0, 1, ROUTING.dual, TURBO.medium, 0, 0, 400, CAMSHAFT.ohv, 0);
     return rf;
   };
   const steady = pushrodV8({});
@@ -1073,5 +1076,36 @@ for (const [name, code] of [['electronic', BOOST_CONTROL.electronic], ['by_gear'
     console.log('DIFFÉRENT  démarreur, clé lâchée : le démarrage aurait dû rater');
     failed++;
   }
+}
+// La ligne et ce qui la précède, réglage par réglage : la taille du silencieux, une sortie courte, un collecteur, une turbine à double entrée,
+// une décharge à l'air libre, des manetons communs, et le pneu, qui décide de ce que la voiture met au sol.
+for (const [exhaust, percent] of [['sport', 170], ['stock', 40]]) {
+  const rf = load();
+  rf.rf_set_car(BODY.compact, 1250, 17, DRIVE.front, PLACEMENT.front, INSULATION.standard);
+  tune(rf, { mufflerPercent: percent });
+  rf.rf_set_config(4, LAYOUT.inline, 2000, 82, 7300, EXHAUST[exhaust], 0, 0, 0, 0, 0, 1, ROUTING.single, TURBO.medium, 0, 0, 400, 0, 0);
+  rf.rf_set_mode(3);
+  check(`silencieux ${exhaust} à ${percent} %`, render(rf, 15, 128), native('--cylinders', '4', '--cc', '2000', '--bore', '82', '--redline', '7300', '--exhaust', exhaust, '--muffler-size', String(percent),
+    '--body', 'compact', '--mass', '1250', '--rim', '17', '--drive', 'front', '--scenario', 'lap', '--seconds', '15'));
+}
+{
+  const rf = load();
+  rf.rf_set_car(BODY.coupe, 1500, 18, DRIVE.rear, PLACEMENT.front, INSULATION.light, TYRE.drag);
+  tune(rf, { headers: HEADERS.cast_center, twinScroll: 1, openWastegate: 1 });
+  rf.rf_set_config(6, LAYOUT.inline, 3000, 86, 7500, EXHAUST.short, 1, 0, 0, 0, 0, 1.5, ROUTING.single, TURBO.large, 0, 0, 400, 0, 0);
+  rf.rf_set_mode(FRESH);
+  rf.rf_set_mode(2);
+  const hash = render(rf, 12, 128, (step) => rf.rf_set_controls(step * TICK_S >= 1 ? 1 : 0, 0, 0));
+  check('sortie courte, double entrée, décharge à l\'air libre', hash, native('--cylinders', '6', '--cc', '3000', '--bore', '86', '--redline', '7500', '--exhaust', 'short', '--aspiration', 'turbo', '--boost', '1.5', '--turbo', 'large',
+    '--headers', 'cast_center', '--twin-scroll', '1', '--open-wastegate', '1', '--body', 'coupe', '--mass', '1500', '--rim', '18', '--drive', 'rear', '--placement', 'front', '--insulation', 'light', '--tyre', 'drag', '--scenario', 'launch', '--seconds', '12'));
+}
+for (const [cylinders, headers] of [[6, 'equal'], [10, 'long']]) {
+  const rf = load();
+  rf.rf_set_car(BODY.supercar, 1500, 20, DRIVE.rear, PLACEMENT.mid, INSULATION.light, TYRE.semislick);
+  tune(rf, { sharedPins: 1, headers: HEADERS[headers] });
+  rf.rf_set_config(cylinders, LAYOUT.v, cylinders * 500, 88, 8000, EXHAUST.valved, 0, 0, 0, 0, 0, 1, ROUTING.dual, TURBO.medium, 0, 0, 400, 0, 0);
+  rf.rf_set_mode(3);
+  check(`V${cylinders} à manetons communs, clapets ouverts`, render(rf, 15, 128), native('--cylinders', String(cylinders), '--layout', 'v', '--cc', String(cylinders * 500), '--bore', '88', '--redline', '8000', '--exhaust', 'valved', '--routing', 'dual',
+    '--shared-pins', '1', '--headers', headers, '--body', 'supercar', '--mass', '1500', '--rim', '20', '--drive', 'rear', '--placement', 'mid', '--insulation', 'light', '--tyre', 'semislick', '--scenario', 'lap', '--seconds', '15'));
 }
 process.exit(failed ? 1 : 0);

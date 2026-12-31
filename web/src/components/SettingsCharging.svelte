@@ -76,6 +76,20 @@
       <Choices label={t('builder.vgt')} options={ON_OFF} value={config.variableGeometry ? 'on' : 'off'} onchange={(value) => chooseTurbo({ variableGeometry: value === 'on' })} />
       <p class="help">{t('builder.vgt.help')}</p>
     </div>
+    <!-- Il faut deux cylindres par turbine pour remplir deux entrées. -->
+    {#if config.cylinders >= (config.turboLayout === 'twin_parallel' || config.turboLayout === 'twin_sequential' ? 4 : 2)}
+      <div data-testid="twin-scroll">
+        <Choices label={t('builder.twinScroll')} options={ON_OFF} value={config.twinScroll ? 'on' : 'off'} onchange={(value) => onapply({ twinScroll: value === 'on' })} />
+        <p class="help">{t('builder.twinScroll.help')}</p>
+      </div>
+    {/if}
+    <!-- Des aubes règlent la pression sans wastegate. -->
+    {#if !config.variableGeometry}
+      <div data-testid="open-wastegate">
+        <Choices label={t('builder.openWastegate')} options={ON_OFF} value={config.openWastegate ? 'on' : 'off'} onchange={(value) => onapply({ openWastegate: value === 'on' })} />
+        <p class="help">{t('builder.openWastegate.help')}</p>
+      </div>
+    {/if}
     <!-- La régulation de pression. -->
     <div data-testid="boost-control">
       <Choices label={t('builder.boostControl')} options={BOOST_CONTROLS} value={config.boostControl} onchange={(boostControl) => onapply({ boostControl })} />

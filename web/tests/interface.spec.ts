@@ -105,10 +105,13 @@ test.describe('le calcul du gaz', () => {
       net.rho[i] += shape / (c * c);
       net.mom[i] += shape / c;
     }
-    // Le schéma étale l'onde sur son trajet, mais conserve son aire : c'est elle qu'on compare, pas le sommet.
+    // Le schéma étale l'onde sur son trajet, mais conserve son aire : c'est elle qu'on compare, pas le sommet. On s'arrête à mi-chemin entre l'écho de
+    // l'entrée du résonateur et celui de son autre bout, de signe contraire.
+    const cells = tube.first + tube.count - centre + (tube.first + tube.count - probe) + net.sections[3].count;
+    const steps = Math.round((cells * net.cell) / 337 / 1e-5);
     let incident = 0;
     let reflected = 0;
-    for (let i = 0; i < 430; i++) {
+    for (let i = 0; i < steps; i++) {
       net.advance(1e-5, 0, 0, rest);
       const gauge = net.p[probe] - P_ATM;
       if (gauge > 0) incident += gauge;
@@ -304,23 +307,24 @@ test.describe('le calcul du gaz', () => {
     gas.configure(BASE, ORDER4);
     const inputs = { ...RUNNING, rpm: 5000, load: 1 };
     let cycle = 0;
+    // Les tourbillons vont et viennent avec les bouffées : une seule image en montre de 2 à 14 mailles sur 224. On les compte sur cent.
+    let forward = 0;
+    let backward = 0;
     for (let f = 0; f < 200; f++) {
       const turns = (inputs.rpm / 120) * FRAME;
       gas.wantChambers = true;
       gas.advance(FRAME, cycle, turns, inputs);
       cycle = (cycle + turns) % 1;
+      if (f < 100) continue;
+      const { u, kind, count } = gas.chambers.find((item) => item.section.kind === 'res')!.field;
+      for (let c = 0; c < count; c++) {
+        if (kind[c] !== 0) continue;
+        if (u[c] > 1) forward++;
+        if (u[c] < -1) backward++;
+      }
     }
-    const chamber = gas.chambers.find((item) => item.section.kind === 'res')!;
-    const { u, kind, count } = chamber.field;
-    let forward = 0;
-    let backward = 0;
-    for (let c = 0; c < count; c++) {
-      if (kind[c] !== 0) continue;
-      if (u[c] > 1) forward++;
-      if (u[c] < -1) backward++;
-    }
-    expect(forward).toBeGreaterThan(10);
-    expect(backward).toBeGreaterThan(10);
+    expect(forward / 100).toBeGreaterThan(100);
+    expect(backward / 100).toBeGreaterThan(4);
   });
 
   test('le panache : un jet chaud s\'il y a combustion, sans fumée s\'il n\'y en a pas', () => {

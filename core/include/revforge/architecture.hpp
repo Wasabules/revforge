@@ -56,7 +56,13 @@ struct Architecture {
 Architecture architectureOf(const EngineConfig& e);
 Architecture architectureOf(Layout layout, int cylinders);
 
-/** Vrai si ce moteur passe par `architectureOf` pour son son : VR, W, et plus de 12 cylindres. Les autres gardent le calcul d'origine. */
+/**
+ * Un V à 90° dont les cylindres face à face partagent leur maneton (`sharedPins`) : la droite allume 90° après la gauche, donc à intervalles inégaux,
+ * 90 et 54° sur un V10, 90 et 150° sur un V6, 450 et 270° sur un V2. Un V8 à 90° reste régulier : sans effet ailleurs que sur ces trois-là.
+ */
+bool oddFire(const EngineConfig& e);
+
+/** Vrai si ce moteur passe par `architectureOf` pour son son : VR, W, manetons communs, et plus de 12 cylindres. Les autres gardent le calcul d'origine. */
 bool ownArchitecture(const EngineConfig& e);
 
 /**

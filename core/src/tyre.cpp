@@ -20,6 +20,20 @@ double ranged(double slipRatio) {
 
 }  // namespace
 
+double tyreGradeGrip(TyreGrade grade) {
+    switch (grade) {
+        // Été : rapport des décélérations d'une même voiture selon ses pneus (BMW 330i, sport auto 11/2020 ; Hyundai Kona, ADAC).
+        case TyreGrade::Summer: return 1.12;
+        // Sport et semi-slick : tirés du skidpad de coupés et de supercars (Car and Driver), le freinage les vérifie (§ 7).
+        case TyreGrade::Sport: return 1.18;
+        case TyreGrade::SemiSlick: return 1.30;
+        // Un pneu de dragster homologué pour la route, sur un enrobé ordinaire : supposé. Voir « Le pneu » dans docs/modele.md.
+        case TyreGrade::Drag: return 1.70;
+        case TyreGrade::Touring: break;
+    }
+    return 1.0;
+}
+
 double tyreStiffnessFactor() { return kTyreSlipStiffness / (kTyreShape * kTyreGrip); }
 
 double tyreGripShare(double slipRatio) {

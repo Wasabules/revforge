@@ -113,12 +113,13 @@ DrivelineSpec drivelineSpecOf(const Powertrain& p) {
     // utilisée de l'arrière ne passe pas au-dessus de celle de l'avant, de 0,15 à 0,8 g).
     const BodySpec& body = bodySpec(car.body);
     const double weight = static_cast<double>(car.massKg) * kGravity;
-    const double frontBrake = clampShare(frontShareOf(car) + kTyreGrip * body.cgHeightM / body.wheelbaseM);
-    const double total = kBrakeAuthority * kTyreGrip * weight * s.radiusM;
+    const double grip = kTyreGrip * tyreGradeGrip(car.tyre);
+    const double frontBrake = clampShare(frontShareOf(car) + grip * body.cgHeightM / body.wheelbaseM);
+    const double total = kBrakeAuthority * grip * weight * s.radiusM;
     s.brakeMaxNm = {0.5 * frontBrake * total, 0.5 * frontBrake * total, 0.5 * (1.0 - frontBrake) * total, 0.5 * (1.0 - frontBrake) * total};
     // Le levier tiré à fond bloque les roues arrière, comme la pédale au fond bloque les quatre : une fois et demie ce que tient le
     // pneu arrière sous sa charge à l'arrêt (supposé). Bien plus que les 20 % de pente que le règlement lui demande de tenir.
-    s.handbrakeMaxNm = kBrakeAuthority * kTyreGrip * 0.5 * weight * (1.0 - frontShareOf(car)) * s.radiusM;
+    s.handbrakeMaxNm = kBrakeAuthority * grip * 0.5 * weight * (1.0 - frontShareOf(car)) * s.radiusM;
     return s;
 }
 

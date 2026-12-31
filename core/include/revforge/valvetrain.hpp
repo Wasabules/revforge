@@ -14,6 +14,8 @@ struct ValveTrainGeometry {
     /** Diamètre de tête de chaque soupape (mm). */
     double intakeMm = 0.0;
     double exhaustMm = 0.0;
+    /** Coefficient de débit à l'échappement : une seule soupape a son propre conduit, droit ; deux se partagent le leur. */
+    double exhaustDischarge = 0.7;
     /** Section efficace moyenne pendant l'ouverture, toutes soupapes du cylindre (mm²) : Cd × section. */
     double intakeAreaMm2 = 0.0;
     double exhaustAreaMm2 = 0.0;
@@ -41,9 +43,6 @@ double sohcBreathingRatio(double boreMm, double strokeMm, double rpm, double int
 
 /** Moins de section, le gaz va plus vite : l'accord de l'admission descend comme la racine de la section (Engelman). */
 double sohcTuningRatio(double boreMm);
-
-/** La bouffée d'échappement dure d'autant plus que la section est petite : τ = V / (Cd·A·a). */
-double sohcBlowdownStretch(double boreMm);
 
 /** Ce que change le frottement de distribution (bar de pression moyenne), selon la course et le régime. */
 double sohcFrictionDeltaBar(double strokeMm, double rpm);

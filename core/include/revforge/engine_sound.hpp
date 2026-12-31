@@ -22,7 +22,7 @@ namespace revforge {
  * Positions d'écoute toutes prêtes : chacune est un point autour de la voiture (voir `setListener`).
  * Outside : derrière elle, à 5 m. L'ordre compte : le site envoie la position dans cette liste.
  */
-enum class Listener { Outside, Cabin, EngineBay, Front, Side, Far, Pipe };
+enum class Listener { Outside, Cabin, EngineBay, Front, Side, Far, Pipe, Microphone };
 
 /**
  * Le gain qui mène des pascals à la sortie numérique pour un niveau entendu de `heardDb` dB(A), à volume 1 : celui que le son
@@ -121,6 +121,8 @@ public:
      * roulement, et, près du sommet d'adhérence, le frottement et le cri de leurs pneus, à leur place (tyre_sound.hpp).
      */
     void setRoad(float speedMs, float slipMs);
+    /** Le choix de qui écoute : avec ou sans le vent, avec ou sans le roulement des pneus (leur cri, lui, reste). Au défaut, les deux s'entendent. */
+    void setRoadNoise(bool wind, bool tyres);
     /** La boîte et son état : ses dents sifflent et ses roues folles claquent. Sans cet appel, elle reste muette et ne coûte rien. */
     void setGearbox(const GearboxSpec& spec, const GearboxDrive& drive);
     /** Le claquement, pour l'affichage : position d'une roue folle dans son jeu (-1 à 1), force du dernier choc. Ne change rien au son. */

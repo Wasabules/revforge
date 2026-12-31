@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdint>
 
 #include "portable_math.hpp"
 
@@ -15,16 +16,20 @@ namespace revforge {
 struct ExhaustSection {
     double length;
     double area;
-    double wallLoss;    // néper/m/√Hz
-    double absorption;  // néper/m/Hz : nid d'abeille d'un catalyseur, chambre garnie
+    double wallLoss;    // néper/m/√Hz : une paroi nue, ou les canaux d'un catalyseur
+    double absorption;  // néper/m/Hz : chambre garnie, tant que la garniture n'a pas tout pris (`kLiningHz`)
     bool stretches;     // les tubes suivent la longueur de la voiture, pas les volumes
-    double fibre = 0.0;  // néper/m à 1 kHz, en f^0,45 : tube perforé dans la laine, qui laisse passer les graves
-    double branchLitres = 0.0;
+    double fibre = 0.0;  // néper/m à 1 kHz, en f^0,45 : tube perforé dans la laine, qui laisse passer les graves, et l'aigu dans son axe
+    double branchLitres = 0.0;  // pour un tube de `kBranchTubeM`
+    double scatter = 0.0;  // part des aigus qui ne traverse pas la chambre en ligne droite, et s'y diffuse
+    double can = 0.0;      // section de la caisse autour d'un tube perforé, par rapport au tube (0 : celle du tronçon)
 };
 
 namespace {
 
 using Section = ExhaustSection;
+
+constexpr std::size_t kMaxDiffusers = 4;
 
 constexpr double kPi = 3.141592653589793;
 constexpr double kSoundSpeed = 500.0;  // m/s, gaz chaud
@@ -39,11 +44,37 @@ constexpr double kBlurMax = 8.0;      // néper/m : les allers-retours sont déj
 constexpr double kWall = 0.008;
 // Laine de 100 kg/m³ dans le gaz chaud, autour d'un tube perforé : environ 52 dB/m à 1 kHz (Lee, 2005, et dispersion calculée).
 constexpr double kWool = 6.0;
-// Le nid d'abeille d'un catalyseur retient surtout les aigus : quelques décibels au total.
-constexpr double kCat = 0.001;
+// Le nid d'abeille d'un catalyseur : des canaux d'un millimètre (400 par pouce carré, r = 0,55 mm), où le son s'use par viscosité et
+// conduction, en √f comme dans le filtre à particules ci-dessous. Dans un gaz à 900 K (ν = 1e-4 m²/s), 0,08 Np/m/√Hz ; le monolithe tient un peu
+// plus de la moitié de la longueur du catalyseur, ses cônes font le reste. En proportion de f, comme avant, il ôtait 23 dB à 10 kHz au lieu de 10.
+constexpr double kHoneycomb = 0.046;
+// Une garniture prend d'autant plus que la fréquence monte, jusqu'à tout prendre de ce qui la touche : au-delà, elle ne peut pas faire mieux.
+constexpr double kLiningHz = 3000.0;
+// Un tube perforé dans la laine laisse en plus passer l'aigu dans son axe : dès que l'onde est plus courte que deux diamètres, elle file droit sans la
+// toucher. Calculé (modes de révolution, laine à 100 kg/m³ qui réagit en volume, gaz chaud, tubes de 55 à 100 mm) : la perte culmine vers
+// f·D/c = 0,45, n'est plus que de 3,2 Np/m à 1,1, et tombe ensuite à peu près en f^-1,6.
+constexpr double kBeamLoss = 3.2;
+constexpr double kBeamAt = 1.1;
+constexpr double kBeamSlope = 1.6;
 constexpr double kBranchQ = 8.0;
+// Un résonateur suit le moteur, comme le tube : le même volume pour tous étouffait les petites voitures, de 3 à 5 dB au registre néerlandais.
+constexpr double kBranchTubeM = 0.05;
+// Au-dessus de sa première fréquence transversale (Bessel : j'₁₁ = 1,841), une chambre n'est plus un tube : l'aigu y rebondit en tous
+// sens, et n'en sort que par ses ouvertures. C'est l'acoustique d'une salle, à l'échelle du silencieux : une énergie qui décroît en
+// 4V/(c·A), A comptant les ouvertures et ce que prend la tôle (0,08, supposé, avec ses cloisons perforées).
+constexpr double kFirstCrossMode = 1.841;
+constexpr double kShellAbsorption = 0.08;
+// La garniture d'une chambre prend selon la fréquence : comptée au milieu des aigus.
+constexpr double kScatterHz = 3000.0;
 // Impédance de source, en ρc/S : un multicylindre tend vers 1, à un facteur 2 près. Elle amortit les résonances du tube.
 constexpr double kSourceImpedance = 2.0;
+// Entrée et sortie décalées, l'aigu n'a pas de chemin droit ; un tube perforé en garde une part, qui file dans son axe (supposé).
+constexpr double kOffset = 1.0;
+constexpr double kPerforated = 0.85;
+// Le gaz d'une chambre change sans cesse de température et de débit : ses modes bougent de plusieurs fois leur largeur, et aucun ne reste marqué. Une
+// traînée tirée au hasard, elle, garde les siens : des raies fixes de 4,5 dB d'écart type autour de 4 kHz, comme dans un tube, quand dix-neuf vraies montées
+// en ont 0,8 (1,8 au plus). La chambre étale donc l'aigu dans le temps sans toucher à son spectre : on lui ôte ses creux et ses bosses, jusqu'à celui-ci.
+constexpr double kDeepestNotch = 0.05;
 // Le filtre à particules : un monolithe de 15 cm, dont le son ne passe que par les canaux d'entrée, un tiers de la section
 // frontale (2,5 fois le tube, à 1,25 fois la cylindrée). Ses canaux de 1,1 mm perdent par viscosité et conduction :
 // α = (1/(r·c))·√(νω/2)·(1 + (γ − 1)/√Pr), soit 0,0675 Np/m/√Hz à r = 0,55 mm et ν = 5e-5 m²/s (Kirchhoff).
@@ -51,61 +82,77 @@ constexpr double kFilterLengthM = 0.15;
 constexpr double kFilterAreaShare = 2.5;
 constexpr double kFilterWallLoss = 0.0675;
 
-// Origine : un catalyseur, un résonateur accordé, et un silencieux à deux chambres (une fois replié, c'est un 3 passes).
+// Origine : un catalyseur, un résonateur accordé, et un silencieux à deux chambres (une fois replié, c'est un 3 passes). La section de ses chambres
+// tient en moyenne le niveau à l'arrêt d'une quarantaine de voitures de série du registre néerlandais, de la 106 à la Viper (−2,3 dB, écart type 4,6).
 constexpr std::array<Section, 10> kStock{{
     {0.40, 1.0, kWall, 0.0, false},
-    {0.26, 3.5, kWall, kCat, false},       // catalyseur
-    {0.90, 1.0, kWall, 0.0, true},
+    {0.26, 3.5, kHoneycomb, 0.0, false},  // catalyseur
+    {1.15, 1.0, kWall, 0.0, true},
     {0.0, 1.0, 0.0, 0.0, false, 0.0, 4.0},  // résonateur, et sa chambre
-    {0.30, 2.5, kWall, 0.0004, false},
-    {0.70, 1.0, kWall, 0.0, true},
-    {0.20, 5.5, kWall, 0.0006, false},
+    {0.30, 2.5, kWall, 0.0004, false, 0.0, 0.0, kPerforated},
+    {0.90, 1.0, kWall, 0.0, true},
+    {0.20, 4.5, kWall, 0.0006, false, 0.0, 0.0, kOffset},
     {0.12, 0.9, kWall, 0.0, false},
-    {0.24, 5.5, kWall, 0.0012, false},
+    {0.24, 4.5, kWall, 0.0012, false, 0.0, 0.0, kOffset},
     {0.45, 1.0, kWall, 0.0, false},        // sortie
 }};
-// Sport : un catalyseur plus libre, un tube plus gros, et un silencieux droit garni : il retient les aigus, pas les graves.
+// Sport : un catalyseur plus libre, un tube plus gros, et un silencieux droit garni, de la taille de ceux du commerce (trois fois la cylindrée,
+// contre dix à douze pour un silencieux de série) : il retient surtout les médiums.
 constexpr std::array<Section, 5> kSport{{
     {0.40, 1.0, kWall, 0.0, false},
-    {0.20, 3.0, kWall, kCat * 0.7, false},
-    {1.25, 1.2, kWall, 0.0, true},
-    {0.36, 4.0, kWall, 0.0006, false, kWool * 0.32},
+    {0.20, 3.0, kHoneycomb * 0.85, 0.0, false},
+    {2.65, 1.2, kWall, 0.0, true},
+    {0.40, 8.0, kWall, 0.0, false, kWool * 0.2, 0.0, kPerforated},
     {0.35, 1.2, kWall, 0.0, false},
 }};
 constexpr std::array<Section, 2> kStraight{{
     {0.40, 1.0, kWall, 0.0, false},
-    {1.60, 1.3, kWall, 0.0, true},
+    {3.55, 1.3, kWall, 0.0, true},
+}};
+// Clapets ouverts, la ligne d'une sportive moderne : un catalyseur métallique, un gros tube, et un silencieux que le gaz traverse par un
+// tube perforé, sans détour. Les graves n'y voient qu'un tube ; les aigus s'échappent par les trous dans la caisse vide et y rebondissent.
+constexpr std::array<Section, 5> kValved{{
+    {0.40, 1.0, kWall, 0.0, false},
+    {0.12, 3.0, kHoneycomb, 0.0, false},
+    {2.65, 1.3, kWall, 0.0, true},
+    {0.30, 1.3, kWall, 0.0, false, 0.0, 0.0, kPerforated, 12.0},
+    {0.35, 1.3, kWall, 0.0, false},
+}};
+// La sortie courte : une descente de turbine, ou un collecteur, et soixante centimètres de tube. Elle ne suit pas la longueur de la voiture.
+constexpr std::array<Section, 2> kShort{{
+    {0.40, 1.0, kWall, 0.0, false},
+    {0.60, 1.3, kWall, 0.0, false},
 }};
 // Silencieux arrière retiré, un tube à la place : le catalyseur et le résonateur restent.
 constexpr std::array<Section, 6> kNoMuffler{{
     {0.40, 1.0, kWall, 0.0, false},
-    {0.26, 3.5, kWall, kCat, false},
-    {0.90, 1.0, kWall, 0.0, true},
+    {0.26, 3.5, kHoneycomb, 0.0, false},
+    {1.15, 1.0, kWall, 0.0, true},
     {0.0, 1.0, 0.0, 0.0, false, 0.0, 4.0},
-    {0.30, 2.5, kWall, 0.0004, false},
-    {1.30, 1.0, kWall, 0.0, true},
+    {0.30, 2.5, kWall, 0.0004, false, 0.0, 0.0, kPerforated},
+    {1.90, 1.0, kWall, 0.0, true},
 }};
 // Résonateur retiré : tout le reste de la ligne d'origine. Il change peu le niveau, mais le bourdonnement revient.
 constexpr std::array<Section, 7> kNoResonator{{
     {0.40, 1.0, kWall, 0.0, false},
-    {0.26, 3.5, kWall, kCat, false},
-    {1.90, 1.0, kWall, 0.0, true},
-    {0.20, 5.5, kWall, 0.0006, false},
+    {0.26, 3.5, kHoneycomb, 0.0, false},
+    {2.35, 1.0, kWall, 0.0, true},
+    {0.20, 4.5, kWall, 0.0006, false, 0.0, 0.0, kOffset},
     {0.12, 0.9, kWall, 0.0, false},
-    {0.24, 5.5, kWall, 0.0012, false},
+    {0.24, 4.5, kWall, 0.0012, false, 0.0, 0.0, kOffset},
     {0.45, 1.0, kWall, 0.0, false},
 }};
 // Berline très insonorisée : un résonateur plus gros, un silencieux central, et un arrière plus volumineux.
 constexpr std::array<Section, 11> kQuiet{{
     {0.40, 1.0, kWall, 0.0, false},
-    {0.28, 3.5, kWall, kCat, false},
-    {0.60, 1.0, kWall, 0.0, true},
+    {0.28, 3.5, kHoneycomb, 0.0, false},
+    {0.90, 1.0, kWall, 0.0, true},
     {0.0, 1.0, 0.0, 0.0, false, 0.0, 6.0},
-    {0.30, 3.0, kWall, 0.0006, false},
-    {0.60, 1.0, kWall, 0.0, true},
-    {0.22, 9.0, kWall, 0.0008, false},
+    {0.30, 3.0, kWall, 0.0006, false, 0.0, 0.0, kPerforated},
+    {0.95, 1.0, kWall, 0.0, true},
+    {0.22, 9.0, kWall, 0.0008, false, 0.0, 0.0, kOffset},
     {0.12, 0.9, kWall, 0.0, false},
-    {0.26, 9.0, kWall, 0.0012, false},
+    {0.26, 9.0, kWall, 0.0012, false, 0.0, 0.0, kOffset},
     {0.12, 1.0, kWall, 0.0, false},
     {0.45, 1.0, kWall, 0.0, false},
 }};
@@ -115,8 +162,8 @@ constexpr std::array<Section, 11> kQuiet{{
 // l'onde y voie une pente, et non une marche (chacune fait de 4 à 9 cm sur la chambre de la Saab).
 constexpr int kDiffuserSteps = 8;
 constexpr int kBaffleSteps = 6;
-// Derrière la pointe, un silencieux droit garni, comme celui de la ligne sport, de dix fois sa section (supposé : celui d'une
-// moto de route), puis une sortie un peu plus large que la pointe, qui suit la longueur de la voiture.
+// Derrière la pointe, un silencieux droit garni, de dix fois sa section (supposé : celui d'une moto de route ; sa garniture pèse sur
+// l'accord, donc sur le couple), puis une sortie un peu plus large que la pointe, qui suit la longueur de la voiture.
 constexpr double kChamberSilencerM = 0.40;
 constexpr double kChamberSilencerArea = 10.0;
 constexpr double kChamberTailM = 0.50;
@@ -156,7 +203,42 @@ int expansionSections(const ExpansionChamber& c, int chambers, double baseArea, 
 double lossAt300Hz(const ExhaustSection& s) {
     constexpr double kHz = 300.0;
     constexpr double kWallTimeDomain = 0.05;
-    return kWallTimeDomain + s.absorption * kHz + (s.fibre > 0.0 ? s.fibre * portable::pow(kHz / 1000.0, 0.45) : 0.0);
+    constexpr double kRootHz = 17.320508075688775;
+    return kWallTimeDomain + (s.wallLoss - kWall) * kRootHz + s.absorption * kHz + (s.fibre > 0.0 ? s.fibre * portable::pow(kHz / 1000.0, 0.45) : 0.0);
+}
+
+/** Ce que la garniture d'une chambre prend à cette fréquence, en néper/m. `tubeM` : le diamètre du tube qui en ressort. */
+double liningLoss(const ExhaustSection& s, double hz, double tubeM) {
+    const double over = hz / kLiningHz;
+    const double lining = s.absorption * hz / std::sqrt(1.0 + over * over);
+    if (s.fibre <= 0.0 || hz <= 0.0) return lining;
+    const double wool = lining + s.fibre * std::pow(hz / 1000.0, 0.45);
+    const double beam = kBeamLoss * std::pow(kBeamAt * kSoundSpeed / (hz * tubeM), kBeamSlope);
+    return wool * beam / std::sqrt(wool * wool + beam * beam);
+}
+
+/** Le tube qui ressort de ce tronçon : celui du suivant (m). */
+double tubeAfterM(const ExhaustSection* sections, std::size_t count, std::size_t i, double baseArea) {
+    return std::sqrt(4.0 * baseArea * sections[std::min(i + 1, count - 1)].area / kPi);
+}
+
+/** Une chambre qui diffuse : la part des aigus qu'elle prend, sa première fréquence (Hz) et la décroissance de son énergie (s). */
+struct Diffuser {
+    double share, fromHz, decayS;
+};
+
+/** La chambre de ce tronçon, pour un tube de `baseArea` ; `share` nul s'il n'en a pas. */
+Diffuser diffuserOf(const ExhaustSection& s, double baseArea, double tubeM) {
+    if (s.scatter <= 0.0) return {0.0, 1.0, 0.0};
+    const double shell = baseArea * (s.can > 0.0 ? s.can : s.area);
+    const double diameter = std::sqrt(4.0 * shell / kPi);
+    const double volume = shell * s.length;
+    // Deux ouvertures, de la section du tube qui la traverse, ou du tube nu.
+    const double openings = 2.0 * baseArea * (s.can > 0.0 ? s.area : 1.0);
+    const double walls = kPi * diameter * s.length + 2.0 * shell;
+    const double lining = 2.0 * liningLoss(s, kScatterHz, tubeM);
+    const double perSecond = kSoundSpeed * ((openings + kShellAbsorption * walls) / (4.0 * volume) + lining);
+    return {s.scatter, kFirstCrossMode * kSoundSpeed / (kPi * diameter), 1.0 / perSecond};
 }
 
 struct Complex {
@@ -243,6 +325,8 @@ ExhaustLine::ExhaustLine(float sampleRate) : sr_(sampleRate) {
     im_.assign(kFftSize, 0.0f);
     impulse_.assign(kImpulseLength, 0.0f);
     outlet_.assign(kFftSize / 2 + 1, 0.0f);
+    roomRe_.assign(kFftSize / 2 + 1, 0.0f);
+    roomIm_.assign(kFftSize / 2 + 1, 0.0f);
 }
 
 double ExhaustLine::lossDb(double fromHz, double toHz) const {
@@ -258,38 +342,106 @@ double ExhaustLine::lossDb(double fromHz, double toHz) const {
     return count == 0 ? 0.0 : -10.0 * std::log10(std::max(sum / count, 1e-20));
 }
 
-const std::vector<float>& ExhaustLine::compute(Exhaust exhaust, float scale, double displacementM3, int cylinders, double filterResistance) {
-    const Section* sections = kStock.data();
-    std::size_t count = kStock.size();
-    if (exhaust == Exhaust::Sport) {
-        sections = kSport.data();
-        count = kSport.size();
-    } else if (exhaust == Exhaust::Straight) {
-        sections = kStraight.data();
-        count = kStraight.size();
-    } else if (exhaust == Exhaust::MufflerDelete) {
-        sections = kNoMuffler.data();
-        count = kNoMuffler.size();
-    } else if (exhaust == Exhaust::ResonatorDelete) {
-        sections = kNoResonator.data();
-        count = kNoResonator.size();
-    } else if (exhaust == Exhaust::Quiet) {
-        sections = kQuiet.data();
-        count = kQuiet.size();
+namespace {
+
+/** La loi d'origine, la cylindrée seule : 50 mm pour deux litres. */
+double pipeForDisplacement(double displacementM3) { return std::clamp(0.05 * std::sqrt(displacementM3 / 0.002), 0.032, 0.09); }
+
+/** Les tronçons d'une ligne, hors chambre de détente. */
+struct Sections {
+    const Section* data;
+    std::size_t count;
+};
+Sections sectionsOf(Exhaust exhaust) {
+    switch (exhaust) {
+        case Exhaust::Sport: return {kSport.data(), kSport.size()};
+        case Exhaust::Straight: return {kStraight.data(), kStraight.size()};
+        case Exhaust::MufflerDelete: return {kNoMuffler.data(), kNoMuffler.size()};
+        case Exhaust::ResonatorDelete: return {kNoResonator.data(), kNoResonator.size()};
+        case Exhaust::Quiet: return {kQuiet.data(), kQuiet.size()};
+        case Exhaust::Short: return {kShort.data(), kShort.size()};
+        case Exhaust::Valved: return {kValved.data(), kValved.size()};
+        case Exhaust::Stock:
+        case Exhaust::Expansion: break;
     }
-    // Plus de cylindrée, plus de débit, donc un plus gros tube : 50 mm pour 2 litres.
-    const double diameter = std::clamp(0.05 * std::sqrt(displacementM3 / 0.002), 0.032, 0.09);
-    const double baseArea = kPi * diameter * diameter / 4.0;
+    return {kStock.data(), kStock.size()};
+}
+
+/** Assez pour la plus longue des lignes, hors chambre de détente. */
+constexpr std::size_t kMostSections = 12;
+
+/**
+ * La même ligne avec un silencieux de ce volume, en part du sien : des chambres plus larges, une garniture plus longue. C'est tout ce qui vient
+ * après le dernier tube qui suit la voiture ; le résonateur, au milieu, ne change pas. `out` : où l'écrire.
+ */
+Sections withMuffler(Sections line, double size, std::array<Section, kMostSections>& out) {
+    if (size == 1.0) return line;
+    std::size_t rear = line.count;
+    for (std::size_t i = 0; i < line.count; ++i) {
+        out[i] = line.data[i];
+        if (line.data[i].stretches) rear = i + 1;
+    }
+    for (std::size_t i = rear; i < line.count; ++i) {
+        Section& s = out[i];
+        if (s.scatter > 0.0) (s.fibre > 0.0 || s.can > 0.0 ? s.length : s.area) *= size;
+    }
+    return {out.data(), line.count};
+}
+
+}  // namespace
+
+double exhaustPipeM(const EngineProfile& p, int lines) {
+    const double displacement = 0.7854 * static_cast<double>(p.boreM) * p.boreM * p.strokeM * p.cylinders / (lines > 1 ? 2.0 : 1.0);
+    if (p.rotary || p.twoStroke) return pipeForDisplacement(displacement);
+    // Un tube suit surtout la pleine charge : trois quarts de la pression de suralimentation, que le gaz refroidi rend en partie.
+    const double charge = p.turbo || p.supercharged ? 1.0 + 0.75 * std::max(static_cast<double>(p.boostBar), 0.0) : 1.0;
+    const double asked = 0.05 * std::sqrt(displacement / 0.002 * charge * static_cast<double>(p.redlineRpm) / 6500.0);
+    constexpr double kRoomy = 0.075;
+    return std::clamp(asked > kRoomy ? kRoomy * portable::pow(asked / kRoomy, 0.75) : asked, 0.032, 0.14);
+}
+
+double exhaustOutletRadiusM(const EngineProfile& p) {
+    if (p.exhaust == Exhaust::Expansion || p.rotary || p.twoStroke) return 0.5 * exhaustPipeM(p);
+    const Sections line = sectionsOf(p.exhaust);
+    return 0.5 * exhaustPipeM(p, p.twoBanks || p.routing != ExhaustRouting::Single ? 2 : 1) * std::sqrt(line.data[line.count - 1].area);
+}
+
+double plainRunM(Exhaust exhaust, float scale) {
+    const Sections line = sectionsOf(exhaust);
+    double longest = 0.0, run = 0.0;
+    for (std::size_t i = 0; i < line.count; ++i) {
+        const Section& s = line.data[i];
+        // Un nid d'abeille, une chambre ou un résonateur défont le front ; un tube un peu plus large, non.
+        const bool plain = s.wallLoss <= kWall && s.absorption == 0.0 && s.fibre == 0.0 && s.branchLitres == 0.0 && s.area < 2.0;
+        run = plain ? run + s.length * (s.stretches ? static_cast<double>(scale) : 1.0) : 0.0;
+        longest = std::max(longest, run);
+    }
+    return longest;
+}
+
+const std::vector<float>& ExhaustLine::compute(Exhaust exhaust, float scale, double pipeM, int cylinders, double filterResistance, double mufflerSize) {
+    std::array<Section, kMostSections> resized{};
+    const auto [sections, count] = withMuffler(sectionsOf(exhaust), mufflerSize, resized);
+    const double baseArea = kPi * pipeM * pipeM / 4.0;
     // Un résonateur vise le bourdonnement de la croisière : la cadence d'allumage à 2500 tr/min.
     const double branchHz = std::clamp(static_cast<double>(cylinders) / 2.0 * 2500.0 / 60.0, 60.0, 260.0);
     const double branchOmega = 2.0 * kPi * branchHz;
     // Le filtre suit le catalyseur ; sans catalyseur, le premier tube.
-    const std::size_t filterAfter = count > 1 && sections[1].absorption > 0.0 ? 1 : 0;
+    const std::size_t filterAfter = count > 1 && sections[1].wallLoss > kWall ? 1 : 0;
     return respond(sections, count, scale, baseArea, branchOmega, filterResistance, filterAfter);
 }
 
+const std::vector<float>& ExhaustLine::compute(const EngineProfile& p) {
+    // Deux rangées séparées : chacune son tube, de section moitié.
+    const int lines = p.twoBanks ? 2 : 1;
+    if (p.exhaust != Exhaust::Expansion) return compute(p.exhaust, p.exhaustScale, exhaustPipeM(p, lines), p.cylinders / lines, p.filterResistance, p.mufflerSize);
+    // La chambre de détente a ses propres pièces, accordées sur ce moteur : une par cylindre, en parallèle.
+    const double displacement = 0.7854 * static_cast<double>(p.boreM) * p.boreM * p.strokeM * p.cylinders;
+    return computeExpansion(p.chamber, (p.twoStroke ? p.pistons : p.cylinders) / lines, p.exhaustScale, displacement / lines);
+}
+
 const std::vector<float>& ExhaustLine::computeExpansion(const ExpansionChamber& chamber, int chambers, float scale, double displacementM3) {
-    const double diameter = std::clamp(0.05 * std::sqrt(displacementM3 / 0.002), 0.032, 0.09);
+    const double diameter = pipeForDisplacement(displacementM3);
     const double baseArea = kPi * diameter * diameter / 4.0;
     std::array<ExhaustSection, kMaxChamberSections> sections{};
     const int count = expansionSections(chamber, chambers, baseArea, sections);
@@ -297,23 +449,15 @@ const std::vector<float>& ExhaustLine::computeExpansion(const ExpansionChamber& 
     return respond(sections.data(), static_cast<std::size_t>(count), scale, baseArea, 2.0 * kPi * 100.0, 0.0, 0);
 }
 
-int lineStretches(Exhaust exhaust, float scale, double displacementM3, const ExpansionChamber& chamber, int chambers, LineStretch* out, int capacity) {
-    const double diameter = std::clamp(0.05 * std::sqrt(displacementM3 / 0.002), 0.032, 0.09);
+int lineStretches(Exhaust exhaust, float scale, double displacementM3, const ExpansionChamber& chamber, int chambers, double mufflerSize, LineStretch* out, int capacity) {
+    const double diameter = pipeForDisplacement(displacementM3);
     const double baseArea = kPi * diameter * diameter / 4.0;
     std::array<ExhaustSection, kMaxChamberSections> built{};
-    const ExhaustSection* sections = kStock.data();
-    std::size_t count = kStock.size();
-    switch (exhaust) {
-        case Exhaust::Sport: sections = kSport.data(); count = kSport.size(); break;
-        case Exhaust::Straight: sections = kStraight.data(); count = kStraight.size(); break;
-        case Exhaust::MufflerDelete: sections = kNoMuffler.data(); count = kNoMuffler.size(); break;
-        case Exhaust::ResonatorDelete: sections = kNoResonator.data(); count = kNoResonator.size(); break;
-        case Exhaust::Quiet: sections = kQuiet.data(); count = kQuiet.size(); break;
-        case Exhaust::Expansion:
-            count = static_cast<std::size_t>(expansionSections(chamber, chambers, baseArea, built));
-            sections = built.data();
-            break;
-        case Exhaust::Stock: break;
+    std::array<Section, kMostSections> resized{};
+    auto [sections, count] = withMuffler(sectionsOf(exhaust), mufflerSize, resized);
+    if (exhaust == Exhaust::Expansion) {
+        count = static_cast<std::size_t>(expansionSections(chamber, chambers, baseArea, built));
+        sections = built.data();
     }
     int written = 0;
     for (std::size_t i = 0; i < count && written < capacity; ++i) {
@@ -330,6 +474,74 @@ int lineStretches(Exhaust exhaust, float scale, double displacementM3, const Exp
 const std::vector<float>& ExhaustLine::respond(const ExhaustSection* sections, std::size_t count, float scale, double baseArea, double branchOmega,
                                                double filterResistance, std::size_t filterAfter) {
     const int half = kFftSize / 2;
+    // Les aigus dans les chambres. Leur énergie décroît d'une chambre à l'autre, et leurs phases sont celles d'une salle : tirées au
+    // hasard, une fois pour toutes. Puis le filtre à phase minimale qui en aplatit le spectre (`kDeepestNotch`) : causal, il n'avance rien.
+    std::array<Diffuser, kMaxDiffusers> rooms{};
+    std::size_t roomCount = 0;
+    for (std::size_t i = 0; i < count && roomCount < rooms.size(); ++i) {
+        const Diffuser room = diffuserOf(sections[i], baseArea, tubeAfterM(sections, count, i, baseArea));
+        if (room.share > 0.0) rooms[roomCount++] = room;
+    }
+    double spreadGain = 0.0;
+    if (roomCount > 0) {
+        std::array<double, kMaxDiffusers> held{};
+        std::uint32_t seed = 0x2545F491u;
+        double sum = 0.0;
+        for (int i = 0; i < kFftSize; ++i) {
+            double value = 0.0;
+            if (i < kImpulseLength) {
+                double energy = i == 0 ? 1.0 : 0.0, direct = energy;
+                for (std::size_t r = 0; r < roomCount; ++r) {
+                    held[r] += (energy - held[r]) * (1.0 - std::exp(-1.0 / (rooms[r].decayS * static_cast<double>(sr_))));
+                    energy = energy * (1.0 - rooms[r].share) + held[r] * rooms[r].share;
+                    direct *= 1.0 - rooms[r].share;
+                }
+                seed ^= seed << 13;
+                seed ^= seed >> 17;
+                seed ^= seed << 5;
+                value = static_cast<double>(static_cast<std::int32_t>(seed)) * 4.656612873077393e-10 * std::sqrt(std::max(energy - direct, 0.0));
+            }
+            re_[static_cast<std::size_t>(i)] = static_cast<float>(value);
+            im_[static_cast<std::size_t>(i)] = 0.0f;
+            sum += value * value;
+        }
+        fft_.transform(re_.data(), im_.data(), false);
+        spreadGain = 1.0 / std::sqrt(std::max(sum, 1e-20));
+        for (int k = 0; k <= half; ++k) {
+            const std::size_t at = static_cast<std::size_t>(k);
+            const double hz = static_cast<double>(k) * static_cast<double>(sr_) / kFftSize;
+            // Ce qui file droit garde sa forme ; le reste prend celle de la traînée, à la même énergie.
+            double straight = 1.0;
+            for (std::size_t r = 0; r < roomCount; ++r) {
+                const double y = hz / rooms[r].fromHz, y4 = y * y * y * y;
+                straight *= 1.0 - rooms[r].share * y4 / (1.0 + y4);
+            }
+            const double spread = std::sqrt(1.0 - straight) * spreadGain;
+            const double re = std::sqrt(straight) + spread * static_cast<double>(re_[at]), im = spread * static_cast<double>(im_[at]);
+            roomRe_[at] = static_cast<float>(re);
+            roomIm_[at] = static_cast<float>(im);
+            const float flatten = static_cast<float>(-std::log(std::max(std::sqrt(re * re + im * im), kDeepestNotch)));
+            re_[at] = flatten;
+            if (k > 0 && k < half) re_[static_cast<std::size_t>(kFftSize - k)] = flatten;
+        }
+        std::fill(im_.begin(), im_.end(), 0.0f);
+        fft_.transform(re_.data(), im_.data(), true);
+        // Le cepstre replié sur les temps positifs : de ce seul module, sa phase minimale.
+        const float share = 1.0f / static_cast<float>(kFftSize);
+        for (int i = 0; i < kFftSize; ++i) {
+            const std::size_t at = static_cast<std::size_t>(i);
+            re_[at] *= i == 0 || i == half ? share : (i < half ? 2.0f * share : 0.0f);
+            im_[at] = 0.0f;
+        }
+        fft_.transform(re_.data(), im_.data(), false);
+        for (int k = 0; k <= half; ++k) {
+            const std::size_t at = static_cast<std::size_t>(k);
+            const double gain = std::exp(static_cast<double>(re_[at])), turn = static_cast<double>(im_[at]);
+            const Complex flat = Complex{static_cast<double>(roomRe_[at]), static_cast<double>(roomIm_[at])} * Complex{gain * std::cos(turn), gain * std::sin(turn)};
+            roomRe_[at] = static_cast<float>(flat.re);
+            roomIm_[at] = static_cast<float>(flat.im);
+        }
+    }
     for (int k = 0; k <= half; ++k) {
         const double hz = static_cast<double>(k) * static_cast<double>(sr_) / kFftSize;
         const double omega = 2.0 * kPi * hz;
@@ -342,7 +554,8 @@ const std::vector<float>& ExhaustLine::respond(const ExhaustSection* sections, s
             const Section& s = sections[i];
             if (s.branchLitres > 0.0) {
                 // En parallèle sur le tube : compliance du volume, masse du col accordée sur la bonne fréquence, et des pertes.
-                const double compliance = s.branchLitres * 1e-3 / (kAirDensity * kSoundSpeed * kSoundSpeed);
+                const double litres = s.branchLitres * baseArea / (kPi * kBranchTubeM * kBranchTubeM / 4.0);
+                const double compliance = litres * 1e-3 / (kAirDensity * kSoundSpeed * kSoundSpeed);
                 const double reactance = omega > 0.0 ? (omega / branchOmega - branchOmega / omega) / (branchOmega * compliance) : 0.0;
                 const double resistance = 1.0 / (branchOmega * compliance * kBranchQ);
                 const Complex admittance = omega > 0.0 ? inverse(Complex{resistance, reactance}) : Complex{0.0, 0.0};
@@ -351,8 +564,7 @@ const std::vector<float>& ExhaustLine::respond(const ExhaustSection* sections, s
             }
             const double length = s.length * (s.stretches ? static_cast<double>(scale) : 1.0);
             const double area = baseArea * s.area;
-            double alpha = s.wallLoss * root + s.absorption * hz + blur;
-            if (s.fibre > 0.0 && hz > 0.0) alpha += s.fibre * std::pow(hz / 1000.0, 0.45);
+            const double alpha = s.wallLoss * root + liningLoss(s, hz, tubeAfterM(sections, count, i, baseArea)) + blur;
             blurred += blur * length;
             total = total * tube(omega, alpha, length, kAirDensity * kSoundSpeed / area);
             if (filterResistance > 0.0 && i == filterAfter) {
@@ -386,7 +598,8 @@ const std::vector<float>& ExhaustLine::respond(const ExhaustSection* sections, s
         // ne rayonne plus en (ka)² : toute l'énergie passe, et pas plus. La directivité est ailleurs (acoustics).
         const double low = 0.25 * ka * ka;
         const double saturation = k > 0 ? std::sqrt(normalized.re / std::max(low, 1e-12)) : 1.0;
-        const Complex radiated{-transfer.im * omega * restored * saturation, transfer.re * omega * restored * saturation};
+        Complex radiated{-transfer.im * omega * restored * saturation, transfer.re * omega * restored * saturation};
+        if (roomCount > 0) radiated = radiated * Complex{static_cast<double>(roomRe_[static_cast<std::size_t>(k)]), static_cast<double>(roomIm_[static_cast<std::size_t>(k)])};
         re_[static_cast<std::size_t>(k)] = static_cast<float>(radiated.re);
         im_[static_cast<std::size_t>(k)] = static_cast<float>(radiated.im);
         if (k > 0 && k < half) {

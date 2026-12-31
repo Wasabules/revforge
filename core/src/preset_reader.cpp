@@ -186,7 +186,7 @@ constexpr Choice<Layout> kLayouts[] = {{"inline", Layout::Inline}, {"v", Layout:
                                        {"rotary", Layout::Rotary}, {"vr", Layout::Vr}, {"w", Layout::W}};
 constexpr Choice<Exhaust> kExhausts[] = {{"stock", Exhaust::Stock},          {"sport", Exhaust::Sport}, {"straight", Exhaust::Straight},
                                          {"no_muffler", Exhaust::MufflerDelete}, {"no_resonator", Exhaust::ResonatorDelete}, {"quiet", Exhaust::Quiet},
-                                         {"expansion", Exhaust::Expansion}};
+                                         {"expansion", Exhaust::Expansion}, {"short", Exhaust::Short}, {"valved", Exhaust::Valved}};
 constexpr Choice<ExhaustRouting> kRoutings[] = {{"single", ExhaustRouting::Single}, {"dual", ExhaustRouting::Dual}, {"h", ExhaustRouting::HPipe}, {"x", ExhaustRouting::XPipe}};
 constexpr Choice<EnginePlacement> kPlacements[] = {{"front", EnginePlacement::Front}, {"mid", EnginePlacement::Mid}, {"rear", EnginePlacement::Rear}};
 constexpr Choice<Insulation> kInsulations[] = {{"stripped", Insulation::Stripped}, {"light", Insulation::Light}, {"standard", Insulation::Standard},
@@ -215,10 +215,11 @@ constexpr Choice<Intercooler> kIntercoolers[] = {{"air_to_air", Intercooler::Air
 constexpr Choice<EngineCycle> kCycles[] = {{"four_stroke", EngineCycle::FourStroke}, {"two_stroke", EngineCycle::TwoStroke}};
 constexpr Choice<OilGrade> kOilGrades[] = {{"5w30", OilGrade::Sae5W30},   {"0w20", OilGrade::Sae0W20},   {"10w40", OilGrade::Sae10W40},
                                            {"15w40", OilGrade::Sae15W40}, {"20w50", OilGrade::Sae20W50}, {"sae30", OilGrade::Sae30}};
+constexpr Choice<Headers> kHeaders[] = {{"stock", Headers::Stock}, {"equal", Headers::Equal}, {"long", Headers::Long}, {"cast", Headers::Cast}, {"cast_center", Headers::CastCenter}};
 constexpr Choice<Body> kBodies[] = {{"city", Body::City}, {"compact", Body::Compact}, {"coupe", Body::Coupe}, {"supercar", Body::Supercar}, {"van", Body::Van}, {"retro", Body::Retro}};
 constexpr Choice<Drive> kDrives[] = {{"front", Drive::Front}, {"rear", Drive::Rear}, {"all", Drive::All}};
 // Les pneus de la brique véhicule : mêmes noms que --tyre de la CLI.
-constexpr Choice<TyreGrade> kTyres[] = {{"touring", TyreGrade::Touring}, {"summer", TyreGrade::Summer}, {"sport", TyreGrade::Sport}, {"semislick", TyreGrade::SemiSlick}};
+constexpr Choice<TyreGrade> kTyres[] = {{"touring", TyreGrade::Touring}, {"summer", TyreGrade::Summer}, {"sport", TyreGrade::Sport}, {"semislick", TyreGrade::SemiSlick}, {"drag", TyreGrade::Drag}};
 constexpr Choice<Differential> kDifferentials[] = {{"open", Differential::Open},   {"locked", Differential::Locked}, {"clutch", Differential::ClutchPack},
                                                  {"torsen", Differential::Torsen}, {"viscous", Differential::Viscous}};
 constexpr Choice<GearboxKind> kGearboxes[] = {{"synchro", GearboxKind::Synchro},        {"dog", GearboxKind::Dog},         {"sequential", GearboxKind::Sequential},
@@ -281,6 +282,11 @@ EngineConfig scriptEngineDefaults() {
     e.nitrousKw = 0;
     e.cycle = EngineCycle::FourStroke;
     e.oilGrade = OilGrade::Sae5W30;
+    e.openWastegate = false;
+    e.sharedPins = false;
+    e.headers = Headers::Stock;
+    e.twinScroll = false;
+    e.mufflerPercent = 100;
     return e;
 }
 
@@ -862,6 +868,11 @@ private:
         if (k == "nitrousKw") return readInt(e.nitrousKw, kMin, kMax);
         if (k == "cycle") return readEnum(e.cycle, kCycles);
         if (k == "oilGrade") return readEnum(e.oilGrade, kOilGrades);
+        if (k == "openWastegate") return readBool(e.openWastegate);
+        if (k == "sharedPins") return readBool(e.sharedPins);
+        if (k == "headers") return readEnum(e.headers, kHeaders);
+        if (k == "twinScroll") return readBool(e.twinScroll);
+        if (k == "mufflerPercent") return readInt(e.mufflerPercent, kMufflerLeastPercent, kMufflerMostPercent);
         if (k == "electric") return readBool(car.powertrain.electric);
         // La voiture : obligatoire en entier.
         if (k == "body") return required(kBody) && readEnum(c.body, kBodies);
@@ -875,11 +886,14 @@ private:
         if (k == "rearDiff") return readEnum(c.rearDiff, kDifferentials);
         if (k == "centerDiff") return readEnum(c.centerDiff, kDifferentials);
         if (k == "centerSplit") return readFloat(c.centerFrontShare);
-        // Ce que lit seule la brique véhicule : ses pneus et ses aides (mêmes noms que --tyre, --abs, --tcs, --esp de la CLI).
+        // Ses pneus : absents, ceux de référence, et la brique véhicule prend ceux de la carrosserie.
         if (k == "tyre") {
             car.vehicle.hasTyre = true;
-            return readEnum(car.vehicle.tyre, kTyres);
+            if (!readEnum(car.vehicle.tyre, kTyres)) return false;
+            c.tyre = car.vehicle.tyre;
+            return true;
         }
+        // Ce que lit seule la brique véhicule : ses aides (mêmes noms que --abs, --tcs, --esp de la CLI).
         if (k == "abs") return readBool(car.vehicle.abs);
         if (k == "tcs") return readBool(car.vehicle.tcs);
         if (k == "esp") return readBool(car.vehicle.esp);

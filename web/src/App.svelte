@@ -25,13 +25,15 @@
   import Spectrum from './components/Spectrum.svelte';
   import Tachometer from './components/Tachometer.svelte';
   import Trends from './components/Trends.svelte';
-  import { AIR_FILTERS, BODIES, BOX_KINDS, CUSTOM_ID, DRIVES, EXHAUSTS, PRESETS, ROUTINGS, decodeConfig, encodeConfig, findPreset, strokeMm, type EngineConfig, type ShiftModeId, ANTI_LAGS, CAMSHAFTS, SUPERCHARGER_KINDS, FUEL_SYSTEMS, isRotary } from './lib/config';
+  import { oddFire } from './lib/architecture';
+  import { AIR_FILTERS, BODIES, BOX_KINDS, CUSTOM_ID, DRIVES, EXHAUSTS, HEADERS, PRESETS, ROUTINGS, decodeConfig, encodeConfig, findPreset, strokeMm, type EngineConfig, type ShiftModeId, ANTI_LAGS, CAMSHAFTS, SUPERCHARGER_KINDS, FUEL_SYSTEMS, TYRES, isRotary } from './lib/config';
   import { BOOST_CONTROLS, DIESEL_INJECTIONS, FUEL_GRADES, INTERCOOLERS, REV_LIMITERS, TRACTION_CONTROLS, TUNING_FIELDS, TURBO_LAYOUTS, VALVE_TIMINGS, tuningArgs } from './lib/config';
   import { SITE_START_TEMP, START_TEMPS } from './lib/config';
-  import { OIL_GRADES } from './lib/config';
+  import { OIL_GRADES, hasMuffler, launchRpmFor } from './lib/config';
   import { heated, updateHeat, wallCelsius } from './lib/heat';
   import { TelemetryHistory } from './lib/history';
   import { Readings } from './lib/instruments';
+  import { storedRoadNoise, storeRoadNoise, type RoadNoise } from './lib/roadNoise';
   import { Motion, rememberAnimations, rememberSpeed, SPEEDS, systemReducesMotion } from './lib/motion';
   import { EMPTY_SPEC, Engine, IDLE_TELEMETRY, KW_TO_HP, Listener, Mode, NoAudioOutput, type ModeValue, type Spec, type Telemetry } from './lib/engine';
   import { fixed, lang, setLang, t, whole, type MessageKey } from './lib/i18n.svelte';
@@ -90,6 +92,7 @@
       // Le rupteur progressif ne coupe pas tout : il se lit à part. Le launch control et le passage à fond ont leur voyant.
       if ((next.cut || next.ecuLimiter) && !next.cranking && !next.ecuLaunch && !next.ecuFlat) limiterUntil = now + 400;
       limiter = now < limiterUntil;
+      stepLaunch(next, now);
     },
     (message) => (failure = () => message),
   );
@@ -103,6 +106,11 @@
   let gearbox = $state<Gearbox>('auto');
   let shiftMode = $state<ShiftModeId>('normal');
   let listener = $state<Place>(Listener.Outside);
+  let roadNoise = $state<RoadNoise>(storedRoadNoise());
+  $effect(() => {
+    storeRoadNoise(roadNoise);
+    engine.setRoadNoise(roadNoise);
+  });
   let volume = $state(0.7);
   let pedal = $state(0);
   let brake = $state(0);
@@ -110,6 +118,9 @@
   // Assisté : le levier actionne aussi l'embrayage. Au pied : passer sans débrayer gratte.
   let footClutch = $state(false);
   let gamepad = $state<string | null>(null);
+  // Le départ au launch control : la voiture s'arrête, le moteur tient son régime contre le frein, puis elle est partie, pied au plancher.
+  let launch = $state<'off' | 'stopping' | 'holding' | 'gone'>('off');
+  let launchSince = 0;
   // Pendant le glissé d'un curseur : l'aperçu suit chaque mouvement, le son et la fiche l'arrêt du curseur, le lien le relâchement.
   let draft = $state<Partial<EngineConfig>>({});
 
@@ -212,9 +223,7 @@
   async function toggleEngine() {
     if (running) {
       running = false;
-      pedal = 0;
-      brake = 0;
-      clutch = 0;
+      releaseAll();
       engine.stop();
       return;
     }
@@ -232,9 +241,7 @@
 
   function chooseDriveMode(value: DriveMode) {
     driveMode = value;
-    pedal = 0;
-    brake = 0;
-    clutch = 0;
+    releaseAll();
     if (running) engine.setMode(current.mode);
   }
 
@@ -245,6 +252,8 @@
 
   /** La clé tenue au doigt : elle revient quand on le lève, où qu'il soit. */
   let keyHeld = $state(false);
+  /** Calé, ou la clé tenue : le bouton du démarreur est là. */
+  const restarting = $derived(running && (telemetry.stalled || keyHeld));
   function turnKey(event: PointerEvent) {
     if (event.button !== 0) return;
     engine.crank();
@@ -270,6 +279,12 @@
     // D tourne la clé, tant qu'on la tient : relâchée avant que le moteur ait pris, le calculateur la tient encore un temps.
     if (down && !event.repeat && event.code === 'KeyD' && telemetry.stalled) engine.crank();
     if (!down && event.code === 'KeyD') engine.releaseKey();
+    if (event.code === 'KeyL' && !config.electric && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      event.preventDefault();
+      if (!down) releaseLaunch();
+      else if (!event.repeat) armLaunch();
+      return;
+    }
     if (driveMode === 'lap') {
       // Pas de pédale en balade : Espace ne fait pas défiler, mais active encore un bouton sélectionné.
       if (event.code === 'Space' && (event.target as HTMLElement).tagName !== 'BUTTON') event.preventDefault();
@@ -279,11 +294,11 @@
     let action: (() => void) | null = null;
     if (event.code === 'Space' || event.code === 'ArrowUp') {
       // Maj : à mi-course, pour doser au clavier.
-      action = () => (pedal = down ? (event.shiftKey ? 0.45 : 1) : 0);
+      action = () => takeOver() && (pedal = down ? (event.shiftKey ? 0.45 : 1) : 0);
     } else if (drive && (event.code === 'KeyB' || event.code === 'ArrowDown')) {
-      action = () => (brake = down ? 1 : 0);
+      action = () => takeOver() && (brake = down ? 1 : 0);
     } else if (manual && event.code === 'KeyC') {
-      action = () => (clutch = down ? 1 : 0);
+      action = () => takeOver() && (clutch = down ? 1 : 0);
     } else if ((manual || paddles) && event.code === 'ArrowRight') {
       action = () => down && engine.shift(1);
     } else if ((manual || paddles) && event.code === 'ArrowLeft') {
@@ -296,9 +311,58 @@
   }
 
   function releaseAll() {
+    launch = 'off';
     pedal = 0;
     brake = 0;
     clutch = 0;
+  }
+
+  /**
+   * Le bouton du launch control, tenu : de n'importe quel mode et à n'importe quelle vitesse, la voiture passe en conduite et freine
+   * jusqu'à l'arrêt ; `stepLaunch` met alors le pied au plancher contre le frein. Un moteur sans launch control en reçoit un.
+   */
+  function armLaunch() {
+    if (!running || telemetry.stalled || telemetry.cranking || config.electric || launch === 'stopping' || launch === 'holding') return;
+    if (driveMode !== 'drive') chooseDriveMode('drive');
+    if (config.launchRpm === 0) apply({ launchRpm: launchRpmFor(config) });
+    launch = 'stopping';
+    launchSince = performance.now();
+    pedal = 0;
+    brake = 1;
+    clutch = manual ? 1 : 0;
+  }
+
+  /** Lâché : la voiture part, pied au plancher, jusqu'à ce que le conducteur touche une pédale. */
+  function releaseLaunch() {
+    if (launch === 'stopping') releaseAll();
+    if (launch !== 'holding') return;
+    launch = 'gone';
+    brake = 0;
+    clutch = 0;
+  }
+
+  function stepLaunch(next: Telemetry, now: number) {
+    if (launch === 'off') return;
+    if (next.stalled) {
+      releaseAll();
+      return;
+    }
+    // Un temps mort : la télémétrie doit venir du mode et du moteur demandés, et un passage ne se demande pas trente fois par seconde.
+    if (launch !== 'stopping' || now - launchSince < 250 || next.speed > 1) return;
+    if ((manual || paddles) && next.gear !== 1) {
+      launchSince = now;
+      if (!next.shifting) engine.shift(next.gear < 1 ? 1 : -1);
+      return;
+    }
+    launch = 'holding';
+    pedal = 1;
+  }
+
+  /** Vrai si les pédales sont au conducteur : le launch control les tient tant qu'on l'appuie, et la première pédale touchée ensuite les reprend. */
+  function takeOver(): boolean {
+    if (launch === 'stopping' || launch === 'holding') return false;
+    if (launch === 'gone') releaseAll();
+    return true;
   }
 
   /** Manette : gâchettes analogiques pour l'accélérateur et le frein, boutons d'épaule pour la boîte. */
@@ -316,7 +380,7 @@
       const stop = pad.buttons[6]?.value ?? 0;
       const clutchHeld = pad.buttons[0]?.pressed ? 1 : 0;
       const active = throttle > 0.02 || stop > 0.02 || clutchHeld > 0;
-      if (active || wasActive) {
+      if ((active || wasActive) && takeOver()) {
         pedal = throttle;
         brake = driveMode === 'drive' ? stop : 0;
         if (manual) clutch = clutchHeld;
@@ -450,6 +514,7 @@
     [Listener.Side]: 'listener.pos.side',
     [Listener.Far]: 'listener.pos.far',
     [Listener.Pipe]: 'listener.pos.pipe',
+    [Listener.Microphone]: 'listener.pos.mic',
     [Listener.Cabin]: 'listener.pos.cabin',
     [Listener.EngineBay]: 'listener.pos.bay',
   };
@@ -479,6 +544,7 @@
         part(antiLagFitted && label(ANTI_LAGS, c.antiLag)),
         // Le socle moteur : architecture et cycle, combustion, distribution, alimentation, suralimentation, calculateur.
         part(!rotary && c.cycle !== 'four_stroke' && t('summary.twoStroke')),
+        part(oddFire(c) && t('summary.sharedPins')),
         part(c.compressionRatio !== 0 && t('summary.compression', { ratio: decimal(c.compressionRatio) })),
         part(!diesel && c.fuelGrade !== 'ron95' && label(FUEL_GRADES, c.fuelGrade)),
         part(valves && c.camDurationDeg !== 0 && t('summary.camDuration', { deg: c.camDurationDeg })),
@@ -490,7 +556,9 @@
         part(!rotary && c.egr && t('summary.egr')),
         part((diesel || c.fuelSystem === 'direct') && c.particulateFilter && t('summary.dpf')),
         part(turbo && c.turboLayout !== 'single' && label(TURBO_LAYOUTS, c.turboLayout)),
+        part(turbo && c.twinScroll && t('summary.twinScroll')),
         part(turbo && c.variableGeometry && t('summary.vgt')),
+        part(turbo && !c.variableGeometry && c.openWastegate && t('summary.openWastegate')),
         part(turbo && c.boostControl !== 'spring' && t('summary.boostControl', { kind: label(BOOST_CONTROLS, c.boostControl) })),
         part(c.aspiration !== 'natural' && c.intercooler !== 'air_to_air' && t('summary.intercooler', { kind: label(INTERCOOLERS, c.intercooler) })),
         part(!diesel && c.waterInjection && t('summary.water')),
@@ -502,18 +570,19 @@
         part(c.flatShift && t('summary.flatShift')),
         part(c.tractionControl !== 'off' && t('summary.traction', { kind: label(TRACTION_CONTROLS, c.tractionControl) })),
       ].join(''),
-      exhaust: c.electric ? t('summary.noExhaust') : t('summary.exhaust', { line: label(EXHAUSTS, c.exhaust), outlets: label(ROUTINGS, c.routing) }),
+      exhaust: c.electric ? t('summary.noExhaust') : t('summary.exhaust', { line: label(EXHAUSTS, c.exhaust), outlets: label(ROUTINGS, c.routing) }) + part(!rotary && c.cycle !== 'two_stroke' && c.headers !== 'stock' && label(HEADERS, c.headers)) + part(hasMuffler(c.exhaust) && c.mufflerPercent !== 100 && t('summary.muffler', { percent: c.mufflerPercent })),
       gearbox: spec.gears === 1 ? t('spec.gears.one') : t('summary.gearbox', { gears: t('spec.gears.many', { gears: spec.gears }), kind: label(BOX_KINDS, c.boxKind) }),
       // Les conditions, rangées dans le volet de la voiture : l'air, l'altitude, le moteur au démarrage.
       car: [
         t('summary.car', { body: label(BODIES, c.body), mass: c.massKg, drive: label(DRIVES, c.drive) }),
+        part(c.tyre !== 'touring' && t('summary.tyre', { tyre: label(TYRES, c.tyre) })),
         part(c.ambientC !== 20 && t('summary.ambient', { c: c.ambientC })),
         part(c.altitudeM !== 0 && t('summary.altitude', { m: whole(c.altitudeM) })),
         // Ce qui diffère du défaut du site, une nuit dehors (le C++ et la CLI, eux, partent chauds).
         part(!c.electric && c.startTemp !== SITE_START_TEMP && t('summary.startTemp', { state: label(START_TEMPS, c.startTemp) })),
         part(!c.electric && c.oilGrade !== '5w30' && t('summary.oil', { oil: label(OIL_GRADES, c.oilGrade) })),
       ].join(''),
-      listener: typeof listener === 'number' ? t(POSITION_LABEL[listener]) : t('listener.free'),
+      listener: [typeof listener === 'number' ? t(POSITION_LABEL[listener]) : t('listener.free'), roadNoise.wind ? '' : t('listener.noWind'), roadNoise.tyres ? '' : t('listener.noTyres')].filter(Boolean).join(' · '),
       share: preset?.name ?? t('builder.custom'),
       display: animated ? t('summary.display', { lang: t('display.languageName'), speed: t(`speed.${speed}` as MessageKey) }) : t('summary.displayOff', { lang: t('display.languageName') }),
     };
@@ -611,7 +680,7 @@
           <button type="button" class="start plate" class:on={running} disabled={!loaded || starting} onclick={toggleEngine} data-testid="start">
             {#if !loaded}{t('start.loading')}{:else if starting}{t('start.starting')}{:else if running}{t('start.stop')}{:else}{t('start.start')}{/if}
           </button>
-          {#if running && (telemetry.stalled || keyHeld)}
+          {#if restarting}
             <!-- La clé : le démarreur tourne tant qu'on appuie ; un clic court laisse le calculateur le tenir jusqu'à la prise. -->
             <button type="button" class="restart plate" onpointerdown={turnKey} onclick={(event) => { if (event.detail === 0) engine.crank(); }} data-testid="restart">{t('start.restart')}</button>
           {/if}
@@ -631,12 +700,21 @@
         {#if driveMode !== 'lap'}
           <div class="pedals">
             {#if manual}
-              <Pedal label={t('common.clutch')} hint={t('pedal.clutch.hint')} pressure={clutch} disabled={!running} onchange={(value) => (clutch = value)} />
+              <Pedal label={t('common.clutch')} hint={t('pedal.clutch.hint')} pressure={clutch} disabled={!running} onchange={(value) => takeOver() && (clutch = value)} />
             {/if}
             {#if driveMode === 'drive'}
-              <Pedal label={t('pedal.brake')} hint={t('pedal.brake.hint')} tone="danger" pressure={brake} disabled={!running} onchange={(value) => (brake = value)} />
+              <Pedal label={t('pedal.brake')} hint={t('pedal.brake.hint')} tone="danger" pressure={brake} disabled={!running} onchange={(value) => takeOver() && (brake = value)} />
             {/if}
-            <Pedal label={t('pedal.throttle')} hint={t('pedal.throttle.hint')} pressure={pedal} disabled={!running} variable onchange={(value) => (pedal = value)} />
+            <Pedal label={t('pedal.throttle')} hint={t('pedal.throttle.hint')} pressure={pedal} disabled={!running} variable onchange={(value) => takeOver() && (pedal = value)} />
+          </div>
+        {/if}
+
+        {#if !config.electric && !restarting}
+          <!-- Tenu, la jauge du bouton monte avec la pression du turbo : c'est elle qu'on attend pour lâcher. Moteur calé, « Relancer » prend sa place : la
+               batterie, dessous, ne descend pas. -->
+          <div class="launch" data-testid="launch-control" data-launch={launch}>
+            <Pedal label={t('launch.label')} hint={t(`launch.${launch}`)} pressure={launch === 'off' ? 0 : launch !== 'holding' ? 0.15 : config.aspiration === 'turbo' ? Math.min(Math.max(telemetry.boost, 0.15), 1) : 1}
+              disabled={!running} onchange={(value) => (value > 0 ? armLaunch() : releaseLaunch())} />
           </div>
         {/if}
       </div>
@@ -754,7 +832,7 @@
     <EngineSettings {config} {shown} {spec} onapply={apply} onlive={live} />
   </Panel>
   <Panel id="exhaust" title={t('panel.exhaust')} open={panel === 'exhaust'} onclose={closePanel}>
-    <ExhaustSettings {config} onapply={apply} />
+    <ExhaustSettings {config} {shown} onapply={apply} onlive={live} />
   </Panel>
   <Panel id="gearbox" title={t('panel.gearbox')} open={panel === 'gearbox'} onclose={closePanel}>
     <GearboxPanel {config} {shown} {spec} rpm={panel === 'gearbox' ? telemetry.rpm : 0} speed={panel === 'gearbox' ? telemetry.speed : 0} gear={panel === 'gearbox' ? telemetry.gear : 0} {running} onapply={apply} onlive={live} />
@@ -763,7 +841,7 @@
     <CarSettings {config} {shown} {spec} onapply={apply} onlive={live} />
   </Panel>
   <Panel id="listener" title={t('section.listener')} open={panel === 'listener'} onclose={closePanel}>
-    <ListenerPanel config={shown} settled={config} telemetry={panel === 'listener' ? telemetry : IDLE_TELEMETRY} {motion} {engine} {loaded} {running} bind:place={listener} />
+    <ListenerPanel config={shown} settled={config} telemetry={panel === 'listener' ? telemetry : IDLE_TELEMETRY} {motion} {engine} {loaded} {running} bind:place={listener} bind:roadNoise />
   </Panel>
   <Panel id="share" title={t('panel.share')} open={panel === 'share'} onclose={closePanel}>
     <label class="preset">
@@ -878,6 +956,7 @@
   .start:disabled { opacity: 0.6; cursor: wait; }
   .restart { min-height: 48px; padding: 0 12px; color: var(--on-heat); font-family: var(--display); font-size: 1.25rem; font-weight: 800; line-height: 1; text-transform: uppercase; cursor: pointer; --plate: var(--heat); --cut: 10px; }
   .pedals { display: flex; gap: 8px; }
+  .launch { display: flex; --pedal-h: 56px; }
   .shifter { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 8px; }
   .shifter button { min-height: 40px; border: 0; background: var(--surface-raised); color: var(--text); font-size: var(--type-body); cursor: pointer; }
   .shifter button:hover:not(:disabled) { background: var(--surface-high); }
@@ -965,6 +1044,7 @@
     .dock-actions > * { flex: 1 1 auto; font-size: 1.125rem; }
     .pedals { flex: 1 1 200px; }
     .dock.manual .pedals { flex-basis: 100%; }
+    .launch { flex: 1 1 100%; --pedal-h: 48px; }
     .shifter { flex: 1 1 200px; }
     .shifter button { min-height: 44px; padding: 0 4px; font-size: var(--type-small); }
     .tabs button { flex: 1 1 auto; min-height: 44px; }

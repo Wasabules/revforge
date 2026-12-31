@@ -52,6 +52,7 @@ double exhaustTemperature(const TurboSpec& spec, double intakeK, double rpm, dou
 double coolerOutlet(double hotK, double flow, double rated, double ambientK);
 double turbinePower(const TurboSpec& spec, double flow, double inletK, double inPa, double outPa, double omega, double pulsePa);
 double bearingPower(const TurboSpec& spec, double omega);
+double reverseFlowPower(double flow, double tipSpeed);
 double windagePower(const TurboSpec& spec, double tipSpeed);
 double tipSpeedFor(const TurboSpec& spec, double inletK, double flow, double head);
 

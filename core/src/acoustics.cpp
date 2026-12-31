@@ -18,6 +18,11 @@ constexpr float kMinDelaySamples = 1.0f;
 constexpr float kSmoothS = 0.12f;
 // Résistivité d'un enrobé : le sol renvoie presque tout (de l'ordre de 2·10⁷ Pa·s/m²).
 constexpr double kAsphaltSigma = 2.0e7;
+// Au-delà, une fuite de la caisse perd 12 dB par octave (supposé, calé sur sept vraies cabines : docs/modele.md, « Le souffle à haute vitesse »).
+constexpr double kLeakTopHz = 2000.0;
+// Le compartiment est garni (capot, tablier, cache-moteur) : au-delà, il retient 12 dB par octave de plus de ce que le bloc envoie vers l'habitacle. Sans
+// cela, un moteur central y soufflait 10 dB trop fort à 2 et 4 kHz, face à une vraie voiture à moteur arrière (supposé, calé sur elle).
+constexpr double kBayLiningHz = 1000.0;
 // La réverbération d'un lieu ouvert : sa pression ne dépend pas de la distance. Distance critique d'environ 18 m.
 constexpr float kAmbientGain = 1.0f / 18.0f;
 
@@ -27,8 +32,22 @@ constexpr std::array<float, 9> kOutletAngles{0.0f, 30.0f, 45.0f, 60.0f, 90.0f, 1
 constexpr std::array<float, 9> kOutletInversePole{0.15f, 0.313f, 0.68f, 0.85f, 0.667f, 0.97f, 0.98f, 0.89f, 0.54f};
 constexpr std::array<float, 9> kOutletInverseZero{0.99f, 0.926f, 1.09f, 0.85f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
 
+// ── Le jet chaud ── Le gaz chaud porte le son plus vite que l'air : il le courbe hors de son axe, et derrière une sortie s'ouvre un « cône de silence ».
+// Masovic et al. (DAGA 2017), d'après leurs mesures d'un tube à 300 °C et Mach 0,25 : la pression y perd x = ((T_j − T)/T_j + M)·L(θ)·ka/(4π²·a), avec
+// L(θ) = 100·a·e^(−4,5θ), le trajet dans le jet. La même loi donne ce que Gorazd et al. (2012) mesurent dans l'axe d'un tube froid à Mach 0,036 : 10 dB de
+// moins à ka = 6 et au-delà, et rien à 26 et 45°. Une étagère suit 1 − x à 1 dB près jusqu'à −6 dB si son pôle est à x = 0,25.
+constexpr float kShadowReach = 100.0f / (4.0f * static_cast<float>(kPi) * static_cast<float>(kPi));
+constexpr float kShadowPerRadian = 4.5f;
+constexpr float kShadowPole = 0.25f;
+// Le plus fort creux mesuré, 10 dB : au-delà, le son diffracté par le bord du tube et la turbulence comblent le cône.
+constexpr float kShadowFloor = 0.316f;
+// Plus lent, le gaz chaud monte au lieu de faire un jet (supposé).
+constexpr float kShadowJetMs = 2.0f;
+
 constexpr float kUnderCarHeight = 0.7f;
 constexpr float kInsideGlideS = 0.2f;
+// Le temps que met l'ombre de la caisse à s'effacer ou à venir, quand la tête en franchit le bord.
+constexpr float kMaskGlideS = 0.015f;
 constexpr float kOutletTopKa = 5.0f;
 constexpr float kMirrorCoherentHz = 250.0f;
 // Le compartiment moteur, capot fermé : presque tout ce qui est aigu reste dedans.
@@ -216,6 +235,12 @@ double outletFilterDb(double ka, double theta) {
     return 10.0 * std::log10((1.0 + zero * zero) / ((1.0 + pole * pole) * (1.0 + top * top)));
 }
 
+double jetShadowDb(double ka, double theta, double pull) {
+    const double along = pull * static_cast<double>(kShadowReach) * std::exp(-static_cast<double>(kShadowPerRadian) * theta) * ka / static_cast<double>(kShadowPole);
+    const double held = along * static_cast<double>(kShadowFloor);
+    return 10.0 * std::log10((1.0 + held * held) / (1.0 + along * along));
+}
+
 double panelLossDb(double hz, double surfaceMass, double coincidenceHz, double dampingDb, double trimFromHz, double trimCapDb, double leak) {
     const auto massLaw = [surfaceMass](double f) { return 20.0 * std::log10(f * surfaceMass) - 47.2; };
     double loss;
@@ -299,7 +324,8 @@ double cabinTransfer(double hz, const CarAcoustics& car, Source source) {
         const double facing = r > 1e-3 ? std::max((dx * panel.nx + dy * panel.ny + dz * panel.nz) / r, 0.0) : 0.5;
         const double exposure = (1.0 - spread) + spread * (0.04 + 0.96 * facing * facing);
         // Une vitre ouverte : celle du conducteur. Ce qui passe par ce trou n'a plus rien à traverser.
-        const double leak = car.windowsOpen && panel.side && panel.y > 0.0 ? 0.3 : spec.leak;
+        // Une fuite (joint, passage de câble) débouche derrière les garnitures : elle y perd ses aigus. Une vitre ouverte, non.
+        const double leak = car.windowsOpen && panel.side && panel.y > 0.0 ? 0.3 : spec.leak / (1.0 + (hz / kLeakTopHz) * (hz / kLeakTopHz));
         const double trimFrom = panel.trimmed ? spec.trimFromHz : 1e9;
         const double loss = panelLossDb(hz, panel.mass, panel.coincidence, panel.damping, trimFrom, spec.trimCapDb, leak);
         // Tout près d'une paroi, on en reçoit aussi le champ direct : c'est ce qui fait un moteur derrière la nuque.
@@ -322,6 +348,8 @@ double cabinTransfer(double hz, const CarAcoustics& car, Source source) {
     }
     // Les pneus entrent aussi par les passages de roues, bien moins lourds que le plancher : 4 dB de plus.
     const double wheelArches = source == Source::Road ? 2.5 : 1.0;
+    // Une voiture de course n'a pas de garnitures.
+    if (source == Source::Bay && spec.trimCapDb > 0.0) sum /= 1.0 + (hz / kBayLiningHz) * (hz / kBayLiningHz);
     return std::sqrt(2.0 * wheelArches * sum / absorption);
 }
 
@@ -513,12 +541,15 @@ void SoundField::cut(int controlSamples) {
             ear.oldHead = ear.head;
         }
     }
+    for (auto& outlet : jetGain_) {
+        for (JetGain& gain : outlet) gain.old = gain.value;
+    }
     head_ = target_;
     if (earGiven_) ear_ = earTo_;
+    fadeLeft_ = std::max(1, static_cast<int>(kCutFadeS * rate_ + 0.5f));
     updateGeometry(controlSamples, true, true);
     snap_ = false;
     dirty_ = true;
-    fadeLeft_ = std::max(1, static_cast<int>(kCutFadeS * rate_ + 0.5f));
     fadeShare_ = 0.0f;
     fadeStep_ = 1.0f / static_cast<float>(fadeLeft_);
 }
@@ -589,6 +620,9 @@ void SoundField::control(int controlSamples) {
                 ear.mirror.gainStep = 0.0f;
             }
         }
+        for (auto& outlet : jetGain_) {
+            for (JetGain& gain : outlet) gain.step = 0.0f;
+        }
         outsideStep_ = 0.0f;
     }
     // Une source déplacée (une roue que l'hôte place) : seule sa géométrie se refait si la tête n'a pas bougé ; sinon, c'est fait.
@@ -650,7 +684,7 @@ void SoundField::updateGeometry(int controlSamples, bool snap, bool cut) {
     for (int i = 0; i < kSources; ++i) updateEmitter(emitters_[static_cast<std::size_t>(i)], i, controlSamples, snap);
     jetExposed_ = false;
     for (const auto& outlet : jetGain_) {
-        for (float gain : outlet) jetExposed_ = jetExposed_ || gain > 1e-4f;
+        for (const JetGain& gain : outlet) jetExposed_ = jetExposed_ || gain.value > 1e-4f || gain.step > 0.0f || (fadeLeft_ > 0 && gain.old > 1e-4f);
     }
 
     const float outside = km::sqrt(km::max(1.0f - inside_, 0.0f));
@@ -676,17 +710,28 @@ void SoundField::updateEmitter(Emitter& e, int index, int controlSamples, bool s
     const float centre = km::max(length3(tx, ty, tz), 1e-3f);
 
     if (source == Source::ExhaustA || source == Source::ExhaustB) {
-        // L'axe de la sortie pointe vers l'arrière : l'angle entre lui et la tête.
-        const float degrees = acosClamped(tx / centre) * 180.0f / static_cast<float>(kPi);
+        // L'angle entre l'axe de la sortie et la tête.
+        const Point3& axis = car_.outletAxis[static_cast<std::size_t>(index)];
+        const float along = -(axis.x * tx + axis.y * ty + axis.z * tz);
+        const float degrees = acosClamped(along / centre) * 180.0f / static_cast<float>(kPi);
         const float ka1 = soundSpeed_ / (2.0f * static_cast<float>(kPi) * car_.outletRadiusM);
         e.directivity.setPoleZero(ka1 / km::max(interpolate(kOutletAngles, kOutletInversePole, degrees), 1e-3f),
                                   ka1 / km::max(interpolate(kOutletAngles, kOutletInverseZero, degrees), 1e-3f), rate_);
-        e.flowCos = tx / centre;
+        e.flowCos = along / centre;
+        e.shadowReach = kShadowReach / kShadowPole * km::exp(-kShadowPerRadian * acosClamped(along / centre)) / ka1;
+        updateShadow(e);
     }
 
     // Le masquage par la caisse : 10·log10(1 + f/fc), soit 3 dB par octave au-delà de fc, avec fc = c/(40·excès).
     // Les pneus sont aux quatre coins, et le plancher rayonne par ses côtés : la caisse ne les cache pas.
-    const float excess = source == Source::Road || source == Source::Underfloor || isWheelSource(source) ? 0.0f : pathExcessM(from, head_, car_);
+    const float detour = source == Source::Road || source == Source::Underfloor || isWheelSource(source) ? 0.0f : pathExcessM(from, head_, car_);
+    // Au ras de la caisse, ce détour tombe de deux mètres à rien d'un pas à l'autre : une ombre, elle, s'efface sur son bord. Sans quoi passer de
+    // l'habitacle à la sortie claque.
+    if (snap || e.idle > mask_) e.excess = detour;
+    else e.excess += (detour - e.excess) * (1.0f - km::exp(-static_cast<float>(controlSamples) / rate_ / kMaskGlideS));
+    if (km::abs(detour - e.excess) > 1e-3f) dirty_ = true;
+    else e.excess = detour;
+    const float excess = e.excess;
     if (excess > 1e-3f) {
         const float fc = soundSpeed_ / (40.0f * excess);
         e.maskLow.set(fc * 1.2f, 0.32f, rate_);
@@ -737,11 +782,15 @@ void SoundField::updateEmitter(Emitter& e, int index, int controlSamples, bool s
     groundReflection(1000.0, kAsphaltSigma, static_cast<double>(km::max((from.z + head_.z) / mirrorCentre, 0.05f)), reflectMagnitude, reflectPhase);
     const float reflect = static_cast<float>(reflectMagnitude);
 
-    // Dans le jet ? Le gaz sort vers l'arrière, le long de x. Sa vitesse tombe en 6·D/z, sur un cône d'un demi-angle de 5,4° à mi-vitesse.
+    // Dans le jet ? Le gaz sort le long de l'axe de la sortie. Sa vitesse tombe en 6·D/z, sur un cône d'un demi-angle de 5,4° à mi-vitesse.
     const auto jetAt = [&](const Point3& ear) {
-        const float along = from.x - ear.x;
-        if (along <= 0.0f || (source != Source::ExhaustA && source != Source::ExhaustB)) return 0.0f;
-        const float across2 = (ear.y - from.y) * (ear.y - from.y) + (ear.z - from.z) * (ear.z - from.z);
+        if (source != Source::ExhaustA && source != Source::ExhaustB) return 0.0f;
+        const Point3& axis = car_.outletAxis[static_cast<std::size_t>(index)];
+        const float dx = ear.x - from.x, dy = ear.y - from.y, dz = ear.z - from.z;
+        const float along = axis.x * dx + axis.y * dy + axis.z * dz;
+        if (along <= 0.0f) return 0.0f;
+        const float ox = dx - along * axis.x, oy = dy - along * axis.y, oz = dz - along * axis.z;
+        const float across2 = ox * ox + (oy * oy + oz * oz);
         const float radius = km::max(car_.outletRadiusM, 0.094f * along);
         const float diameter = 2.0f * car_.outletRadiusM;
         const float centreline = km::min(6.0f * diameter / km::max(along, 1e-3f), 1.0f);
@@ -749,13 +798,20 @@ void SoundField::updateEmitter(Emitter& e, int index, int controlSamples, bool s
         return centreline * centreline * km::exp(-2.0f * 0.693f * across2 / (radius * radius));
     };
     const int jetIndex = source == Source::ExhaustA ? 0 : (source == Source::ExhaustB ? 1 : -1);
+    const auto setJetGain = [&](int side, const Point3& ear) {
+        if (jetIndex < 0) return;
+        JetGain& gain = jetGain_[static_cast<std::size_t>(jetIndex)][static_cast<std::size_t>(side)];
+        const float goal = jetAt(ear);
+        gain.step = snap ? 0.0f : (goal - gain.value) / static_cast<float>(controlSamples);
+        if (snap) gain.value = goal;
+    };
 
     if (!stereo_) {
         Ear& ear = e.ears[0];
         ear.mirrorCoef = mirrorCoef;
         setPath(ear.direct, centre, level / km::sqrt(centre * centre + extent2));
         setPath(ear.mirror, mirrorCentre, level * reflect / km::sqrt(mirrorCentre * mirrorCentre + extent2));
-        if (jetIndex >= 0) jetGain_[static_cast<std::size_t>(jetIndex)][0] = jetAt(head_);
+        setJetGain(0, head_);
         return;
     }
 
@@ -780,12 +836,32 @@ void SoundField::updateEmitter(Emitter& e, int index, int controlSamples, bool s
         setPath(ear.direct, path, level / km::sqrt(path * path + extent2));
         setPath(ear.mirror, pathMirror, level * reflect / km::sqrt(pathMirror * pathMirror + extent2));
         ear.head.set(1248.0f, headShadowAlpha(theta), rate_);
-        if (jetIndex >= 0) {
-            const Point3 earAt{head_.x + axisX * sign * kHeadRadius, head_.y + axisY * sign * kHeadRadius,
-                               earGiven_ ? head_.z + axisZ * sign * kHeadRadius : head_.z};
-            jetGain_[static_cast<std::size_t>(jetIndex)][static_cast<std::size_t>(side)] = jetAt(earAt);
-        }
+        setJetGain(side, {head_.x + axisX * sign * kHeadRadius, head_.y + axisY * sign * kHeadRadius, earGiven_ ? head_.z + axisZ * sign * kHeadRadius : head_.z});
     }
+}
+
+void SoundField::setJet(float metresPerSecond, float hot) {
+    jetSpeed_ = metresPerSecond;
+    jetPull_ = (1.0f - 1.0f / hot) * km::min(metresPerSecond / kShadowJetMs, 1.0f) + metresPerSecond / (soundSpeed_ * km::sqrt(hot));
+    if (jetPull_ == jetPullUsed_) return;
+    jetPullUsed_ = jetPull_;
+    for (Source source : {Source::ExhaustA, Source::ExhaustB}) updateShadow(emitters_[static_cast<std::size_t>(source)]);
+}
+
+void SoundField::updateShadow(Emitter& e) {
+    const float perHz = jetPull_ * e.shadowReach;
+    if (perHz > 0.0f) e.shadow.setPoleZero(1.0f / perHz, 1.0f / (perHz * kShadowFloor), rate_);
+    else e.shadow.bypass();
+}
+
+float SoundField::jetWind(int side, float share) {
+    float wind = 0.0f;
+    for (std::size_t outlet = 0; outlet < 2; ++outlet) {
+        JetGain& gain = jetGain_[outlet][static_cast<std::size_t>(side)];
+        wind += jetSignal_[outlet] * (gain.old + (gain.value - gain.old) * share);
+        gain.value += gain.step;
+    }
+    return wind;
 }
 
 void SoundField::process(const std::array<float, kSources>& in, float& left, float& right) {
@@ -811,9 +887,10 @@ void SoundField::process(const std::array<float, kSources>& in, float& left, flo
         const float shaped = e.maskHigh.process(e.maskLow.process(e.directivity.process(raw)));
         e.air += (shaped - e.air) * e.airCoef;
         const float x = e.air;
+        // Le lieu renvoie ce qui part de tous les côtés : le jet n'en retient rien.
         send += x;
         e.at = (e.at + 1) & mask_;
-        e.ring[static_cast<std::size_t>(e.at)] = x;
+        e.ring[static_cast<std::size_t>(e.at)] = i <= static_cast<int>(Source::ExhaustB) ? e.shadow.process(x) : x;
         if (outsideGain_ <= 0.0f && outsideStep_ == 0.0f) continue;
         for (int side = 0; side < ears; ++side) {
             Ear& ear = e.ears[static_cast<std::size_t>(side)];
@@ -857,8 +934,8 @@ void SoundField::process(const std::array<float, kSources>& in, float& left, flo
     }
     // Le vent du jet n'a pas de trajet : c'est une pression sur place.
     if (jetExposed_) {
-        outL += jetSignal_[0] * jetGain_[0][0] + jetSignal_[1] * jetGain_[1][0];
-        if (stereo_) outR += jetSignal_[0] * jetGain_[0][1] + jetSignal_[1] * jetGain_[1][1];
+        outL += jetWind(0, 1.0f);
+        if (stereo_) outR += jetWind(1, 1.0f);
         else outR = outL;
     }
     left = outL * outsideGain_;
@@ -886,7 +963,7 @@ void SoundField::processFading(const std::array<float, kSources>& in, float& lef
         const float x = e.air;
         send += x;
         e.at = (e.at + 1) & mask_;
-        e.ring[static_cast<std::size_t>(e.at)] = x;
+        e.ring[static_cast<std::size_t>(e.at)] = i <= static_cast<int>(Source::ExhaustB) ? e.shadow.process(x) : x;
         for (int side = 0; side < ears; ++side) {
             Ear& ear = e.ears[static_cast<std::size_t>(side)];
             const auto tap = [&e, this](float delay) {
@@ -935,8 +1012,8 @@ void SoundField::processFading(const std::array<float, kSources>& in, float& lef
         outR = outL;
     }
     if (jetExposed_) {
-        outL += jetSignal_[0] * jetGain_[0][0] + jetSignal_[1] * jetGain_[1][0];
-        if (stereo_) outR += jetSignal_[0] * jetGain_[0][1] + jetSignal_[1] * jetGain_[1][1];
+        outL += jetWind(0, share);
+        if (stereo_) outR += jetWind(1, share);
         else outR = outL;
     }
     left = outL * outsideGain_;

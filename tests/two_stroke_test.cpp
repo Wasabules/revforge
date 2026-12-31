@@ -219,6 +219,20 @@ TEST_CASE("deux-temps : la chambre de detente donne une bande de puissance la ou
     CHECK(torqueCurveNm(saab(triple(Exhaust::Expansion)), 4400.0) > 1.1 * torqueCurveNm(saab(triple()), 4400.0));
 }
 
+TEST_CASE("deux-temps : le silencieux entre dans la table du cycle, sauf derriere une chambre de detente") {
+    // Le meme memo pour les deux tailles : une table prise pour une autre rendrait le meme couple.
+    EngineConfig small = triple();
+    small.exhaust = Exhaust::Stock;
+    EngineConfig big = small;
+    small.mufflerPercent = 30;
+    big.mufflerPercent = 200;
+    bool apart = false;
+    for (double rpm = 2000.0; rpm <= 6000.0; rpm += 1000.0) apart = apart || twoStrokeIndicatedBar(small, rpm) != twoStrokeIndicatedBar(big, rpm);
+    CHECK(apart);
+    small.exhaust = big.exhaust = Exhaust::Expansion;
+    for (double rpm = 2000.0; rpm <= 6000.0; rpm += 1000.0) CHECK(twoStrokeIndicatedBar(small, rpm) == twoStrokeIndicatedBar(big, rpm));
+}
+
 TEST_CASE("deux-temps : les rates a faible charge, en moyenne") {
     // Pleine charge : la charge est pure, tout part.
     const TwoStrokeFiring full = twoStrokeFiring(0.75);
@@ -249,9 +263,18 @@ TEST_CASE("deux-temps : le ralenti rate un tour sur deux ou trois, pas la pleine
     // pleine charge n'a pas. Contre-épreuve : sans ratés (charge 0,6), la raie de demi-cadence retombe.
     const Held clean = hold(profile, 830.0f, 0.6f);
     const double firing = 830.0 / 60.0 * 3.0;
-    const double halfIdle = powerAt(idle.pcm, 44100, firing / 2.0) / powerAt(idle.pcm, 44100, firing);
-    const double halfClean = powerAt(clean.pcm, 44100, firing / 2.0) / powerAt(clean.pcm, 44100, firing);
-    INFO("demi-cadence : ralenti " << 10.0 * std::log10(halfIdle) << " dB, sans ratés " << 10.0 * std::log10(halfClean) << " dB");
+    // Entre les raies de la cadence, de la troisième à la neuvième (125 à 370 Hz) : là où l'on entend, bien au-dessus de la coupure de la bouche.
+    const auto between = [&](const std::vector<float>& pcm) {
+        double half = 0.0, whole = 0.0;
+        for (int k = 3; k <= 9; ++k) {
+            half += powerAt(pcm, 44100, firing * (k + 0.5));
+            whole += powerAt(pcm, 44100, firing * k);
+        }
+        return half / whole;
+    };
+    const double halfIdle = between(idle.pcm);
+    const double halfClean = between(clean.pcm);
+    MESSAGE("demi-cadence : ralenti " << 10.0 * std::log10(halfIdle) << " dB, sans ratés " << 10.0 * std::log10(halfClean) << " dB");
     CHECK(halfIdle > 3.0 * halfClean);
 }
 
@@ -277,7 +300,10 @@ TEST_CASE("deux-temps : couple et puissance face a la Saab 96") {
     CHECK(s.peakTorqueRpm > 2000.0);
     CHECK(s.peakTorqueRpm < 4000.0);
     CHECK(s.peakPowerKw > 0.65 * 28.0);
-    CHECK(s.peakPowerRpm < 5000.0);
+    // Le sommet est plat : sur cette ligne, la puissance tient jusqu'à la zone rouge. Au régime de la fiche, elle y est déjà presque toute.
+    const double published = fullLoadTorqueNm(p, 4250.0, 0.0) * 4250.0 * 2.0 * 3.141592653589793 / 60.0 / 1000.0;
+    INFO("à 4250 tr/min : " << published << " kW");
+    CHECK(published > 0.9 * s.peakPowerKw);
     // Les frottements d'un tour : sans distribution, moins qu'un quatre-temps de même cylindrée.
     Powertrain four = p;
     four.engine.cycle = EngineCycle::FourStroke;

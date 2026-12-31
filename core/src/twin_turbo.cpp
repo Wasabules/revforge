@@ -1,5 +1,6 @@
 #include "revforge/twin_turbo.hpp"
 
+#include <algorithm>
 #include <cmath>
 
 #include "portable_math.hpp"
@@ -520,12 +521,16 @@ TurboDrive TwinTurbo::drive(int unit) const {
     const double gauge = (s.chargePa - airPa) / (spec_.targetBar * 1e5);
     const double pressure = std::sqrt(gauge > 0.0 ? gauge : 0.0);
     // La soupape de décharge est commune : elle sort avec le premier arbre.
-    if (unit == 0) d.blowOffShare = static_cast<float>(s.blowOffFlow / spec_.reference.ratedFlow * pressure);
-    d.backflowShare = static_cast<float>((s.compressorFlow < 0.0 ? -s.compressorFlow / rated : 0.0) * pressure);
+    const double common = spec_.reference.ratedFlow;
+    if (unit == 0) d.blowOffShare = static_cast<float>(std::min(s.blowOffFlow / common * pressure, kReleaseMostShare) * releaseLoudness(common, spec_.targetBar));
+    d.backflowShare = static_cast<float>(std::min((s.compressorFlow < 0.0 ? -s.compressorFlow / rated : 0.0) * pressure, kBackflowMostShare) * releaseLoudness(rated, spec_.targetBar));
     d.wastegate = static_cast<float>(s.wastegate);
     const double passage = spec.turbineK * state_.vane[u] + (spec_.variableGeometry ? 0.0 : spec.wastegateK * s.wastegate);
     const double gas = gas_[u];
     d.wastegateFlowShare = spec_.variableGeometry || passage <= 0.0 ? 0.0f : static_cast<float>(gas / rated * spec.wastegateK * s.wastegate / passage);
+    // Le secondaire d'un séquentiel n'ouvre un passage au gaz qu'avec sa vanne.
+    const bool second = spec_.layout == TurboLayout::TwinSequential && unit == 1;
+    d.passage = static_cast<float>((second ? state_.exhaustValve : 1.0) * passage / spec.ratedPassageK);
     // Deux petits compresseurs font chacun la moitié du bruit d'un grand : l'énergie suit le débit nominal.
     d.levelShare = static_cast<float>(std::sqrt(rated / spec_.reference.ratedFlow));
     return d;
@@ -876,7 +881,7 @@ void TwinTurbo::step(double dt, const TwinTurboInput& input) {
         const double through = passage[u] > 0.0 ? gas_[u] * vanePassage / passage[u] : 0.0;
         const double tip = t.shaftOmega * 0.5 * unit.wheelDiameterM;
         const double power = turbinePower(unit, through, t.turbineInK, t.turbineInPa, outlet[u], t.shaftOmega, gas_[u] > 0.0 ? pulse : 0.0);
-        const double compressor = (flowNext[u] > 0.0 && heads[u] > 0.0 ? flowNext[u] * heads[u] / etas[u] : 0.0) + windagePower(unit, tip);
+        const double compressor = (flowNext[u] > 0.0 && heads[u] > 0.0 ? flowNext[u] * heads[u] / etas[u] : reverseFlowPower(flowNext[u], tip)) + windagePower(unit, tip);
         t.turbinePowerW = power;
         t.compressorPowerW = compressor;
         omegaSquared_[u] += 2.0 * (power - compressor - bearingPower(unit, t.shaftOmega)) / unit.inertia * dt;

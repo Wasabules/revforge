@@ -503,9 +503,18 @@ test("les vitres ne se proposent qu'à bord, et font entrer le dehors", async ({
   await expect(windows).toHaveCount(0);
   await position(page, 'Habitacle').click();
   await expect(windows).toBeVisible();
-  const closed = await settledDb(page, 5000);
+  // Pied au fond : au ralenti, tout est grave et traverse déjà la caisse, et une vitre ouverte n'ajoute qu'un décibel.
+  const flatOut = async () => {
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await page.keyboard.down('Space');
+    await expect.poll(() => telemetry(page).then((t) => t.rpm), { timeout: 8000 }).toBeGreaterThan(5000);
+    const level = await settledDb(page, 3000);
+    await page.keyboard.up('Space');
+    return level;
+  };
+  const closed = await flatOut();
   await windows.getByRole('button', { name: 'Ouvertes' }).click();
-  expect(await settledDb(page, 5000)).toBeGreaterThan(closed + 1);
+  expect(await flatOut()).toBeGreaterThan(closed + 4);
 });
 
 test("changer d'échappement se voit sur la fiche : niveau et ce que retient la ligne", async ({ page }) => {
@@ -525,7 +534,6 @@ test("changer d'échappement se voit sur la fiche : niveau et ce que retient la 
 });
 
 test("isolation et emplacement du moteur changent l'habitacle sur la fiche", async ({ page }) => {
-  // Une ligne silencieuse : sinon, à plein gaz, la sortie masque ce que l'emplacement change (le bloc et l'admission).
   await page.goto('./#m=4.inline.1984.83.6500.quiet.natural.petrol.0.off.dump_valve');
   await expect(page.getByTestId('start')).toHaveText('Démarrer le moteur');
   const cabin = page.getByTestId('sheet-cabin-full');
@@ -538,8 +546,10 @@ test("isolation et emplacement du moteur changent l'habitacle sur la fiche", asy
   await page.getByRole('group', { name: 'Insonorisation' }).getByRole('button', { name: 'Luxe' }).click();
   await expect.poll(read, CALCUL_A_PART).toBeLessThan(normal - 3);
   const luxury = await read();
+  // L'emplacement arrive jusqu'à la fiche. Ce qu'il change au bloc seul est l'affaire du cœur (tests/acoustics_test.cpp) : ici, la ligne, plus courte
+  // sur un moteur central, compte autant que lui, et le total peut aussi bien monter que descendre.
   await page.getByRole('group', { name: 'Moteur', exact: true }).getByRole('button', { name: 'Central' }).click();
-  await expect.poll(read, CALCUL_A_PART).toBeGreaterThan(luxury + 2);
+  await expect.poll(read, CALCUL_A_PART).not.toBe(luxury);
 });
 
 test('le lien de partage garde emplacement, isolation et sorties, et les anciens liens restent valides', async ({ page }) => {

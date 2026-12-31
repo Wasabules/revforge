@@ -102,7 +102,7 @@ TEST_CASE("un fichier règle le moteur, la boîte et l'électrique comme le scri
     CarFile car;
     const ReadResult result = readCar(minimalCar(",\n  \"cylinders\": 6, \"layout\": \"vr\", \"aspiration\": \"turbo\", \"boostBar\": 1.2,\n"
                                                   "  \"compressionRatio\": 5.35, \"ambientC\": -20, \"flatShift\": true, \"egr\": 1,\n"
-                                                  "  \"fuelSystem\": \"single\", \"antiLag\": \"air\", \"intercooler\": \"air_to_water\", \"oilGrade\": \"20w50\",\n"
+                                                  "  \"fuelSystem\": \"single\", \"antiLag\": \"air\", \"intercooler\": \"air_to_water\", \"oilGrade\": \"20w50\", \"openWastegate\": true, \"sharedPins\": true, \"headers\": \"cast_center\", \"twinScroll\": true, \"mufflerPercent\": 140, \"tyre\": \"drag\",\n"
                                                   "  \"boxKind\": \"dual_clutch\", \"boxGears\": 7, \"boxFamily\": \"custom\",\n"
                                                   "  \"boxRatios\": \"3.18, 2.24,1.68,,1.29\", \"boxFinal\": 3.68, \"boxFlywheel\": \"dual_mass\",\n"
                                                   "  \"revMultiplier\": 3.5, \"futureField\": {\"nested\": [1, 2, {\"deep\": null}]}"),
@@ -123,6 +123,12 @@ TEST_CASE("un fichier règle le moteur, la boîte et l'électrique comme le scri
     CHECK(e.antiLag == AntiLag::AirInjection);
     CHECK(e.intercooler == Intercooler::AirToWater);
     CHECK(e.oilGrade == OilGrade::Sae20W50);
+    CHECK(e.openWastegate);
+    CHECK(e.sharedPins);
+    CHECK(e.headers == Headers::CastCenter);
+    CHECK(e.twinScroll);
+    CHECK(e.mufflerPercent == 140);
+    CHECK(car.powertrain.car.tyre == TyreGrade::Drag);
     // Le script l'écrit toujours à 0 : il ne se lit pas.
     CHECK(e.revMultiplier == 0.0f);
     const GearboxConfig& g = car.powertrain.gearbox;

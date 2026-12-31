@@ -10,11 +10,14 @@
 #include "revforge/tyre.hpp"
 #include "tyre_sound.hpp"
 #include "dsp.hpp"
+#include "exhaust_gas.hpp"
 #include "exhaust_line.hpp"
 #include "gearbox_sound.hpp"
 #include "injector_sound.hpp"
 #include "intake_path.hpp"
 #include "knock_sound.hpp"
+#include "open_gate.hpp"
+#include "surge_sound.hpp"
 #include "kotlin_math.hpp"
 #include "revforge/air_filter.hpp"
 #include "revforge/injection.hpp"
@@ -25,6 +28,7 @@
 #include "starter_sound.hpp"
 #include "supercharger_sound.hpp"
 #include "valvetrain_sound.hpp"
+#include "wave_front.hpp"
 
 namespace revforge {
 
@@ -49,25 +53,10 @@ constexpr float kKneeRange = 0.08f;
 // Calage des soupapes dans le cycle de 720°, à partir de l'explosion.
 constexpr float kEvo = 130.0f / 720.0f;
 constexpr float kEvc = 370.0f / 720.0f;
-// La came décolle en douceur : ce front, fixe en angle, évite un clic à chaque explosion au ralenti.
-constexpr float kEvoRamp = 15.0f / 720.0f;
 constexpr float kIvo = 350.0f / 720.0f;
 constexpr float kIvc = 590.0f / 720.0f;
 
-// ── Le moteur rotatif : des lumières à la place des soupapes ──
-// Calage de lumières d'un birotor, en degrés d'arbre depuis le point mort haut d'explosion, sur le cycle de 1080° d'une chambre.
-// Ils tiennent dans le cycle de 720° d'une explosion du son une fois l'origine reculée de 180° : voir docs/modele.md.
-constexpr float kRotaryOrigin = 180.0f;
-constexpr float kPortEvo = (195.0f - kRotaryOrigin) / 720.0f;
-constexpr float kPortEvc = (588.0f - kRotaryOrigin) / 720.0f;
-constexpr float kPortIvo = (572.0f - kRotaryOrigin) / 720.0f;
-constexpr float kPortIvc = (850.0f - kRotaryOrigin) / 720.0f;
-// Le sommet du rotor balaye la lumière en 33° d'arbre : la seule largeur qui donne ce calage, (588 - 195 - 360)/3 en degrés de rotor.
-constexpr float kPortSweep = 33.0f / 720.0f;
-// Le segment d'apex a une épaisseur : le gaz fuit dès qu'il atteint le bord, en 4° d'arbre. Aucune came n'adoucit ce front.
-constexpr float kPortEdge = 4.0f / 720.0f;
-// Le rotor chasse le même volume, sur 393° au lieu de 240° : le débit de chasse est plus faible, et plus continu.
-constexpr float kPortChase = 240.0f / 393.0f;
+// ── Le moteur rotatif : ses lumières sont dans `ExhaustGas`, `kPortEvo` à `kPortIvc` ──
 // La pression maximale reste de l'ordre de 40 bar au lieu de 70 : 5 dB de moins dans la loi d'Anderton (supposé). Sans distribution, un plancher plus bas.
 constexpr float kRotaryBlockDb = -5.0f;
 constexpr float kRotaryFloorDb = -3.0f;
@@ -79,32 +68,88 @@ constexpr float kRotaryAcyclism = 0.02f;
 constexpr float kPistonAcyclism = 0.05f;
 constexpr float kRotaryStructure = 0.5f;
 
-// ── Le deux-temps : des lumières, un carter qui balaie, des ratés à faible charge. Voir « Le deux-temps » dans docs/modele.md ──
-// Le bord haut d'une lumière est chanfreiné : le piston la découvre sur 3° de vilebrequin avant d'ouvrir franchement (supposé).
-constexpr float kTwoStrokeEdge = 3.0f / 720.0f;
-// Le balayage pousse vers l'échappement ce qu'il fait entrer, chaud : en volume, 1,3 fois l'air frais (supposé), sur la seule durée du
-// transfert, quand le piston d'un quatre-temps chasse sa cylindrée sur 240°.
-constexpr float kTwoStrokeHot = 1.3f;
+// ── Le deux-temps : des lumières (`ExhaustGas`), un carter qui balaie, des ratés à faible charge. Voir « Le deux-temps » dans docs/modele.md ──
 // Pression maximale de 35 à 45 bar au lieu de 70 : 5 dB de moins dans la loi d'Anderton, mais deux fois plus d'explosions, 3 dB de
 // plus (supposé). Sans distribution, le plancher du ralenti baisse comme sur le rotatif, et le souffle mécanique perd la part de la
 // distribution (30 %, comme pour le simple arbre).
 constexpr float kTwoStrokeBlockDb = -2.0f;
 constexpr float kTwoStrokeFloorDb = -3.0f;
 constexpr float kTwoStrokeHash = 0.84f;
+// Le remplissage du carter au ralenti, celui que demande le modèle de conduite.
+constexpr float kTwoStrokeIdleAir = 0.11f;
 
 constexpr float kSoundHotMS = 520.0f;
 // Une soupape s'ouvre à un angle fixe : deux bouffées restent en phase bien au-delà de 1 kHz.
 constexpr float kPathJitterS = 0.00003f;
-// La turbulence décale le gaz d'un instant à l'autre : les raies se défont peu à peu vers les aigus.
-constexpr float kSampleJitterS = 0.000022f;
+// La turbulence décale le gaz d'un instant à l'autre, d'autant plus qu'il file : les raies se défont peu à peu vers les aigus. Valeur efficace de ce
+// décalage dès `kJitterFullMs` dans le tube (vitesse efficace, bouffées comprises), et la bande où il varie. Au ralenti, à 6 m/s, il n'en reste presque
+// rien : la même gigue partout y mettait 5 dB de trop à 2 kHz. Jusqu'à 10 kHz, elle changeait les raies en un bruit blanc jusqu'en haut du spectre ;
+// plus lente, elle ne les étale qu'autour d'elles.
+constexpr float kSampleJitterS = 0.00004f;
+constexpr float kJitterFullMs = 60.0f;
+constexpr float kJitterHz = 1500.0f;
 constexpr int kJitterDelay = 16;
-constexpr float kTurbulenceGain = 0.6f;
-constexpr float kHeaderDampHz = 2000.0f;
+// La ligne raidit encore le front, qui avance sur le reste de l'onde et s'use dans le choc qu'il devient (`WaveFront`).
+// De quoi avancer de 2,5 ms, et reculer de 1,7.
+constexpr float kFrontAheadS = 0.0025f;
+constexpr float kFrontBehindS = 0.0017f;
+// La part de la plus longue portion de tube nu où l'onde garde sa force.
+constexpr float kFrontRun = 1.0f;
+// Du collecteur à la bouche, le gaz perd une centaine de kelvins sur un millier : son débit se contracte d'autant.
+constexpr float kLineCooling = 0.9f;
+// Le souffle du gaz a deux causes, chacune à sa couleur. Un jet au siège de chaque soupape (`ExhaustGas::seatJet`), le temps d'une décharge : mince et
+// rapide, il monte vers les aigus, au-dessus de `kRushSeatHz` ; c'est ce qu'on entend au ralenti. Ses tourbillons vivent le temps que le gaz parcoure
+// `kRushEddies` diamètres : une rafale par explosion à fond, une houle au ralenti, où le gaz se traîne. Éteints avec le jet, ils faisaient claquer les
+// ralentis, un tic par soupape. Et la turbulence du tube, aux coudes et aux changements de section : un dipôle, en U³ (60 dB par décade ; 57 mesurés sur
+// un silencieux, Selamet), rien à bas régime, et tout ce qu'on entend au-dessus de 2 kHz quand un gros turbo souffle à pleine puissance. En vitesse, valeur
+// efficace : `kRushShare`·(√(`kRushSeatMs`·J) + U³/`kRushPipeMs`²), toutes en mètres par seconde, U suivant le gaz en 0,3 ms. Calé sur 19 vraies montées
+// en régime, 15 retombées et 19 ralentis à l'échappement, dont les octaves médianes, de 63 Hz à 8 kHz, reviennent à 4 dB près.
+constexpr float kRushShare = 0.007f;
+constexpr float kRushSeatMs = 30.0f;
+constexpr float kRushSeatHz = 3000.0f;
+constexpr float kRushPipeMs = 200.0f;
+constexpr float kRushEddies = 2.0f;
+constexpr float kRushS = 0.0003f;
+constexpr float kRushTopHz = 18000.0f;
+constexpr float kSwirlS = 0.1f;
+// ── La charge enfermée quand la soupape d'échappement quitte son siège, 75° avant le point mort bas (bar) ──
+// L'air de l'admission, comprimé puis redétendu : 1,15 fois sa pression. Et ce qu'y ajoute la combustion de la pleine charge : 5,3 bar en tout, un
+// cylindre rempli à 90 % dont le gaz est encore à 1 440 K.
+constexpr float kMotoredRise = 1.15f;
+constexpr float kBurnBar = 4.15f;
+// Elle suit le carburant brûlé, donc la charge ; une petite charge perd un peu plus aux parois. À un cinquième de charge, 1,4 bar : la soupape
+// s'ouvre presque à l'équilibre. C'est ce qui sépare un moteur qui tourne d'un moteur qui tire.
+constexpr float kLightBurn = 0.84f;
+// La charge est un couple ; ce qui brûle, c'est du carburant. À vide, il faut encore payer le pompage et une combustion lente dans des gaz résiduels : au
+// ralenti, un dixième du couple coûte de 16 à 20 % du carburant (`ConsumptionModel`, et 0,8 L/h pour deux litres sur de vrais moteurs). Sans cela, le
+// cylindre s'ouvrait à 0,7 bar au lieu d'un, et chaque soupape aspirait la ligne.
+constexpr float kPumpedBurn = 0.06f;
+// Papillon fermé, l'admission est encore à 0,2 bar ; et 85 % de la pression du compresseur arrive au cylindre, refroidie et détendue.
+constexpr float kClosedAir = 0.2f;
+constexpr float kBoostedAir = 0.85f;
+// À pleine charge, ce gaz est (1,15 + 4,15)/1,15 fois plus chaud que l'air comprimé puis redétendu ; sans combustion, il garde ses 313 K.
+constexpr float kBurnHeat = (kMotoredRise + kBurnBar) / kMotoredRise;
+constexpr float kColdGas = 1.0f / kBurnHeat;
+// Pied levé, l'injection est coupée, et un cylindre n'est plus qu'une pompe : très régulière, chacun aspirant la ligne à son tour. Mais un moteur
+// parfaitement régulier a des raies trop nettes de 10 dB, et rien entre elles : un reste de carburant prend encore un cycle sur douze. Sur quinze vraies
+// retombées, ce qui tombe entre les demi-ordres, de 90 à 700 Hz, est à -13,5 dB(A) du tout en médiane, de -15 à -10 pour la moitié d'entre elles : -24 sans
+// aucune explosion, -13,6 ainsi, et -6,5 quand six cycles sur dix prenaient. Les V8 en gardaient un grondement de graves désordonnées, de 10 à 20 dB trop fort.
+constexpr float kCoastLit = 0.08f;
+// Un calculateur réglé pour pétarader laisse passer du carburant pied levé : ce qui n'explose pas dans la ligne brûle au hasard dans les cylindres. Les deux
+// vraies retombées qui crépitent, un V12 et un V8 à compresseur, sont à -5 et -8 dB entre les demi-ordres : plus d'un cycle sur deux.
+constexpr float kPopLitLight = 0.3f;
+constexpr float kPopLitStrong = 0.6f;
+// Au lancement : l'air comprimé puis détendu sans brûler, un peu sous l'atmosphère.
+constexpr float kMotoredBar = 0.85f;
+// La couleur du souffle du silencieux suit la vitesse du gaz (Strouhal) : à 2 m/s, au ralenti, il ne peut pas siffler comme à 150 m/s. Pleine bande
+// dès 8 m/s dans la sortie, donc partout sauf au voisinage du ralenti. Cette référence est calée sur 19 vrais ralentis pris à l'échappement.
+constexpr float kTailHz = 1500.0f;
+constexpr float kGasNoiseFullMs = 8.0f;
+constexpr float kGasNoiseLeast = 0.25f;
 constexpr float kCombustionMemory = 0.55f;
 constexpr float kReferenceCylinder = 0.084f * 0.084f * 0.09f;
-constexpr float kCombustionSpread = 0.24f;
+constexpr float kCombustionSpread = 0.2f;
 constexpr float kTimingSpread = 0.0003f;
-constexpr float kMaxHeaderM = 1.2f;
 constexpr float kRumbleLevel = 0.1f;
 constexpr float kIntakeLevel = 0.08f;
 constexpr float kHashLevel = 0.007f;
@@ -136,14 +181,32 @@ constexpr float kPopMinRpm = 1800.0f;
 constexpr float kPopWindowS = 1.1f;
 constexpr float kPopHeatTauS = 0.35f;
 constexpr float kPopMinGapS = 0.09f;
-constexpr float kPopAttackS = 0.0022f;
+// De vraies pétarades viennent souvent par rafales, de deux à quatre coups espacés de 40 à 60 ms : le tube encore chaud allume la charge suivante.
+constexpr float kPopVolley = 0.45f;
+constexpr int kPopVolleyMax = 3;
+// Moins de premiers coups, pour autant de coups en tout.
+constexpr float kPopFirstShare = 0.6f;
+constexpr float kPopVolleyFromS = 0.042f;
+constexpr float kPopVolleySpanS = 0.022f;
+constexpr float kPopAttackS = 0.0005f;
+// La force d'un coup suit la racine de son énergie : une poche ordinaire, 90 J ; ou la charge entière d'un cylindre que la cartographie laisse passer,
+// papillon entrouvert, 1,2 kJ dans un demi-litre, et d'autant plus que le compresseur souffle encore.
+constexpr float kPopLight = 0.55f;
+constexpr float kPopStrong = 2.0f;
 constexpr float kPopPush = 0.5f;
-constexpr float kPopBodyQ = 13.0f;
-constexpr float kPopBodyHighQ = 5.0f;
-constexpr float kPopBody = 2.2f;
-constexpr float kPopBodyHigh = 0.5f;
-constexpr float kPopBlast = 0.2f;
-constexpr float kPopInPipe = 0.12f;
+constexpr float kPopBodyQ = 3.0f;
+constexpr float kPopBodyHighQ = 1.5f;
+constexpr float kPopBody = 0.35f;
+constexpr float kPopBodyHigh = 0.6f;
+constexpr float kPopBlast = 1.0f;
+// Un claquement franc et large : trente-quatre pétarades enregistrées (sans doublon) ont leurs octaves de 500 Hz à 2 kHz à 5 à 8 dB sous le total, encore
+// -13 dB à 4 kHz et -17 à 8 kHz, en dB(A) ; toutes s'éteignent ensemble, en 30 à 40 ms. Se règle sur la sortie complète : ce qui traverse la ligne
+// (`kPopInPipe`) en ressort bien plus aigu qu'il n'y est entré, et une mesure du seul bus d'événements ne le voit pas.
+constexpr float kPopSlopeHz = 380.0f;
+constexpr float kPopOpenHz = 3.5f;
+constexpr float kPopDecayShare = 0.75f;
+constexpr float kPopInPipe = 0.3f;
+constexpr float kPopInPipeHz = 1000.0f;
 // L'anti-lag. Une chance par ouverture de soupape que ce qui arrive imbrûlé parte d'un coup, et la part de la chaleur qui part ainsi
 // (supposés : l'écoute tranche). Le retard brûle surtout dans le cylindre ; un cylindre coupé envoie toute sa charge ; une flamme continue laisse peu de poches.
 constexpr float kAntiLagBangRetard = 0.05f;
@@ -184,9 +247,19 @@ constexpr float kTurboRelease = 1.7f;
 constexpr float kWastegateRattleHz = 31.0f;
 constexpr float kReleaseAttack = 0.004f;
 constexpr float kReleaseFollowS = 0.003f;
+// Le jet souffle large, et le cornet de sortie de la soupape chante en quart d'onde : une note entre 500 et 900 Hz sur la plupart des vraies décharges, de
+// 7 à 19 dB au-dessus de ses voisines. Un cornet de 10 cm pour un 2 L (supposé), dans un air à 50 °C.
+constexpr float kReleaseQ = 0.45f;
+constexpr float kReleaseHornM = 0.10f;
+constexpr float kReleaseHornMs = 360.0f;
+constexpr float kReleaseHornQ = 9.0f;
+constexpr float kReleaseHorn = 0.2f;
 constexpr float kWhistleLowShare = 0.3f;
 // Le retour par la roue du compresseur fait bien plus de bruit que le même débit par une soupape.
 constexpr float kBackflowLevel = 2.5f;
+// La wastegate à l'air libre : la part du gaz suit la membrane, lissée d'un pas de réglage à l'autre. Sans modèle de turbo, la moitié à fond.
+constexpr float kGateS = 0.004f;
+constexpr float kGuessedGateShare = 0.5f;
 constexpr float kFlutterLowHz = 10.0f;
 constexpr float kFlutterSpanHz = 16.0f;
 
@@ -202,25 +275,52 @@ constexpr float kRoadTyreFullMs = 1.2f;
 static_assert(kControlSamples == TyreSound::kControlSamples);
 
 // ── Niveaux absolus : ce que chaque source produit à 1 m, en pascals ──
-// Un cylindre rejette environ deux fois son volume en se vidant, sur la durée de la bouffée.
+// L'unité du gaz : une bouffée de 1 rejette environ une fois et demie le volume du cylindre, sur une durée de référence. Elle s'annule pour celles que
+// calcule `ExhaustGas`, qui ont leur propre débit ; le grondement du collecteur s'y rapporte encore.
 constexpr float kBlowVolume = 1.45f;
 constexpr float kDieselFilter = 0.5f;
 // La pression d'un monopôle à 1 m : ρ/(4π)·dQ/dt.
 constexpr float kMonopoleAt1m = acoustics::kAirDensity / (4.0f * static_cast<float>(km::kPi));
 constexpr float kIntakePa = 8.0f;
 constexpr float kMechanicalPa = 8.0f;
-constexpr float kPopPa = 25.0f;
+// Une poche de 90 J qui brûle dans le tube pousse un quart de litre en une à deux millisecondes : de 20 à 80 Pa à 1 m d'une ligne directe, selon la
+// raideur du front. Réglé sur dix-huit vraies retombées : les coups ordinaires y dépassent le bruit du moteur de 10 à 20 dB entre 1 et 8 kHz.
+constexpr float kPopPa = 270.0f;
 constexpr float kTurboPa = 8.0f;
 constexpr float kStarterPa = 3.0f;
 constexpr float kUnderfloorPa = 1.0f;
 constexpr float kTyrePa = 4.7f;
 constexpr float kWindPa = 1.8f;
+// Le vent d'une carrosserie est grave : centré sur 1500 Hz, il soufflait comme un bruit blanc dès 130 km/h. À 500 Hz, l'habitacle retrouve,
+// à 3,5 dB près de 500 Hz à 4 kHz, le spectre médian de sept vraies cabines (docs/modele.md, « Le souffle à haute vitesse »).
+constexpr float kWindHz = 500.0f;
 constexpr float kElectricPa = 0.4f;
 // La loi d'Anderton donne des dB(A) : on passe en pascals, puis on retire le gain du bruit de bloc par rapport à 1 Pa.
 constexpr float kBlockPa = 2e-5f * 8.0f;
 constexpr float kBlockTopHz = 4500.0f;
+// D'un cycle à l'autre, un cylindre frappe le bloc presque pareil : la même montée de pression, les mêmes jeux rattrapés au même angle. Ce bruit est
+// donc fait de raies, 9 à 15 dB au-dessus de l'entre-deux dans de vrais compartiments (0,2 à 2,5 kHz, plein gaz). Tiré au hasard d'un bout à l'autre,
+// il n'en gardait que 4 et soufflait derrière le moteur. Une part reste sans rythme : segments, pompes, accessoires (docs/modele.md).
+constexpr float kStrikeShare = 0.85f;
+constexpr float kStrikeS = 0.005f;
+// Une montée arrondie : un coup sourd, pas un claquement.
+constexpr float kStrikeRiseS = 0.0006f;
+// Les cylindres se ressemblent en partie : dans ces mêmes compartiments, les rangs d'explosion dépassent les autres rangs du cycle de 4 dB sous 1 kHz et
+// de 1,5 dB jusqu'à 2,5 kHz (médianes). Ce qui les distingue est leur chemin jusqu'aux parois : sous 400 Hz environ, le bloc bouge d'une
+// pièce, et ils frappent tous pareil (supposé).
+constexpr float kStrikeCommon = 0.08f;
+constexpr float kStrikeOwnHz = 400.0f;
+// Le coup ne tombe pas chaque fois au même instant : cette gigue efface les raies peu à peu vers les aigus.
+constexpr float kStrikeJitterS = 0.00013f;
+// Un cylindre entraîné sans combustion frappe encore : pistons, soupapes, chaîne.
+constexpr float kMotoredStrike = 0.25f;
+// Ce bruit perd ses aigus dès 1,8 kHz (calé sur les mêmes compartiments) ; le gain lui rend le niveau en dB(A) de la loi d'Anderton.
+constexpr float kStruckTopHz = 1800.0f;
+constexpr float kStruckGain = 1.32f;
 constexpr float kTailPa = 1.0f;
-constexpr float kTailFloorPa = 0.05f;
+// Le fond de souffle du silencieux au ralenti. Trois fois plus fort, il couvrait les bouffées d'une ligne silencieuse : à 2 kHz, une citadine n'était qu'à
+// 7 dB sous le total, contre 19 sur vingt vrais ralentis (médiane, de 6 à 28).
+constexpr float kTailFloorPa = 0.015f;
 constexpr float kBodyShare = 0.3f;
 constexpr float kInletPa = 6.0f;
 constexpr float kStructurePa = 0.05f;
@@ -244,12 +344,19 @@ constexpr float kCarbPopFloor = 0.4f;
 
 // ── Du niveau réel à ce qui sort des haut-parleurs ──
 // Le réel couvre de 40 à plus de 130 dB, un haut-parleur bien moins : une courbe de correspondance, comme pour
-// une image, resserre l'écart sans inverser l'ordre. Niveau en dB(A), sortie en dB sous la pleine échelle à volume 1.
+// une image, resserre l'écart sans inverser l'ordre. Niveau réel en dB(A) ; sortie en sonie, sous la pleine échelle à volume 1.
 constexpr std::array<float, 9> kToneInDb{20.0f, 40.0f, 60.0f, 80.0f, 90.0f, 100.0f, 110.0f, 120.0f, 145.0f};
-constexpr std::array<float, 9> kToneOutDb{-49.0f, -42.0f, -32.0f, -22.5f, -18.0f, -15.0f, -13.5f, -13.0f, -12.0f};
+constexpr std::array<float, 9> kToneOutDb{-38.0f, -31.0f, -24.5f, -19.0f, -16.7f, -14.5f, -12.4f, -11.0f, -10.0f};
+// La sonie d'une sortie (UIT-R BS.1770, sans son relief d'aigus) compte tout à partir de 40 Hz. Le dB(A) y oublierait les graves : pied léger, un
+// moteur en est fait, et sortait aussi fort que plein gaz.
+constexpr float kLoudnessHz = 38.0f;
+constexpr float kLoudnessQ = 0.5f;
 constexpr float kToneStartDb = 70.0f;
-// Le détecteur est lent : un coup de gaz garde presque tout son écart, un plein gaz tenu se resserre.
-constexpr float kToneAttackS = 1.0f;
+// Un moteur en a d'ordinaire 8 dB de plus que ses dB(A) : de quoi partir, et ce que suppose `toneGainOf`.
+constexpr float kToneBassDb = 8.0f;
+// Le gain se pose en un quart de seconde quand le son monte : un coup de gaz enfle ensuite avec le régime, au lieu de rester au plafond. Il ne remonte
+// qu'en deux secondes : au lever de pied, le son tombe de tout son écart, et les détonations en sortent.
+constexpr float kToneAttackS = 0.25f;
 // Quand on se déplace, c'est la tête qui change le niveau, pas le moteur : le gain suit plus vite.
 constexpr float kToneMovingS = 0.04f;
 // Vers une position toute prête, la tête va vite sans faire chanter le Doppler.
@@ -265,8 +372,8 @@ using dsp::Svf;
 using dsp::kSineSize;
 using dsp::sineTable;
 
-/** Niveau en dB(A) vers le gain linéaire qui mène des pascals à la sortie numérique, à volume 1. */
-float toneGain(float heardDb) {
+/** Le gain linéaire qui mène des pascals à la sortie numérique, à volume 1 : pour un niveau en dB(A), et la sonie (dB) de ce même son. */
+float toneGain(float heardDb, float loudDb) {
     float out = kToneOutDb[0];
     if (heardDb >= kToneInDb[kToneInDb.size() - 1]) {
         out = kToneOutDb[kToneOutDb.size() - 1];
@@ -280,17 +387,26 @@ float toneGain(float heardDb) {
         }
     }
     // Sans correspondance, 1 Pa vaudrait 94 dB : on lui retire la différence.
-    return km::pow(10.0f, (out - (km::max(heardDb, kToneInDb[0]) - 94.0f)) / 20.0f);
+    return km::pow(10.0f, (out - (km::max(loudDb, kToneInDb[0]) - 94.0f)) / 20.0f);
+}
+
+/** Ce qui ramène à une valeur efficace de 1 le générateur lissé deux fois par `c` : il ne lui reste que c⁴(1 + a²)/(1 − a²)³ de sa variance, a = 1 − c. */
+float smoothedRms(float c) {
+    const float kept = (1.0f - c) * (1.0f - c), lost = 1.0f - kept;
+    return kNoiseRmsInverse * km::sqrt(lost * lost * lost / (1.0f + kept)) / (c * c);
 }
 
 /** Le gaz d'une rangée, du collecteur à la sortie : son propre souffle et sa propre ligne. */
 struct GasPath {
-    float turbineWave = 0.0f;
+    float jitterFirst = 0.0f;
     float jitterState = 0.0f;
-    std::array<float, 64> jitterLine{};
+    std::array<float, 1024> jitterLine{};
     int jitterAt = 0;
     float flowMean = 0.0f;
-    Svf turbulenceBand;
+    float front = 0.0f;       // l'onde qui sort du raidissement, sans le débit moyen
+    WaveFront steep;
+    float hiss = 0.0f, rushSpeed = 0.0f, rushFirst = 0.0f, rushSecond = 0.0f, rushLow = 0.0f;
+    float swirl = 0.0f;       // le carré de la vitesse du gaz dans le tube, moyenné (m²/s²)
     dsp::Convolver line;
     Svf highPass, highPassSecond;
 };
@@ -300,7 +416,7 @@ struct GasPath {
 struct EngineSound::State {
     float sr;
     std::uint32_t rng;
-    const std::array<float, kSineSize + 1>& sine = sineTable();
+    const dsp::SineTable& sine = sineTable();
 
     EngineProfile wanted;
     EngineProfile active;
@@ -337,12 +453,16 @@ struct EngineSound::State {
     float cabinLevel = 0.0f;
     float cabinStep = 0.0f;
     float toneDb = kToneStartDb;
+    float toneLoudDb = kToneStartDb + kToneBassDb;
+    Svf loudnessLeft, loudnessRight;
     float outputEnergy = 0.0f;
     float outputCoef = 0.0f;
     float outGain = 0.0f;
     float outGainStep = 0.0f;
     float roadSpeed = 0.0f, roadSlip = 0.0f, roadLevel = 0.0f;
     float tyreLevel = 0.0f, windLevel = 0.0f;
+    /** Ce qu'on a choisi d'entendre de la route (`setRoadNoise`), et où l'on en est du fondu. */
+    float windWanted = 1.0f, rollWanted = 1.0f, windMix = 1.0f, rollMix = 1.0f;
     std::uint32_t roadRng = 0x51A7E;
     Svf windBand, tyreBand, roadTone;
     // Les pneus du modèle à une dimension (`setRoad`) : la même synthèse que ceux du châssis (tyre_sound.hpp), sur les roues motrices,
@@ -406,30 +526,33 @@ struct EngineSound::State {
     std::array<float, kMaxCylinders> nextTiming{};
     std::array<bool, kMaxCylinders> exhaustOpen{};
     std::array<bool, kMaxCylinders> intakeOpen{};
-    std::array<std::vector<float>, kMaxCylinders> header;
-    std::array<int, kMaxCylinders> headerDelay{};
-    std::array<int, kMaxCylinders> headerSlot{};
-    std::array<float, kMaxCylinders> headerDamp{};
+    // Les cylindres, ou les rotors : ce qu'un tour ramène à la même place. Deux explosions du cycle passent par chacun d'un rotatif et d'un deux-temps.
+    int pieces = 0;
+    // Tout le gaz, du cylindre à l'entrée de la ligne.
+    ExhaustGas exhaustGas;
+    float gasUnit = 1.0f;          // m³/s pour une bouffée de 1
+    float chargeAir = 0.0f;        // la charge enfermée (bar), et ce qu'une combustion de 1 y ajoute
+    float chargeBurn = 0.0f;
+    float frontPerFlow = 0.0f;     // l'avance d'un front dans la ligne (échantillons, par unité de débit de la source)
+    float pipeM = 0.05f;
+    float rushFollow = 0.0f, rushTop = 0.0f, rushNorm = 0.0f, rushSeat = 0.0f, rushFade = 1.0f, swirlFollow = 0.0f;
+    float rushPerFlow = 100.0f;
     // Par cylindre, ou par chambre sur un rotatif : c'est elle qui garde les gaz résiduels d'un cycle au suivant.
     std::array<float, 3 * kMaxCylinders / 2> burnMemory{};
     // Le calage de ce moteur : soupapes, ou lumières sur un rotatif.
     float evo = kEvo, evc = kEvc, ivo = kIvo, ivc = kIvc;
     float idleSpread = kPistonIdleSpread;
+    float coastLit = kCoastLit;                   // pied levé, la part des cycles qui prennent encore
     float acyclismDepth = kPistonAcyclism;
     // Sur un rotatif, la face qui passe sur chaque rotor.
     std::array<int, kMaxCylinders> rotorFace{};
-    float headerCoef = 0.0f;
     float jetShape = 1.0f;
-    float gust = 1.0f;
-    float gustSmooth = 1.0f;
-    float gustCoef = 0.0f;
-    float flowNoise = 1.0f;
+    float gasNoisePitch = 1.0f;
     float cutGate = 1.0f;
-    float blowdownBase = 0.002f;
     float idleShake = 0.0f;
     float flowMeanCoef = 0.0f;
     float jitterCoef = 0.0f;
-    float jitterSamples = 0.0f;
+    float jitterSamples = 0.0f, jitterNow = 0.0f;
     // La seconde rangée tire d'un autre générateur : la suite des tirages de la première ne change pas.
     std::uint32_t bankRng = 0x3C6EF35F;
     // Les bruits ajoutés depuis tirent de leur propre générateur : toute la suite du moteur reste la même.
@@ -447,15 +570,11 @@ struct EngineSound::State {
     float airSound = 1.0f;
     float exhaustLaw = 1.0f;
     float lineGain = 1.0f;
-    float pumpLevel = 0.3f;
     bool wasCut = false;
     float boostPitch = 1.0f;
     float boostLevel = 1.0f;
     float popBus = 0.0f;
     float turboBus = 0.0f;
-    float turbineCoef = 0.0f;
-    float blowRate = 0.0f;
-    float backStroke = 0.0f;
 
     // ── Échappement ──
     ExhaustLine line;
@@ -488,13 +607,29 @@ struct EngineSound::State {
     float blockEnv = 0.0f;
     float blockTop = 0.0f;
     float blockTopCoef = 0.0f;
+    float struckTopCoef = 0.0f;
     float blockDecay = 0.0f;
+    /** Les coups que reçoit le bloc : chaque cylindre rejoue sa propre suite, toujours la même, depuis son explosion. */
+    std::array<std::uint32_t, kMaxCylinders> strikeRng{};
+    std::array<std::uint32_t, kMaxCylinders> strikeSharedRng{};
+    std::array<float, kMaxCylinders> strikeRise{};
+    std::array<float, kMaxCylinders> strikeEnv{};
+    std::array<int, kMaxCylinders> strikeWait{};
+    float strikeGain = 0.0f;
+    float blockSteady = 2.2f;
+    float strikeBeat = 0.0f;
+    float strikeRest = 1.0f;
+    float strikeLow = 0.0f;
+    float strikeSharedLow = 0.0f;
+    float strikeLowCoef = 0.0f;
+    float strikeRiseStep = 0.0f;
     float blockLevel = 0.0f;
     float tailLevel = 0.0f;
     float tailTop = 0.0f;
     float popTop = 0.0f;
     float tailTopCoef = 0.0f;
     float popTopCoef = 0.0f;
+    float popInPipeCoef = 0.0f;
     float bodyDamp = 0.0f;
     float bodyShare = kBodyShare;
     float bodyDampCoef = 0.0f;
@@ -508,7 +643,6 @@ struct EngineSound::State {
     float valveDecay;
     // Le simple arbre : le culbuteur a son propre générateur, et ne décale jamais les tirages du moteur.
     bool sohc = false;
-    float blowStretch = 1.0f;
     float seatLevel = 1.0f;
     float rockerEnv = 0.0f;
     float rockerRise = 1.0f;
@@ -555,7 +689,7 @@ struct EngineSound::State {
     float flutterPhase = 0.0f;
     float dumpDecay;
     float flutterDecay;
-    Svf whistleBand, airBand, wastegateBand, releaseBand;
+    Svf whistleBand, airBand, wastegateBand, releaseBand, releaseHorn;
     // Le second arbre d'un biturbo : ses filtres et son tirage à lui. Rien ne s'exécute sans `setTurboB`.
     bool turboDrivenB = false;
     TurboDrive turboInB;
@@ -569,8 +703,15 @@ struct EngineSound::State {
     float popEnv = 0.0f;
     float popDecay = 0.0f;
     float popAttack = 1.0f;
+    float popInPipe = 0.0f;
+    float popInPipeLow = 0.0f;
     float popHeat = 0.0f;
     float popCooldown = 0.0f;
+    // Les rafales tirent de leur propre générateur.
+    std::uint32_t popRng = 0x7F4A7C15;
+    float volleyWait = 0.0f;
+    float volleyForce = 0.0f;
+    int volleyLeft = 0;
     bool poppedThisLift = false;
     Svf popBlast, popBody, popBodyHigh;
 
@@ -579,7 +720,6 @@ struct EngineSound::State {
     CamDrive camIn;
     bool camHigh = false;
     float camPhaser = 0.0f;
-    float camStretch = 1.0f;
     float camCovExcess = 0.0f;
     // L'écart de vitesse que laissent les combustions irrégulières, que le régulateur de ralenti efface peu à peu.
     float camLope = 0.0f;
@@ -597,13 +737,9 @@ struct EngineSound::State {
     std::uint32_t twoStrokeRng = 0x2545F491u;
     // La pureté de la charge que chaque cylindre vient d'enfermer : c'est elle qui décide s'il allume.
     std::array<float, kMaxCylinders> purity{};
-    // Le balayage de ce régime et de cette charge, et le débit qui traverse le cylindre, en part de la pleine charge.
+    // Le balayage de ce régime et de cette charge, et la pureté sur laquelle `firingGain` a été compté.
     float scavengingNow = 1.0f;
-    float deliveryNow = 0.0f;
-    float scavengeStroke = 0.0f;
-    // Où commencent les lumières, en part de la course depuis le point mort haut.
-    float exhaustFrom = 1.0f;
-    float transferFrom = 1.0f;
+    float purityRated = 1.0f;
     std::uint32_t misfireCount = 0;
     std::uint32_t twoStrokeEvents = 0;
 
@@ -616,6 +752,13 @@ struct EngineSound::State {
 
     // ── Le cliquetis : rien de tout cela ne tourne tant que le modèle ne le dit pas possible, et son tirage est à part ──
     KnockSound knock;
+    SurgeSound surge;
+    // ── La wastegate à l'air libre : son tube, et la part du gaz de chaque rangée qui contourne la turbine ──
+    OpenGate openGate;
+    bool gateOpens = false;
+    float gateGoal[2] = {0.0f, 0.0f};
+    float gateShare[2] = {0.0f, 0.0f};
+    float gateCoef = 0.001f;
     bool knockOn = false;
     KnockDrive knockIn;
     // ── Le lancement d'un moteur froid : rien de tout cela ne tourne moteur chaud, et ses explosions tirent de leur propre générateur ──
@@ -647,21 +790,29 @@ struct EngineSound::State {
           chassis(static_cast<float>(sampleRate)),
           injectors(static_cast<float>(sampleRate)),
           controlDt(static_cast<float>(kControlSamples) / static_cast<float>(sampleRate)),
+          exhaustGas(static_cast<float>(sampleRate)),
           line(static_cast<float>(sampleRate)),
           intakePath(static_cast<float>(sampleRate)),
           valvetrainSound(static_cast<float>(sampleRate)),
-          knock(static_cast<float>(sampleRate)) {
+          knock(static_cast<float>(sampleRate)),
+          surge(static_cast<float>(sampleRate)),
+          openGate(static_cast<float>(sampleRate)) {
+        gateCoef = 1.0f - km::exp(-1.0f / (kGateS * sr));
         intakeResponse.init(kIntakePartition, IntakePath::kLength / kIntakePartition);
         valveDecay = km::exp(-1.0f / (0.0009f * sr));
-        blockDecay = km::exp(-1.0f / (0.005f * sr));
+        blockDecay = km::exp(-1.0f / (kStrikeS * sr));
+        strikeRiseStep = 1.0f / (kStrikeRiseS * sr);
+        strikeLowCoef = 1.0f - km::exp(-2.0f * static_cast<float>(km::kPi) * kStrikeOwnHz / sr);
         blockTopCoef = 1.0f - km::exp(-2.0f * static_cast<float>(km::kPi) * kBlockTopHz / sr);
+        struckTopCoef = 1.0f - km::exp(-2.0f * static_cast<float>(km::kPi) * kStruckTopHz / sr);
         jetLeak = km::exp(-2.0f * static_cast<float>(km::kPi) * 4.0f / sr);
         inletTone.set(220.0f, 1.3f, sr);
         blockBand.set(900.0f, 0.45f, sr);
         blockBody.set(350.0f, 1.0f, sr);
-        tailBand.set(1500.0f, 0.5f, sr);
+        tailBand.set(kTailHz, 0.5f, sr);
         tailTopCoef = 1.0f - km::exp(-2.0f * static_cast<float>(km::kPi) * 2000.0f / sr);
-        popTopCoef = 1.0f - km::exp(-2.0f * static_cast<float>(km::kPi) * 1200.0f / sr);
+        popTopCoef = 1.0f - km::exp(-2.0f * static_cast<float>(km::kPi) * kPopSlopeHz / sr);
+        popInPipeCoef = 1.0f - km::exp(-2.0f * static_cast<float>(km::kPi) * kPopInPipeHz / sr);
         bodyDampCoef = 1.0f - km::exp(-2.0f * static_cast<float>(km::kPi) * 1800.0f / sr);
         jetLow.set(300.0f, 0.7f, sr);
         jetLower.set(300.0f, 0.7f, sr);
@@ -675,19 +826,25 @@ struct EngineSound::State {
         meter.init(sr);
         cabinCoef = 1.0f - km::exp(-controlDt / kOutFadeS);
         outputCoef = 1.0f - km::exp(-1.0f / (0.06f * sr));
+        loudnessLeft.set(kLoudnessHz, kLoudnessQ, sr);
+        loudnessRight.set(kLoudnessHz, kLoudnessQ, sr);
+        gasNoisePitch = 1.0f;
         for (GasPath& path : gas) {
             path.line.init(128, ExhaustLine::kImpulseLength / 128);
-            path.turbulenceBand.set(2000.0f, 0.5f, sr);
             path.highPass.set(85.0f, 0.707f, sr);
             // Un petit tube rayonne mal les très basses fréquences : deux étages, soit 24 dB par octave.
             path.highPassSecond.set(85.0f, 0.707f, sr);
         }
-        jitterCoef = 1.0f - km::exp(-2.0f * static_cast<float>(km::kPi) * 10000.0f / sr);
-        jitterSamples = kSampleJitterS * sr;
+        jitterCoef = 1.0f - km::exp(-2.0f * static_cast<float>(km::kPi) * kJitterHz / sr);
+        jitterSamples = kSampleJitterS * sr * smoothedRms(jitterCoef) / kNoiseRmsInverse;
         noiseTopCoef = 1.0f - km::exp(-2.0f * static_cast<float>(km::kPi) * kNoiseTopHz / sr);
         flowMeanCoef = 1.0f - km::exp(-2.0f * static_cast<float>(km::kPi) * 10.0f / sr);
-        const int maxHeader = static_cast<int>(kMaxHeaderM / kSoundHotMS * sr) + 2;
-        for (auto& line : header) line.assign(maxHeader, 0.0f);
+        for (GasPath& path : gas) path.steep = WaveFront(sr, kFrontAheadS, kFrontBehindS);
+        rushFollow = 1.0f - km::exp(-1.0f / (kRushS * sr));
+        rushTop = 1.0f - km::exp(-2.0f * static_cast<float>(km::kPi) * kRushTopHz / sr);
+        rushNorm = smoothedRms(rushTop);
+        rushSeat = 1.0f - km::exp(-2.0f * static_cast<float>(km::kPi) * kRushSeatHz / sr);
+        swirlFollow = 1.0f - km::exp(-1.0f / (kSwirlS * sr));
         turbulence.set(900.0f, 0.6f, sr);
         rumble.set(130.0f, 0.7f, sr);
         intakeBand.set(850.0f, 0.55f, sr);
@@ -705,7 +862,7 @@ struct EngineSound::State {
         airBand.set(3200.0f, 0.7f, sr);
         wastegateBand.set(5200.0f, 1.0f, sr);
         releaseBand.set(2600.0f, 0.8f, sr);
-        windBand.set(1500.0f, 0.5f, sr);
+        windBand.set(kWindHz, 0.5f, sr);
         roadTone.set(2200.0f, 0.707f, sr);
         tyreBand.set(900.0f, 0.7f, sr);
         for (int k = 0; k < kWheelSources; ++k) {
@@ -743,19 +900,6 @@ struct EngineSound::State {
 
     float smoothing(float tauSeconds) const { return 1.0f - km::exp(-controlDt / tauSeconds); }
 
-    /** La course du piston depuis le point mort haut, en part de la course, à cet instant du cycle de 720° (un tour vaut 0,5). */
-    float pistonTravel(float theta) const {
-        const float turns = theta * 2.0f;
-        const float sine = sinFast(turns);
-        const float cosine = sinFast(turns + 0.25f);
-        const float rod = active.rodOverStroke;
-        const float lever = 0.5f / rod;
-        return 0.5f * (1.0f - cosine) + rod * (1.0f - km::sqrt(km::max(1.0f - lever * lever * sine * sine, 0.0f)));
-    }
-
-    /** La part découverte d'une lumière qui commence à `from` de la course : elle suit le piston, linéairement. */
-    float portShare(float theta, float from) const { return km::max((pistonTravel(theta) - from) / km::max(1.0f - from, 1e-3f), 0.0f); }
-
     float twoStrokeRandom() {
         std::uint32_t x = twoStrokeRng;
         x ^= x << 13;
@@ -776,20 +920,23 @@ struct EngineSound::State {
         const float share = at - static_cast<float>(low);
         const float delivery = a.delivery[static_cast<std::size_t>(low)] + (a.delivery[static_cast<std::size_t>(low + 1)] - a.delivery[static_cast<std::size_t>(low)]) * share;
         const float pure = a.purity[static_cast<std::size_t>(low)] + (a.purity[static_cast<std::size_t>(low + 1)] - a.purity[static_cast<std::size_t>(low)]) * share;
-        const float fill = km::coerceIn(load, 0.0f, 1.0f);
+        // Pied levé, le papillon sur sa butée laisse passer le même filet qu'au ralenti, sonique : autant par seconde, donc moins par tour. Sans coupure
+        // d'injection, le mélange qui s'amasse finit par prendre, de loin en loin.
+        const float leak = a.overrunFuel > 0.0f ? kTwoStrokeIdleAir * a.idleRpm / km::max(rpm, a.idleRpm) : 0.0f;
+        const float fill = km::max(km::coerceIn(load, 0.0f, 1.0f), leak);
         const float full = static_cast<float>(scavengingEfficiency(delivery, a.scavengeDisplacement, a.scavengeShortCircuit));
         const float part = static_cast<float>(scavengingEfficiency(delivery * fill, a.scavengeDisplacement, a.scavengeShortCircuit));
         scavengingNow = full > 0.0f ? km::coerceIn(pure * part / full, 0.0f, 1.0f) : 0.0f;
-        deliveryNow = delivery * fill;
+        exhaustGas.setDelivery(delivery * fill);
     }
 
     /** Mêmes pièces, autres dimensions : le changement s'entend sans rien interrompre. */
     static bool sameParts(const EngineProfile& a, const EngineProfile& b) {
         return a.rotary == b.rotary && a.twoStroke == b.twoStroke && a.chamber == b.chamber && a.portEvo == b.portEvo && a.portTo == b.portTo && a.portIo == b.portIo && a.firingCount == b.firingCount && a.firing == b.firing && a.firingGain == b.firingGain && a.headerM == b.headerM &&
                a.exhaust == b.exhaust && a.exhaustScale == b.exhaustScale && a.diesel == b.diesel && a.turbo == b.turbo &&
-               a.electric == b.electric && a.supercharged == b.supercharged && a.routing == b.routing && a.bank == b.bank && a.twoBanks == b.twoBanks && sameShell(a.car, b.car) &&
+               a.electric == b.electric && a.supercharged == b.supercharged && a.routing == b.routing && a.bank == b.bank && a.twoBanks == b.twoBanks && a.turbines == b.turbines && a.turbineEntries == b.turbineEntries && sameShell(a.car, b.car) &&
                a.airFilter == b.airFilter && (a.airFilter == AirFilter::Stock || (a.boreM == b.boreM && a.strokeM == b.strokeM && a.cylinders == b.cylinders && a.stackM == b.stackM)) && a.camshaft == b.camshaft &&
-               a.fuelSystem == b.fuelSystem && a.filterResistance == b.filterResistance;
+               a.fuelSystem == b.fuelSystem && a.filterResistance == b.filterResistance && a.mufflerSize == b.mufflerSize;
     }
 
     /** La même caisse aux mêmes endroits : seule l'isolation change, et l'habitacle se recalcule sans couper le moteur. */
@@ -815,7 +962,6 @@ struct EngineSound::State {
             return;
         }
         const double boreMm = static_cast<double>(p.boreM) * 1000.0;
-        blowStretch = static_cast<float>(sohcBlowdownStretch(boreMm));
         const ValveTrainGeometry two = valveTrainOf(Camshaft::Sohc, boreMm);
         const ValveTrainGeometry four = valveTrainOf(Camshaft::Dohc, boreMm);
         // Le siège résonne plus bas sous une tête plus grande (raideur en d, masse en d³), et chaque fermeture
@@ -834,36 +980,23 @@ struct EngineSound::State {
 
     /** Ce qui découle des dimensions du moteur, recalculé sans toucher aux ondes en cours. */
     void applyDimensions(const EngineProfile& p) {
-        // Bouffée d'échappement : le cylindre se vide d'autant plus vite que la soupape
-        // est grande face au volume à vider, soit une durée qui croît avec la course.
-        // Elle s'allonge moins vite que la course : la soupape s'ouvre sur une pression déjà plus forte.
-        blowdownBase = km::coerceAtLeast(0.002f * km::sqrt(p.strokeM / 0.09f), 0.0005f);
+        // L'unité du gaz (`gasUnit`) : une durée de référence, qui croît avec la course, ou celle des lumières. La vraie durée d'une bouffée, sa force et
+        // sa forme sortent d'`ExhaustGas`.
+        const float blowdownS = km::coerceAtLeast(p.rotary || p.twoStroke ? p.blowdownS : 0.002f * km::sqrt(p.strokeM / 0.09f), 0.0005f);
         applyValves(p);
-        backStroke = 0.22f * km::sqrt(km::max(p.boreM * p.boreM * p.strokeM, 1e-6f) / kReferenceCylinder);
-        if (p.rotary) {
-            blowdownBase = km::coerceAtLeast(p.blowdownS, 0.0005f);
-            backStroke *= kPortChase;
-        }
-        if (p.twoStroke) {
-            blowdownBase = km::coerceAtLeast(p.blowdownS, 0.0005f);
-            // Pas de course d'échappement : le balayage chasse, sur la durée du transfert seulement.
-            scavengeStroke = backStroke * kTwoStrokeHot * (kEvc - kEvo) / km::max(p.portTc - p.portTo, 1e-3f);
-            backStroke = 0.0f;
-            exhaustFrom = pistonTravel(p.portEvo);
-            transferFrom = pistonTravel(p.portTo);
-        }
         const float volume = p.boreM * p.boreM * p.strokeM * static_cast<float>(p.cylinders);
         const float sizeScale = km::pow(km::coerceIn(4.0f * kReferenceCylinder / km::max(volume, 1e-6f), 0.2f, 4.0f), 0.27f);
-        // Une bouffée lente va moins vite : son souffle est plus faible et plus grave.
         const float cylinder = km::max(p.boreM * p.boreM * p.strokeM, 1e-6f);
-        // Le débit crête d'une bouffée : le volume rejeté, sur sa durée. La ligne fait le reste.
-        linePressure = kBlowVolume * 0.7854f * cylinder / blowdownBase * kMonopoleAt1m;
+        // Ce que vaut une bouffée de 1, en pascals à 1 m : le volume rejeté, sur sa durée.
+        linePressure = kBlowVolume * 0.7854f * cylinder / blowdownS * kMonopoleAt1m;
         airDensity = p.car.air.densityRatio;
         airSound = p.car.air.soundSpeedRatio;
         jetShape = km::sqrt(km::coerceIn(kReferenceCylinder / cylinder, 0.15f, 3.0f));
         turbulence.set(km::coerceIn(900.0f * jetShape, 350.0f, 1800.0f), 0.6f, sr);
-        popBlast.set(spec.popCutoffHz, 0.7f, sr);
+        popBlast.set(km::min(spec.popCutoffHz * kPopOpenHz, sr * 0.3f), 0.7f, sr);
         popBody.set(p.popBodyHz, kPopBodyQ, sr);
+        const float litres = 785.4f * p.boreM * p.boreM * p.strokeM * static_cast<float>(p.cylinders);
+        releaseHorn.set(kReleaseHornMs / (4.0f * kReleaseHornM * km::pow(km::max(litres, 0.3f) / 2.0f, 1.0f / 3.0f)), kReleaseHornQ, sr);
         popBodyHigh.set(p.popBodyHz * 2.3f, kPopBodyHighQ, sr);
         starter.setup(p.starter, sizeScale);
         // Plus de pression, turbine plus rapide : un sifflement plus aigu et plus fort.
@@ -881,12 +1014,24 @@ struct EngineSound::State {
             carbTuned = false;
         }
         knock.setup(p);
+        surge.setOpen(p.airFilter == AirFilter::Cone || p.airFilter == AirFilter::Stacks);
+        gateOpens = p.openWastegate && !p.electric;
+        if (gateOpens) openGate.setProfile(p);
+        else gateShare[0] = gateShare[1] = gateGoal[0] = gateGoal[1] = 0.0f;
         direct = p.directInjection && !p.electric;
         if (direct) injectors.setup(p);
         combustionTuned = (p.commonRail || p.egr) && !p.electric;
         knockShare = 1.0f;
         if (combustionTuned) applyCombustionNoise(p);
         applyCamProfile(p);
+        gasUnit = linePressure / kMonopoleAt1m;
+        if (!p.electric) {
+            exhaustGas.setProfile(p);
+            if (!camTuned && !p.rotary && !p.twoStroke) exhaustGas.setTiming(evo, evc);
+            pipeM = static_cast<float>(exhaustPipeM(p, p.twoBanks ? 2 : 1));
+            const float frontPerBar = ExhaustGas::kSteepening / ExhaustGas::kLineBar * kFrontRun * static_cast<float>(plainRunM(p.exhaust, p.exhaustScale)) / kSoundHotMS * sr;
+            frontPerFlow = frontPerBar * exhaustGas.linePressure(gasUnit);
+        }
     }
 
     /** La table du bruit de combustion : 81 points, une fois par moteur, jamais pour chaque échantillon. */
@@ -955,7 +1100,8 @@ struct EngineSound::State {
         evc = timing[1];
         ivo = timing[2] - shift;
         ivc = timing[3] - shift;
-        camStretch = camHigh ? p.camBlowStretchHigh : p.camBlowStretch;
+        // Une came qui ouvre plus vite et plus haut vide le cylindre plus vite.
+        exhaustGas.setTiming(evo, evc, 1.0f / (camHigh ? p.camBlowStretchHigh : p.camBlowStretch));
     }
 
     /** La pression à l'ouverture de l'échappement, face à la came d'origine, à ce régime : la table d'`applyCam` (cam.cpp). */
@@ -1076,13 +1222,7 @@ struct EngineSound::State {
         twoPaths = p.twoBanks;
         crossover = p.routing == ExhaustRouting::XPipe ? 0.4f : (p.routing == ExhaustRouting::HPipe ? 0.18f : 0.0f);
         if (!p.electric) {
-            const double displacement = 0.7854 * static_cast<double>(p.boreM) * p.boreM * p.strokeM * p.cylinders;
-            // Deux rangées séparées : chacune son tube, de section moitié.
-            // La chambre de détente a ses propres pièces, accordées sur ce moteur : une par cylindre, en parallèle.
-            const int chambers = (p.twoStroke ? p.pistons : p.cylinders) / (twoPaths ? 2 : 1);
-            const std::vector<float>& impulse = p.exhaust == Exhaust::Expansion
-                ? line.computeExpansion(p.chamber, chambers, p.exhaustScale, twoPaths ? displacement * 0.5 : displacement)
-                : line.compute(p.exhaust, p.exhaustScale, twoPaths ? displacement * 0.5 : displacement, twoPaths ? p.cylinders / 2 : p.cylinders, p.filterResistance);
+            const std::vector<float>& impulse = line.compute(p);
             lineGain = line.gain();
             gas[0].line.setImpulse(impulse.data(), static_cast<int>(impulse.size()));
             if (twoPaths) gas[1].line.setImpulse(impulse.data(), static_cast<int>(impulse.size()));
@@ -1108,6 +1248,7 @@ struct EngineSound::State {
         cabin.setCar(p.car);
         phase = 0.0f;
         cylinders = p.firingCount;
+        pieces = p.rotary ? p.rotors : (p.twoStroke ? p.pistons : cylinders);
         evo = p.rotary ? kPortEvo : kEvo;
         evc = p.rotary ? kPortEvc : kEvc;
         ivo = p.rotary ? kPortIvo : kIvo;
@@ -1120,8 +1261,12 @@ struct EngineSound::State {
             ivo = p.portIo;
             ivc = p.portIc;
             purity.fill(1.0f);
+            const float at = km::coerceIn((static_cast<float>(kTwoStrokeRated) - 0.1f) / 1.1f, 0.0f, 1.0f) * static_cast<float>(kTwoStrokePoints - 1);
+            const std::size_t low = static_cast<std::size_t>(at);
+            purityRated = km::max(p.purity[low] + (p.purity[low + 1] - p.purity[low]) * (at - static_cast<float>(low)), 0.05f);
         }
         idleSpread = p.rotary ? kRotaryIdleSpread : kPistonIdleSpread;
+        coastLit = km::max(km::max(kCoastLit, p.overrunFuel), p.pops == PopLevel::Strong ? kPopLitStrong : (p.pops == PopLevel::Light ? kPopLitLight : 0.0f));
         acyclismDepth = p.rotary ? kRotaryAcyclism : kPistonAcyclism;
         rotorFace.fill(0);
         burnMemory.fill(0.0f);
@@ -1130,22 +1275,18 @@ struct EngineSound::State {
         nextTiming.fill(0.0f);
         exhaustOpen.fill(false);
         intakeOpen.fill(false);
-        for (int c = 0; c < cylinders; ++c) {
-            const int delay = static_cast<int>((p.headerM[c] / kSoundHotMS) * sr);
-            headerDelay[c] = std::max(delay, 1);
-            std::fill(header[c].begin(), header[c].end(), 0.0f);
-            headerSlot[c] = 0;
-            headerDamp[c] = 0.0f;
-        }
-        headerCoef = 1.0f - km::exp(-2.0f * static_cast<float>(km::kPi) * kHeaderDampHz / sr);
-        gustCoef = 1.0f - km::exp(-1.0f / (0.004f * sr));
         for (GasPath& path : gas) {
             path.jitterLine.fill(0.0f);
             path.jitterAt = 0;
-            path.turbineWave = 0.0f;
+            path.front = 0.0f;
+            path.steep.clear();
+            path.flowMean = 0.0f;
+            path.rushSpeed = 0.0f;
+            path.swirl = 0.0f;
         }
-        turbineCoef = 1.0f - km::exp(-2.0f * static_cast<float>(km::kPi) * 1500.0f / sr);
         applyDimensions(p);
+        exhaustGas.clear();
+        openGate.clear();
     }
 
     float roadRandom() {
@@ -1220,6 +1361,43 @@ struct EngineSound::State {
         return static_cast<float>(static_cast<std::int32_t>(x)) * 4.656613e-10f;
     }
 
+    /** Un cylindre frappe le bloc : sa suite repart du début, à un instant près. */
+    void strike(int c, float force) {
+        const std::size_t i = static_cast<std::size_t>(c);
+        strikeRng[i] = 0x9E3779B9u * static_cast<std::uint32_t>(c % pieces + 1);
+        strikeSharedRng[i] = 0x2545F491u;
+        strikeEnv[i] = force;
+        strikeRise[i] = 0.0f;
+        strikeWait[i] = static_cast<int>((0.5f + 0.5f * addedRandom()) * kStrikeJitterS * sr + 0.5f);
+    }
+
+    /** La somme des coups en cours, à la puissance du bruit continu qu'ils remplacent (`strikeGain`). */
+    float strikeSample() {
+        const auto draw = [](std::uint32_t& x) {
+            x ^= x << 13;
+            x ^= x >> 17;
+            x ^= x << 5;
+            return static_cast<float>(static_cast<std::int32_t>(x)) * 4.656613e-10f;
+        };
+        float own = 0.0f, shared = 0.0f;
+        for (int c = 0; c < cylinders; ++c) {
+            const std::size_t i = static_cast<std::size_t>(c);
+            if (strikeEnv[i] < 0.01f) continue;
+            if (strikeWait[i] > 0) {
+                --strikeWait[i];
+                continue;
+            }
+            strikeRise[i] = km::min(strikeRise[i] + strikeRiseStep, 1.0f);
+            const float force = strikeEnv[i] * strikeRise[i];
+            own += draw(strikeRng[i]) * force;
+            shared += draw(strikeSharedRng[i]) * force;
+            strikeEnv[i] *= blockDecay;
+        }
+        strikeLow += (own - strikeLow) * strikeLowCoef;
+        strikeSharedLow += (shared - strikeSharedLow) * strikeLowCoef;
+        return ((own - strikeLow) * km::sqrt(1.0f - kStrikeCommon) + strikeSharedLow + (shared - strikeSharedLow) * km::sqrt(kStrikeCommon)) * strikeGain;
+    }
+
     float carbRandom() {
         std::uint32_t x = carbRng;
         x ^= x << 13;
@@ -1253,14 +1431,35 @@ struct EngineSound::State {
             case Listener::Pipe: {
                 // L'oreille à 8 cm de la sortie, un peu de côté pour ne pas être dans le jet, et la tête derrière elle.
                 const SourcePlace& outlet = car.sources[static_cast<std::size_t>(Source::ExhaustA)];
+                const Point3& axis = car.outletAxis[0];
                 const float side = outlet.at.y >= 0.0f ? 1.0f : -1.0f;
-                constexpr float kBack = -0.82f;
+                constexpr float kAlong = 0.82f;
                 constexpr float kAcross = 0.57f;
                 const float reach = 0.08f + acoustics::kHeadRadius;
-                const Point3 head{outlet.at.x + kBack * reach, outlet.at.y + side * kAcross * reach, outlet.at.z + 0.02f};
+                // De côté, c'est vers l'extérieur de la voiture : la perpendiculaire à l'axe, (y, −x) à gauche.
+                const float toX = kAlong * axis.x + kAcross * side * axis.y, toY = kAlong * axis.y - kAcross * side * axis.x;
+                const Point3 head{outlet.at.x + toX * reach, outlet.at.y + toY * reach, outlet.at.z + 0.02f};
                 // L'oreille gauche vers la sortie : le regard est à sa droite.
-                const float facing = static_cast<float>(std::atan2(static_cast<double>(kBack), static_cast<double>(-side * kAcross)));
+                const float facing = static_cast<float>(std::atan2(static_cast<double>(toX), static_cast<double>(-toY)));
                 field.setTarget(head, facing, kPresetSpeed);
+                break;
+            }
+            case Listener::Microphone: {
+                // Le micro du contrôle de bruit à l'arrêt (ISO 5130) : à 50 cm de la sortie, à 45° de son axe, à sa hauteur, tourné vers elle. C'est là
+                // qu'un son se compare à un enregistrement. Deux sorties derrière la voiture : entre elles, à 45° de chacune, et à 50 cm au moins.
+                const Point3& first = car.sources[static_cast<std::size_t>(Source::ExhaustA)].at;
+                const Point3& second = car.sources[static_cast<std::size_t>(Source::ExhaustB)].at;
+                const Point3& axis = car.outletAxis[0];
+                constexpr float kReach = 0.354f;  // 0,5 m à 45°
+                const float height = km::max(first.z, 0.2f);
+                if (first.y * second.y < 0.0f && axis.x < -0.9f) {
+                    field.setTarget({first.x - km::max(km::abs(first.y), kReach), 0.0f, height}, 0.0f, kPresetSpeed);
+                } else {
+                    // Du côté extérieur, comme le veut la norme.
+                    const float side = first.y >= 0.0f ? 1.0f : -1.0f;
+                    const float toX = kReach * (axis.x + side * axis.y), toY = kReach * (axis.y - side * axis.x);
+                    field.setTarget({first.x + toX, first.y + toY, height}, static_cast<float>(std::atan2(static_cast<double>(-toY), static_cast<double>(-toX))), kPresetSpeed);
+                }
                 break;
             }
             case Listener::Outside: field.setTarget({back - 5.0f, 0.0f, kEarHeight}, nan, kPresetSpeed); break;
@@ -1303,11 +1502,6 @@ struct EngineSound::State {
         rpmFrac = km::coerceIn((rpm - a.idleRpm) / (a.redlineRpm - a.idleRpm), 0.0f, 1.0f);
         if (twoStroke) updateTwoStroke();
         idleShake = (1.0f - rpmFrac) * (1.0f - rpmFrac) * (1.0f - rpmFrac) * (1.0f - rpmFrac);
-        // À faible charge, le cylindre s'ouvre sur peu de pression : il se vide lentement, sans coup de bélier.
-        blowRate = 1.0f / (blowdownBase * (1.0f + 3.5f * (1.0f - km::min(load, 1.0f))) * sr);
-        if (sohc) blowRate /= blowStretch;
-        // Une came qui ouvre plus vite et plus haut vide le cylindre plus vite : τ = V / (Cd·A·a), A la section des premiers degrés.
-        if (camTuned) blowRate /= camStretch;
 
         // Le moteur ne tourne jamais rond : lente dérive, plus marquée au ralenti.
         const float driftNoise = random();
@@ -1327,9 +1521,29 @@ struct EngineSound::State {
         overrun += (overrunTarget - overrun) * smoothing(kOverrunTauS);
         popHeat *= km::exp(-controlDt / kPopHeatTauS);
         popCooldown = km::max(popCooldown - controlDt, 0.0f);
+        if (volleyWait > 0.0f) {
+            volleyWait -= controlDt;
+            if (volleyWait <= 0.0f && engineOn) {
+                popEnv = volleyForce;
+                popAttack = 0.0f;
+                ++popCount;
+                popLast = popEnv;
+                popCooldown = kPopMinGapS;
+                planVolley();
+            }
+        }
         // Plein gaz, le cylindre s'ouvre sur bien plus de pression : c'est l'écart qui fait la vie du son.
         const float boostFill = driven ? 0.4f * driveBoost * km::coerceIn(a.boostBar, 0.3f, 2.5f) : 0.0f;
         float fill = 0.2f + 0.8f * load * load + boostFill;
+        // Le cylindre s'ouvre sur sa vraie charge : l'air, à la pression de l'admission, et ce que la combustion y ajoute. `pressure` porte ensuite,
+        // cylindre par cylindre, tout ce qui change celle-ci : étincelle, coupures, came, dispersion. Celui d'un deux-temps est toujours plein : le papillon
+        // n'y change que la part d'air frais, donc ce qui brûle (`purity`).
+        const float pedal = twoStroke ? 1.0f : km::min(load, 1.0f), charged = pedal * (driven ? 1.0f + kBoostedAir * driveBoost * a.boostBar : 1.0f);
+        // Un diesel n'a pas de papillon : il comprime une pleine charge d'air à toute charge, et ne dose que son carburant.
+        const float burnt = a.diesel || twoStroke ? charged : charged + kPumpedBurn * (1.0f - pedal) * (1.0f - overrun);
+        const float air = a.diesel ? charged - pedal + 1.0f : kClosedAir * (1.0f - pedal) + burnt;
+        chargeBurn = kBurnBar * burnt * (kLightBurn + (1.0f - kLightBurn) * pedal) / fill;
+        float trapped = 1.0f;
         // L'air de charge : le protoxyde brûle plus, une charge plus froide pèse plus. Rien au défaut.
         if (driven && chargeFill != 0.0f) fill = km::max(fill + chargeFill, 0.05f);
         openPressure = fill * (1.0f - kOverrunPressureDrop * overrun);
@@ -1346,7 +1560,10 @@ struct EngineSound::State {
             if (antiLagFlame < 1e-4f && !antiLagOn) antiLagFlame = 0.0f;
         }
         // Ce qui n'est pas entré par une section trop petite ne ressort pas : la bouffée s'affaiblit vers le rupteur.
-        if (sohc) openPressure *= static_cast<float>(sohcFillingRatio(static_cast<double>(a.boreM) * 1000.0, static_cast<double>(a.strokeM) * 1000.0, static_cast<double>(km::max(rpm, 0.0f))));
+        if (sohc) {
+            trapped = static_cast<float>(sohcFillingRatio(static_cast<double>(a.boreM) * 1000.0, static_cast<double>(a.strokeM) * 1000.0, static_cast<double>(km::max(rpm, 0.0f))));
+            openPressure *= trapped;
+        }
         // La came : ce qu'elle laisse entrer, et l'instant où elle ouvre l'échappement, tels que les donne le cycle calculé.
         if (camTuned) {
             updateCamDispersion();
@@ -1360,36 +1577,30 @@ struct EngineSound::State {
             const float kept = static_cast<float>(floatTrappedShare(a.valves, rpmNow));
             floatLost = 1.0f - kept;
             openPressure *= kept;
+            trapped *= kept;
             // Le choc suit la vitesse d'arrivée (impulsion m·v). Le tic d'origine du siège est calé au ralenti, où la soupape se
             // pose à la vitesse de la rampe à ce régime : c'est à lui qu'on rapporte celle-ci.
             const double landing = floatLandingMs(a.valves, rpmNow);
             floatLanding = static_cast<float>(landing / (a.valves.rampMsPerRpm * static_cast<double>(a.idleRpm)));
             floatBounceS = static_cast<float>(a.valves.bounceSPerMs * landing);
         }
-        // Le piston continue de pomper de l'air, combustion ou non.
-        pumpLevel += (km::max(openPressure, 0.25f) - pumpLevel) * smoothing(0.004f);
         // Rupteur : la combustion s'arrête net, explosion par explosion. Le papillon, lui, reste ouvert,
         // mais plus rien ne pousse : tout ce qui suit le débit tombe avec elle.
         const bool cutNow = driven && driveCut && !driveCrank;
-        if (cutNow) {
-            openPressure *= 0.05f;
-            pumpLevel += (0.05f - pumpLevel) * smoothing(0.004f);
-        }
+        if (cutNow) openPressure *= 0.05f;
         cutGate += ((cutNow ? 0.1f : 1.0f) - cutGate) * smoothing(0.006f);
-        if (driveCrank) openPressure = 0.1f;
+        // Des lumières qui se referment et se rouvrent au même volume ne comprennent pas cette avance : l'air y est revenu à sa pression.
+        chargeAir = twoStroke ? air : kMotoredRise * air * trapped;
+        if (driveCrank) {
+            openPressure = 0.0f;
+            chargeAir = kMotoredBar;
+            chargeBurn = kBurnBar;
+        }
         // Le lancement d'un moteur froid : des explosions isolées parmi les compressions (cold_start.hpp).
         startOn = driven && driveCrank && startIn.active;
         // Du carburant arrive encore pendant la coupure : il peut s'enflammer à la reprise.
         if (wasCut && !cutNow) popOnRecovery();
         wasCut = cutNow;
-        // Le gaz à faible vitesse souffle peu : ce bruit croît avec le débit, donc la charge et le régime.
-        // D'après des mesures sur un V6 : à pleine charge, ce bruit croît très vite avec le régime,
-        // de l'ordre de la puissance 5,7 ; à charge partielle, il reste à peu près stable.
-        const float rpmRatio = km::coerceIn(rpm / 4500.0f, 0.15f, 1.8f);
-        const float steep = rpmRatio * rpmRatio * km::sqrt(km::sqrt(rpmRatio)) * km::sqrt(rpmRatio);
-        // Le plancher vient de vrais ralentis : sans lui, il manque 8 dB entre 250 Hz et 2 kHz. Il suit les bouffées, et ne fait donc
-        // pas de fond continu derrière le moteur.
-        flowNoise = (0.7f + km::min(load * load, 1.0f) * steep) * crankHush * cutGate;
         wasCranking = driveCrank;
         starterLevel += ((driveCrank ? 1.0f : 0.0f) - starterLevel) * smoothing(driveCrank ? 0.012f : 0.025f);
         crankHush = 1.0f - 0.85f * starterLevel;
@@ -1404,7 +1615,11 @@ struct EngineSound::State {
             if (roadRolling < 1e-4f) roadRolling = 0.0f;
             tyreLevel *= roadRolling;
         }
-        windLevel = kWindPa * at70 * at70 * at70;
+        // Un dixième de seconde pour ôter ou rendre le vent et le roulement ; au défaut, exactement 1.
+        windMix += (windWanted - windMix) * smoothing(0.05f);
+        rollMix += (rollWanted - rollMix) * smoothing(0.05f);
+        tyreLevel *= rollMix;
+        windLevel = kWindPa * at70 * at70 * at70 * windMix;
         hashLevel = (0.8f + 0.2f * km::sqrt(rpmFrac)) * (0.6f + 0.4f * load) * (a.diesel ? 3.0f : 2.0f);
         if (sohc) hashLevel *= kSohcHash;
         if (twoStroke) hashLevel *= kTwoStrokeHash;
@@ -1434,12 +1649,14 @@ struct EngineSound::State {
         if (engineOn) {
             const float heardDb = meter.db();
             const float attack = field.moving() ? kToneMovingS : kToneAttackS;
-            toneDb += (heardDb - toneDb) * smoothing(heardDb > toneDb ? attack : kToneReleaseS);
+            const float follow = smoothing(heardDb > toneDb ? attack : kToneReleaseS);
+            toneDb += (heardDb - toneDb) * follow;
+            toneLoudDb += (94.0f + 10.0f * km::log10(km::max(outputEnergy, 1e-10f)) - toneLoudDb) * follow;
         }
         // La marge : le gain ne laisse pas le niveau efficace dépasser ce que supporte la sortie. Le limiteur, lui,
         // ne s'occupe plus que des crêtes, et ne travaille plus en continu à pleine charge.
         const float effective = km::sqrt(km::max(outputEnergy, 1e-10f));
-        const float wanted = km::min(toneGain(toneDb), kOutputRmsMax / effective) * volume;
+        const float wanted = km::min(toneGain(toneDb, toneLoudDb), kOutputRmsMax / effective) * volume;
         const float nextOut = outGain + (wanted - outGain) * smoothing(kOutFadeS);
         outGainStep = (nextOut - outGain) / static_cast<float>(kControlSamples);
     }
@@ -1491,31 +1708,55 @@ struct EngineSound::State {
             blockDb += offset;
             knockShare = km::pow(10.0f, offset / 20.0f);
         }
-        blockLevel = kBlockPa * km::sqrt(km::pow(10.0f, blockDb / 10.0f) + km::pow(10.0f, floorDb / 10.0f));
+        // Les coups, ramenés à la puissance d'un bruit continu : à haut régime ils se recouvrent, au ralenti ils se détachent.
+        const float strikesPerTau = km::max(rpmNow, 200.0f) * static_cast<float>(cylinders) / 120.0f * kStrikeS;
+        // La montée en ôte un peu : à force e^(-t/τ), monter en 0,12 τ laisse 85 % de l'énergie.
+        strikeGain = 1.0f / km::sqrt(0.85f * 0.5f * strikesPerTau);
+        const float swell = strikesPerTau * (1.0f - km::exp(-1.0f / strikesPerTau));
+        const float swellSquare = 0.5f * strikesPerTau * (1.0f - km::exp(-2.0f / strikesPerTau));
+        blockSteady = km::sqrt(0.55f * 0.55f + 2.0f * 0.55f * 1.65f * swell + 1.65f * 1.65f * swellSquare);
+        const float combustionPower = km::pow(10.0f, blockDb / 10.0f), floorPower = km::pow(10.0f, floorDb / 10.0f);
+        // Le plancher du ralenti (accessoires, distribution) n'a pas le rythme des explosions : les coups n'en prennent rien.
+        const float beat = kStrikeShare * combustionPower / (combustionPower + floorPower);
+        strikeBeat = km::sqrt(beat);
+        strikeRest = km::sqrt(1.0f - beat);
+        blockLevel = kBlockPa * km::sqrt(combustionPower + floorPower);
         if (direct) injectors.control(rpmNow, load, kBlockPa * km::pow(10.0f, floorDb / 20.0f));
         if (sohc) rockerLevel = kBlockPa * km::pow(10.0f, floorDb / 20.0f) * kRockerShare * rpmNow / a.idleRpm;
         // La caisse ne suit pas le bloc : les supports filtrent, et sa part recule quand le régime monte.
         bodyShare = kBodyShare * km::min(km::pow(a.idleRpm / rpmNow, 0.7f), 1.0f);
 
-        // Les raies et le front de la bouffée donnent déjà la pente : il manque 3,6 dB par octave pour retrouver les 10 dB
-        // par doublement du régime que montrent les registres, du ralenti au régime de l'essai à l'arrêt.
-        exhaustLaw = km::pow(rpmNow / 3750.0f, 0.6f);
+        // Les pressions et les fronts sont calculés : les 10 dB par doublement du régime que montrent les registres en sortent seuls. Reste ce que le gaz
+        // perd en refroidissant.
+        exhaustLaw = kLineCooling;
         // Un diesel a aussi une turbine et un filtre à particules : les registres le donnent 4 dB sous un essence de même taille.
         if (a.diesel) exhaustLaw *= kDieselFilter;
 
         // Le débit moyen : le cylindre rejette ce qu'il a avalé, dilaté par la chaleur. Vitesse dans le tube de sortie.
         const float displacement = 0.7854f * a.boreM * a.boreM * a.strokeM * static_cast<float>(a.cylinders);
-        const float fillNow = 0.1f + 0.85f * load + ((a.turbo || a.supercharged) ? 0.5f * boost * a.boostBar : 0.0f);
+        const float charged = (a.turbo || a.supercharged) ? boost * a.boostBar : 0.0f;
+        const float fillNow = 0.1f + 0.85f * load * (1.0f + 0.9f * charged);
         const float hot = 1.6f + 1.0f * load;
         float flowNow = displacement * rpmNow / 120.0f * fillNow * hot;
         // L'anti-lag envoie plus de gaz, et plus chaud, que le remplissage ne le dit : le calcul le donne.
         if (antiLagOn) flowNow = turboIn.antiLag.exhaustM3s;
+        // Ce que la wastegate envoie dehors ne passe pas dans la ligne.
+        if (gateOpens) flowNow *= 1.0f - (twoPaths ? 0.5f * (gateShare[0] + gateShare[1]) : gateShare[0]);
         const float paths = (twoPaths || a.routing != ExhaustRouting::Single) ? 2.0f : 1.0f;
         const float radius = a.car.outletRadiusM;
         outletArea = static_cast<float>(km::kPi) * radius * radius;
         jetMean = flowNow / paths / outletArea;
         jetDensity = 1.204f * airDensity / hot;
-        field.setJetSpeed(km::min(jetMean, 200.0f));
+        rushPerFlow = gasUnit / (0.25f * static_cast<float>(km::kPi) * pipeM * pipeM);
+        const float swirlMs = km::sqrt(twoPaths ? 0.5f * (gas[0].swirl + gas[1].swirl) : gas[0].swirl);
+        jitterNow = jitterSamples * km::min(swirlMs / kJitterFullMs, 1.0f);
+        rushFade = 1.0f - km::exp(-1.0f / (km::max(kRushEddies * pipeM / km::max(swirlMs, 1.0f), kRushS) * sr));
+        const float pitchNow = km::coerceIn(jetMean / kGasNoiseFullMs, kGasNoiseLeast, 1.0f);
+        if (pitchNow != gasNoisePitch) {
+            gasNoisePitch = pitchNow;
+            tailBand.set(kTailHz * pitchNow, 0.5f, sr);
+        }
+        field.setJet(km::min(jetMean, 200.0f), hot);
 
         // Le bruit d'écoulement dans le silencieux ne traverse plus rien : il suit la vitesse (Selamet : 57 dB par décade de régime).
         // Au ralenti, un souffle de fond demeure : la coque du silencieux, les fuites, le gaz qui brasse.
@@ -1561,6 +1802,8 @@ struct EngineSound::State {
         turbine += (turbineTarget - turbine) * smoothing(turbineTarget > turbine ? kTurbineUpS : kTurbineDownS);
         whistleBand.set(km::min(1900.0f + 5200.0f * turbine * boostPitch, km::min(9000.0f, sr * 0.4f)), 16.0f, sr);
         wastegate += (km::coerceIn((boost - 0.8f) / 0.2f, 0.0f, 1.0f) * load - wastegate) * smoothing(0.12f);
+        gateGoal[0] = gateGoal[1] = gateOpens ? kGuessedGateShare * wastegate : 0.0f;
+        exhaustGas.setPassage(active.diesel ? 0.7f + 0.2f * wastegate : 0.5f + 0.4f * wastegate);
         const float releaseHz = active.turboRelease == TurboRelease::Flutter ? 1250.0f : 1800.0f + 2000.0f * releaseEnv;
         releaseBand.set(releaseHz, 0.8f, sr);
     }
@@ -1579,9 +1822,26 @@ struct EngineSound::State {
         wastegate += (km::min(2.0f * turboIn.wastegateFlowShare, 1.0f) - wastegate) * smoothing(0.05f);
         // La soupape tenue fermée par l'anti-lag, l'air ne peut revenir que par la roue, sauf quand il part au collecteur.
         const bool flutter = active.turboRelease == TurboRelease::Flutter || antiLagOn;
-        releaseGoal = km::min(flutter ? kBackflowLevel * turboIn.backflowShare : turboIn.blowOffShare, 1.5f);
-        releaseBand.set(flutter ? 1250.0f : 1800.0f + 2000.0f * km::min(releaseEnv, 1.0f), 0.8f, sr);
+        // Déjà bornés, et à l'échelle du turbo : `releaseLoudness`.
+        surge.control(flutter ? kBackflowLevel * turboIn.backflowShare : 0.0f, turboIn.shaftHz);
+        releaseGoal = flutter ? 0.0f : turboIn.blowOffShare;
+        releaseBand.set(1800.0f + 2000.0f * km::min(releaseEnv, 1.0f), kReleaseQ, sr);
         if (turboDrivenB) updateTurboB(top);
+        // Deux turbos : chacun la moitié du passage.
+        exhaustGas.setPassage(turboDrivenB ? 0.5f * (turboIn.passage + turboInB.passage) : turboIn.passage);
+        if (gateOpens) {
+            const float one = gateShareOf(turboIn), two = turboDrivenB ? gateShareOf(turboInB) : one;
+            // Deux turbos sur une seule ligne : chacun prend sa part du gaz.
+            gateGoal[0] = twoPaths ? one : 0.5f * (one + two);
+            gateGoal[1] = two;
+        }
+    }
+
+    /** La part du gaz qui contourne cette turbine : deux orifices en parallèle, devant la même pression. */
+    static float gateShareOf(const TurboDrive& t) {
+        if (t.wastegateFlowShare <= 0.0f) return 0.0f;
+        const float open = static_cast<float>(kWastegateOverTurbine) * t.wastegate;
+        return open / (1.0f + open);
     }
 
     /** Le second arbre : même loi, sa vitesse à lui. Deux turbos qui ne tournent pas tout à fait ensemble battent. */
@@ -1621,6 +1881,7 @@ struct EngineSound::State {
             const float level = popsPerSecond(p.pops == PopLevel::Off ? PopLevel::Light : p.pops);
             rate = level * (p.pops == PopLevel::Off ? p.overrunFuel : 1.0f + p.overrunFuel) * spec.popRate * (kCarbPopFloor + (1.0f - kCarbPopFloor) * freshness) * (0.5f + 0.5f * rpmFrac) * (1.0f + popHeat);
         }
+        rate *= kPopFirstShare;
         const float roll = random() * 0.5f + 0.5f;
         // Beaucoup de carburant imbrûlé : le premier coup part presque à chaque lever de pied.
         const bool firstBang = p.pops == PopLevel::Strong && !poppedThisLift && overrunSeconds > 0.12f;
@@ -1631,16 +1892,37 @@ struct EngineSound::State {
         firePop(draw);
     }
 
+    float popRandom() {
+        std::uint32_t x = popRng;
+        x ^= x << 13;
+        x ^= x >> 17;
+        x ^= x << 5;
+        popRng = x;
+        return static_cast<float>(x >> 8) * 5.9604645e-8f;
+    }
+
+    /** Après un coup, un autre suit parfois de près, d'une force à lui. */
+    void planVolley() {
+        volleyWait = 0.0f;
+        if (volleyLeft <= 0 || popRandom() >= kPopVolley) return;
+        --volleyLeft;
+        volleyWait = kPopVolleyFromS + kPopVolleySpanS * popRandom();
+        volleyForce = popLast * (0.45f + 0.6f * popRandom());
+    }
+
     void firePop(float draw) {
         const EngineProfile& p = active;
-        const float strength = p.pops == PopLevel::Strong ? 0.75f : 0.55f;
+        float strength = kPopLight;
+        if (p.pops == PopLevel::Strong) strength = kPopStrong * km::sqrt(1.0f + (driven && (p.turbo || p.supercharged) ? km::max(driveBoost, 0.0f) * p.boostBar : 0.0f));
         popEnv = (0.55f + 0.45f * draw * draw) * strength * p.popForce;
         popAttack = 0.0f;
-        popDecay = km::exp(-1.0f / ((spec.popDecayS * (0.7f + 0.6f * draw)) * sr));
+        popDecay = km::exp(-1.0f / ((kPopDecayShare * spec.popDecayS * (0.7f + 0.6f * draw)) * sr));
         popHeat = km::min(popHeat + 0.5f, 1.0f);
         ++popCount;
         popLast = popEnv;
         popCooldown = kPopMinGapS;
+        volleyLeft = kPopVolleyMax;
+        planVolley();
     }
 
     /** Ce qui arrive imbrûlé au collecteur peut partir d'un coup, s'il y fait assez chaud. Même chemin que les détonations. */
@@ -1657,10 +1939,12 @@ struct EngineSound::State {
         if (popCooldown > 0.0f || roll >= chance * turboIn.antiLag.ignition) return;
         popEnv = (0.55f + 0.45f * draw * draw) * kAntiLagBangForce * size * active.popForce;
         popAttack = 0.0f;
-        popDecay = km::exp(-1.0f / ((spec.popDecayS * (0.7f + 0.6f * draw)) * sr));
+        popDecay = km::exp(-1.0f / ((kPopDecayShare * spec.popDecayS * (0.7f + 0.6f * draw)) * sr));
         ++popCount;
         popLast = popEnv;
         popCooldown = kPopMinGapS;
+        // Ni rafale : le modèle donne déjà sa cadence, ouverture par ouverture.
+        volleyWait = 0.0f;
     }
 
     /**
@@ -1674,10 +1958,12 @@ struct EngineSound::State {
         const float size = km::sqrt(km::max(ecuIn.unburntJoules * ecuIn.ignition, 0.0f) * kAntiLagSlugCut / kAntiLagPopJoules);
         popEnv = (0.55f + 0.45f * draw * draw) * kAntiLagBangForce * size * active.popForce;
         popAttack = 0.0f;
-        popDecay = km::exp(-1.0f / ((spec.popDecayS * (0.7f + 0.6f * draw)) * sr));
+        popDecay = km::exp(-1.0f / ((kPopDecayShare * spec.popDecayS * (0.7f + 0.6f * draw)) * sr));
         ++popCount;
         popLast = popEnv;
         popCooldown = kPopMinGapS;
+        // Ni rafale : le modèle donne déjà sa cadence, ouverture par ouverture.
+        volleyWait = 0.0f;
     }
 
     /** La flamme du collecteur : un grondement, sans rythme propre. */
@@ -1695,14 +1981,14 @@ struct EngineSound::State {
     }
 
     /**
-     * Une onde de pression qui fait résonner le tube, pas un claquement : attaque
-     * douce, corps grave. Le bruit du souffle reste filtré selon l'échappement.
+     * Une onde de choc : un front raide, un souffle large qui s'éteint en quelques dizaines de millisecondes, et le tube qui résonne
+     * dessous. La ligne en retient plus ou moins les aigus.
      * Renvoie la part qui remonte la ligne ; l'essentiel sort par le bus d'événements.
      */
     float popSample() {
         if (popEnv < 1e-3f && km::abs(popBody.bp) < 1e-4f) return 0.0f;
         popAttack = km::min(popAttack + 1.0f / (kPopAttackS * sr), 1.0f);
-        const float envelope = popEnv * popAttack * (2.0f - popAttack);  // arrondie : aucune arête au début
+        const float envelope = popEnv * popAttack * (2.0f - popAttack);
         const float noise = random();
         popBlast.process(noise * envelope);
         const float pressureNow = popBlast.lp;
@@ -1710,7 +1996,9 @@ struct EngineSound::State {
         popBodyHigh.process(pressureNow);
         popEnv *= popDecay;
         popBus += (popBody.bp * kPopBody + popBodyHigh.bp * kPopBodyHigh + pressureNow * kPopBlast) * spec.popOpening;
-        return pressureNow * kPopInPipe;
+        popInPipe += (pressureNow - popInPipe) * popInPipeCoef;
+        popInPipeLow += (popInPipe - popInPipeLow) * popInPipeCoef;
+        return popInPipeLow * kPopInPipe;
     }
 
     void realTurboSample() {
@@ -1734,7 +2022,8 @@ struct EngineSound::State {
         if (releaseEnv > 1e-3f) {
             const float releaseNoise = turboRandom();
             releaseBand.process(releaseNoise);
-            out += releaseBand.bp * releaseEnv * kTurboRelease;
+            releaseHorn.process(releaseNoise);
+            out += (releaseBand.bp + releaseHorn.bp * kReleaseHorn) * releaseEnv * kTurboRelease;
         }
         if (turboDrivenB) out += turboSampleB();
         turboBus += out;
@@ -1795,14 +2084,15 @@ struct EngineSound::State {
         turboBus = 0.0f;
         // Le vilebrequin accélère à chaque explosion et ralentit à chaque compression, surtout au ralenti.
         const float acyclism = 1.0f + idleShake * acyclismDepth * sinFast(phase * static_cast<float>(cylinders));
+        float phaseStep = phaseInc * acyclism;
         if (camTuned) {
             // Des combustions inégales lancent le vilebrequin inégalement : le ralenti galope.
-            phase += phaseInc * acyclism * (1.0f + camLope);
+            phaseStep *= 1.0f + camLope;
             camLope *= camLopeDecay;
-        } else {
-            phase += phaseInc * acyclism;
         }
+        phase += phaseStep;
         if (phase >= 1.0f) phase -= 1.0f;
+        const float exhaustFromPhase = exhaustGas.opens(), exhaustToPhase = exhaustGas.closes();
 
         float collector[2] = {0.0f, 0.0f};
         float intake = 0.0f;
@@ -1815,8 +2105,7 @@ struct EngineSound::State {
             if (theta >= 1.0f) theta -= 1.0f;
             if (theta < 0.0f) theta += 1.0f;
 
-            float flow = 0.0f;
-            if (theta >= evo && theta < evc) {
+            if (theta >= exhaustFromPhase && theta < exhaustToPhase) {
                 if (!exhaustOpen[c]) {
                     exhaustOpen[c] = true;
                     rockerHit = true;
@@ -1845,18 +2134,18 @@ struct EngineSound::State {
                         // Une explosion plus faible lance moins le vilebrequin : de l'ordre de son à-coup au ralenti.
                         camLope += (burn - 1.0f) * acyclismDepth * idleShake;
                     }
-                    // Une soupape affolée rebondit au hasard : chaque cycle garde plus ou moins de sa charge.
-                    if (floatLost > 0.0f) pressure[c] = km::max(pressure[c] * valvetrainSound.cycleShare(floatLost), 0.02f);
-                    // Chaque bouffée a sa force de souffle : rafales, pas un bruit égal.
-                    const float gustDraw = random();
-                    gust = 0.75f + 0.5f * gustDraw * gustDraw;
+                    // Une soupape affolée rebondit au hasard : chaque cycle garde plus ou moins de sa charge, air et combustion ensemble.
+                    float kept = 1.0f;
+                    if (floatLost > 0.0f) {
+                        kept = valvetrainSound.cycleShare(floatLost);
+                        pressure[c] = km::max(pressure[c] * kept, 0.02f);
+                    }
                     nextTiming[c] = random() * (kTimingSpread + kPathJitterS * km::max(rpm, 300.0f) / 120.0f);
                     maybePop();
                     // La coupure de cylindres : sans explosion, ni pression à l'ouverture, ni coup dans la structure.
                     bool fires = true;
                     if (antiLagOn) {
                         if (turboIn.antiLag.kind == AntiLag::CylinderCut) fires = antiLagFires(antiLagEvent++);
-                        if (!fires) pressure[c] = km::max(pressure[c] * (1.0f - kOverrunPressureDrop), 0.02f);
                         maybeAntiLagPop(fires);
                     } else if (ecuOn) {
                         // Le calculateur coupe : franchement (le rupteur, `setDrive`), ou une explosion sur quelques-unes,
@@ -1867,7 +2156,6 @@ struct EngineSound::State {
                             ecuFiring += ecuIn.firedShare;
                             fires = ecuFiring >= 1.0f;
                             if (fires) ecuFiring -= 1.0f;
-                            if (!fires) pressure[c] = km::max(pressure[c] * (1.0f - kOverrunPressureDrop), 0.02f);
                         }
                         if (!fires && ecuIn.fuelOnCut) maybeEcuPop();
                     }
@@ -1881,8 +2169,8 @@ struct EngineSound::State {
                         if (!lit) {
                             fires = false;
                             ++misfireCount;
-                            pressure[c] = km::max(pressure[c] * (1.0f - kOverrunPressureDrop), 0.02f);
                         }
+                        pressure[c] *= pure / purityRated;
                         pure = lit ? scavengingNow : 1.0f - (1.0f - scavengingNow) * (1.0f - pure);
                     }
                     // Le lancement d'un moteur froid : ce cylindre explose à la part que dit le modèle, à son propre tirage. Raté, il
@@ -1891,34 +2179,21 @@ struct EngineSound::State {
                         fires = startRandom() < startIn.firing;
                         if (fires) pressure[c] = km::max(startIn.fill * p.firingGain[c] * spread, 0.02f);
                     }
+                    // Un cylindre qui n'a rien brûlé rend l'air qu'il a comprimé puis détendu (`chargeAir`) : c'est cet écart avec ses voisins qui hache le son.
+                    if (!fires && !startOn) pressure[c] = 0.0f;
                     // La combustion frappe la structure : le bloc rayonne un coup à chaque explosion.
                     if (fires) blockEnv = km::max(blockEnv, spread);
+                    strike(c, fires ? spread : kMotoredStrike);
                     if (p.diesel) knockEnv = km::max(knockEnv, spread);
+                    float charge = chargeAir * kept + chargeBurn * pressure[c];
+                    // Pied levé, un reste de carburant prend de temps en temps, plus ou moins bien (`coastLit`). Un deux-temps a ses propres ratés.
+                    if (overrun > 0.0f && !twoStroke) {
+                        const float caught = 0.5f + 0.5f * addedRandom(), strength = 1.0f + addedRandom();
+                        if (caught < coastLit) charge += overrun * kBurnBar * kClosedAir * strength;
+                    }
+                    // Sa chaleur dit ce que la combustion a ajouté à l'air : quatre fois et demie sa température à pleine charge, rien si rien ne brûle.
+                    exhaustGas.open(c, charge, km::sqrt(km::coerceIn(charge / (km::max(chargeAir, 0.05f) * kBurnHeat), kColdGas, 1.2f)));
                 }
-                // La soupape s'ouvre vite : la bouffée a un front raide, loin d'une arche arrondie. Mais la came
-                // décolle en douceur, sur un angle fixe : un front long au ralenti, très court à haut régime.
-                float lift;
-                if (twoStroke) {
-                    // Une lumière : le piston la découvre, l'aire suit sa course ; le chanfrein du bord adoucit les tout premiers degrés.
-                    const float edge = km::min((theta - evo) / kTwoStrokeEdge, 1.0f);
-                    lift = portShare(theta, exhaustFrom) * edge * edge * (3.0f - 2.0f * edge);
-                } else if (p.rotary) {
-                    // Une lumière : le sommet du rotor la découvre d'un bord à l'autre, sans came. Un front brutal, un plateau, puis la même fermeture.
-                    const float swept = km::min(km::min((theta - evo) / kPortSweep, (evc - theta) / kPortSweep), 1.0f);
-                    const float edge = km::min((theta - evo) / kPortEdge, 1.0f);
-                    lift = km::sqrt(km::max(swept, 0.0f)) * edge * edge * (3.0f - 2.0f * edge);
-                } else {
-                    // Le calage de cette came : celui d'origine, `kEvo` et `kEvc`, sauf si la came en change.
-                    const float ramp = km::min((theta - evo) / kEvoRamp, 1.0f);
-                    lift = km::sqrt(km::max(sinFast((theta - evo) / (evc - evo) * 0.5f), 0.0f)) * ramp * ramp * (3.0f - 2.0f * ramp);
-                }
-                const float escape = pressure[c] * lift;
-                pressure[c] = km::max(pressure[c] - escape * blowRate, 0.0f);
-                // La bouffée, puis le piston qui chasse ce qui reste. Une section plus petite étale la bouffée (même gaz, plus
-                // longtemps, donc un débit de crête plus bas) mais ne change rien à ce que le piston déplace.
-                flow = (sohc ? escape / blowStretch : escape) + backStroke * lift * pumpLevel;
-                // Le balayage : ce que les transferts font entrer pousse autant de gaz chaud vers l'échappement.
-                if (twoStroke && theta >= p.portTo && theta < p.portTc) flow += scavengeStroke * portShare(theta, transferFrom) * deliveryNow;
             } else if (exhaustOpen[c]) {
                 // Une soupape ne s'entend qu'en retombant sur son siège. Une lumière ne retombe sur rien.
                 exhaustOpen[c] = false;
@@ -1947,15 +2222,20 @@ struct EngineSound::State {
 
             if (knockOn) knock.watch(c, theta);
 
-            auto& line = header[c];
-            const int delay = headerDelay[c];
-            const int slot = headerSlot[c];
-            const int next = slot == delay ? 0 : slot + 1;
-            // Parois et coudes du collecteur : l'onde y perd d'abord ses aigus.
-            headerDamp[c] += (line[next] - headerDamp[c]) * headerCoef;
-            collector[twoPaths ? p.bank[static_cast<std::size_t>(c)] : 0] += headerDamp[c];
-            line[slot] = flow;
-            headerSlot[c] = next;
+            exhaustGas.step(c, twoPaths ? p.bank[static_cast<std::size_t>(c)] : 0, exhaustOpen[c], theta, phaseStep);
+        }
+
+        exhaustGas.join();
+        collector[0] = exhaustGas.flow(0) / gasUnit;
+        if (twoPaths) collector[1] = exhaustGas.flow(1) / gasUnit;
+        float vented = 0.0f;
+        if (gateOpens) {
+            for (int side = 0; side < (twoPaths ? 2 : 1); ++side) {
+                gateShare[side] += (gateGoal[side] - gateShare[side]) * gateCoef;
+                const float part = collector[side] * gateShare[side];
+                collector[side] -= part;
+                vented += part;
+            }
         }
 
         float detonation = popSample();
@@ -1968,7 +2248,6 @@ struct EngineSound::State {
             waves[0] = a + (b - a) * crossover;
             waves[1] = b + (a - b) * crossover;
         }
-        gustSmooth += (gust - gustSmooth) * gustCoef;
 
         const float outA = gasPathSample(gas[0], waves[0], detonation, false);
         float exhaustA = outA;
@@ -1999,8 +2278,9 @@ struct EngineSound::State {
         const float inducted = intakeHeard * intake * kIntakeLevel * (0.2f + 0.8f * load) * (0.4f + 0.6f * rpmFrac) * crankHush;
 
         // Mécanique : souffle aigu du moteur, et claquements de soupapes.
+        const float struck = strikeSample();
         const float hashNoise = random();
-        hashBand.process(hashNoise);
+        hashBand.process(hashNoise * strikeRest + struck * strikeBeat);
         // Petits cylindres, pièces légères et rapides : la mécanique s'entend plus haut et plus fort.
         const float metal = km::coerceIn(jetShape, 0.45f, 1.3f);
         hashTop += (hashBand.bp - hashTop) * noiseTopCoef;
@@ -2049,13 +2329,14 @@ struct EngineSound::State {
         }
 
         // Ce que le bloc rayonne : la combustion, et un fond mécanique large.
-        const float blockNoise = addedRandom();
-        blockBand.process(blockNoise);
+        // Le reste sans rythme suit les explosions de loin ; les coups, eux, portent déjà leur enveloppe.
+        const float blockSwell = 0.55f + 1.65f * km::min(blockEnv, 1.5f);
+        blockBand.process(addedRandom() * strikeRest * blockSwell + struck * strikeBeat * blockSteady);
         blockBody.process(collector[0] + collector[1]);
-        // Il suit les explosions, plus qu'un fond continu, et perd ses aigus : les parois du bloc rayonnent peu au-dessus de 4 à 5 kHz.
+        // Il suit les explosions, plus qu'un fond continu, et perd ses aigus : les parois du bloc en rayonnent peu.
         // Plus continu et sans cette coupure, il sonnait comme un bruit blanc sous le capot : 4 à 8 dB au-dessus de vrais compartiments, de 2 à 8 kHz.
-        blockTop += (blockBand.bp - blockTop) * blockTopCoef;
-        float block = blockTop * (0.55f + 1.65f * km::min(blockEnv, 1.5f)) * (0.4f + 0.6f * cutGate);
+        blockTop += (blockBand.bp - blockTop) * struckTopCoef;
+        float block = blockTop * kStruckGain * (0.4f + 0.6f * cutGate);
         block += blockBody.bp * 0.25f * cutGate;
         blockEnv *= blockDecay;
 
@@ -2073,10 +2354,15 @@ struct EngineSound::State {
 
         // Chaque bruit rejoint la source d'où il sort : c'est l'écoute qui décide ensuite ce qu'on en entend.
         popTop += (popBus - popTop) * popTopCoef;
-        const float pops = popTop * spec.popOpening * kPopPa * eventGain;
+        // La ligne a déjà retenu sa part dans `popSample` : une seule fois.
+        const float pops = popTop * kPopPa * eventGain;
         const bool twoOutlets = twoPaths || active.routing != ExhaustRouting::Single;
         stem(Source::ExhaustA) += (gasA + (twoOutlets ? tail * 0.7f : tail)) * gain + (twoOutlets ? pops * 0.5f : pops);
         stem(Source::ExhaustB) += twoOutlets ? (gasB + tail * 0.7f) * gain + pops * 0.5f : 0.0f;
+        // Le pompage sort par la bouche d'admission : son timbre et ce qu'en garde la boîte à air sont déjà dans `SurgeSound`.
+        stem(Source::Intake) += surge.sample() * eventGain;
+        // La wastegate à l'air libre sort sous le plancher, sans silencieux.
+        if (gateOpens) stem(Source::Underfloor) += openGate.sample(vented * gasUnit) * eventGain;
         // Le compresseur et sa décharge sont sur le conduit d'admission : ils sortent avec lui.
         const float inletStem = (inducted * cutGate * kIntakePa + inletTone.bp * inletLevel * cutGate) * gain + turboBus * kTurboPa * eventGain;
         const float carbHiss = carbActive ? carburetorSample(intake, carbSixth) * gain : 0.0f;
@@ -2139,33 +2425,34 @@ struct EngineSound::State {
     /** Du collecteur à la sortie : retour de turbine, gigue, souffle, puis toute la ligne. En pascals à 1 m. */
     float gasPathSample(GasPath& path, float collected, float detonation, bool second) {
         float wave = collected;
-        if (active.turbo) {
-            // La turbine prend son énergie aux bouffées : elles en ressortent plus douces et plus faibles.
-            path.turbineWave += (wave - path.turbineWave) * turbineCoef;
-            wave = path.turbineWave * (1.0f - 0.3f * boost);
-        }
         wave += detonation;
+        // Là où l'onde est forte, elle va plus vite : le front rattrape ce qui le précède, et le choc avale la crête.
+        path.flowMean += (wave - path.flowMean) * flowMeanCoef;
+        wave = path.flowMean + path.steep.step(wave - path.flowMean, frontPerFlow);
 
-        // La turbulence agite le gaz : une petite gigue d'échantillon à échantillon, qui défait les raies
+        // La turbulence agite le gaz, en proportion de sa vitesse : une petite gigue d'échantillon à échantillon, qui défait les raies
         // progressivement vers les aigus, sans coupure.
         path.jitterLine[static_cast<std::size_t>(path.jitterAt)] = wave;
         const float jitterDraw = second ? bankRandom() : random();
-        path.jitterState += (jitterDraw * 3.0f - path.jitterState) * jitterCoef;
-        const float readAt = static_cast<float>(path.jitterAt) - static_cast<float>(kJitterDelay) - path.jitterState * jitterSamples;
-        const float wrapped = readAt < 0.0f ? readAt + static_cast<float>(path.jitterLine.size()) : readAt;
-        const int readIndex = static_cast<int>(wrapped);
-        const float readFrac = wrapped - static_cast<float>(readIndex);
-        const float older = path.jitterLine[static_cast<std::size_t>(readIndex)];
-        const float newer = path.jitterLine[static_cast<std::size_t>((readIndex + 1) % static_cast<int>(path.jitterLine.size()))];
-        const float shaken = older + (newer - older) * readFrac;
+        path.jitterFirst += (jitterDraw * kNoiseRmsInverse - path.jitterFirst) * jitterCoef;
+        path.jitterState += (path.jitterFirst - path.jitterState) * jitterCoef;
+        const float readAt = static_cast<float>(path.jitterAt) - static_cast<float>(kJitterDelay) - path.jitterState * jitterNow;
+        const float shaken = dsp::readRing(path.jitterLine, readAt);
         path.jitterAt = path.jitterAt + 1 == static_cast<int>(path.jitterLine.size()) ? 0 : path.jitterAt + 1;
 
-        // Le débit brasse l'air : un bruit proportionnel à ce qui passe, qui traverse la ligne comme le reste.
         const float noiseDraw = second ? bankRandom() : random();
-        path.turbulenceBand.process(noiseDraw);
-        // Seule la part qui varie agite l'air : le débit moyen ne fait pas de bruit à lui seul.
-        path.flowMean += (shaken - path.flowMean) * flowMeanCoef;
-        const float agitated = shaken + (shaken - path.flowMean) * path.turbulenceBand.lp * kTurbulenceGain * gustSmooth * flowNoise * jetShape;
+        // La turbulence naît de la vitesse du gaz dans le tube, à l'instant même : un souffle par bouffée, que la ligne filtre comme le reste.
+        path.front = shaken - path.flowMean;
+        path.rushSpeed += (km::max(shaken, 0.0f) - path.rushSpeed) * rushFollow;
+        path.hiss += (exhaustGas.takeHiss(second ? 1 : 0) / gasUnit - path.hiss) * rushFade;
+        path.rushFirst += (noiseDraw - path.rushFirst) * rushTop;
+        path.rushSecond += (path.rushFirst - path.rushSecond) * rushTop;
+        const float gasMs = path.rushSpeed * rushPerFlow, share = gasMs / kRushPipeMs, speed = shaken * rushPerFlow;
+        path.swirl += (speed * speed - path.swirl) * swirlFollow;
+        const float noise = rushNorm * path.rushSecond;
+        path.rushLow += (noise - path.rushLow) * rushSeat;
+        const float seat = (noise - path.rushLow) * km::sqrt(kRushSeatMs * path.hiss * rushPerFlow);
+        const float agitated = path.front + kRushShare * (seat + noise * gasMs * share * share) / rushPerFlow;
 
         // Toute la ligne d'échappement : tubes, catalyseur, silencieux, sortie à l'air libre.
         const float raw = path.line.process(agitated) * linePressure * exhaustLaw;
@@ -2291,6 +2578,16 @@ struct EngineSound::State {
         }
     }
 
+    /** La puissance de ce qui sort, sans ce qu'aucun haut-parleur ne rend : moyenne des deux voies. */
+    float loudness(float l, float r) {
+        loudnessLeft.process(l);
+        const float a = l - loudnessLeft.k * loudnessLeft.bp - loudnessLeft.lp;
+        if (!stereo) return a * a;
+        loudnessRight.process(r);
+        const float b = r - loudnessRight.k * loudnessRight.bp - loudnessRight.lp;
+        return 0.5f * (a * a + b * b);
+    }
+
     void nextFrame(float wantedRpm, float volume, float& left, float& right) {
         generateFrame(wantedRpm, volume);
         float l = 0.0f, r = 0.0f;
@@ -2305,8 +2602,7 @@ struct EngineSound::State {
         // Le sonomètre lit la pression, avant le volume.
         if (stereo) meter.add(l, r);
         else meter.addMono(l);
-        const float power = stereo ? 0.5f * (l * l + r * r) : l * l;
-        outputEnergy += (power - outputEnergy) * outputCoef;
+        outputEnergy += (loudness(l, r) - outputEnergy) * outputCoef;
         left = l * outGain;
         right = r * outGain;
         outGain += outGainStep;
@@ -2314,7 +2610,7 @@ struct EngineSound::State {
     }
 };
 
-float toneGainOf(float heardDb) { return toneGain(heardDb); }
+float toneGainOf(float heardDb) { return toneGain(heardDb, heardDb + kToneBassDb); }
 
 EngineSound::EngineSound(int sampleRate, std::int32_t seed) : s_(std::make_unique<State>(sampleRate, seed)) {}
 
@@ -2412,6 +2708,11 @@ void EngineSound::setStarter(bool powered, bool meshed, float load, float supply
 
 void EngineSound::setStart(const StartDrive& drive) { s_->startIn = drive; }
 
+void EngineSound::setRoadNoise(bool wind, bool tyres) {
+    s_->windWanted = wind ? 1.0f : 0.0f;
+    s_->rollWanted = tyres ? 1.0f : 0.0f;
+}
+
 void EngineSound::setRoad(float speedMs, float slipMs) {
     s_->roadSpeed = speedMs;
     s_->roadSlip = slipMs;
@@ -2502,7 +2803,7 @@ float EngineSound::levelDbA() const { return s_->meter.db(); }
 float EngineSound::limiterGain() const { return s_->limiterGain; }
 
 std::uint32_t EngineSound::pops() const { return s_->popCount; }
-float EngineSound::lastPopForce() const { return s_->popLast; }
+float EngineSound::lastPopForce() const { return km::min(s_->popLast / kPopStrong, 1.0f); }
 
 float EngineSound::misfireShare() const {
     return s_->twoStrokeEvents == 0 ? 0.0f : static_cast<float>(s_->misfireCount) / static_cast<float>(s_->twoStrokeEvents);

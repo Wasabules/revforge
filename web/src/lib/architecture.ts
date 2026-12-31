@@ -97,16 +97,33 @@ export function builtLayout(layout: Layout, cylinders: number): Layout {
 export const VR_CYLINDERS = ENTRIES.filter((item) => item.layout === 'vr').map((item) => item.cylinders);
 export const W_CYLINDERS = ENTRIES.filter((item) => item.layout === 'w').map((item) => item.cylinders);
 
+/** Recopie de `oddFire` : un V2, V6 ou V10 à 90° sur manetons communs. */
+export const oddFire = (config: { layout: Layout; cylinders: number; sharedPins?: boolean; cycle?: string }): boolean =>
+  config.sharedPins === true && config.layout === 'v' && config.cycle !== 'two_stroke' && [2, 6, 10].includes(config.cylinders);
+
 const cache = new Map<string, Architecture>();
 
 /** Recopie de `architectureOf`. Un rotatif n'en a pas : `cylinders` vaut 0. Le résultat est partagé : ne pas le modifier. */
-export function architectureOf(config: Pick<EngineConfig, 'layout' | 'cylinders'>): Architecture {
-  const key = `${config.layout}|${config.cylinders}`;
+export function architectureOf(config: Pick<EngineConfig, 'layout' | 'cylinders'> & { sharedPins?: boolean; cycle?: string }): Architecture {
+  const odd = oddFire(config);
+  const key = `${config.layout}|${config.cylinders}|${odd}`;
   const known = cache.get(key);
   if (known) return known;
-  const built = build(config.layout, config.cylinders);
+  const built = odd ? shared(build(config.layout, config.cylinders)) : build(config.layout, config.cylinders);
   cache.set(key, built);
   return built;
+}
+
+/** Manetons communs : la gauche garde son ordre, chaque cylindre de droite allume 90° après son voisin de maneton (un tour plus tard sur un V2). */
+function shared(a: Architecture): Architecture {
+  const lefts = a.order.filter((n) => a.head[n - 1] === 0);
+  const pairs = lefts.map((left) => [left, a.head.findIndex((head, i) => head === 1 && a.position[i] === a.position[left - 1]) + 1]);
+  return {
+    ...a, headAngleDeg: 90, sharedPins: true, even: false,
+    order: pairs.flat(),
+    firingDeg: pairs.flatMap((_, k) => [(1440 * k) / a.cylinders, (1440 * k) / a.cylinders + 90 + (a.cylinders === 2 ? 360 : 0)]),
+    axisDeg: a.head.map((head) => (head === 0 ? -45 : 45)),
+  };
 }
 
 function build(wanted: Layout, count: number): Architecture {
@@ -195,7 +212,7 @@ function build(wanted: Layout, count: number): Architecture {
 }
 
 /** L'ordre d'allumage de ce moteur : celui de son architecture, celui d'un VR ou d'un W compris. */
-export const firingOrderOf = (config: Pick<EngineConfig, 'layout' | 'cylinders'>): number[] =>
+export const firingOrderOf = (config: Pick<EngineConfig, 'layout' | 'cylinders'> & { sharedPins?: boolean; cycle?: string }): number[] =>
   config.layout === 'rotary' ? firingOrder(config.cylinders) : architectureOf(config).order;
 
 /** L'intervalle après chaque rang de l'ordre (°). */

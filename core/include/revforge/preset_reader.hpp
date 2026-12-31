@@ -19,9 +19,9 @@ struct CarFile {
     std::string id, name, description;
     Powertrain powertrain;
     /**
-     * Ce que seule la brique véhicule lit (vehicle.hpp, `revforge_vehicle_create_json`) : les pneus (`tyre` : touring, summer, sport,
-     * semislick ; absent, ceux de la carrosserie) et les aides (`abs`, `tcs` l'antipatinage par les freins, `esp` ; absentes, en marche).
-     * Ni `gen_presets.py` ni les préréglages compilés ne les connaissent : la voiture, le moteur et le son n'en dépendent pas.
+     * Ce que la brique véhicule lit (vehicle.hpp, `revforge_vehicle_create_json`) : les pneus (`tyre` : touring, summer, sport, semislick,
+     * drag ; absent, ceux de la carrosserie ; donnés, ce sont aussi ceux de `CarConfig::tyre`) et, elle seule, les aides (`abs`, `tcs`
+     * l'antipatinage par les freins, `esp` ; absentes, en marche), que ni `gen_presets.py` ni les préréglages compilés ne connaissent.
      */
     struct Vehicle {
         bool hasTyre = false;

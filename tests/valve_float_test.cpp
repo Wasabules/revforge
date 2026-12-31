@@ -93,12 +93,14 @@ struct Heard {
     double dbA = 0.0;
 };
 
-Heard heard(const EngineProfile& p, float rpm, Listener listener, float seconds = 3.0f) {
+/** `load` négatif : sans conducteur, la charge se déduit du régime tenu (une allure de croisière). */
+Heard heard(const EngineProfile& p, float rpm, Listener listener, float seconds = 3.0f, float load = -1.0f) {
     EngineSound core(kRate);
     core.setProfile(p);
     core.setListener(listener);
     core.setVolume(0.7f);
     core.setTargetRpm(rpm);
+    if (load >= 0.0f) core.setDrive(load, 0.0f, false, false, load);
     Samples out(static_cast<std::size_t>(seconds * kRate));
     core.render(out.data(), static_cast<int>(out.size()));
     return {test::slice(out, kRate, out.size()), static_cast<double>(core.levelDbA())};
@@ -122,9 +124,14 @@ TEST_CASE("affolement : chaque préréglage, ressorts d'origine, flotte au-dessu
             CHECK(p.profile().valves.floatRpm == 0.0);
             continue;
         }
-        CHECK(p.engine.valveSprings == ValveSprings::Stock);
         const double floatRpm = valveFloatRpm(p.engine);
         const double redline = static_cast<double>(p.engine.redlineRpm);
+        // Les deux six en ligne fonte ont leur propre came, donc des ressorts choisis pour elle : la marge du constructeur au moins.
+        if (p.engine.valveSprings != ValveSprings::Stock) {
+            CHECK(p.engine.camDurationDeg > 0);
+            CHECK(floatRpm > 1.05 * redline);
+            continue;
+        }
         MESSAGE(all[n].id << " : affolement à " << floatRpm << " tr/min, zone rouge " << redline);
         // La marge du constructeur, moins ce que la souplesse de la chaîne lui prend : de 5 à 15 % au-dessus du rupteur.
         CHECK(floatRpm > 1.05 * redline);
@@ -397,10 +404,11 @@ TEST_CASE("affolement : sous lui, le son ne change pas d'un bit ; au-delà, la c
     never.valves.floatRpm = 0.0;
     const float below = static_cast<float>(real.valves.floatRpm * 0.95);
     CHECK(heard(real, below, Listener::EngineBay, 1.5f).samples == heard(never, below, Listener::EngineBay, 1.5f).samples);
-    // Un peu au-delà : moins de charge, des bouffées plus faibles, et plus inégales d'un cycle à l'autre.
+    // Un peu au-delà, plein gaz : moins de charge, des bouffées plus faibles, et plus inégales d'un cycle à l'autre. (À faible charge, le cylindre
+    // s'ouvre déjà sous la pression de la ligne et en aspire le gaz : moins il en reste, plus ce coup-là est fort.)
     const float above = static_cast<float>(real.valves.floatRpm * 1.15);
-    const Heard outFloating = heard(real, above, Listener::Outside);
-    const Heard outHeld = heard(never, above, Listener::Outside);
+    const Heard outFloating = heard(real, above, Listener::Outside, 3.0f, 1.0f);
+    const Heard outHeld = heard(never, above, Listener::Outside, 3.0f, 1.0f);
     const int cycle = static_cast<int>(static_cast<float>(kRate) * 120.0f / above);
     const double spreadFloating = cycleSpread(outFloating.samples, cycle);
     const double spreadHeld = cycleSpread(outHeld.samples, cycle);

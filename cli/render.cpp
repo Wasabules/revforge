@@ -47,7 +47,7 @@ void usage() {
         "                    step-steer: ISO 7401 step of --steer-deg (30) at --kmh (100): response times, overshoot, gains;\n"
         "                    brake: brake to the floor from --kmh (100): distance, deceleration, ABS cycles;\n"
         "                    slalom: ten cones 18 m apart at --kmh (55): cones hit, average speed. All print the brick's cost.\n"
-        "                    --tyre touring|summer|sport|semislick  the tyre's grip (default: the body's), --abs on|off, --esp on|off,\n"
+        "                    --tyre touring|summer|sport|semislick|drag  the tyre's grip (default: the body's), --abs on|off, --esp on|off,\n"
         "                    --tcs on|off  the aids (brake-based traction control), --host on  under a test host at --host-hz (60)\n"
         "  --out none        drive the model without rendering any sound: for the figures of --fuel\n"
         "  --list            list the presets\n"
@@ -61,7 +61,7 @@ void usage() {
         "Engine:   --cylinders N (1 to 16) --layout inline|v|cross_plane|boxer|rotary|vr|w --cc N --bore N --redline N\n"
         "          --layout vr: VR5 or VR6, one head over two rows 15 deg apart. --layout w: W8, W12 or W16, two VR banks.\n"
         "                       Elsewhere, and above 12 cylinders unless v or w, the engine is built as a v.\n"
-        "          --exhaust stock|sport|straight|no_muffler|no_resonator|quiet|expansion --routing single|dual|h|x\n"
+        "          --exhaust stock|sport|straight|no_muffler|no_resonator|quiet|expansion|short|valved --routing single|dual|h|x\n"
         "          --aspiration natural|turbo|supercharger --fuel petrol|diesel\n"
         "          --pops off|light|strong --release dump_valve|flutter --boost BAR --turbo small|medium|large\n"
         "          --supercharger roots|twin_screw|centrifugal --antilag off|retard|air|cut --turbo-pipe MM\n"
@@ -72,12 +72,17 @@ void usage() {
         "          Each option below overrides a --preset, as --layout (on the preset's cylinders), --exhaust, --routing,\n"
         "          --supercharger, --antilag, --turbo-pipe, --cam, --filter and --fuel-system do. A number at 0 keeps the engine's own value.\n"
         "          Architecture: --cycle four_stroke|two_stroke\n"
+        "                        --shared-pins 0|1 (a 90-degree V2, V6 or V10 with common crankpins: uneven firing)\n"
+        "          Exhaust:      --headers stock|equal|long|cast|cast_center (the manifold: tubes of equal length, or a cast log)\n"
+        "                        --muffler-size 30..200 (the rear silencer's volume, in % of the one this exhaust comes with)\n"
         "          Combustion:   --compression X (6 to 24) --grade ron95|ron98|race102|e85|methanol\n"
         "          Valvetrain:   --cam-duration DEG --cam-lift MM --lsa DEG --vvt fixed|phased|two_step|phased_two_step\n"
         "                        --springs stock|stiff\n"
         "          Fueling:      --diesel-injection mechanical|common_rail --egr 0|1 --dpf 0|1\n"
         "          Charging:     --turbo-layout single|twin_parallel|twin_sequential|twincharger --vgt 0|1\n"
+        "                        --twin-scroll 0|1 (a turbine with two inlets, each fed by every other cylinder)\n"
         "                        --boost-control spring|electronic|by_gear --intercooler air|water|none --water 0|1 --nitrous KW\n"
+        "                        --open-wastegate 0|1 (a turbo's wastegate vents through its own pipe, not into the exhaust)\n"
         "          ECU:          --advance DEG --lambda X --limiter stock|soft|ignition_cut --launch RPM --flat-shift 0|1\n"
         "                        --traction off|sport|full\n"
         "          Conditions:   --ambient C --altitude M --start warm|half_hour|two_hours|cold\n"
@@ -90,11 +95,13 @@ void usage() {
         "          --placement front|mid|rear --insulation stripped|light|standard|comfort|luxury --windows open|closed\n"
         "          --front-diff|--rear-diff|--center-diff open|locked|clutch|torsen|viscous --center-split FRONT_SHARE (0.5)\n"
         "          (the differentials: read only by the wheels of a host, --scenario host)\n"
+        "          --tyre touring|summer|sport|semislick|drag  how much of the engine the road lets through (touring); also over a --preset\n"
         "Gearbox:  --gearbox synchro|dog|sequential|dual_clutch|converter --gears N --family matched|short|close|long\n"
         "          --ratios 3.2,2.0,1.4,1.1,0.9 --final X --teeth helical|spur --helix DEG --module MM --limit NM\n"
         "          --flywheel single|dual_mass\n"
-        "Listener: --listener outside|front|side|far|pipe|cabin|bay  or  --at X,Y,Z (m: x forward, y left, z up)\n"
+        "Listener: --listener outside|front|side|far|pipe|mic|cabin|bay  or  --at X,Y,Z (m: x forward, y left, z up)\n"
         "          --stereo 1: two ears (otherwise one microphone at the centre of the head)\n"
+        "          --wind-noise 0|1, --tyre-noise 0|1: hear the wind and the rolling tyres, or not (1); skidding tyres still squeal\n"
         "          --db 1: also print the estimated A-weighted level\n"
         "          --fuel 1: also print the estimated fuel, oil or energy used, and the best of the engine's fuel map\n"
         "                    (--fuel 0|1 is this display; --fuel petrol|diesel chooses the engine's fuel)\n"
@@ -1105,6 +1112,7 @@ int main(int argc, char** argv) {
     // Les différentiels, que lisent seulement les roues d'un hôte : sur un préréglage, ils l'emportent aussi.
     std::optional<Differential> frontDiffChoice, rearDiffChoice, centerDiffChoice;
     std::optional<float> centerSplitChoice;
+    std::optional<TyreGrade> tyreChoice;
     int hostHz = 60;
     double hostBrakeS = 0.0;
     VehicleTrial vehicleTrial;
@@ -1127,6 +1135,7 @@ int main(int argc, char** argv) {
     bool customBox = false;
     int rate = 44100, seconds = 0;
     float rpm = 3000.0f, volume = 0.7f;
+    bool windNoise = true, tyreNoise = true;
 
     for (int i = 1; i < argc; ++i) {
         const std::string arg = argv[i];
@@ -1166,7 +1175,9 @@ int main(int argc, char** argv) {
         else if (arg == "--seconds") seconds = std::atoi(value.c_str());
         else if (arg == "--rpm") rpm = static_cast<float>(std::atof(value.c_str()));
         else if (arg == "--volume") volume = static_cast<float>(std::atof(value.c_str()));
-        else if (arg == "--listener") { listener = pick<Listener>(value, {{"outside", Listener::Outside}, {"cabin", Listener::Cabin}, {"bay", Listener::EngineBay}, {"front", Listener::Front}, {"side", Listener::Side}, {"far", Listener::Far}, {"pipe", Listener::Pipe}}); customListener = true; }
+        else if (arg == "--wind-noise") windNoise = value != "0";
+        else if (arg == "--tyre-noise") tyreNoise = value != "0";
+        else if (arg == "--listener") { listener = pick<Listener>(value, {{"outside", Listener::Outside}, {"cabin", Listener::Cabin}, {"bay", Listener::EngineBay}, {"front", Listener::Front}, {"side", Listener::Side}, {"far", Listener::Far}, {"mic", Listener::Microphone}, {"pipe", Listener::Pipe}}); customListener = true; }
         else if (arg == "--at") at = value;
         else if (arg == "--stereo") stereo = value != "0";
         else if (arg == "--db") showDb = value != "0";
@@ -1226,8 +1237,9 @@ int main(int argc, char** argv) {
         else if (arg == "--host-hz") hostHz = std::max(whole(value), 1);
         else if (arg == "--host-brake") hostBrakeS = std::atof(value.c_str());
         else if (arg == "--tyre") {
-            vehicleTrial.grade = pick<TyreGrade>(value, {{"touring", TyreGrade::Touring}, {"summer", TyreGrade::Summer}, {"sport", TyreGrade::Sport}, {"semislick", TyreGrade::SemiSlick}});
+            vehicleTrial.grade = pick<TyreGrade>(value, {{"touring", TyreGrade::Touring}, {"summer", TyreGrade::Summer}, {"sport", TyreGrade::Sport}, {"semislick", TyreGrade::SemiSlick}, {"drag", TyreGrade::Drag}});
             vehicleTrial.gradeSet = true;
+            tyreChoice = vehicleTrial.grade;
         }
         else if (arg == "--abs") vehicleTrial.aids.abs = value != "off";
         else if (arg == "--esp") vehicleTrial.aids.stability = value != "off";
@@ -1264,7 +1276,7 @@ int main(int argc, char** argv) {
             else if (arg == "--boost") config.boostBar = static_cast<float>(std::atof(value.c_str()));
             else if (arg == "--turbo") config.turboSize = pick<TurboSize>(value, {{"small", TurboSize::Small}, {"medium", TurboSize::Medium}, {"large", TurboSize::Large}});
             else if (arg == "--layout") { config.layout = pick<Layout>(value, {{"inline", Layout::Inline}, {"v", Layout::V}, {"cross_plane", Layout::CrossPlane}, {"boxer", Layout::Boxer}, {"rotary", Layout::Rotary}, {"vr", Layout::Vr}, {"w", Layout::W}}); layoutChoice = config.layout; }
-            else if (arg == "--exhaust") { config.exhaust = pick<Exhaust>(value, {{"stock", Exhaust::Stock}, {"sport", Exhaust::Sport}, {"straight", Exhaust::Straight}, {"no_muffler", Exhaust::MufflerDelete}, {"no_resonator", Exhaust::ResonatorDelete}, {"quiet", Exhaust::Quiet}, {"expansion", Exhaust::Expansion}}); exhaustChoice = config.exhaust; }
+            else if (arg == "--exhaust") { config.exhaust = pick<Exhaust>(value, {{"stock", Exhaust::Stock}, {"sport", Exhaust::Sport}, {"straight", Exhaust::Straight}, {"no_muffler", Exhaust::MufflerDelete}, {"no_resonator", Exhaust::ResonatorDelete}, {"quiet", Exhaust::Quiet}, {"expansion", Exhaust::Expansion}, {"short", Exhaust::Short}, {"valved", Exhaust::Valved}}); exhaustChoice = config.exhaust; }
             else if (arg == "--routing") { config.routing = pick<ExhaustRouting>(value, {{"single", ExhaustRouting::Single}, {"dual", ExhaustRouting::Dual}, {"h", ExhaustRouting::HPipe}, {"x", ExhaustRouting::XPipe}}); routing = config.routing; }
             else if (arg == "--aspiration") config.aspiration = pick<Aspiration>(value, {{"natural", Aspiration::Natural}, {"turbo", Aspiration::Turbo}, {"supercharger", Aspiration::Supercharger}});
             else if (arg == "--supercharger") superchargerChoice = pick<SuperchargerKind>(value, {{"roots", SuperchargerKind::Roots}, {"twin_screw", SuperchargerKind::TwinScrew}, {"centrifugal", SuperchargerKind::Centrifugal}});
@@ -1291,6 +1303,11 @@ int main(int argc, char** argv) {
             else if (arg == "--limiter") later(&EngineConfig::revLimiter, pick<RevLimiter>(value, {{"stock", RevLimiter::Stock}, {"soft", RevLimiter::Soft}, {"ignition_cut", RevLimiter::IgnitionCut}}));
             else if (arg == "--launch") later(&EngineConfig::launchRpm, whole(value));
             else if (arg == "--flat-shift") later(&EngineConfig::flatShift, value != "0");
+            else if (arg == "--open-wastegate") later(&EngineConfig::openWastegate, value != "0");
+            else if (arg == "--twin-scroll") later(&EngineConfig::twinScroll, value != "0");
+            else if (arg == "--shared-pins") later(&EngineConfig::sharedPins, value != "0");
+            else if (arg == "--muffler-size") later(&EngineConfig::mufflerPercent, whole(value));
+            else if (arg == "--headers") later(&EngineConfig::headers, pick<Headers>(value, {{"stock", Headers::Stock}, {"equal", Headers::Equal}, {"long", Headers::Long}, {"cast", Headers::Cast}, {"cast_center", Headers::CastCenter}}));
             else if (arg == "--traction") later(&EngineConfig::tractionControl, pick<TractionControl>(value, {{"off", TractionControl::Off}, {"sport", TractionControl::Sport}, {"full", TractionControl::Full}}));
             else if (arg == "--diesel-injection") later(&EngineConfig::dieselInjection, pick<DieselInjection>(value, {{"mechanical", DieselInjection::Mechanical}, {"common_rail", DieselInjection::CommonRail}}));
             else if (arg == "--egr") later(&EngineConfig::egr, value != "0");
@@ -1372,6 +1389,7 @@ int main(int argc, char** argv) {
     if (rearDiffChoice) powertrain.car.rearDiff = *rearDiffChoice;
     if (centerDiffChoice) powertrain.car.centerDiff = *centerDiffChoice;
     if (centerSplitChoice) powertrain.car.centerFrontShare = *centerSplitChoice;
+    if (tyreChoice) powertrain.car.tyre = *tyreChoice;
     // Un deux-temps balayé par son carter n'a ni diesel ni suralimentation : ce qui n'existe pas revient à ce qui existe.
     if (coherentTwoStroke(powertrain.engine)) std::fprintf(stderr, "two-stroke: crankcase-scavenged, petrol and naturally aspirated only (at most %d cylinders)\n", powertrain.engine.pistons());
     // Les calculs coûteux de ce moteur, gardés pour toute la durée du rendu : ceux de la fiche et ceux du modèle.
@@ -1410,6 +1428,7 @@ int main(int argc, char** argv) {
     EngineSound sound(rate);
     sound.setProfile(profile);
     sound.setVolume(volume);
+    sound.setRoadNoise(windNoise, tyreNoise);
     if (customListener || at.empty()) sound.setListener(listener);
     if (!at.empty()) {
         float x = 0.0f, y = 0.0f, z = 0.0f;

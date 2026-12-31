@@ -2,7 +2,8 @@
   import Choices from './Choices.svelte';
   import SettingsSection from './SettingsSection.svelte';
   import Slider from './Slider.svelte';
-  import { CYLINDERS, ENGINE_CYCLES, LAYOUTS, LIMITS, ROTOR_COUNTS, coherentConfig, isRotary, layoutForCylinders, strokeMm, type EngineConfig, isTwoStroke } from '../lib/config';
+  import { CYLINDERS, ENGINE_CYCLES, LAYOUTS, LIMITS, ON_OFF, ROTOR_COUNTS, coherentConfig, isRotary, layoutForCylinders, strokeMm, type EngineConfig, isTwoStroke } from '../lib/config';
+  import { oddFire } from '../lib/architecture';
   import { TWO_STROKE_MAX_CYLINDERS } from '../lib/twoStroke';
   import { fixed, t } from '../lib/i18n.svelte';
   import { PISTON_SPEED_LIMIT, moveStroke, pistonSpeed, strokeOutside, strokeRange, strokeShape, strokeThumb, type StrokeAnchor } from '../lib/stroke';
@@ -54,6 +55,12 @@
   <Choices label={t('builder.layout')} options={LAYOUTS} value={config.layout} onchange={chooseLayout} />
   {#if config.layout === 'vr' || config.layout === 'w'}
     <p class="help" data-testid="layout-help">{t(config.layout === 'vr' ? 'layout.vr.help' : 'layout.w.help')}</p>
+  {/if}
+  {#if oddFire({ ...config, sharedPins: true })}
+    <div data-testid="shared-pins">
+      <Choices label={t('builder.sharedPins')} options={ON_OFF} value={config.sharedPins ? 'on' : 'off'} onchange={(value) => onapply({ sharedPins: value === 'on' })} />
+      <p class="help">{t('builder.sharedPins.help')}</p>
+    </div>
   {/if}
   <Slider label={t('builder.displacement')} value={shown.displacementCc} {...LIMITS.displacementCc} format={(value) => `${value} ${t('unit.cc')}`}
     oninput={(displacementCc) => onlive({ displacementCc })} onchange={(displacementCc) => onapply({ displacementCc })} />

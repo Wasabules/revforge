@@ -52,7 +52,9 @@ SoundSheet soundSheet(const Powertrain& p) {
         EngineSound sound(kRate);
         const Point3& outlet = profile.car.sources[static_cast<std::size_t>(Source::ExhaustA)].at;
         const float side = outlet.y >= 0.0f ? 1.0f : -1.0f;
-        sound.setListenerPosition(outlet.x - 0.354f, outlet.y + side * 0.354f, std::max(outlet.z, 0.2f));
+        const Point3& axis = profile.car.outletAxis[0];
+        // À 50 cm, 45° de l'axe de la sortie, du côté extérieur.
+        sound.setListenerPosition(outlet.x + 0.354f * (axis.x + side * axis.y), outlet.y + 0.354f * (axis.y - side * axis.x), std::max(outlet.z, 0.2f));
         // Sans charge : le papillon à peine ouvert.
         sheet.standstillDb = heldLevel(sound, profile, static_cast<float>(standstillTestRpm(p)), 0.2f);
     }
@@ -73,11 +75,12 @@ SoundSheet soundSheet(const Powertrain& p) {
 float lineLossDb(const Powertrain& p, double fromHz, double toHz) {
     if (p.electric) return 0.0f;
     const EngineProfile profile = p.profile();
-    const double displacement = 0.7854 * static_cast<double>(profile.boreM) * profile.boreM * profile.strokeM * profile.cylinders;
+    const int lines = profile.twoBanks ? 2 : 1;
+    const double pipe = exhaustPipeM(profile, lines);
     ExhaustLine line(static_cast<float>(kRate));
-    line.compute(Exhaust::Straight, profile.exhaustScale, displacement, profile.cylinders);
+    line.compute(Exhaust::Straight, profile.exhaustScale, pipe, profile.cylinders / lines);
     const double open = line.lossDb(fromHz, toHz);
-    line.compute(profile.exhaust, profile.exhaustScale, displacement, profile.cylinders, profile.filterResistance);
+    line.compute(profile);
     return static_cast<float>(line.lossDb(fromHz, toHz) - open);
 }
 

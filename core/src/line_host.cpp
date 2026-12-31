@@ -20,6 +20,7 @@ LineHost::LineHost(const Powertrain& p) : powertrain_(p) {
     // Le report de charge du modèle interne : m·a·h/L, pris à l'avant et donné à l'arrière.
     transferPerMs2_ = massKg_ * body.cgHeightM / body.wheelbaseM;
     radiusM_ = wheelRadiusM(p.car);
+    tyreGrip_ = kTyreGrip * tyreGradeGrip(p.car.tyre);
 }
 
 std::array<WheelInput, kWheels> LineHost::contacts(const std::array<WheelOutput, kWheels>& wheels) {
@@ -35,10 +36,10 @@ std::array<WheelInput, kWheels> LineHost::contacts(const std::array<WheelOutput,
         w.surfaceGrip = grip_[k];
         if (ownTyres_) {
             // Ses pneus à elle : la loi de tyre.hpp, sur la vitesse de roue rendue au pas précédent.
-            const TyreContact tyre = tyreContact(kTyreGrip * grip_[k] * w.loadN, wheels[k].omega * radiusM_, speedMs_);
+            const TyreContact tyre = tyreContact(tyreGrip_ * grip_[k] * w.loadN, wheels[k].omega * radiusM_, speedMs_);
             w.reactionNm = tyre.forceN * radiusM_;
             w.reactionNmPerRad = derivative_ ? tyre.perWheelMs * radiusM_ * radiusM_ : 0.0;
-            w.reactionMaxNm = derivative_ ? kTyreGrip * grip_[k] * w.loadN * radiusM_ : 0.0;
+            w.reactionMaxNm = derivative_ ? tyreGrip_ * grip_[k] * w.loadN * radiusM_ : 0.0;
         }
     }
     return in;

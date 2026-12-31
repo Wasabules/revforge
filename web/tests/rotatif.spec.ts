@@ -124,7 +124,7 @@ test.describe('la géométrie, sans navigateur', () => {
   });
 
   test('le calage du gaz recopie celui du son', () => {
-    const source = readFileSync('../core/src/engine_sound.cpp', 'utf8');
+    const source = readFileSync('../core/src/exhaust_gas.hpp', 'utf8') + readFileSync('../core/src/exhaust_gas.cpp', 'utf8');
     const value = (name: string) => Number(new RegExp(`${name} = \\((\\d+)\\.0f - kRotaryOrigin\\)`).exec(source)?.[1]);
     expect(value('kPortEvo')).toBe(SHAFT_EVO);
     expect(value('kPortEvc')).toBe(SHAFT_EVC);

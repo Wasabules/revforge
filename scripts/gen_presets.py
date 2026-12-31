@@ -6,7 +6,7 @@ import sys
 LAYOUT = {"inline": "Inline", "v": "V", "cross_plane": "CrossPlane", "boxer": "Boxer", "rotary": "Rotary", "vr": "Vr", "w": "W"}
 EXHAUST = {
     "stock": "Stock", "sport": "Sport", "straight": "Straight",
-    "no_muffler": "MufflerDelete", "no_resonator": "ResonatorDelete", "quiet": "Quiet", "expansion": "Expansion",
+    "no_muffler": "MufflerDelete", "no_resonator": "ResonatorDelete", "quiet": "Quiet", "expansion": "Expansion", "short": "Short", "valved": "Valved",
 }
 ROUTING = {"single": "Single", "dual": "Dual", "h": "HPipe", "x": "XPipe"}
 PLACEMENT = {"front": "Front", "mid": "Mid", "rear": "Rear"}
@@ -36,9 +36,12 @@ INTERCOOLER = {"air_to_air": "AirToAir", "air_to_water": "AirToWater", "none": "
 CYCLE = {"four_stroke": "FourStroke", "two_stroke": "TwoStroke"}
 # L'huile du carter (démarreur) : mêmes valeurs que OIL_GRADES de web/src/lib/config.ts.
 OIL_GRADE = {"5w30": "Sae5W30", "0w20": "Sae0W20", "10w40": "Sae10W40", "15w40": "Sae15W40", "20w50": "Sae20W50", "sae30": "Sae30"}
+# Le collecteur d'échappement : mêmes valeurs que HEADERS de web/src/lib/config.ts.
+HEADERS = {"stock": "Stock", "equal": "Equal", "long": "Long", "cast": "Cast", "cast_center": "CastCenter"}
 BODY = {"city": "City", "compact": "Compact", "coupe": "Coupe", "supercar": "Supercar", "van": "Van", "retro": "Retro"}
 DRIVE = {"front": "Front", "rear": "Rear", "all": "All"}
 # Les différentiels, que lisent seulement les roues d'un hôte : mêmes noms que --front-diff, --rear-diff et --center-diff de la CLI.
+TYRE = {"touring": "Touring", "summer": "Summer", "sport": "Sport", "semislick": "SemiSlick", "drag": "Drag"}
 DIFFERENTIAL = {"open": "Open", "locked": "Locked", "clutch": "ClutchPack", "torsen": "Torsen", "viscous": "Viscous"}
 GEARBOX = {"synchro": "Synchro", "dog": "Dog", "sequential": "Sequential", "dual_clutch": "DualClutch", "converter": "Converter", "reducer": "Reducer"}
 TEETH = {"helical": "Helical", "spur": "Spur"}
@@ -71,7 +74,8 @@ def tuning(p):
         f"TurboLayout::{TURBO_LAYOUT[p.get('turboLayout', 'single')]}, {flag(p.get('variableGeometry', False))}, "
         f"BoostControl::{BOOST_CONTROL[p.get('boostControl', 'spring')]}, Intercooler::{INTERCOOLER[p.get('intercooler', 'air_to_air')]}, "
         f"{flag(p.get('waterInjection', False))}, {int(p.get('nitrousKw', 0))}, EngineCycle::{CYCLE[p.get('cycle', 'four_stroke')]}, "
-        f"OilGrade::{OIL_GRADE[p.get('oilGrade', '5w30')]}"
+        f"OilGrade::{OIL_GRADE[p.get('oilGrade', '5w30')]}, {flag(p.get('openWastegate', False))}, {flag(p.get('sharedPins', False))}, Headers::{HEADERS[p.get('headers', 'stock')]}, {flag(p.get('twinScroll', False))}, "
+        f"{int(p.get('mufflerPercent', 100))}"
     )
 
 
@@ -98,7 +102,7 @@ def main(source, target):
             f"{{Body::{BODY[p['body']]}, {p['massKg']}, {p['rimInch']}, Drive::{DRIVE[p['drive']]}, "
             f"EnginePlacement::{PLACEMENT[p['placement']]}, Insulation::{INSULATION[p['insulation']]}, false, "
             f"Differential::{DIFFERENTIAL[p.get('frontDiff', 'open')]}, Differential::{DIFFERENTIAL[p.get('rearDiff', 'open')]}, "
-            f"Differential::{DIFFERENTIAL[p.get('centerDiff', 'open')]}, {real(p.get('centerSplit', 0.5))}}}"
+            f"Differential::{DIFFERENTIAL[p.get('centerDiff', 'open')]}, {real(p.get('centerSplit', 0.5))}, TyreGrade::{TYRE[p.get('tyre', 'touring')]}}}"
         )
         # La boîte : tout est optionnel, un champ absent laisse le choix au constructeur (zéro).
         ratios = ", ".join(f"{float(r)}f" for r in str(p.get("boxRatios", "")).split(",") if r)

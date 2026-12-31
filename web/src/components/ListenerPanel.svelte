@@ -3,12 +3,13 @@
   import Choices from './Choices.svelte';
   import { animate, fit, readTheme } from '../lib/canvas';
   import { heatColors } from '../lib/heat';
-  import type { EngineConfig } from '../lib/config';
+  import { ON_OFF, type EngineConfig } from '../lib/config';
   import { firingsPerCycle } from '../lib/rotary';
   import { Listener, type CarPlan, type Engine, type ListenerValue, type SoundSheet, type Telemetry } from '../lib/engine';
   import { fixed, t } from '../lib/i18n.svelte';
   import { nearestLandmark } from '../lib/instruments';
   import type { Motion } from '../lib/motion';
+  import type { RoadNoise } from '../lib/roadNoise';
 
   /** Où l'on écoute : une position toute prête, ou un point du plan. Le WAV exporté part de la même. */
   export type Place = ListenerValue | { x: number; y: number; z: number };
@@ -26,14 +27,16 @@
     loaded: boolean;
     running: boolean;
     place: Place;
+    roadNoise: RoadNoise;
   }
-  let { config, settled, telemetry, motion, engine, loaded, running, place = $bindable() }: Props = $props();
+  let { config, settled, telemetry, motion, engine, loaded, running, place = $bindable(), roadNoise = $bindable() }: Props = $props();
 
   const POSITIONS: { value: ListenerValue | -1; label: string }[] = [
     { value: Listener.Outside, get label() { return t('listener.pos.behind'); } },
     { value: Listener.Front, get label() { return t('listener.pos.front'); } },
     { value: Listener.Side, get label() { return t('listener.pos.side'); } },
     { value: Listener.Far, get label() { return t('listener.pos.far'); } },
+    { value: Listener.Microphone, get label() { return t('listener.pos.mic'); } },
     { value: Listener.Pipe, get label() { return t('listener.pos.pipe'); } },
     { value: Listener.Cabin, get label() { return t('listener.pos.cabin'); } },
     { value: Listener.EngineBay, get label() { return t('listener.pos.bay'); } },
@@ -102,7 +105,16 @@
       case Listener.Front: return { x: plan.length / 2 + 3, y: 0.5 };
       case Listener.Side: return { x: 0, y: -5 };
       case Listener.Far: return { x: -20, y: -24 };
-      case Listener.Pipe: return { x: outlet.x - 0.14, y: outlet.y + (outlet.y >= 0 ? 0.1 : -0.1) };
+      // Sur le flanc, à côté de la sortie ; derrière la voiture, derrière elle.
+      case Listener.Pipe: return Math.abs(outlet.y) > plan.width / 2 ? { x: outlet.x, y: outlet.y + (outlet.y >= 0 ? 0.17 : -0.17) } : { x: outlet.x - 0.14, y: outlet.y + (outlet.y >= 0 ? 0.1 : -0.1) };
+      // À 50 cm et à 45° de la sortie ; deux sorties derrière la voiture : entre elles.
+      case Listener.Microphone: {
+        const other = plan.sources[1];
+        if (other && outlet.y * other.y < 0 && Math.abs(outlet.y) <= plan.width / 2) return { x: outlet.x - Math.max(Math.abs(outlet.y), 0.354), y: 0 };
+        // Une sortie sur le flanc vise un peu vers l'arrière : à 45° du côté extérieur, le micro est droit devant le flanc.
+        const flank = Math.abs(outlet.y) > plan.width / 2;
+        return { x: outlet.x + (flank ? 0.07 : -0.354), y: outlet.y + (flank ? 0.5 : 0.354) * Math.sign(outlet.y || 1) };
+      }
       default: return { x: -plan.length / 2 - 5, y: -1 };
     }
   }
@@ -332,6 +344,9 @@
     {#if inside}
       <Choices label={t('listener.windows')} options={WINDOWS} value={windows} onchange={(value) => (windows = value)} />
     {/if}
+    <Choices label={t('listener.wind')} options={ON_OFF} value={roadNoise.wind ? 'on' : 'off'} onchange={(value) => (roadNoise = { ...roadNoise, wind: value === 'on' })} />
+    <Choices label={t('listener.tyres')} options={ON_OFF} value={roadNoise.tyres ? 'on' : 'off'} onchange={(value) => (roadNoise = { ...roadNoise, tyres: value === 'on' })} />
+    <p class="help">{t('listener.noise.help')}</p>
 
     {#if sheet && !config.electric}
       <h3>{t('listener.sheet')}</h3>

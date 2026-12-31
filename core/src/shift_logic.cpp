@@ -154,6 +154,10 @@ double upshiftPoint(const ShiftMap& m, ShiftMode mode, int gear, double demand) 
     return soft + (hard - soft) * demand * demand;
 }
 
+bool upshiftDue(const ShiftMap& m, double rpm, double throttle, double sinceShift) {
+    return throttle > kNormal.kickdownPedal && rpm > hardNormal(m) && sinceShift > kMinAfterShiftS;
+}
+
 double brakingCeiling(const ShiftMap& m, ShiftMode mode, bool descending) {
     switch (mode) {
         case ShiftMode::Sport: return std::min(m.peakPowerRpm * 0.8, m.redline * 0.75);
@@ -197,11 +201,8 @@ int decideShift(const ShiftMap& m, ShiftMode mode, const ShiftView& v) {
     // rapport suivant y retomberait trop bas, jusqu'à caler. Le rupteur borne leur vitesse, la voiture les rattrape, et la montée attend
     // ce moment-là.
     const bool spinning = v.slipRatio > m.peakSlip;
-    // En normal, le modèle interne espace deux montées de `gapSec`, quitte à toucher le rupteur (« la logique d'origine ») : les roues
-    // d'un hôte font de même, pour que son 0 à 100 soit celui du modèle interne ; mais un rapport qu'on vient de descendre se quitte.
-    const bool spaced = v.hostWheels && mode == ShiftMode::Normal && !v.afterDownshift;
     // Protéger le moteur vient avant tout le reste, même en virage, même au frein.
-    if (canUp && v.rpm >= m.redline * kProtectShare && v.sinceShift > kMinAfterShiftS && v.coupled && !spinning && !spaced) return 1;
+    if (canUp && v.rpm >= m.redline * kProtectShare && v.sinceShift > kMinAfterShiftS && v.coupled && !spinning) return 1;
     // Bas dans les tours mais la voiture accélère franchement : le moteur n'a pas besoin d'aide.
     // (Les roues d'un hôte : l'embrayage n'a pas à coller ; freiné fort, le robot l'a ouvert.)
     if (canDown && (v.coupled || v.hostWheels) && v.roadRpm < floor && v.sinceShift > kMinAfterShiftS && !traction && v.accelMs2 < kPullingMs2) return -1;
@@ -244,7 +245,7 @@ int decideShift(const ShiftMap& m, ShiftMode mode, const ShiftView& v) {
         }
     }
 
-    if (!canUp || !gapOver) return 0;
+    if (!canUp || !(gapOver || (mode == ShiftMode::Normal && upshiftDue(m, v.rpm, v.throttle, v.sinceShift)))) return 0;
     if (rpmAbove < (v.hostWheels ? heldFloor(m, mode, v.gear + 1, v.demand) * shiftHysteresis(m, v.gear) : floor * kLandingMargin)) return 0;
     // Une pédale qui s'enfonce passe par des demandes légères avant d'être lourde : monter là, c'était redescendre une fois au plancher.
     if (spinning || (v.hostWheels && v.pressing)) return 0;

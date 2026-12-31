@@ -12,12 +12,14 @@
 namespace revforge::dsp {
 
 inline constexpr int kSineSize = 2048;
+/** Un tour, sa fin comprise, et une case de plus : une phase à peine négative s'arrondit à un tour entier. */
+using SineTable = std::array<float, kSineSize + 2>;
 
-inline const std::array<float, kSineSize + 1>& sineTable() {
+inline const SineTable& sineTable() {
     static const auto table = [] {
-        std::array<float, kSineSize + 1> t{};
-        for (int i = 0; i <= kSineSize; ++i) {
-            t[i] = static_cast<float>(std::sin(2.0 * km::kPi * i / kSineSize));
+        SineTable t{};
+        for (int i = 0; i < kSineSize + 2; ++i) {
+            t[static_cast<std::size_t>(i)] = static_cast<float>(std::sin(2.0 * km::kPi * i / kSineSize));
         }
         return t;
     }();
@@ -31,6 +33,19 @@ inline float sinTurns(float turns) {
     const int index = static_cast<int>(position);
     const float t = position - static_cast<float>(index);
     return sine[index] + (sine[index + 1] - sine[index]) * t;
+}
+
+/**
+ * Une ligne à retard circulaire, lue entre deux cases ; `position`, d'un tour en arrière au tour présent. Un instant à peine négatif s'arrondit au dernier
+ * flottant, la case d'après la dernière : c'est la première. Lue au-delà, elle donnait un échantillon nul, donc un « tac » toutes les quelques minutes.
+ */
+template <std::size_t N>
+inline float readRing(const std::array<float, N>& ring, float position) {
+    const float wrapped = position < 0.0f ? position + static_cast<float>(N) : position;
+    const std::size_t whole = static_cast<std::size_t>(static_cast<int>(wrapped));
+    const float part = wrapped - static_cast<float>(whole);
+    const float older = ring[whole % N];
+    return older + (ring[(whole + 1) % N] - older) * part;
 }
 
 /** Filtre d'état à deux pôles (trapézoïdal) : stable quand sa fréquence bouge. */

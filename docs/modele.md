@@ -1,6 +1,6 @@
 # Le modèle et sa calibration
 
-> **Des chiffres datés.** Chaque section donne ses chiffres tels qu'ils ont été mesurés quand elle a été écrite. Depuis, les finitions ont changé trois choses par défaut : le réseau thermique agit moteur chaud, l'air-air est un faisceau ε-NTU, et le pneu a un sommet d'adhérence. Les 0 à 100 km/h des sections antérieures à « Le pneu, l'antipatinage et le départ » supposent l'ancien pneu, sans sommet ; ceux du code actuel sont dans le tableau de cette section, et les rencontres entre réglages, remesurées après la fusion des finitions, dans « Quand les réglages se rencontrent (2) ». Depuis encore, les coefficients de ce pneu sont ceux d'un seul ajustement publié (TNO) : sont remesurés avec eux le tableau, la section du pneu, les rencontres où les roues patinent et « Les roues d'un hôte ».
+> **Des chiffres datés.** Chaque section donne ses chiffres tels qu'ils ont été mesurés quand elle a été écrite. Depuis, les finitions ont changé trois choses par défaut : le réseau thermique agit moteur chaud, l'air-air est un faisceau ε-NTU, et le pneu a un sommet d'adhérence. Les 0 à 100 km/h des sections antérieures à « Le pneu, l'antipatinage et le départ » supposent l'ancien pneu, sans sommet ; ceux du code actuel sont dans le tableau de cette section, et les rencontres entre réglages, remesurées après la fusion des finitions, dans « Quand les réglages se rencontrent (2) ». Depuis encore, les coefficients de ce pneu sont ceux d'un seul ajustement publié (TNO) : sont remesurés avec eux le tableau, la section du pneu, les rencontres où les roues patinent et « Les roues d'un hôte ». Le son, enfin : la bouffée d'échappement est maintenant calculée, du cylindre à la ligne (« La bouffée », « Le collecteur »), et la ligne d'origine, les bouches et le niveau de sortie ont été repris avec elle. Les niveaux et les spectres des sections qui ne parlent pas de ce calcul sont d'avant lui ; ceux de « L'échappement », de « L'habitacle », de l'anti-lag et du deux-temps sont remesurés.
 
 ## Pourquoi simuler le trajet du gaz
 
@@ -85,6 +85,12 @@ Temps pour atteindre 90 % de la pression établie, à régime tenu, depuis une c
 
 `hot_hatch_turbo` montait auparavant à 90 % en 2,0 s à 2500 tr/min et en 1,6 s à 3800 tr/min, avec une pression déjà présente à mi-charge ; il monte maintenant en 1,2 s et 0,6 s en partant de presque rien. Le 0-100 passe de 6,84 à 6,89 s, le maximum de 198 à 194 kW.
 
+**La turbine à double entrée** (`twinScroll`, `--twin-scroll`, « twin-scroll ») lance l'arbre plus tôt. Chaque bouffée n'a que la moitié du col, et n'en rencontre aucune autre avant la roue :
+le gaz calculé pour le son en tire de 25 à 45 % de travail en plus à 1500 tr/min, de 15 à 30 % à 2500, plus rien au régime maximal. La puissance de la turbine gagne donc jusqu'à 35 %
+(`kDividedGain`), dans la proportion des bouffées, qui s'effacent quand le régime monte. En reprise depuis 2000 tr/min, la GTI turbo atteint 25, 50, 70 et 90 % de sa pression 54, 92, 118 et
+139 tr/min plus tôt, le cinq cylindres 50, 70 et 90 % 76, 126 et 157 tr/min plus tôt. Les essais publiés ne s'accordent pas : environ 380 tr/min sur un forum de préparateurs, presque rien sur
+d'autres bancs, où le carter change aussi de taille.
+
 ### Le chemin de l'air, à l'écran
 
 Dans le gaz (`fluidGas.ts`), un moteur atmosphérique garde son simple conduit. Sur un turbo, l'admission est une vraie chaîne de tronçons calculés : boîte à air (grande section, le filtre y freine), conduit d'entrée, compresseur, tube chaud, échangeur (grand volume, qui freine et refroidit, de 6 L environ avec les tubes sur un 2 L, comme en C++), tube froid, décharge, papillon, plénum. Le gaz ne calcule pas son turbo : il reçoit du C++ le rapport de pression, la sortie du compresseur et l'ouverture des soupapes, et sa turbine a la même loi de taille. Sa pression avant la turbine reste à 15 % de celle du C++ au point nominal. Au ralenti des animations, le gaz a douze fois moins de temps physique : le volume met alors douze fois plus de temps à l'écran à se remplir.
@@ -93,9 +99,29 @@ Les vues (`turboChain.ts` pour le moteur, 2D et 3D ; `ExhaustView` et `CarStage`
 
 ### Le son du turbo
 
-Le sifflement est à la vitesse de l'arbre : son ordre 2 domine, avec un peu d'ordre 1 (le balourd). La hauteur et le niveau suivent donc le vrai arbre, sa montée après un coup de gaz, sa lente descente sans soupape. Sous `setTurbo`, la décharge et le flutter n'ont plus d'enveloppe : leur niveau suit la force du jet, débit fois racine de la pression (la soupape reste du bruit sur une large bande, autour de 1,8 à 3,8 kHz), ou le retour par la roue du compresseur. Leurs tirages viennent d'un générateur à part : ils ne décalent aucun autre son. Sans `setTurbo`, un `EngineSound` piloté de l'extérieur garde l'ancien comportement, qui se déduit de la pression.
+Le sifflement est à la vitesse de l'arbre : son ordre 2 domine, avec un peu d'ordre 1 (le balourd). La hauteur et le niveau suivent donc le vrai arbre, sa montée après un coup de gaz, sa lente descente sans soupape. Sous `setTurbo`, la décharge et le flutter n'ont plus d'enveloppe : leur niveau suit la force du jet, débit fois racine de la pression (la soupape reste du bruit sur une large bande, autour de 1,8 à 3,8 kHz), ou le retour par la roue du compresseur (le pompage, plus bas). Leurs tirages viennent d'un générateur à part : ils ne décalent aucun autre son. Sans `setTurbo`, un `EngineSound` piloté de l'extérieur garde l'ancien comportement, qui se déduit de la pression.
 
-L'ordre dominant, le niveau du flutter et le partage entre ordres restent des choix : aucun enregistrement de référence n'a été comparé, et seule l'écoute tranchera.
+Le niveau de la décharge et du flutter suit la taille du turbo (`releaseLoudness`) : la puissance d'un jet est en ṁ·Δp, son amplitude en suit la racine, rapportée à un 2,0 L à 1,3 bar. Un turbo de 3,5 bar sur un moteur de 2 000 ch souffle ainsi de 9 à 14 dB plus fort, celui d'un 1,2 L un peu moins. Avant, tous soufflaient pareil, et le pompage d'un gros turbo se perdait derrière son moteur.
+
+**Le pompage, ou « stututu »** (`SurgeSound`). Le rythme vient du calcul : sur `iron_six_warhorse` et son échangeur air-air, de 16 retours d'air par seconde juste après le lever à 8 au creux, de 14 à 18 avec l'anti-lag, pour 12 à 20 sur onze vrais pompages (des sons de jeux, mesurés, jamais copiés). Le timbre, lui, est calé sur eux. Une première version, une bande de bruit autour de 700 Hz derrière le filtre à air, avait le rythme et le niveau, et sonnait faux : aucun aigu, des fronts de 8 ms, une note fixe. Il a maintenant :
+
+- un gonflement rond à chaque retour (6 dB en une vingtaine de millisecondes), et une roue qui reste décrochée entre deux ;
+- un souffle de 1,5 à 9 kHz, dont les aigus s'éteignent entre les coups plus que les graves, et un corps vers 620 Hz ;
+- la note du décrochage tournant, à la moitié de la vitesse de l'arbre (les études en donnent de 0,5 à 0,9), plus haute au début de chaque coup, et qui descend de coup en coup avec l'arbre : de 1070 à 610 Hz ;
+- le niveau d'un jet proche du son, 1e-4 de ce qu'il dissipe (ordre de grandeur de la CEI 60534-8-3, de mémoire) : 3 Pa à 1 m sur un 2,0 L à 1,3 bar, bouche ouverte. Une boîte à air fermée en garde 10 dB et les aigus (supposé).
+
+L'air qui revient charge aussi l'arbre : la roue le brasse quel que soit son sens, P = σ·|ṁ|·U² (Gravdahl et Egeland, 1999). Avant, un turbo sans soupape gardait son élan pendant tout le pompage.
+
+L'ordre dominant et le partage entre ordres restent des choix, et seule l'écoute tranchera.
+
+### La soupape de décharge à l'air libre
+
+Sur une voiture préparée, le gaz qui contourne la turbine ne revient pas dans la ligne : il sort par son propre bout de tube (`openWastegate`, `--open-wastegate`, `OpenGate`). Il part du collecteur, avant
+la roue, avec les bouffées entières, et rien ne le retient. Le tube fait 45 cm, de 38 mm (la plus petite soupape externe du commerce) à 76 mm, à la taille de ce qu'il décharge au régime nominal. Il résonne
+entre la soupape et l'embouchure, l'embouchure rayonne la dérivée de son débit, et le jet souffle, en U⁸ (Lighthill), donc par bouffées. Soupape fermée, rien ne tourne ni n'est tiré.
+
+Pendant un départ à pleine charge, derrière la voiture, elle ajoute 5 dB(A) à la GTI turbo (85,1 à 90,5), dont la ligne est silencieuse, et 1 dB(A) au moteur de 2 000 ch (110,3 à 111,6). La part de gaz qui passe
+par là vient de la régulation du turbo. La part au régime nominal (35 %), la vitesse visée (0,6 fois celle du son) et la longueur du tube sont supposées. Sans objet sur une géométrie variable, qui n'a pas de soupape.
 
 ## Le tube du turbo
 
@@ -168,35 +194,37 @@ Pied levé, un turbo ordinaire perd son gaz : l'injection se coupe, la soupape v
 Il travaille si le pied est levé (moins de 3 %), si le moteur dépasse 27 % du régime maximal, hors rupteur et coupure de passage, et tant que la pression reste sous le point où s'ouvre la soupape de turbine (wastegate) : ce qu'il apporterait de plus partirait par elle. Le calculateur le suspend là, et le reprend au bas de la bande de cette soupape, de 0,976 à 0,88 de la pression visée (les constantes de sa loi, `turbo.cpp`) : c'est la limite de pression des calculateurs de rallye. Au lever, la pression laissée par le plein gaz le fait donc attendre qu'elle redescende, soupape de décharge ouverte : 0,05 s de plus sur le 2,0 L. Quand il travaille, le calculateur tient la soupape de décharge fermée, ce que font les vraies préparations : sinon la pression s'en irait par là. L'air qui bute contre un papillon presque fermé repasse par la roue : le pompage déjà calculé, ici vers 17 Hz, devient le « chatter » qu'on entend, soupape montée ou non.
 
 - **Retard d'allumage.** Papillon à 30 %, étincelle 55° après le meilleur couple, soit 35° après le point mort haut. Le couple suit une parabole, `1 − (Δ/68°)²`, 0,35 ici : la forme des tables « torque ratio » des calculateurs. Le travail que le piston ne reçoit pas part dans le gaz, moins 20 % dans les parois : `T3` monte vers 1090 °C. Lambda 0,9 : ce surplus ne brûle pas, faute d'oxygène, et il compte.
-- **Injection d'air.** Une vanne, de 17 mm sur un 2 L, relie le tube froid au collecteur. Son débit est une loi d'orifice entre la pression de charge et celle avant la turbine, résolue par dichotomie à chaque pas (explicite, elle battrait) ; un clapet l'arrête si le collecteur pousse plus fort. Le calculateur ajoute l'essence qui lui correspond, au plus jusqu'à λ 0,65 dans le cylindre, et 70 % de ce surplus brûle dans le collecteur, s'il y fait assez chaud. La chaleur y arrive sans passer par le cycle. Sur le 2,0 L à 4400 tr/min, compresseur, flamme et turbine s'entretiennent comme une turbine à gaz : sans la limite de pression, la pression tenait à 0,99, soupape de turbine ouverte, sans qu'aucune valeur ne l'ait demandé, et le moteur ne freinait plus (−1,5 Nm pied levé). Le faisceau air-air ε-NTU y suffit : au tiers de son débit nominal, il rend la charge à 306 K, contre 318 avec l'ancienne loi, et ces 3,7 % de densité font rendre au cylindre, à 25 % d'ouverture et 40° de retard, autant que ses frottements et son pompage. Avec la limite, interrompue au lever, la boucle repart sur un collecteur refroidi : la pression redescend à 0,41 au bout de 3 s, et le moteur freine (−15 Nm). Papillon à 25 %, 40° de retard : moins ouvert (15 %), il manque d'air pour porter le surplus, et le système reste bien plus faible.
+- **Injection d'air.** Une vanne, de 17 mm sur un 2 L, relie le tube froid au collecteur. Son débit est une loi d'orifice entre la pression de charge et celle avant la turbine, résolue par dichotomie à chaque pas (explicite, elle battrait) ; un clapet l'arrête si le collecteur pousse plus fort. Le calculateur ajoute l'essence qui lui correspond, au plus jusqu'à λ 0,65 dans le cylindre, et 70 % de ce surplus brûle dans le collecteur, s'il y fait assez chaud. La chaleur y arrive sans passer par le cycle. Sur le 2,0 L à 4400 tr/min, compresseur, flamme et turbine s'entretiennent comme une turbine à gaz : sans la limite de pression, la pression tenait à 0,99, soupape de turbine ouverte, sans qu'aucune valeur ne l'ait demandé, et le moteur ne freinait plus (−1,5 Nm pied levé). Le faisceau air-air ε-NTU y suffit : au tiers de son débit nominal, il rend la charge à 306 K, contre 318 avec l'ancienne loi, et ces 3,7 % de densité font rendre au cylindre, à 25 % d'ouverture et 40° de retard, autant que ses frottements et son pompage. Avec la limite, interrompue au lever, la boucle repart sur un collecteur refroidi : la pression redescend à 0,31 au bout de 3 s, et le moteur freine (−19 Nm). Papillon à 25 %, 40° de retard : moins ouvert (15 %), il manque d'air pour porter le surplus, et le système reste bien plus faible.
 - **Coupure de cylindres.** Deux explosions sur cinq, dans l'ordre d'allumage (F C C F C) : le motif tourne ainsi d'un cylindre à l'autre sur 4 ou 6 cylindres. Papillon à 35 %. Le mélange des cylindres coupés traverse sans brûler, et 45 % s'enflamme au collecteur si le gaz y dépasse 800 K (entièrement à 1100 K) : à froid il ne s'allume pas, et le collecteur refroidit encore, ce qu'on voit vers 1900 tr/min (260 °C), où le système ne sert plus à rien.
 
-Rien ne régule le couple qui reste. Pied levé, le moteur freine beaucoup moins : sans la limite de pression, l'injection d'air donnait même 9 Nm de plus que ses pertes sur le 5 cylindres en quatrième ; avec elle, il freine de 14 Nm. Au point mort, tous les turbos à essence essayés retrouvent le ralenti (testé).
+Rien ne régule le couple qui reste. Pied levé, le moteur freine beaucoup moins : sans la limite de pression, l'injection d'air donnait même 9 Nm de plus que ses pertes sur le 5 cylindres en quatrième ; avec elle, il freine de 19 Nm. Au point mort, tous les turbos à essence essayés retrouvent le ralenti (testé).
+
+**Au point mort, il s'arrête après une seconde** (`kAntiLagNeutralS`, supposé : ces calculateurs ont une durée limite réglable), jusqu'au coup de gaz suivant : pas de reprise à préparer, ni de voiture pour freiner le moteur. Sans cette limite, un 3,1 litres à 3,5 bar (`iron_six_warhorse`) restait au-dessus de 5500 tr/min pied levé, ce qui brûlait rendant autant que les frottements. En prise, rien ne change.
 
 **Le diesel n'est pas concerné, par choix.** Ni papillon à entrouvrir, ni étincelle à retarder, ni mélange préparé à faire passer imbrûlé. Une post-injection dans un gaz riche en oxygène existe pour régénérer un filtre, à 600 °C : on n'a trouvé aucun chiffre pour en faire un anti-lag. Le site cache le choix, et tout reste identique au bit près (testé).
 
 ### Les quatre choix, chiffres mesurés
 
-`hot_hatch_turbo` (2,0 L, 1,3 bar) sur `--scenario turbo --seconds 32`, relevé avec `--trace`, sauf la reprise après 3 s de lever (`anti_lag_test`), le WLTC (`--scenario wltc --fuel 1`) et le 0 à 100 de la fiche. La moyenne est prise de 0,3 à 3 s après le dernier lever. Remesuré avec la limite de pression, sur le code qui réunit le pneu, le réseau thermique et le faisceau ε-NTU.
+`hot_hatch_turbo` (2,0 L, 1,3 bar) sur `--scenario turbo --seconds 32`, relevé avec `--trace`, sauf la reprise après 3 s de lever (`anti_lag_test`), le WLTC (`--scenario wltc --fuel 1`) et le 0 à 100 de la fiche. La moyenne est prise de 0,3 à 3 s après le dernier lever. Remesuré depuis que l'air qui revient par le compresseur freine la roue (`reverseFlowPower`, « Le turbo ») : l'arbre tombe un peu plus vite.
 
 | | Sans | Retard | Air | Coupure |
 |---|---|---|---|---|
-| Arbre, 1 s après le lever (tr/min) | 54 000 | 105 000 | 132 000 | 106 000 |
-| Arbre, 3 s après | 22 000 | 98 000 | 109 000 | 100 000 |
-| Pression à 3 s (part de 1,3 bar) | 0,01 | 0,29 | 0,41 | 0,36 |
-| 90 % de la pression, après 0,35 s de lever | 0,39 s | 0,23 s | 0,22 s | 0,24 s |
-| 90 % de la pression, coup de gaz depuis 1800 tr/min | 2,20 s | 1,59 s | 1,92 s | 2,01 s |
-| 90 % de la pression, après 3 s de lever (test, en quatrième) | 0,97 s | 0,52 s | 0,49 s | 0,53 s |
+| Arbre, 1 s après le lever (tr/min) | 51 000 | 100 000 | 125 000 | 103 000 |
+| Arbre, 3 s après | 21 000 | 96 000 | 100 000 | 100 000 |
+| Pression à 3 s (part de 1,3 bar) | 0,01 | 0,33 | 0,31 | 0,30 |
+| 90 % de la pression, après 0,43 s de lever | 0,40 s | 0,26 s | 0,22 s | 0,26 s |
+| 90 % de la pression, coup de gaz depuis 1800 tr/min | 2,21 s | 1,64 s | 1,93 s | 2,03 s |
+| 90 % de la pression, après 3 s de lever (test, en quatrième) | 0,97 s | 0,53 s | 0,51 s | 0,54 s |
 | `T3` au plus haut | 834 °C | 1076 °C | 1094 °C | 922 °C |
-| Couple au vilebrequin pied levé | −80 Nm | −37 Nm | −15 Nm | −24 Nm |
-| Couple retiré à cette charge d'air | 0 | 54 Nm | 28 Nm | 58 Nm |
-| Air envoyé au collecteur | 0 | 0 | 19 g/s | 0 |
-| Carburant pied levé | 0 | 2,05 g/s | 2,76 g/s | 2,25 g/s |
-| Carburant sur les 32 s | 0,136 L | 0,163 L | 0,171 L | 0,165 L |
+| Couple au vilebrequin pied levé | −80 Nm | −38 Nm | −19 Nm | −25 Nm |
+| Couple retiré à cette charge d'air | 0 | 52 Nm | 26 Nm | 57 Nm |
+| Air envoyé au collecteur | 0 | 0 | 15 g/s | 0 |
+| Carburant pied levé | 0 | 1,97 g/s | 2,43 g/s | 2,17 g/s |
+| Carburant sur les 32 s | 0,136 L | 0,162 L | 0,166 L | 0,164 L |
 | WLTC, L/100 km et g CO₂/km | 8,90 et 210 | 9,48 et 224 | 9,39 et 222 | 9,55 et 225 |
-| 0-100 km/h | 6,57 s | 6,38 s | 6,36 s | 6,36 s |
+| 0-100 km/h | 6,58 s | 6,39 s | 6,36 s | 6,38 s |
 
-Les écarts ont leur cause. Le retard chauffe sans dépendre de la température du collecteur, mais à faible débit. L'injection d'air est la seule à augmenter le débit dans la turbine, d'où l'arbre le plus haut, et la plus chère en essence. La coupure brûle moins bien ce qu'elle envoie. Après 0,35 s de lever, les trois reprennent presque ensemble : la pression laissée par le plein gaz dépasse d'abord la limite, et aucun ne travaille avant qu'elle redescende (sans la limite, la coupure reprenait en 0,18 s, sur un collecteur encore chaud, le retard et l'injection d'air en 0,21 s). La coupure s'éteint plus bas dans les tours, et l'injection d'air s'y refroidit à l'air frais : vers 1800 tr/min, seul le retard gagne franchement.
+Les écarts ont leur cause. Le retard chauffe sans dépendre de la température du collecteur, mais à faible débit. L'injection d'air est la seule à augmenter le débit dans la turbine, d'où l'arbre le plus haut après une seconde, et la plus chère en essence. La coupure brûle moins bien ce qu'elle envoie. Après 0,43 s de lever, les trois reprennent presque ensemble : la pression laissée par le plein gaz dépasse d'abord la limite, et aucun ne travaille avant qu'elle redescende (sans la limite, la coupure reprenait en 0,18 s, sur un collecteur encore chaud, le retard et l'injection d'air en 0,21 s). La coupure s'éteint plus bas dans les tours, et l'injection d'air s'y refroidit à l'air frais : vers 1800 tr/min, seul le retard gagne franchement.
 
 ### La consommation
 
@@ -207,12 +235,13 @@ Le couple au frein passé à `ConsumptionMeter` suit l'air admis, pas le couple 
 Tout passe par `setTurbo` (`TurboDrive::antiLag`), avec un générateur à part. Sans anti-lag, rien de ce code ne s'exécute : aucune empreinte ne bouge.
 
 - L'injection ne se coupe pas : ni `overrun`, ni la chute de pression d'un lever de pied. La pression à l'ouverture de la soupape est multipliée par ce que le retard laisse de chaleur en plus (`evoRatio`).
-- La coupure agit sur les forces d'explosion : un cylindre coupé s'ouvre sur 28 % de la pression et ne frappe pas le bloc. Face au retard, la raie d'allumage perd 8 dB (140 Hz), et les sous-harmoniques du motif (21 à 35 Hz) en gagnent 6 à 18 : le son est haché par la cause, pas par une enveloppe.
-- Les détonations sortent du même chemin que les `pops`. Une chance par ouverture de soupape, selon que le collecteur peut enflammer ce qui arrive : on en compte 8 par seconde sur la coupure, 4 sur le retard et 1 sur l'injection d'air. Leur amplitude suit la racine de l'énergie par ouverture, rapportée à une détonation ordinaire de 90 J : environ 360 J pour un cylindre coupé.
-- La flamme est un bruit grave, autour de 380 Hz, à la racine de la chaleur libérée, qui traverse la ligne comme le reste. La bande 8-16 kHz ne monte pas au-delà de celle du même turbo à plein gaz (−69 dB contre −64 dB).
+- La coupure agit sur les forces d'explosion : un cylindre coupé n'a que son air, comprimé puis détendu, à rendre à l'ouverture de la soupape, et ne frappe le bloc qu'au quart (les pistons, la distribution). À régime et charge figés, la raie d'allumage ne bouge pas, et celles du motif, entre les siennes (72 et 96 Hz à 3600 tr/min), gagnent 21 dB : le son est haché par la cause, pas par une enveloppe.
+- Sans ses détonations, aucun des trois systèmes n'est plus fort à la sortie que le même lever de pied sans anti-lag (85 à 86 dB(A) à 1 m) : un cylindre qui s'ouvre sous vide aspire le gaz de la ligne, et cette bouffée à l'envers s'entend autant. Ce sont les détonations qui font le vacarme : 95 dB(A) avec elles, sur la coupure.
+- Les détonations sortent du même chemin que les `pops`. Une chance par ouverture de soupape, selon que le collecteur peut enflammer ce qui arrive : dans les 3 s qui suivent le lever, on en compte 9 par seconde sur la coupure, 5 sur le retard et 2 sur l'injection d'air. Leur amplitude suit la racine de l'énergie par ouverture, rapportée à une détonation ordinaire de 90 J : environ 360 J pour un cylindre coupé.
+- La flamme est un bruit grave, autour de 380 Hz, à la racine de la chaleur libérée, qui traverse la ligne comme le reste. Pied levé, la bande 8-16 kHz reste 5 à 6 dB sous celle du même turbo à plein gaz avec le retard et l'injection d'air ; avec la coupure, ses claquements la portent 5 dB au-dessus.
 - Le jet de sortie suit le débit réel, à la température calculée.
 
-**Écoute restant à faire.** Rien n'a pu être écouté ni comparé à un enregistrement : les chances, les parts de chaleur et le niveau de la flamme sont supposés, et seule l'écoute tranchera.
+**Écoute restant à faire.** Les claquements ont la couleur et la durée de vraies pétarades (« Le lever de pied ») ; les chances, les parts de chaleur et le niveau de la flamme sont supposés, et seule l'écoute tranchera.
 
 ### Ce qui est supposé, et ce qui manque
 
@@ -266,22 +295,22 @@ Une première version, qui détruisait toute raie au-dessus de 850 Hz pour évit
 allée trop loin : sur de vrais moteurs, les raies restent nettes jusqu'à 2 ou 3 kHz, et un test verrouillait
 ce défaut. Inspirée du code d'engine-sim et du Sound Design Toolkit, la chaîne actuelle fait passer tout le gaz par la ligne.
 
-1. **Cylindres.** Chacun garde sa pression, différente à chaque cycle et liée au remplissage réel. La soupape
-   s'ouvre vite, mais la came décolle en douceur, sur 15° de vilebrequin : un front de 3 ms au ralenti, de 0,4 ms à
-   6000 tr/min. Sans cela, chaque explosion faisait un clic dans les médiums au ralenti, là où de vrais moteurs ont un
-   tapis continu. Le cylindre se vide en 2 ms environ à pleine charge, bien plus lentement à faible charge, car il
-   s'ouvre alors sur peu de pression. Les combustions varient davantage à bas régime.
+1. **Cylindres.** Chacun s'ouvre sur la pression que sa combustion y a laissée, différente à chaque cycle et liée au remplissage réel, et se vide
+   par son orifice dans un tube du collecteur. C'est ce calcul qui fait le son : voir « La bouffée ». Les combustions varient davantage à bas régime.
 2. **Vilebrequin.** Il accélère à chaque explosion et ralentit à chaque compression, surtout au ralenti.
-3. **Collecteurs.** Une ligne à retard par cylindre, de longueur propre à l'architecture, dont les parois retiennent
-   les aigus. Un V8 cross-plane allume à intervalles égaux, mais pas en alternance : deux bouffées de suite dans une
-   rangée s'y gênent, d'où le « glouglou ».
-4. **Turbine.** Elle prend son énergie aux bouffées, qui en ressortent plus douces et plus faibles.
-5. **Turbulence.** Une gigue d'échantillon à échantillon (22 µs) défait les raies progressivement vers les aigus, sans
-   coupure, et un bruit proportionnel au débit qui varie s'y ajoute. D'après des mesures sur un V6, il croît très vite
-   avec le régime à pleine charge, et reste à peu près stable à charge partielle.
+3. **Collecteurs.** Un tube par cylindre, que l'onde descend et remonte, de longueur propre à l'architecture ou au collecteur choisi. Un V8
+   cross-plane allume à intervalles égaux, mais pas en alternance : deux bouffées de suite dans une rangée s'y gênent, d'où le « glouglou ».
+   Voir « Le collecteur ».
+4. **Turbine.** Un petit volume que les tubes remplissent et qu'elle vide : elle prend aux bouffées une part de leur force et de leur chaleur, sans
+   les étaler.
+5. **Turbulence.** Une gigue du trajet (40 µs efficaces dès 60 m/s dans le tube, sous 1,5 kHz, presque rien au ralenti) défait les raies
+   progressivement vers les aigus, sans coupure. Deux souffles s'y ajoutent, chacun avec sa cause : le jet au siège des soupapes et la turbulence du
+   tube. Voir « Le souffle du gaz » dans « La bouffée », et « Le souffle à haute vitesse ». Le bruit du silencieux, lui, a une couleur qui suit la
+   vitesse du gaz (Strouhal) : 1,5 kHz dès 8 m/s dans la sortie, puis en proportion, vers 400 Hz au ralenti (référence calée sur 19 vrais ralentis).
 6. **La ligne.** Une réponse impulsionnelle de 4096 points, calculée par matrices de transfert depuis la géométrie :
    tubes, catalyseur, résonateur, silencieux garni, sortie à l'air libre. Elle suit la cylindrée et la longueur de la
-   voiture, et tout le gaz la traverse, raies comme souffle ; seuls le bruit de bouche et le grondement la contournent. La pression rayonnée suit la dérivée du débit. Le calcul est
+   voiture, et tout le gaz la traverse, raies comme souffle ; seuls le bruit de bouche et le grondement la contournent. Avant elle, l'onde se raidit
+   dans les tubes nus (« Dans la ligne », plus bas). La pression rayonnée suit la dérivée du débit. Le calcul est
    contrôlé par la formule analytique d'une chambre d'expansion. Convolution partitionnée. Au-dessus de 700 Hz, les
    allers-retours se brouillent peu à peu, et seul le trajet direct reste net : le débit et la température font bouger
    les résonances d'un instant à l'autre. Sans cela, des tronçons de 35 cm forment un peigne de bosses fixes tous les
@@ -307,25 +336,152 @@ carburant. Avec un seuil plus haut, elle perdait 72 % de sa pression, et le son 
 Si on ne lui donne pas le remplissage, le son le déduit de la montée du régime : il peut ainsi
 fonctionner avec le seul régime, par exemple lu sur un bus CAN.
 
+## La bouffée
+
+Le son d'un échappement naît là : ce qui sort d'une chambre quand elle s'ouvre, et ce que son chemin en fait jusqu'à la ligne (`ExhaustGas`,
+`core/src/exhaust_gas.*`). Avant, chaque explosion rejouait une forme écrite d'avance, étirée selon le régime et la charge. Sur un gros turbo, il n'en
+sortait qu'un souffle épais, « un mauvais rugissement ». La bouffée est maintenant un calcul, **le même pour tous les moteurs à combustion** : les
+soupapes d'un quatre-temps, la lumière qu'un rotor découvre, celle d'un deux-temps. Seules changent la section de l'orifice, sa loi d'ouverture, et la
+course qui vide la chambre.
+
+**Ce qui est enfermé.** À pleine charge, l'échappement s'ouvre sur 5,3 bar (un cylindre rempli à 90 %, un gaz encore à 1 440 K) ; à un cinquième de
+charge, sur 1,4 bar, presque à l'équilibre. C'est ce qui sépare un moteur qui tourne d'un moteur qui tire. À vide, il faut encore payer le pompage et une
+combustion lente : au ralenti, un dixième du couple coûte de 16 à 20 % du carburant (`ConsumptionModel`), et c'est lui qui remplit la chambre de gaz
+chaud. Un diesel, sans papillon, garde tout son air à toute charge.
+
+**L'orifice et son tube, en série.** Le débit suit Saint-Venant, avec un col sonique, et le tube lui oppose son impédance (ρc/S) : les deux se résolvent
+ensemble, sans rien qui oscille. L'orifice d'une soupape est le rideau qu'elle découvre, puis son col, au débit que donne `valveTrainOf` ; il s'ouvre
+à la vitesse de sa came. Le gaz qu'il contient a une masse, sur 8 mm (supposé) : quand les pressions se croisent, le débit met un dixième de
+milliseconde à se retourner. Sans elle, il s'inversait d'un coup sec, jusqu'à 10 dB de trop à 4 kHz au ralenti.
+
+**Le tube du collecteur.** Moitié de l'alésage (42 mm sur un deux-litres), un gaz à 1 000 K. Une onde de cette force ne garde pas sa forme : sa crête va
+plus vite que son pied, et le front se raidit. À la jonction, elle rencontre celles des autres cylindres, et ce que la jonction renvoie remonte à la
+soupape : 85 % d'un aller et retour dans un collecteur de turbo ; au confluent d'un atmosphérique, dont les tubes n'ont pas tous la même longueur, les
+graves (sous 150 Hz) reviennent de même, le reste pour un cinquième.
+
+**La turbine.** Sa volute ne compte que pour 5 % de la cylindrée qui s'y vide : les bouffées arrivent entières à la roue. Un gros volume les étalait, et
+il ne sortait de la turbine que du souffle ; c'était la cause du rugissement. Son col est 1,75 fois celui qui égaliserait les pressions avant et après
+le moteur, et sa wastegate l'agrandit d'autant qu'elle s'ouvre. Le gaz s'y refroidit en se détendant (12 % à un rapport de pressions de 2, à 70 % de
+rendement), et une masse sur 1,5 cm l'empêche de s'y retourner d'un coup : sans elle, pied levé, 10 dB de trop vers 4 kHz sur huit vraies retombées de
+turbos. Une turbine à double entrée (`twinScroll`) a deux volutes, chacune nourrie par un cylindre sur deux de l'ordre d'allumage : deux bouffées de
+suite n'y tombent jamais dans la même.
+
+**Dans la ligne.** L'onde continue de se raidir le long du plus long tube nu, jusqu'à rattraper ce qui la précède. Là naît un choc, qui avale la crête qui
+le pousse : une bouffée garde son gaz, mais s'use, d'autant plus qu'elle est forte (`WaveFront`, la solution exacte de l'équation de Burgers). C'est la
+déchirure d'une ligne libre, et ce qui l'empêche de monter sans fin.
+
+**Le souffle du gaz** a deux causes, chacune à sa couleur. Le jet au siège de chaque soupape, le temps d'une décharge : mince et rapide, au-dessus de
+3 kHz, il fait l'aigu d'un ralenti. Ses tourbillons vivent le temps que le gaz parcoure deux diamètres de tube : une rafale par explosion à fond, une
+houle au ralenti. Et la turbulence du tube, en U³ (60 dB par décade ; 57 mesurés sur un silencieux, Selamet) : rien à bas régime, et l'essentiel de ce
+qu'on entend au-dessus de 2 kHz quand un gros turbo souffle à pleine puissance.
+
+**Pied levé**, l'injection se coupe, et un cylindre n'est plus qu'une pompe. L'air en sort froid, mais dans des tubes que la pleine charge a laissés vers
+900 K : il y reprend 45 % de la chaleur d'un gaz de pleine charge. Dans des tubes froids, un gaz plus dense portait des ondes assez fortes pour se
+raidir en chocs, et une retombée était de 4 à 5 dB trop aiguë à haut régime. Un reste de carburant prend encore un cycle sur douze ; réglé pour
+pétarader, de trois à six sur dix.
+
+**Le calcul, face à lui-même.** Une onde forte suit les lois publiées (Fubini avant le choc, Fay et Blackstock après). De 48 à 192 kHz, les
+octaves de 125 Hz à 1 kHz changent de moins de 0,4 dB, celle de 4 kHz de 1,4 au plus. C'est ce contrôle qui a montré un défaut de la turbine : l'élan
+de son gaz était relu après son refroidissement, et freinait un débit constant ; dehors, à pleine puissance, les turbos y perdaient de 1
+à 2,4 dB(A) (`tests/exhaust_gas_test.cpp`).
+
+**Face à de vrais moteurs.** Dix-neuf moteurs connus, du quatre cylindres au W16, enregistrés à l'échappement. Le simulateur suit la même montée en régime,
+avec les cotes de chaque moteur, et ses seuls réglages publics : ligne, chemin des gaz, collecteur, vilebrequin, turbine. Octaves pondérées A, face au
+total, médiane des moteurs :
+
+| | 63 Hz | 125 | 250 | 500 | 1 kHz | 2 kHz | 4 kHz | 8 kHz |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Montée en régime, vrais (19) | −15,9 | −4,9 | −0,4 | −2,3 | −5,9 | −12,0 | −19,6 | −26,2 |
+| simulés | −20,6 | −3,1 | 1,3 | −5,0 | −8,9 | −11,7 | −19,8 | −32,5 |
+| Ralenti, vrais (19) | −12,7 | −3,9 | −8,8 | −12,1 | −12,7 | −18,7 | −26,5 | −33,1 |
+| simulés | −14,5 | −4,3 | −4,4 | −10,1 | −14,5 | −20,5 | −23,6 | −29,7 |
+| Pied levé, vrais (15) | −10,1 | 1,8 | 1,4 | −2,5 | −9,4 | −16,5 | −25,4 | −34,8 |
+| simulés | −15,1 | 2,2 | 2,6 | −4,9 | −10,1 | −15,3 | −24,7 | −34,9 |
+
+Ces enregistrements viennent de jeux : leur niveau n'est pas étalonné, et un studio les a peut-être retouchés. Ils disent la couleur et les raies, pas la
+force ; elle vient du registre néerlandais (« L'échappement »). Chaque chiffre donné ci-dessus comme supposé, et ceux de la gigue, des souffles et de la
+turbine, ont été réglés sur l'ensemble, jamais sur un moteur. **L'écoute tranche.**
+
+**Ce qui manque encore.** L'octave de 8 kHz d'une montée et les graves d'une retombée (63 Hz), trop faibles de 4 à 7 dB. Les ralentis, un peu trop brillants. Un tube
+par cylindre jusqu'à une seule jonction : ni collecteur 4-2-1, ni collecteur croisé entre deux rangées.
+
+## Le collecteur
+
+`headers` (`--headers`, « Collecteur » dans le volet de l'échappement) choisit la longueur du trajet de chaque cylindre, donc l'instant où sa bouffée arrive
+dans la ligne. Deux bouffées qui n'ont pas le même chemin ne tombent plus à intervalles égaux : des rangs apparaissent sous la cadence des explosions, et
+c'est une bonne part de ce qui distingue deux moteurs de même architecture. Ni le couple ni la fiche n'en dépendent.
+
+| Valeur | Longueurs | Ce qu'on entend |
+|---|---|---|
+| `stock` | presque égales en ligne ; par rangée sur un V ; du simple au double à plat | la signature de l'architecture : le battement d'un quatre à plat |
+| `equal` | 62 cm pour tous | l'ordre d'allumage seul, net et régulier |
+| `long` | 85 cm pour tous | de même, l'écho de la jonction plus bas |
+| `cast` | une fonte le long de la culasse, sortie au bout : un entraxe de plus par cylindre | du grain, d'autant plus que la rangée est longue |
+| `cast_center` | la même, sortie au milieu | des écarts moitié moindres |
+
+L'entraxe est de 1,1 alésage (de 1,08 à 1,15 sur des moteurs courants), 0,8 quand deux rangées s'imbriquent (65 mm pour 81 sur le VR6 de Volkswagen). Une
+fonte garde la longueur moyenne de sa rangée : elle n'ajoute que des écarts. Un six en ligne à deux turbos en a une par turbine. Le réglage est sans effet
+sur un rotatif et sur un deux-temps, dont chaque chambre a son tube accordé.
+
 ## L'échappement
 
 Avant, la réponse de la ligne était normalisée, puis un niveau automatique égalisait les moteurs : une ligne directe
 sortait 2,4 dB(A) *moins fort* qu'une ligne d'origine, alors que la géométrie seule donnait déjà de 14 à 51 dB de perte
 d'insertion. La physique existait, et la normalisation la jetait. La réponse reste maintenant absolue.
 
-**Six lignes, depuis leur géométrie** (`ExhaustLine`, recopiée pour le dessin dans `EXHAUST_LINES`) : origine (catalyseur,
-résonateur de Helmholtz accordé sur le bourdonnement, silencieux), sport (silencieux libéré, peu de laine), directe, sans
-silencieux, sans résonateur, confort (plusieurs volumes). Les matrices de transfert font tout : aucun gain n'est saisi par
-ligne. La bouche suit Levine et Schwinger, à travers l'approximation de Silva et al. (2009) pour |R| et la correction de
+**Huit lignes, depuis leur géométrie** (`ExhaustLine`, recopiée pour le dessin dans `EXHAUST_LINES`) : origine (catalyseur,
+résonateur de Helmholtz accordé sur le bourdonnement, silencieux à deux chambres), sport (catalyseur plus libre, silencieux droit garni), directe,
+sans silencieux, sans résonateur, confort (plusieurs volumes), clapets ouverts et sortie courte. Les matrices de transfert font tout : aucun gain n'est
+saisi par ligne. La bouche suit Levine et Schwinger, à travers l'approximation de Silva et al. (2009) pour |R| et la correction de
 bout. L'impédance de source est de 2 Zc : ni rigide (résonances trop marquées) ni anéchoïque.
 
 | 4 cyl. sport, à l'arrêt, 0,5 m | Écart à l'origine | Cible (registres, Japon) |
 |---|---:|---:|
-| Confort | −10,9 dB | sans cible |
-| Sans résonateur | +2,0 dB | +1,5 (0 à +3), faible |
-| Sport | +8,9 dB | +7 (+3 à +11) |
-| Sans silencieux | +11,9 dB | +11 (+9 à +14) |
-| Directe | +21,5 dB | +15 (+10 à +25), faible |
+| Confort | −6,4 dB | sans cible |
+| Sans résonateur | +3,9 dB | +1,5 (0 à +3), faible |
+| Sport | +4,5 dB | +7 (+3 à +11) |
+| Sans silencieux | +8,3 dB | +11 (+9 à +14) |
+| Clapets ouverts | +14,7 dB | sans cible |
+| Directe | +16,7 dB | +15 (+10 à +25), faible |
+
+**Le niveau, face à un registre public.** Aux Pays-Bas, chaque voiture immatriculée a son bruit à l'arrêt, au micro à 50 cm de la sortie et à 45°
+(ISO 5130), au régime de l'essai ([RDW](https://opendata.rdw.nl/)). Soixante-dix essais de voitures connues ont été simulés avec leurs cotes : celles
+à ligne d'origine sont à −2,3 dB du registre en moyenne, écart type 4,6, et une voiture seule peut s'en écarter de 11 dB. Par famille : −1,8 pour les
+quatre-cylindres de moins de 1,5 L, +2,2 au-delà de 1,7 L, −4,3 pour les six-cylindres, −2,5 pour les V8 et V10, −1,7 pour les turbos, et −8,1 pour les
+911, la famille la plus à côté. La section des chambres du silencieux d'origine tient cette moyenne ; aucune voiture n'a sa correction. L'écoute « au micro » (`--listener mic`) est à cette place.
+
+**Clapets ouverts** (`valved`) : un catalyseur métallique, un gros tube, et un silencieux que le gaz traverse par un tube perforé, sans détour. Les graves
+n'y voient qu'un tube, les aigus s'échappent par les trous dans la caisse vide et y rebondissent. C'est la ligne des sportives modernes sous charge : elle
+est à 5 dB près au niveau du registre sur la Ferrari 488, la Chiron, les Lamborghini V10 et l'Audi R8 V10, trop faible de 6 dB sur la 458, et trop
+forte de 9 dB sur l'Audi R8 V8 et la Corvette Z06. **Sortie courte** (`short`) : un mètre de tube nu, du collecteur ou de la turbine à l'air libre.
+
+**Ce que prend chaque pièce**, tiré de sa cause et non d'une perte saisie :
+
+- **Le catalyseur** : un nid d'abeille de canaux d'un millimètre, où le son s'use par viscosité et conduction, en √f. En proportion de f, comme avant, il
+  ôtait 23 dB à 10 kHz au lieu de 10.
+- **Une chambre garnie** prend d'autant plus que la fréquence monte, jusqu'à 3 kHz : au-delà, elle ne peut prendre plus que ce qui la touche.
+- **Un tube perforé dans la laine** laisse passer les graves, et l'aigu dans son axe : dès que l'onde est plus courte que deux diamètres, elle file droit
+  sans toucher la laine. La perte culmine vers f·D/c = 0,45, puis tombe à peu près en f^−1,6.
+- **Une chambre, dans l'aigu, est une salle.** Au-dessus de sa première fréquence transversale (1,841·c/πD), le son y rebondit en tous sens et n'en sort que
+  par ses ouvertures : elle étale l'aigu dans le temps, sans toucher à son spectre. Traînée tirée au hasard, elle gardait des raies fixes de 4,5 dB d'écart
+  type vers 4 kHz, quand dix-neuf vraies montées en ont 0,8 : c'était un métal qui ne bougeait pas quand le régime montait.
+- **Le résonateur** suit la section du tube : le même volume pour tous étouffait les petites voitures de 3 à 5 dB.
+
+**La taille du silencieux** (`mufflerPercent`, `--muffler-size`, de 30 à 200 % du volume de celui de la ligne) : des chambres plus larges, une garniture
+plus longue. Le résonateur, au milieu, ne change pas. À pleine charge, au micro à 50 cm :
+
+| | 30 % | 50 % | 200 % | Ce qui bouge |
+|---|---:|---:|---:|---|
+| Origine | +4 à +7 dB(A) | +2 à +5 | −2 à −6 | les médiums, de 500 Hz à 2 kHz (±10 dB) |
+| Confort | +5 à +13 | +2 à +9 | −6 à −12 | de même, et l'octave de 250 Hz |
+| Sport | +3 à +5 | +2 à +3 | −4 à −5 | les graves et l'aigu au-dessus de 2 kHz (−5 à −8 dB à 200 %) |
+| Clapets ouverts | moins de 1 | moins de 1 | −1 | presque rien : le gaz passe tout droit |
+
+Une même ligne ne va pas à toutes les voitures : sur dix-sept moteurs enregistrés, cinq sonnent plus juste avec un silencieux plus gros que celui de leur
+ligne (de 1,4 à 2 fois). À 100 %, le son est celui de la ligne seule, au bit près. Sur un deux-temps, la ligne entre dans l'accord, donc dans le couple.
+
+Une perte par écoulement dans les chicanes a été essayée, puis retirée : elle rapprochait les lignes de série, et ne laissait plus que 2 dB entre l'origine et
+le sport.
 
 **Une ou deux sorties.** Sur un moteur en V ou à plat d'au moins 4 cylindres, si l'on ne choisit pas une seule sortie, deux lignes sont réellement simulées, chaque rangée
 dans la sienne, à moitié de cylindrée et de section. Le pont en H mêle les deux rangées avant les sorties, le pont en X encore plus.
@@ -335,6 +491,8 @@ sur toutes les lignes.
 **Ce que les détonations et le jet doivent à la ligne.** Une détonation sort par la ligne : autant retenue que ses médiums.
 Le débit moyen donne la vitesse du gaz en sortie, donc le souffle de bouche (57 dB par décade de régime, Selamet) et, tout près,
 le vent du jet : ½ρU² sur l'axe, en U ∝ 6D/z, sur un cône de 5,4° à mi-vitesse, où l'oreille reçoit vent et bouffées.
+
+**Limite connue.** La réflexion du sol vers le micro est celle d'une source ponctuelle : ses creux sont un peu trop marqués vers 8 kHz.
 
 Un test ne suffit pas à juger ces lignes : à la même charge et au même endroit, aucun enregistrement comparant plusieurs échappements sur une même voiture, au même micro, n'a été trouvé. Les écarts viennent de mesures constructeur japonaises et de registres, les timbres sont à
 écouter.
@@ -347,16 +505,23 @@ turbo à l'admission, la boîte sous le plancher, au milieu (à l'arrière d'un 
 position : tout découle de ce plan et de `SoundField`, dans cet ordre :
 
 1. **Directivité** de la bouche, selon l'angle et ka (Levine et Schwinger, par un pôle et un zéro par angle), plus l'effet de l'écoulement
-   (1 + M cos θ, Masovic). Au-delà de ka ≈ 5, le jet diffuse : le gain sur l'axe plafonne.
-2. **La caisse** : le plus court trajet qui la contourne, par le toit ou les côtés, et l'atténuation de Maekawa, adoucie en 10·log(1 + 20 N).
-3. **L'air** : ISO 9613-1, à 20 °C et 50 %. Rien de près, 6 dB à 8 kHz à 50 m.
-4. **Le retard et 1/r.** Une ligne à retard par source et par oreille : l'effet Doppler et l'arrivée tardive viennent seuls. La pression
+   (1 + M cos θ, Masovic), autour de l'axe de la sortie (`outletAxis`) : vers l'arrière, ou vers le flanc pour une sortie courte à moteur avant.
+   Au-delà de ka ≈ 5, le jet diffuse : le gain sur l'axe plafonne.
+2. **Le jet chaud.** Le gaz chaud porte le son plus vite que l'air et le courbe hors de son axe : derrière une sortie s'ouvre un « cône de
+   silence » (`jetShadowDb`, `SoundField::setJet`). La loi est celle de Masovic et al. (DAGA 2017), mesurée sur un tube à 300 °C et Mach 0,25 ;
+   elle redonne ce que Gorazd et al. (2012) lisent dans l'axe d'un tube froid à Mach 0,036, 10 dB de moins à ka = 6 et au-delà. Avec un tube
+   de 50 mm et un gaz à 500 K : dans l'axe, −6 dB à 1 kHz et −8 à 2 kHz, jamais plus de −10 ; à 26°, −1 dB à 2 kHz ; à 45°, rien. Sous 2 m/s,
+   le gaz chaud monte au lieu de faire un jet (supposé). La réverbération du lieu, elle, n'y perd rien.
+3. **La caisse** : le plus court trajet qui la contourne, par le toit ou les côtés, et l'atténuation de Maekawa, adoucie en 10·log(1 + 20 N).
+   Quand la tête en franchit le bord, l'ombre vient ou s'efface en 15 ms.
+4. **L'air** : ISO 9613-1, à 20 °C et 50 %. Rien de près, 6 dB à 8 kHz à 50 m.
+5. **Le retard et 1/r.** Une ligne à retard par source et par oreille : l'effet Doppler et l'arrivée tardive viennent seuls. La pression
    d'un monopôle suit 1/r à toute distance, sans terme de champ proche (Rienstra et Hirschberg, §6.2). Ce qui borne le niveau de près, c'est
    l'étendue de la source : 0,35 fois le rayon pour une sortie, à partir de son centre acoustique, 0,61 rayon en aval de la bouche.
-5. **Le sol** : l'image de la source, réfléchie sur un enrobé (Delany et Bazley). Sous 250 Hz, elle reste en phase ; plus haut, une part
+6. **Le sol** : l'image de la source, réfléchie sur un enrobé (Delany et Bazley). Sous 250 Hz, elle reste en phase ; plus haut, une part
    seulement (25 %) reste cohérente, car de vrais enregistrements ne creusent pas de peigne au-delà de 3 dB.
-6. **Le lieu** : un peu de réverbération, pour ne pas écouter dans le vide.
-7. **La tête** : stéréo par Brown et Duda. Trajet autour d'une sphère de 8,75 cm jusqu'à chaque oreille (donc l'écart de temps), et étagère
+7. **Le lieu** : un peu de réverbération, pour ne pas écouter dans le vide.
+8. **La tête** : stéréo par Brown et Duda. Trajet autour d'une sphère de 8,75 cm jusqu'à chaque oreille (donc l'écart de temps), et étagère
    d'ombre α(θ) (donc l'écart de niveau). Pas de HRTF : coût d'une convolution par source et par oreille, données mesurées à embarquer,
    pour un gain sur l'élévation et le devant-derrière, de 3 à 10 dB sur l'ombre derrière la tête. Sans elle, la localisation avant-arrière
    est faible : le casque ne dit pas si la voiture est devant ou derrière.
@@ -390,55 +555,98 @@ courte réverbération.
 
 | Insonorisation | Tôle | Vitres | Cloison | Fuites | Citadine, ralenti | Citadine, plein gaz |
 |---|---:|---:|---:|---:|---:|---:|
-| Course | 4 kg/m² | 4,8 | 6,5 | 0,3 % | 52,1 | 85,0 |
-| Sportive | 5,5 | 8 | 9 | 0,08 % | 38,8 | 74,4 |
-| Normale | 7 | 10 | 12 | 0,025 % | 33,9 | 69,8 |
-| Confort | 10 | 13 | 17 | 0,008 % | 30,5 | 66,3 |
-| Luxe | 15 | 20 | 26 | 0,002 % | 26,5 | 62,1 |
+| Course | 4 kg/m² | 4,8 | 6,5 | 0,3 % | 54,1 | 89,3 |
+| Sportive | 5,5 | 8 | 9 | 0,08 % | 41,2 | 78,9 |
+| Normale | 7 | 10 | 12 | 0,025 % | 36,5 | 74,4 |
+| Confort | 10 | 13 | 17 | 0,008 % | 33,2 | 71,0 |
+| Luxe | 15 | 20 | 26 | 0,002 % | 29,6 | 66,7 |
 
-Les vitres ouvertes transforment la vitre du conducteur en trou (30 % de fuite) et font monter le bruit de route, par les passages de roues : +8,7 dB(A) sur une balade, réel +5 en route. Au ralenti, sur le 2.0 atmosphérique à ligne sport, +2,4 dB(A) (43,7 → 46,1) : le bourdonnement de 80 à 160 Hz, qui passe par la caisse, reste devant ; à 1 kHz, +12 dB. Ce niveau bat de ±2 dB avec le ralenti, qui respire en 2,5 s environ.
+Les vitres ouvertes transforment la vitre du conducteur en trou (30 % de fuite) et font monter le bruit de route, par les passages de roues : de +4 à +11 dB(A) en conduite selon la voiture, réel +5 en route. Au ralenti, sur le 2.0 atmosphérique à ligne sport, +1 dB(A) seulement (46,9 → 47,9) : il est fait de graves, qui traversent déjà la caisse, et la vitre ne laisse passer de plus que ses aigus (+8 dB à 500 Hz, +14 à 1 kHz, +17 à 2 kHz). La citadine y gagne 4 dB. Ce niveau bat de ±2 dB avec le ralenti, qui respire en 2,5 s environ.
 
 **La fréquence d'échantillonnage.** Le site calcule le son à 48 kHz quelle que soit la carte son (`SIMULATION_RATE`, engine.ts) : le simulateur n'y est pas invariant. Ses bruits filtrés gardent leur variance par échantillon, et perdent 6 dB de densité quand la fréquence quadruple ; à 192 kHz (celle que prend Chromium sans fenêtre), le ralenti dans l'habitacle passait de 43,7 à 46,5 dB(A), vitres ouvertes ne gagnaient plus que +0,7 dB, et le test des vitres échouait une fois sur deux. La CLI rend toujours à `--rate`, 44,1 kHz par défaut.
 
 **L'emplacement du moteur** (`placement`) change la place du bloc et de l'admission, celle du siège et de la cloison, la longueur de la ligne (environ 0,4 fois en central, 0,25 fois
-en arrière), et la part de la masse sur l'avant : ces effets sont liés. Dans l'habitacle, le bloc et l'admission gagnent de 3 à 5 dB derrière les sièges. **À plein gaz, sur une ligne
-libre, la sortie reste devant et masque cet écart :** à niveau total, moteur central et moteur avant se valent. Avec une ligne confort : avant 67,9, central 71,6, arrière 73,4.
+en arrière), et la part de la masse sur l'avant : ces effets sont liés. Dans l'habitacle, le bloc et l'admission gagnent de 3 à 5 dB derrière les sièges. **À plein gaz, la sortie
+reste devant et masque cet écart.** Citadine, ligne d'origine : avant 74,4, central 70,7, arrière 74,5 dB(A) ; ligne confort : 67,0, 66,0 et 68,5.
 
 Absent : la ventilation. De vrais ralentis de citadine et de berline sont de 3 à 6 dB plus forts que le modèle, et un ventilateur au ralenti peut ajouter 15 dB(A) sur une Volvo 240.
+
+## Le souffle à haute vitesse
+
+À fond, un souffle continu couvrait le moteur, « un bruit blanc quasiment omniprésent ». Chaque source de bruit a été coupée à part, et le reste
+comparé à de vrais enregistrements : sept habitacles à 90-130 km/h, fenêtres fermées, et seize passages de moteurs pleins gaz (micros d'échappement, passages,
+sous le capot, à bord). Quatre causes, aucune dans le limiteur ni dans le repliement :
+
+| Cause | Avant | Maintenant |
+|---|---|---|
+| **Le vent** | un bruit large centré sur 1500 Hz | centré sur 500 Hz (supposé, calé sur les habitacles ci-dessous), même loi en 60·lg(v) |
+| **Les fuites de la caisse** | la même perte à toute fréquence : au-dessus de 1 kHz, tout passait par elles | 12 dB par octave de perte au-dessus de 2 kHz (supposé) : un joint débouche derrière des garnitures |
+| **Le souffle de l'échappement** à pleine charge | un bruit proportionnel au débit, devant les raies au-dessus de 1 kHz | deux souffles, chacun avec sa cause : le jet des soupapes et la turbulence du tube (« La bouffée ») |
+| **La gigue du gaz** | tirée à chaque échantillon, jusqu'à 10 kHz : elle changeait les raies en bruit blanc jusqu'en haut du spectre | sous 1,5 kHz, et selon la vitesse du gaz : elle défait les raies autour d'elles |
+
+**L'habitacle à 130 km/h**, citadine, octaves pondérées A face au total :
+
+| | 500 Hz | 1 kHz | 2 kHz | 4 kHz | Total |
+|---|---:|---:|---:|---:|---:|
+| Sept vraies cabines (médiane) | −5,6 | −7,1 | −14,6 | −24,1 | |
+| Avant | −6,0 | −6,3 | −9,4 | −18,9 | 68,2 dB(A) |
+| Maintenant | −5,4 | −8,0 | −13,8 | −26,3 | 68,8 dB(A) |
+
+**À fond**, un indice : le bruit entre les raies, de 1 à 11 kHz, face au son entier (dB(A) ; plus il est bas, moins on souffle).
+
+| Plein gaz (V8 à 220 km/h, V12 à 340, sportive à 187) | Avant | Maintenant | Vrais enregistrements |
+|---|---:|---:|---|
+| V8, derrière la voiture | −3,4 | −5,0 | dehors : −2,2 à −17,3, médiane −6,6 |
+| V12, derrière la voiture | −3,7 | −4,9 | |
+| V8, habitacle | −9,3 | −15,1 | à bord : −19,5 et −20,5 (deux enregistrements seulement) |
+| V12, habitacle | −5,7 | −11,4 | |
+| Compacte sportive, habitacle | −13,4 | −12,1 | |
+
+Dans la compacte, ce qui souffle est le vent et les pneus : sa ligne sport, ramenée au niveau du registre, les couvre moins. Sans eux (« Bruit du
+vent » et « Roulement des pneus » du volet d'écoute, `--wind-noise 0 --tyre-noise 0`), l'indice est de −18,0 ; de −18,5 dans le V8, et de −13,8 dans le V12, dont les raies vont plus haut.
+
+Dehors, ce qui reste à cette vitesse est surtout physique : à 220 km/h, les pneus (CNOSSOS, prolongé au-delà de ses 130 km/h) et l'air font à eux deux presque autant de bruit
+que le moteur d'une voiture à ligne d'origine. Les niveaux des enregistrements ne sont pas étalonnés, leur propre bruit de fond compte dans l'indice, et leur régime est
+inconnu : ils donnent une plage, pas une cible. **L'écoute reste à faire.**
 
 ## Du niveau réel à la sortie
 
 Le sonomètre (`LevelMeter`) lit la pression avant le volume : filtre A de la norme IEC 61672 (classe 1 aux taux courants, le pôle aigu corrigé de la déformation de la transformée
 bilinéaire), constante de temps « fast » de 125 ms. C'est le chiffre affiché : **une estimation**, qu'aucun micro n'a contrôlée.
 
-Une oreille à 118 dB(A) et un haut-parleur à 70 dB ne peuvent rien avoir en commun : `toneGain` comprime le niveau réel, par morceaux, vers un niveau de sortie. Il monte de moitié
-environ : 40 dB(A) vers −42 dBFS, 80 vers −22,5, 100 vers −15, 120 vers −13. Attaque en 1 s, retombée en 2 s, 0,04 s quand la tête se déplace : un coup de gaz garde son contraste, le
-gain ne le rattrape pas. Le volume reste à part. Un plafond d'efficace à 0,25, puis le limiteur, gardent la forme d'onde : en montée, son gain moyen est de 1,000 sur tous les moteurs
-sauf le V10 à ligne directe (0,97, 117 dB(A) derrière). Avant, il agissait en continu à pleine charge (0,35 à 0,40).
+Une oreille à 118 dB(A) et un haut-parleur à 70 dB ne peuvent rien avoir en commun : `toneGain` resserre le niveau réel, par morceaux et sans jamais inverser l'ordre, vers un niveau
+de sortie : 40 dB(A) vers −31 dB, 60 vers −24,5, 80 vers −19, 100 vers −14,5, 120 vers −11. Ce que l'on pose en sortie est une sonie, pas un dB(A) : tout compte à partir de 40 Hz
+(UIT-R BS.1770, sans son relief d'aigus). Réglée en dB(A), qui oublie les graves, une voiture pied léger, faite de graves, sortait aussi fort que plein gaz. Le gain se pose en 0,25 s
+quand le son monte, 0,04 s quand la tête se déplace, et ne remonte qu'en 2 s : au lever de pied, le son tombe de tout son écart, et les détonations en sortent. Le volume reste à part.
+Un plafond d'efficace à 0,25, puis le limiteur, gardent la forme d'onde : à plein gaz, son gain moyen est de 0,9999 (un essai le tient).
 
 **Lois** : la charge agit surtout sur l'échappement, comme sur de vraies prises (Saturn : +15 à +22 dB au-dessus de 500 Hz au micro d'échappement, rien au micro moteur). Le bloc ne perd que 5 dB à vide, 2 dB sur un diesel.
 
 | Loi | Cible | Mesuré |
 |---|---:|---:|
 | Bloc, dB(A) à 1 m, pleine charge | Anderton, 50 log N + 60 log B − 203 (essence ; les diesels ont leurs formules) | ±2 dB dès 3750 tr/min, jusqu'à −5 à 2000 |
-| Échappement à vide | 10 dB par doublement du régime | 10,0 |
-| Pleine charge − à vide | +12 (+10 à +15) | +13,9 |
-| Ralenti − essai à l'arrêt | −25 (±6) | −20,8 |
-| Route à 7,5 m, 130 km/h | CNOSSOS : 72 + 34 lg (v/70) | 83,9 pour 81,1 |
+| Échappement à vide | 10 dB par doublement du régime (de 7 à 14) | 12,1 |
+| Pleine charge − à vide | +12 (+10 à +15) | +14,4 |
+| Ralenti − essai à l'arrêt | −25 (±6) | −25,8 |
+| Route à 7,5 m, 130 km/h | CNOSSOS : 72 + 34 lg (v/70) | 80,7 pour 81,1 |
 
-`exhaustLaw`, une pente de 3,6 dB par octave, est le seul réglage de cette colonne, avec un facteur 0,5 sur le filtre des diesels : la synthèse donne déjà presque tout, il lui manquait cette pente.
+La montée avec le régime sort seule du calcul de la bouffée et des fronts : aucune pente n'est ajoutée. `exhaustLaw` ne garde que deux facteurs fixes : 0,9 pour le gaz, qui se contracte en refroidissant dans la ligne, et 0,5 sur un diesel, pour son filtre et sa turbine (les registres le donnent 4 dB sous un moteur à essence de même taille).
 
 | Préréglage | Essai à l'arrêt (R51.03, 0,5 m) | Cible | Habitacle, ralenti | Cible | Habitacle, plein gaz | Cible |
 |---|---:|---:|---:|---:|---:|---:|
-| Citadine 1.4 | 76 | 78 ±4 | 34 | 40-46 | 70 | 72-76 |
-| 4 cyl. sport | 89,5 | 86 ±4 | 43 | 45-56 | 79,5 | 82-98 |
-| GTI turbo | 88,5 | 88 ±6 | 42,5 | 41-52 | 82 | 78-85 |
-| Diesel | 73 | 74 ±4 | 41,5 | 43-50 | 72,5 | 68-75 |
-| 6 en ligne | 93 | 87-93 ±3 | 48 | 45-56 | 82 | 82-98 |
-| V8 | 93 | 93 ±4 | 48,5 | 45-56 | 84 | 82-98 |
-| Flat 6 | 93 | 96 ±3 | 49 | 45-56 | 86,5 | 82-98 |
-| V12 | 102 | 108 ±4 | 48 | 52-72 | 88,5 | 88-98 |
-| V10, ligne directe, course | 108 | 112 ±6 | 68 | 56-61 | 107,5 | 98-108 |
+| Citadine 1.4 | 76 | 78 ±4 | 36,5 | 40-46 | 74,5 | 72-76 |
+| 4 cyl. sport | 88,5 | 86 ±4 | 46 | 45-56 | 74 | 82-98 |
+| GTI turbo | 89,5 | 88 ±6 | 51 | 41-52 | 78,5 | 78-85 |
+| Diesel | 76,5 | 74 ±4 | 41,5 | 43-50 | 70 | 68-75 |
+| 6 en ligne | 84 | 87-93 ±3 | 54 | 45-56 | 83,5 | 82-98 |
+| V8, clapets ouverts ; ligne sport | 99,5 ; 89,5 | 93 ±4 | 55 ; 51,5 | 45-56 | 92 ; 77 | 82-98 |
+| Flat 6, clapets ouverts ; ligne sport | 98,5 ; 90,5 | 96 ±3 | 51,5 ; 48 | 45-56 | 93 ; 84,5 | 82-98 |
+| V12, clapets ouverts ; ligne sport | 104 ; 91,5 | 108 ±4 | 56 ; 53,5 | 52-72 | 87,5 ; 83,5 | 88-98 |
+| V10, ligne directe, course | 106,5 | 112 ±6 | 67 | 56-61 | 107,5 | 98-108 |
+
+Une vraie voiture à clapets est homologuée clapets fermés : le registre se compare à la seconde valeur. Restent sous leur cible la citadine au ralenti dans l'habitacle (3,5 dB), le
+4 cylindres sport plein gaz (8 dB) et le V12 clapets fermés à l'arrêt (12 dB) ; au-dessus, le ralenti du V10 (6 dB). Au point d'essai d'une voiture de circuit, aux trois quarts du régime,
+le V10 donne 113,6 dB(A).
 
 Ces cibles viennent de la base néerlandaise RDW (cartes grises, valeurs U.1 et U.3) et d'*auto motor und sport*. Elles disent qu'un niveau est plausible, pas qu'un son est juste.
 
@@ -508,7 +716,7 @@ La course n'est pas un réglage stocké : `V = π/4 × alésage² × course × c
 **Ce que la course change vraiment.**
 
 - *Le couple*, seulement par la vitesse moyenne du piston : au-delà de 24 m/s, `breathing` perd `0,012 × excès²`, sans descendre sous 0,55. C'est un bon indicateur : le débit par les soupapes, dont la section suit l'alésage, se lit sur la vitesse du piston (indice de Mach de Taylor). Un V8 de Formule 1 de 39,8 mm à 18 000 tr/min fait 23,9 m/s. Sous cette limite, à cylindrée égale, la courbe ne bouge pas.
-- *Le son*, par deux chemins qui bougent ensemble à cylindrée constante, séparés en retirant chacun à son tour. La course règle la durée de la bouffée (`blowdownBase`, `√course`, à volume rejeté égal) : derrière la voiture, plein gaz, le niveau perd 1,9 dB de 69 à 110 mm, et ce chemin retiré il ne bouge plus (89,8 à 89,9 dB(A)) ; au bout du tube, la bande 8-16 kHz gagne 1,9 dB. L'alésage règle le bruit du bloc (loi d'Anderton, `60 log10 alésage`) : dans le compartiment, 108,0 dB(A) à 96 mm d'alésage, 102,2 à 76, et 105,2 partout s'il est retiré. Le débit moyen et la ligne, eux, suivent la cylindrée. Plus d'aigus pour une bouffée plus longue n'est pas le sens attendu : il découle du modèle, sans avoir été confronté à de vrais moteurs.
+- *Le son*, par deux chemins qui bougent ensemble à cylindrée constante, séparés en retirant chacun à son tour. Les soupapes et la tubulure suivent l'alésage : à volume égal, une longue course vide son cylindre par un trou plus petit, et la bouffée dure plus longtemps. L'écart reste petit, et change de sens avec le trajet : derrière la voiture, −0,4 dB de 69 à 110 mm sur un départ à plein gaz, +1,3 dB à 5000 tr/min tenus à pleine charge ; au bout du tube, l'aigu ne bouge pas (8-16 kHz face à 500-2000 Hz, à 0,3 dB près). L'alésage règle le bruit du bloc (loi d'Anderton, `60 log10 alésage`) : dans le compartiment, 108,6 dB(A) à 96 mm d'alésage, 102,9 à 76. Le débit moyen et la ligne, eux, suivent la cylindrée.
 - *Le dessin et le gaz* : la manivelle, la bielle (1,6 course), la hauteur du bloc, le volume de chaque cylindre et la section du piston.
 - *La cylindrée*, si l'alésage reste : tout ce qui en découle.
 
@@ -521,9 +729,9 @@ La course n'est pas un réglage stocké : `V = π/4 × alésage² × course × c
 | Vitesse du piston au rupteur | 15,7 m/s | 19,5 m/s | 25,0 m/s |
 | WLTC | 8,85 L/100 km | identique | identique |
 | 90 km/h | 6,70 L/100 km | identique | identique |
-| LAeq, plein gaz | 90,9 dB(A) | 90,0 dB(A) | 89,0 dB(A) |
-| Bande 8-16 kHz, plein gaz | 17,1 dB | 17,9 dB | 19,0 dB |
-| LAeq, compartiment moteur | 108,0 dB(A) | 105,2 dB(A) | 102,2 dB(A) |
+| LAeq, départ, derrière | 86,6 dB(A) | 86,5 dB(A) | 86,2 dB(A) |
+| LAeq, départ, à la sortie | 117,9 dB(A) | 117,7 dB(A) | 117,2 dB(A) |
+| LAeq, départ, compartiment moteur | 108,6 dB(A) | 105,8 dB(A) | 102,9 dB(A) |
 
 À 8500 tr/min, la longue course atteint 31,2 m/s : 182 ch à 6750 tr/min au lieu de 191 ch à 7800.
 
@@ -628,6 +836,8 @@ Cinq modes (`ShiftMode`, `core/src/shift_logic.cpp`). Aucun régime n'est écrit
 
 **Pour ne pas hésiter :** on ne monte que si le moteur retombe au-dessus du plancher (2 % de marge), et si le rapport suivant tire, 10 % sous le régime d'arrivée, une part de la résistance de la route choisie pour ne pas retomber sous le seuil de kick-down (1,25 à 2,6 fois). On ne rétrograde pour accélérer que si le moteur reste à moins de 88 % du point de remontée du rapport inférieur et si les roues y gagnent, en tenant compte de ce que les pneus peuvent transmettre : un rapport de moins sur des roues qui patinent n'apporte rien. Juste après un passage, on ne revient en arrière que si la voiture n'avance vraiment plus. Et si la route change sous le rapport (une côte, une remorque) au point qu'il ne tienne plus la réserve qu'on lui demandait pour y monter, que le pied demande plus que cette réserve n'en laisse (au-delà de 1/réserve) et que la voiture n'avance plus (moins de 0,3 m/s²), on reprend le rapport inférieur, s'il tire plus et ne remonterait pas aussitôt : sous le seuil de kick-down, rien d'autre ne le faisait. Une voiture faible restait ainsi en 4e à 1500 tr/min dans une côte de 3 %, à 0,25 km/h par seconde, quand la 3e tirait 1,8 fois plus aux roues ; les huit empreintes de trajets (six cylindres en ligne, du mode éco au mode piste) n'ont pas bougé. Tout cela est réservé aux modes autres que Normal, et à Normal dès que la route n'est plus plate (pente, remorque) : sur le plat, sa logique d'origine ne connaît pas ces gardes, et peut encore hésiter un instant 1re-2e à très petite pédale.
 
+**Au bout de la plage, on n'attend pas.** Entre deux passages, la logique laisse un délai (`gapSec`, 2,5 s en normal), qui n'est là que pour ne pas hésiter. Une voiture de mille chevaux traverse un rapport plus vite que cela : elle restait au rupteur le reste du temps. En mode normal, pied au plancher et moteur au-delà de son point de montée à fond, le rapport monte donc dès 0,4 s après le précédent (`upshiftDue`), sur les roues d'un hôte aussi. Les autres modes le faisaient déjà au rupteur.
+
 **La durée des passages** reste celle de la boîte, avec une exception assumée : le sport (0,85) et la piste (0,7) raccourcissent l'embrayage piloté et le relais, et coupent davantage le couple pendant la montée d'une boîte à double embrayage ou à convertisseur. C'est ce que font les vrais calculateurs : plus de pression hydraulique, embrayage plus franc, au prix d'un passage plus dur. La séquentielle n'y gagne rien : son barillet a sa propre durée. Une boîte manuelle n'est jamais touchée.
 
 **Le pontage du convertisseur** dépend du mode : à partir de 84 % de vitesse turbine/pompe en éco (90 % ailleurs), et jusqu'à pleine charge en sport et en piste, à partir de la première en piste.
@@ -660,7 +870,7 @@ Cinq modes (`ShiftMode`, `core/src/shift_logic.cpp`). Aucun régime n'est écrit
 
 **Changer de trajet en roulant** garde la vitesse : on prend le nouveau trajet à sa première étape qui roule, et la pente arrive progressivement.
 
-**Ce que le modèle ne sait pas faire :** la voiture ne recule pas (la vitesse reste positive), donc un démarrage en côte suppose une aide au démarrage. Il n'y a qu'une seule adhérence : ni largeur de pneu, ni appui, ni transfert de charge latéral. Le virage n'est donc pas plus rapide sur une voiture plus large. La trajectoire et la position sur la route n'existent pas : une étape dure un temps, pas une distance, et une voiture faible n'arrive simplement pas à sa vitesse avant la fin de l'étape. Les modes reposent sur des courbes à l'équilibre : le retard du turbo n'entre pas dans le calcul des points.
+**Ce que le modèle ne sait pas faire :** la voiture ne recule pas (la vitesse reste positive), donc un démarrage en côte suppose une aide au démarrage. L'adhérence ne dépend que de la gomme choisie : ni largeur de pneu, ni appui, ni transfert de charge latéral. Le virage n'est donc pas plus rapide sur une voiture plus large. La trajectoire et la position sur la route n'existent pas : une étape dure un temps, pas une distance, et une voiture faible n'arrive simplement pas à sa vitesse avant la fin de l'étape. Les modes reposent sur des courbes à l'équilibre : le retard du turbo n'entre pas dans le calcul des points.
 
 ## Le calage
 
@@ -688,6 +898,14 @@ Un test le protège : sans la coupure, le son ne varie que de 4 à 6 dB et resse
   résonner le tube selon sa longueur et la cylindrée. Force, brillance, durée et fréquence
   dépendent de l'échappement. Un premier essai en claquements de bruit blanc sonnait comme
   « un caillou sur le fond de caisse ».
+- **Leur force** suit la racine de leur énergie : une poche ordinaire, 90 J ; ou, réglées sur
+  « fortes », la charge entière d'un cylindre qu'on laisse passer, 1,2 kJ dans un demi-litre,
+  et davantage si le compresseur souffle encore.
+- **Par rafales :** près d'une fois sur deux, le tube encore chaud allume la charge suivante, de
+  deux à quatre coups espacés de 42 à 64 ms.
+- **Leur couleur** est celle de trente-quatre pétarades enregistrées : les octaves de 500 Hz à
+  2 kHz à 5 à 8 dB sous le total, encore −13 dB à 4 kHz et −17 à 8 kHz, en dB(A), qui
+  s'éteignent ensemble en 30 à 40 ms. Un claquement franc et large, pas un grondement.
 - **Turbo :** la soupape de décharge s'ouvre sous le vide du collecteur et vide le conduit ; sans elle, l'air revient par le compresseur, par à-coups (flutter). L'arbre garde son élan : son sifflement redescend lentement, plus vite si la soupape le laisse encore pomper de l'air. Voir « Le turbo ».
 
 ## La consommation
@@ -836,8 +1054,8 @@ Le préréglage `retro_coupe` est un 6 cylindres en ligne de 2,5 L, 84 mm d'alé
 | 0 à 100 km/h | 8,75 s | 9,71 s | 8,58 s |
 | WLTC | 9,65 L/100 km | 9,67 L/100 km | 9,56 L/100 km |
 | 120 km/h | 9,51 L/100 km | 9,13 L/100 km | 9,21 L/100 km |
-| Habitacle, ralenti, plein gaz | 43,9, 73,3 dB(A) | 39,6, 66,9 dB(A) | avec la même isolation : 44,4, 72,9 dB(A) |
-| Dehors, à 5 m, plein gaz | 77,4 dB(A) | 77,7 dB(A) | 77,7 dB(A) |
+| Habitacle, ralenti, plein gaz | 47,0, 80,5 dB(A) | 42,7, 75,2 dB(A) | avec la même isolation : 47,5, 79,9 dB(A) |
+| Dehors, à 5 m, plein gaz | 77,8 dB(A) | 77,1 dB(A) | 77,1 dB(A) |
 
 Mesuré par `measurePerformance`, `--fuel 1` et `soundSheet`. Les niveaux restent des estimations.
 
@@ -872,26 +1090,26 @@ Quatre filtres (`AirFilter`, `core/src/air_filter.cpp`) : papier d'origine dans 
 
 Gain calculé pour un 2 L : le panneau reste à 2 dB au plus. Le cône et les cornets perdent 1 à 7 dB sous 100 Hz, où la boîte résonne sur sa prise d'air, puis gagnent 10 à 25 dB entre 200 Hz et 2 kHz. Sans boîte, l'admission s'ouvre dans le compartiment : elle sort avec lui (`Source::Bay`, capot fermé), et non plus par une prise derrière la calandre. Ces niveaux ne sont comparés à aucun enregistrement : **seule l'écoute tranchera**.
 
-**Les chiffres.** Calculés par ce modèle, voiture compacte de 1300 kg (coupé de 1650 kg pour le V8). Le niveau est un LAeq estimé pendant un départ à pleine charge de 8 s, jamais une mesure.
+**Les chiffres.** Calculés par ce modèle, voiture compacte de 1300 kg à traction (coupé de 1650 kg à propulsion pour le V8), régime maximal de 6800 tr/min. Le niveau est un LAeq estimé pendant un départ à pleine charge de 8 s, jamais une mesure.
 
 | Moteur | Filtre | Couple max (Nm) | Puissance max (kW) | Air à la puissance max (°C) | Perte à la puissance max (kPa) | 0-100 km/h (s) | WLTC (L/100 km) | Habitacle, départ (dB(A)) | Devant, départ (dB(A)) |
 |---|---|---|---|---|---|---|---|---|---|
-| 2,0 L atmo | Papier | 174 | 96,8 | 20 | 2,1 | 9,99 | 8,80 | 72,4 | 82,1 |
-|  | Panneau | 174 | 97,3 | 20 | 1,8 | 9,97 | 8,80 | 72,5 | 82,4 |
-|  | Cône | 168 | 93,3 | 32 | 0,8 | 10,21 | 8,77 | 75,9 | 84,0 |
-|  | Cornets | 173 | 93,6 | 32 | 0,1 | 10,16 | 8,77 | 77,6 | 85,0 |
-| V8 5,0 L | Papier | 473 | 275,1 | 20 | 4,7 | 6,28 | 15,81 | 77,6 | 84,8 |
-|  | Panneau | 475 | 277,9 | 20 | 4,0 | 6,26 | 15,81 | 77,6 | 85,4 |
-|  | Cône | 463 | 270,8 | 32 | 1,8 | 6,37 | 15,76 | 80,7 | 86,2 |
-|  | Cornets | 482 | 273,4 | 32 | 0,3 | 6,37 | 15,76 | 83,8 | 88,5 |
-| 2,0 L turbo 1,3 bar | Papier | 354 | 193,5 | 20 | 2,9 | 8,09 | 8,69 | 70,2 | 83,7 |
-|  | Panneau | 354 | 193,6 | 20 | 2,5 | 8,09 | 8,69 | 70,1 | 84,1 |
-|  | Cône | 350 | 190,0 | 32 | 1,1 | 8,06 | 8,69 | 74,2 | 84,2 |
-|  | Cornets | 350 | 190,2 | 32 | 0,2 | 8,06 | 8,68 | 76,5 | 85,5 |
+| 2,0 L atmo | Papier | 174 | 96,8 | 20 | 2,1 | 9,82 | 8,80 | 74,5 | 88,1 |
+|  | Panneau | 174 | 97,2 | 20 | 1,8 | 9,82 | 8,80 | 73,7 | 88,1 |
+|  | Cône | 168 | 93,2 | 32 | 0,8 | 10,05 | 8,77 | 79,2 | 88,5 |
+|  | Cornets | 172 | 93,5 | 32 | 0,1 | 9,98 | 8,77 | 82,6 | 89,1 |
+| V8 5,0 L | Papier | 434 | 242,1 | 20 | 3,8 | 6,53 | 15,49 | 74,8 | 89,6 |
+|  | Panneau | 436 | 244,1 | 20 | 3,2 | 6,52 | 15,50 | 74,5 | 89,5 |
+|  | Cône | 423 | 236,6 | 32 | 1,4 | 6,59 | 15,44 | 77,9 | 89,2 |
+|  | Cornets | 438 | 238,8 | 32 | 0,2 | 6,55 | 15,43 | 81,2 | 90,2 |
+| 2,0 L turbo 1,3 bar | Papier | 358 | 193,5 | 20 | 2,9 | 8,29 | 8,69 | 74,8 | 89,5 |
+|  | Panneau | 358 | 193,6 | 20 | 2,5 | 8,30 | 8,69 | 75,0 | 89,5 |
+|  | Cône | 354 | 190,1 | 32 | 1,1 | 8,28 | 8,69 | 79,3 | 89,7 |
+|  | Cornets | 355 | 190,3 | 32 | 0,2 | 8,30 | 8,69 | 81,6 | 90,8 |
 
-Sur le turbo, à 6000 tr/min : arbre à 176 700 tr/min avec le papier, 176 500 avec le panneau, 179 650 avec le cône. Le temps pour atteindre 90 % de la pression à 2500 tr/min passe de 1,31 s à 1,35 s avec le cône : l'air chaud coûte plus que la perte ne rapporte. Le 0-100 de ce turbo gagne pourtant 0,03 s avec moins de couple : cette traction de 350 Nm patine, et avec quatre roues motrices, le même cône perd 0,09 s (6,32 à 6,41 s). La consommation WLTC bouge à peine, et c'est attendu : à charge partielle, c'est le papillon qui étrangle, pas le filtre.
+Sur le turbo, à 6000 tr/min : arbre à 176 600 tr/min avec le papier, 176 400 avec le panneau, 179 500 avec le cône. Le temps pour atteindre 90 % de la pression à 2500 tr/min passe de 1,38 s à 1,42 s avec le cône : l'air chaud coûte plus que la perte ne rapporte. Le 0-100 de ce turbo n'y perd pourtant rien, avec moins de couple : cette traction de 350 Nm patine, et avec quatre roues motrices, le même cône perd 0,09 s (6,13 à 6,22 s). La consommation WLTC bouge à peine, et c'est attendu : à charge partielle, c'est le papillon qui étrangle, pas le filtre.
 
-À régime tenu, l'écart dépend beaucoup du régime dans l'habitacle, où les modes de la caisse peuvent tout couvrir : 0,4 dB à 5000 tr/min, jusqu'à 9 dB à 6500 tr/min pour le cône, sur le 2 L à pleine charge. À 30 % de charge, celui du cône reste sous 3 dB ; derrière la voiture, l'échappement reste maître, à moins de 1 dB. Au ralenti, le niveau ne bouge pas de plus de 2 dB dans l'habitacle, et de 3 à 11 dB la tête au-dessus du moteur : la place à bas régime tient, l'échappement discret ne se fait pas couvrir par un fond fixe.
+À régime tenu, l'écart dépend beaucoup du régime dans l'habitacle, où les modes de la caisse peuvent tout couvrir : à pleine charge, sur le 2 L, le cône va de −4 dB à 5000 tr/min à +7 dB à 6500, les cornets de 0 à +10 dB. À 30 % de charge, celui du cône reste sous 2 dB ; derrière la voiture, l'échappement reste maître, à moins de 1 dB. Au ralenti, le niveau ne bouge pas de plus de 1 dB dans l'habitacle, et de 3 à 9 dB la tête au-dessus du moteur : la place à bas régime tient, l'échappement discret ne se fait pas couvrir par un fond fixe.
 
 **Le gaz à l'écran** (`AIR_FILTER_GAS`, `fluidGas.ts`) : le frottement suit le même rapport, la section d'entrée se réduit sans boîte, et l'air entre plus chaud. Le volume entre le compresseur et le papillon ne change pas. **Les vues** dessinent la boîte, le cadre d'un panneau, le cône, ou un cornet par cylindre sans plénum ni papillon central. La jauge de dépression affiche l'air admis, seulement sur un cône ou des cornets : c'est `intakeAirK`, ce que voit le couple.
 
@@ -934,9 +1152,9 @@ Face à de vrais moteurs déclinés, à cylindrée égale :
 
 Le modèle donne de −9 à −20 % de puissance, de −1 à −3 % de couple, et un pic à ×0,74 à ×0,81. **Le sens et le haut régime sont justes ; l'écart sur un 2 L à régime modeste et sur le couple maximal reste plus faible qu'en réel.** Ces couples réels ne diffèrent pas que par leurs soupapes : le 16 soupapes a aussi des cames plus pointues, plus de compression et un rupteur plus haut, que ce réglage ne touche pas. Aucune constante n'a été ajustée pour coller à ce tableau.
 
-**Le son.** La bouffée se vide par une section plus petite : sa durée croît comme la section (τ = V / (Cd·A·a)), soit ×1,56, et son débit de crête baisse d'autant, à gaz égal. Le débit que pousse le piston, lui, ne change pas. S'y ajoute le remplissage perdu vers le rupteur. Mesuré à régime tenu, `hot_hatch_na`, dehors : −2,7 dB(A) à 900 tr/min, −3,1 à 4000, −3,3 à 6000 ; `v8_cross_plane` : −1,7, −2,3, −2,7. Rien de mesuré ne dit qu'un vrai 8 soupapes est 3 dB plus discret : **c'est la conséquence du calcul, et l'écoute tranchera.** Les raies gardent leur structure : peigne de 13,8 à 13,4 dB, sur un tour.
+**Le son.** Le cylindre se vide par la section d'une seule soupape (« La bouffée ») : la bouffée monte moins vite et dure plus longtemps. S'y ajoute le remplissage perdu vers le rupteur. Mesuré à régime tenu, dehors, `hot_hatch_na` : −0,6 dB(A) au ralenti, puis à pleine charge −2,5 à 4000 tr/min et −3,0 à 6000 ; `v8_cross_plane` : −0,9, −2,1, −1,5. Rejoués ainsi, de vrais moteurs à deux soupapes ont la couleur de leurs enregistrements à 3 dB près, comme les quatre soupapes.
 
-La distribution change de voix, et chaque part est un choix marqué. Sous une tête plus grande, le siège résonne plus bas (raideur en d, masse en d³) : 2,85 kHz au lieu de 3,6. Chaque fermeture ne frappe qu'une tête ; la masse totale étant presque égale, l'énergie du choc reste la même. Le souffle mécanique perd 0,7 dB, la distribution y comptant pour 30 % (supposé) avec deux fois moins de cames. Surtout, le culbuteur rattrape son jeu à chaque ouverture : un tic autour de 2,4 kHz (supposé), à son propre générateur, qui vit dans le plancher du ralenti et suit la vitesse de la came, bien moins vite que le bloc. Sa force (`kRockerShare`) n'est pas dérivée : elle est choisie pour se détacher sous le capot au ralenti, sans ressortir de la voiture. Relief de 1,8 à 3,2 kHz, en fenêtres de 1 ms : sous le capot de 10,0 à 12,6 dB à 800 tr/min, de 9,2 à 13,2 à 1500, de 6,1 à 6,2 à 6000 ; dehors à 800 tr/min, de 9,6 à 8,4. **Le bruit mécanique ne passe donc pas devant l'échappement**, mais l'échappement étant plus discret, le rapport 8-16 kHz sur 500-2000 Hz monte de 2,4 dB au ralenti dehors (−21,1 à −18,7) : à surveiller à l'écoute. Un rattrapage hydraulique supprimerait ce tic ; le modèle suppose un jeu mécanique.
+La distribution change de voix, et chaque part est un choix marqué. Sous une tête plus grande, le siège résonne plus bas (raideur en d, masse en d³) : 2,85 kHz au lieu de 3,6. Chaque fermeture ne frappe qu'une tête ; la masse totale étant presque égale, l'énergie du choc reste la même. Le souffle mécanique perd 0,7 dB, la distribution y comptant pour 30 % (supposé) avec deux fois moins de cames. Surtout, le culbuteur rattrape son jeu à chaque ouverture : un tic autour de 2,4 kHz (supposé), à son propre générateur, qui vit dans le plancher du ralenti et suit la vitesse de la came, bien moins vite que le bloc. Sa force (`kRockerShare`) n'est pas dérivée : elle est choisie pour se détacher sous le capot au ralenti, sans ressortir de la voiture. Relief de 1,8 à 3,2 kHz, en fenêtres de 1 ms : sous le capot, de 9,6 à 11,0 dB à 800 tr/min, de 9,8 à 10,3 à 1500, de 5,9 à 6,1 à 6000 ; dehors à 800 tr/min, de 7,1 à 7,4. **Le bruit mécanique ne passe donc pas devant l'échappement**, et le rapport 8-16 kHz sur 500-2000 Hz au ralenti dehors ne bouge que de 0,4 dB (−27,7 à −27,3). Un rattrapage hydraulique supprimerait ce tic ; le modèle suppose un jeu mécanique.
 
 **Ce qui n'est pas modélisé.** La chambre elle-même : bougie décentrée, combustion un peu plus lente, moins d'avance. La consommation n'en sait donc rien, et ne bouge que par le frottement, la démultiplication et la charge : de 0 à +1,7 % au WLTC. Les gaz résiduels, plus nombreux quand le cylindre se vide mal à très haut régime, ne réduisent pas le remplissage suivant. Le bruit de l'air dans la soupape reste celui du double arbre. Le calage reste le même, et la chaîne ne fait pas de bruit à elle, sur aucun des deux.
 
@@ -960,12 +1178,12 @@ La distribution change de voix, et chaque part est un choix marqué. Sous une t�
 
 | | Couple | Puissance | 0-100 | WLTC | CO₂ | Couple 1ʳᵉ s à 1500 tr/min | Creux à 1500 / 4000 | LAeq devant |
 |---|---|---|---|---|---|---|---|---|
-| 4 cyl., injection | 173,6 Nm | 96,8 kW | 9,51 s | 8,64 L | 204 g | 132,0 Nm | 0 / 0 % | 82,2 dB(A) |
-| 4 cyl., carburateur | 167,3 Nm | 89,3 kW | 9,91 s | 10,02 L | 237 g | 122,2 Nm | 23,5 / 11,7 % | 82,3 dB(A) |
-| 4 cyl., multiples | 170,6 Nm | 93,5 kW | 9,77 s | 9,63 L | 227 g | 122,2 Nm | 14,7 / 12,8 % | 84,8 dB(A) |
-| V8, injection | 401,3 Nm | 197,5 kW | 7,23 s | 13,76 L | 325 g | 288,4 Nm | 0 / 0 % | 85,2 dB(A) |
-| V8, carburateur | 387,0 Nm | 182,5 kW | 7,34 s | 15,99 L | 378 g | 275,4 Nm | 12,9 / 0,8 % | 85,7 dB(A) |
-| V8, multiples | 394,4 Nm | 190,7 kW | 7,42 s | 15,38 L | 363 g | 276,2 Nm | 8,2 / 1,0 % | 89,8 dB(A) |
+| 4 cyl., injection | 173,4 Nm | 96,8 kW | 9,73 s | 8,62 L | 203 g | 130,8 Nm | 0 / 0 % | 88,1 dB(A) |
+| 4 cyl., carburateur | 167,2 Nm | 89,2 kW | 9,98 s | 10,03 L | 237 g | 120,7 Nm | 23,0 / 11,5 % | 88,0 dB(A) |
+| 4 cyl., multiples | 170,5 Nm | 93,4 kW | 9,97 s | 9,62 L | 227 g | 120,9 Nm | 15,2 / 12,7 % | 89,2 dB(A) |
+| V8, injection | 401,3 Nm | 197,5 kW | 7,07 s | 13,73 L | 324 g | 287,7 Nm | 0 / 0 % | 87,4 dB(A) |
+| V8, carburateur | 387,0 Nm | 182,5 kW | 7,30 s | 16,02 L | 378 g | 274,0 Nm | 11,8 / 1,2 % | 87,5 dB(A) |
+| V8, multiples | 394,4 Nm | 190,7 kW | 7,27 s | 15,47 L | 365 g | 275,2 Nm | 9,2 / 1,9 % | 91,1 dB(A) |
 
 Écart de puissance attendu : les BMW 2002 à un carburateur, à deux et à injection annoncent environ 100, 120 et 130 ch, avec une compression et des cames qui diffèrent aussi. Ici, l'écart ne vient que de l'alimentation, et reste donc plus faible. Entre un carburateur et une injection à boucle fermée, la consommation différait historiquement de 10 à 20 % selon les époques et les réglages : un ordre de grandeur, pas une cible.
 
@@ -990,8 +1208,8 @@ La distribution change de voix, et chaque part est un choix marqué. Sous une t�
 **Son.** `firing` reste un cycle de deux tours : deux explosions par rotor, à 360°/rotors d'arbre. `cylinders` et `firingCount` du profil valent donc deux fois les rotors, et `boreM`, `strokeM` donnent un cylindre carré du volume d'une chambre : tout ce qui suit le débit, ligne comprise, tombe juste. Ce qui vient ensuite est propre au rotatif :
 
 - Des lumières (`kPortEvo`…) : ouverture à 195° d'arbre après le point mort haut, fermeture à 588°, admission de 572° à 850°, sur le cycle de 1080°. **Ce calage est celui d'un 13B à lumière périphérique, de mémoire, et n'a pas été recoupé sur un manuel constructeur** ; un Renesis, à échappement latéral, en diffère sensiblement.
-- Une seule largeur de lumière rend ce calage possible : le sommet d'avant l'ouvre, le sommet d'arrière la referme 120° de rotor plus loin, donc (588 − 195 − 360)/3 = 11° de rotor, 33° d'arbre. Elle s'ouvre sur 4° d'arbre, l'épaisseur du segment (supposée), au lieu de 15° d'une came.
-- La bouffée (`blowdownS`) : volume à l'ouverture sur section de lumière, 14 cm² sur la référence (supposé, à 30 % près), rapportés aux 2 ms du cylindre de référence : 1,6 ms. Le gaz s'ouvre sur 15 % de pression de plus, par une détente plus courte.
+- Une seule largeur de lumière rend ce calage possible : le sommet d'avant l'ouvre, le sommet d'arrière la referme 120° de rotor plus loin, donc (588 − 195 − 360)/3 = 11° de rotor, 33° d'arbre. Le segment la découvre sur ces 33°, doucement puis franchement : ses coins sont arrondis, et elle est une fois et demie plus large que haute (supposés).
+- La bouffée sort du même calcul que celle d'un cylindre (« La bouffée », `ExhaustGas`) : la chambre suit un sinus pur sur 540° d'arbre par course double, et se vide par une lumière de 14 cm² sur la référence (supposé, à 30 % près). Le gaz s'ouvre sur 15 % de pression de plus, par une détente plus courte.
 - Le rotor chasse le même volume sur 393° au lieu de 240° : un débit plus continu.
 - Aucun bruit de distribution : aucune soupape ne retombe. Bloc à −5 dB (40 bar de pression maximale au lieu de 70, **ordre de grandeur non recoupé**), plancher au ralenti à −3 dB, moins d'à-coups (supposés).
 - **Une mémoire par chambre, et non par explosion.** Les gaz résiduels passent d'un cycle au suivant dans la même chambre, donc tous les trois tours, là où un cylindre les retrouve tous les deux tours. C'est de là que viennent les tiers d'ordre, et que disparaissent les demi-ordres, sans gain ajouté pour les obtenir. Un écart fixe entre les trois faces d'un rotor a été essayé, puis retiré : il ne changeait rien de mesurable, et le chiffre aurait été inventé.
@@ -1000,8 +1218,8 @@ Rangs mesurés à 4000 tr/min, ligne d'origine, régime tenu (`tools/analyze_ord
 
 | Rang | 1 | 5/3 | 2 | 5/2 | 3 | 4 | 6 | moyenne demis | moyenne tiers |
 |---|---|---|---|---|---|---|---|---|---|
-| Birotor 1,3 L | −25,7 | −29,8 | 0 | −38,5 | −30,1 | −1,3 | −24,9 | −44,0 | −39,4 |
-| 4 cylindres 2,15 L | −21,2 | −38,7 | −2,9 | −25,7 | −28,2 | 0 | −22,5 | −34,8 | −41,2 |
+| Birotor 1,3 L | −29,4 | −31,4 | 0 | −35,5 | −16,9 | −23,2 | −17,3 | −41,9 | −36,3 |
+| 4 cylindres 2,15 L | −28,7 | −43,7 | 0 | −35,1 | −18,4 | −11,4 | −28,6 | −40,7 | −48,3 |
 
 Un bicylindre à 360°, mesuré de même, a son plus fort rang à 1. `tests/rotary_test.cpp` protège les tiers et les demis.
 
@@ -1016,7 +1234,7 @@ Un bicylindre à 360°, mesuré de même, a son plus fort rang à 1. `tests/rota
 | Meilleur point de la carte | 287 g/kWh | 241 g/kWh |
 | Huile, WLTC | 707 mL/1000 km | 103 mL/1000 km |
 
-L'égalité de couple et de puissance vient du choix de la cylindrée du 4 cylindres, pour la comparaison. Le birotor lui-même n'a pas été réglé : ses 167 kW et 227 Nm sont à −2 % et +8 % des 170 kW et 211 Nm du 13B-MSP de même cylindrée (chiffres de mémoire), écart laissé tel quel. Sur une ligne sport, il passe à 181 kW et 242 Nm. La ligne d'origine du préréglage est aussi celle qui tient le contrôle de « grain » de `engine_sound_test.cpp` : sur la ligne sport, très forte dans les graves, ce rapport tombe à −41 dB, sous le seuil de −40, dans la plage de −47 à −3 dB des voitures mesurées.
+L'égalité de couple et de puissance vient du choix de la cylindrée du 4 cylindres, pour la comparaison. Le birotor lui-même n'a pas été réglé : ses 167 kW et 227 Nm sont à −2 % et +8 % des 170 kW et 211 Nm du 13B-MSP de même cylindrée (chiffres de mémoire), écart laissé tel quel. Sur une ligne sport, il passe à 181 kW et 242 Nm.
 
 **Ce qui reste simplifié.** Pas d'usure, pas de segments, pas de « ring-a-ding » au ralenti, pas de lumières variables : une admission à un seul calage. La température d'échappement du turbo suit la même loi qu'un moteur à pistons, alors qu'un rotatif rejette plus chaud. Dans `EngineView`, ce qui se branche sur ses lumières (turbo, compresseur, carburateurs, filtre) reste un schéma, sans roues animées : la chaîne complète reste sur la vue du gaz et sur la voiture. Le gaz à l'écran (`GasNetwork`) calcule vraiment trois chambres par rotor, sur 1080°, avec un tube par rotor : leur volume s'y écrit comme un piston à bielle infinie, en degrés de cycle.
 
@@ -1105,8 +1323,13 @@ Un moteur se décrit par son ordre d'allumage et par la place de chaque numéro 
 - **Désaxage.** Sur un VR et un W, l'axe de chaque rangée passe à e = 12,5 mm du vilebrequin, vers l'extérieur de sa culasse (VW, SSP 248). Le point mort haut est atteint quand maneton, axe de piston et vilebrequin sont alignés, soit à asin(e/(l+r)) de l'axe de la rangée : la course du piston vaut r·cos a + √(l² − (r·sin a − e)²). Le maneton d'un cylindre est donc à φ = β + asin(e/(l+r)) − θ, θ l'angle de son allumage.
 - **Manetons.** Sur un VR6, les paires communes d'un six en ligne (1/6, 2/5, 3/4) s'écartent de 15° + 2·asin(12,5/(164 + 45,15)) = 21,85° ; le SSP 248 dessine 21,833°. Sur un W, les deux cylindres d'une même manivelle s'écartent de l'angle des culasses moins leur écart d'allumage : +12° sur le W12 (72 − 60), −18° sur le W8 (72 − 90), les « splitpins » du SSP 248. Le W16 et le V16 tombent sur des manetons communs (90 − 90, 45 − 45). Le dessin prend une bielle de 1,6 course : 22,6° sur le VR6 dessiné.
 - **Son.** `applyArchitecture` (`engine_config.cpp`) donne à chaque allumage son instant (inégal sur le V14), la culasse où il souffle (`bank`, donc la ligne A ou B quand il y en a deux) et la longueur de son conduit : 0,62 m sur une culasse seule, 0,55 et 0,72 sur deux, comme en ligne et en V. La rangée loin de l'échappement traverse en plus la culasse de l'écart des deux rangées au plan de joint, 2·(H·sin(α/2) + e·cos(α/2)) avec H = 2,1·course + 0,36·alésage : 57 mm de plus sur le VR6. Aucun gain n'est réglé pour l'irrégularité : elle vient de l'ordre et du partage entre les lignes. Un VR n'a qu'une culasse, donc une seule ligne, quelle que soit la sortie choisie.
+- **Un moteur en ligne à deux turbos.** En parallèle ou en séquence, il a deux groupes de cylindres, chacun sa turbine, et celui de l'arrière rejoint la ligne commune 6 cm plus loin (`kRearGroupHeaderM`, supposé). Sur un six (1-5-3-6-2-4), l'allumage passe d'un groupe à l'autre : cet écart fait les rangs 1,5 et 4,5, qu'un collecteur unique n'a pas. Le rang 4,5 tombe de 9 à 17 dB sous le plus fort, pour 8 à 16 sur l'enregistrement d'un trois-litres séquentiel d'origine ; deux autres, préparés, en ont moins. Seul `iron_six_biturbo` est concerné.
 - **Démarreur.** `compressionLoadNm` place les compressions aux vrais angles d'allumage.
 - **Vues et gaz.** Le dessin tire placement, angles et manetons de l'architecture ; un VR a une manivelle par cylindre en quinconce (sept paliers pour six), un W deux bielles par manivelle. Le gaz relie chaque conduit au collecteur de sa culasse, et les bouffées partent à leur angle. Sur le V10, le V12 et le V8 à plat, qui soufflaient jusqu'ici par la parité du numéro (les impairs d'un V12 allumaient six fois de suite dans le même collecteur), chaque cylindre souffle maintenant dans la culasse où il est dessiné.
+
+**Des manetons communs** (`sharedPins`, `--shared-pins`). Un V à 90° n'a des explosions régulières que si ses cylindres tombent juste : un V8 oui, un V2, un V6 ou un V10 non, sauf à décaler les manetons. Quand les
+deux cylindres face à face partagent le leur, la droite allume 90° après la gauche : 90 et 150° sur un V6, 90 et 54° sur un V10, 270 et 450° sur un V2. Le rythme boite, et des ordres entiers et demis apparaissent sous
+la note d'allumage. Sans effet ailleurs ; ces trois moteurs passent alors par `architectureOf` pour leur son.
 
 ### Les moteurs, et leurs sources
 
@@ -1661,7 +1884,7 @@ suralimenté sont celles du modèle actuel à l'équilibre (`TurboSteady::cooler
 richesse à pleine charge est celle de la consommation (0,88 atmosphérique, 0,82 suralimenté).
 
 Exposé : `fuelProperties`, `energyPerAirJPerKg`, `evaporationCoolingK` (avec saturation), `compressionRatioOf`, `indicatedEfficiency`,
-`compressionEfficiencyShare`, `fuelTorqueShare`, `douaudEyzatDelayS`, `endGasCycle`, `mbtAdvanceDeg`, `knockingShare`, `draperHz`,
+`compressionEfficiencyShare`, `fuelTorqueShare`, `douaudEyzatDelayS`, `endGasCycle`, `KnockPoint::mbtDeg`, `knockingShare`, `draperHz`,
 `dieselIgnitionDelayDeg` ; `KnockMap::at` donne, pour un régime et une pression de charge, le meilleur couple, la **carte d'origine**
 (`stockDeg`, à prendre comme avance demandée de référence) et la limite de cliquetis ; `DrivingModel` donne l'avance appliquée, la limite,
 l'avance retirée et la part des cycles qui cliquettent (`rf_spark_advance`, `rf_knock_limit`, `rf_knock_retard`, `rf_knock_share`). La
@@ -1750,6 +1973,8 @@ Il s'arme pied au plancher (90 %), voiture arrêtée, moteur désaccouplé : emb
 
 À l'arrêt, `hot_hatch_turbo` à 4500 tr/min : 4406 tr/min et 1,03 de la pression demandée au lâcher du frein, le gaz avant la turbine jusqu'à 1129 °C (899 sans launch control), 27 détonations en trois secondes.
 
+Sur le site, un bouton (ou la touche L) fait toute la séquence : tenu, il freine la voiture jusqu'à l'arrêt, prend la première et met pied au plancher contre le frein ; lâché, la voiture part, à fond jusqu'à ce que le conducteur touche une pédale. Un moteur sans launch control en reçoit un, à 60 % de son régime maximal et au plus 4000 tr/min (`launchRpmFor`).
+
 **Limite :** sans launch control, la boîte pilotée laisse déjà l'embrayage patiner contre les freins (à 2350 tr/min sur `hot_hatch_turbo`), ce qui charge aussi le turbo : ce départ en force, irréaliste pour un embrayage sec, donne même 5,94 s depuis le lâcher, contre 6,10 avec le launch control. C'est le comportement d'avant, gardé. De même, frein serré, les roues motrices patinent (le frein agit sur la caisse) : l'antipatinage y coupe le moteur.
 
 ### Le passage à fond
@@ -1782,7 +2007,7 @@ Tout passe par `setEcu` : la pression à l'ouverture des cylindres allumés (ret
 | Lue : régime d'affolement des soupapes (culbuteurs) | `limiterRpmFor(redline, valveFloatRpm)` | 0 : le régime maximal |
 | Lue : température d'eau (thermique) | `warmupRichness(coolantC)`, `demandedLambda(…, coolantC)` | 90 °C : aucun enrichissement |
 | Lue : air ambiant (atmosphère) | gaz à la sortie des cylindres, `kPortIntakeK` | 293 K |
-| Exposée : avance demandée (° avant PMH) | `demandedAdvanceDeg(e, rpm, load, knock)`, `mbtAdvanceDeg` | |
+| Exposée : avance demandée (° avant PMH) | `demandedAdvanceDeg(e, rpm, load, knock)`, `ecuMbtAdvanceDeg` | |
 | Exposée : richesse demandée | `demandedLambda(e, load, coolantC)`, `fullLoadLambdaOf` | |
 | Exposée : couple et chaleur selon l'avance et λ | `sparkTorqueShare`, `sparkExhaustGain`, `lambdaTorqueShare`, `lambdaHeatShare`, `ecuFullLoadShare` | |
 | Exposée : ce qu'il fait au pas | `DrivingModel::ecuAction()`, `ecuAdvanceDeg()`, `ecuLambda()` | |
@@ -1801,7 +2026,7 @@ Télémétrie : `rf_ecu_advance`, `rf_ecu_lambda`, `rf_ecu_fired`, `rf_ecu_limit
 
 **Le film d'une injection indirecte.** Le modèle x-τ d'Aquino (SAE 810494), partagé avec le carburateur (`WallFilm`). La part déposée `X = 0,55·(1 − E(T_éq))` : 55 % du jet touche la soupape et le conduit (supposé), moins ce qui distille d'un coup sur la paroi. `E` est la courbe de distillation d'une essence EN 228 (E70 33 %, E100 56 %, E150 88 %, au milieu des classes d'été), lue à la température que la paroi aurait à la pression atmosphérique pour la même évaporation : `1/T_éq = 1/T_paroi + ln(p/p₀)/B`, B = L_v·M/R = 3668 K (Clausius-Clapeyron, M = 0,1 kg/mol). La paroi est à l'eau plus 15 K (supposé). Le film repart en s'évaporant, `τ_év = 0,25 s·exp(B(1/T − 1/T_réf))·p/p₀`, ou entraîné par l'air, `τ_air = 2 s·(50/v)^0,75` : `1/τ = 1/τ_év + 1/τ_air`. À chaud et à pleine charge, X = 0,22 et τ = 0,23 s ; à 20 °C, X = 0,53 et τ = 1,3 s ; sous vide (0,3 bar), X tombe à 0,05. Le calculateur compense par le modèle inverse, `injecté = (voulu − film_estimé/τ̂)/(1 − X̂)`, avec X̂ et τ̂ de sa calibration à 90 °C. À 90 °C il tombe juste à l'accélération ; au lever de pied, il coupe tout mais ne peut pas retirer ce qui s'évapore de la paroi. À froid, le mélange s'appauvrit à l'accélération (moins de 0,85 de la richesse voulue) et s'enrichit au lever de pied (plus de 1,1) ; le couple suit `torqueOfRichness`, celle du carburateur. `DrivingModel` lit la température d'eau par `setCoolantC`, 90 °C tant que l'agent thermique ne la donne pas : à 90 °C, le film ne s'exécute pas, et le modèle reste au bit près. Le carburateur reçoit la même correction à froid (`coldFilmShare`), rien à 90 °C. L'injection directe n'a pas de film.
 
-**Le diesel.** `mechanical` est le diesel d'origine, au bit près. La combustion se calcule point par point (`dieselBurn`). Délai d'allumage de Hardenberg et Hase (1979, Heywood éq. 10.37) : `τ(°V) = (0,36 + 0,22·S̄p)·exp[E_A(1/(R̃T) − 1/17190) + (21,2/(p − 12,4))^0,63]`, `E_A = 618 840/(IC + 25)`, au point mort haut d'une compression polytropique (n = 1,35, ε = 18), gazole EN 590 (indice de cétane 51). La pompe mécanique refoule par sa came, le même volume par degré à tout régime ; sa pression en découle, de 150 à 850 bar (supposé). Ce qui est injecté pendant le délai brûle d'un coup, en triangle de 0,8 ms (Heywood : de 5 à 10°). La rampe commune débite par un orifice, de 250 à 1600 bar selon la charge et le régime ; une injection pilote de 1,5 mg (pour 500 cm³, de 1 à 2 mg publiés) brûle 12° avant, et la principale arrive dans sa flamme : il ne reste que le délai physique d'un jet qui se brise, `t = 28,65·ρ_l·d/√(ρ_a·Δp)` (Hiroyasu). Le reste brûle en diffusion (Wiebe, m = 1), sur la durée de l'injection plus un mélange de 30°·√(800 bar/p), en degrés parce que le tourbillon suit le régime (Heywood : de 40 à 60° à tout régime). La pente de pression est `(γ − 1)·(dQ/dθ)/V` à chaque pic (pilote, prémélange, diffusion), là où il tombe autour du centre de gravité, réglé à 8° après le point mort haut. Au ralenti du 2 L de série : 5,2 bar/° à la pompe, 2,5 bar/° en rampe commune (de 5 à 10 et de 2 à 5 bar/° publiés), soit 6,4 dB de moins. Le claquement (`knockEnv`) et la loi d'Anderton du bloc diesel prennent cet écart, tiré de 81 points de charge et de régime à chaque changement de moteur. LAeq au ralenti : 78,0 → 73,3 dB(A) sous le capot (−4,7), 45,3 → 42,5 derrière (−2,8) ; PSA annonce 3 dB pour la pilote, Denso 6,5 dB au ralenti pour sa rampe à 1800 bar. À pleine charge, la diffusion plus rapide donne de 2 à 4 dB de plus que la pompe : un résultat du modèle, non vérifié. Le rendement suit le degré d'isochore, `η(θc) + ½·η''(θc)·σ²`, σ² l'étalement de la combustion. Le couple à pleine charge suit la limite de fumée, `λ_min = 1 + c/√p`, avec λ = 1,43 à 600 bar : l'excès d'air de la pleine charge d'origine (8,5 bar de PME plus 2 bar de frottements à 46 % de rendement indiqué).
+**Le diesel.** `mechanical` est le diesel d'origine, au bit près. La combustion se calcule point par point (`dieselBurn`). Délai d'allumage de Hardenberg et Hase (1979, Heywood éq. 10.37) : `τ(°V) = (0,36 + 0,22·S̄p)·exp[E_A(1/(R̃T) − 1/17190) + (21,2/(p − 12,4))^0,63]`, `E_A = 618 840/(IC + 25)`, au point mort haut d'une compression polytropique (n = 1,35, ε = 18), gazole EN 590 (indice de cétane 51). La pompe mécanique refoule par sa came, le même volume par degré à tout régime ; sa pression en découle, de 150 à 850 bar (supposé). Ce qui est injecté pendant le délai brûle d'un coup, en triangle de 0,8 ms (Heywood : de 5 à 10°). La rampe commune débite par un orifice, de 250 à 1600 bar selon la charge et le régime ; une injection pilote de 1,5 mg (pour 500 cm³, de 1 à 2 mg publiés) brûle 12° avant, et la principale arrive dans sa flamme : il ne reste que le délai physique d'un jet qui se brise, `t = 28,65·ρ_l·d/√(ρ_a·Δp)` (Hiroyasu). Le reste brûle en diffusion (Wiebe, m = 1), sur la durée de l'injection plus un mélange de 30°·√(800 bar/p), en degrés parce que le tourbillon suit le régime (Heywood : de 40 à 60° à tout régime). La pente de pression est `(γ − 1)·(dQ/dθ)/V` à chaque pic (pilote, prémélange, diffusion), là où il tombe autour du centre de gravité, réglé à 8° après le point mort haut. Au ralenti du 2 L de série : 5,2 bar/° à la pompe, 2,5 bar/° en rampe commune (de 5 à 10 et de 2 à 5 bar/° publiés), soit 6,4 dB de moins. Le claquement (`knockEnv`) et la loi d'Anderton du bloc diesel prennent cet écart, tiré de 81 points de charge et de régime à chaque changement de moteur. LAeq au ralenti : 78,0 → 73,5 dB(A) sous le capot (−4,5), 47,0 → 44,0 derrière (−3,0) ; PSA annonce 3 dB pour la pilote, Denso 6,5 dB au ralenti pour sa rampe à 1800 bar. À pleine charge, la diffusion plus rapide donne de 2 à 4 dB de plus que la pompe : un résultat du modèle, non vérifié. Le rendement suit le degré d'isochore, `η(θc) + ½·η''(θc)·σ²`, σ² l'étalement de la combustion. Le couple à pleine charge suit la limite de fumée, `λ_min = 1 + c/√p`, avec λ = 1,43 à 600 bar : l'excès d'air de la pleine charge d'origine (8,5 bar de PME plus 2 bar de frottements à 46 % de rendement indiqué).
 
 | `diesel_four`, 2 L turbo | Couple | Puissance | 0-100 | WLTC | Meilleure CSE | Ralenti, capot |
 |---|---|---|---|---|---|---|
@@ -1856,7 +2081,7 @@ Une came de course ne donne rien sans régime : à 6800 tr/min, elle perd 13 % d
 
 **La dispersion des combustions.** Les gaz brûlés ralentissent la flamme laminaire : S_L = S_L0·(1 − 2,06·x^0,77) (Metghalchi et Keck, 1982). La dispersion de la pression moyenne indiquée suit son inverse : COV = 1,04 %·(S_L0/S_L)^1,62. Les deux constantes sont calées sur deux ordres de grandeur, 3 % à un ralenti d'origine et 10 % (la limite de conduite) vers 27 % de gaz brûlés (Heywood, chapitre 9, de mémoire) ; au-delà, des ratés. Un diesel s'enflamme de lui-même : rien de cela ne s'y applique.
 
-**Le son.** La came change le calage des bouffées (les `evo`… du son, ceux d'origine tant que la came l'est), leur durée (τ = V/(Cd·A·a), avec la section moyenne des 60 premiers degrés), et la pression à l'ouverture, lue dans le cycle calculé régime par régime. Le ralenti galope : à chaque explosion, la pression est tirée en loi normale (somme de trois tirages uniformes) avec l'écart que la came ajoute à la dispersion d'origine, √(COV² − COV₀²), les gaz résiduels pris au remplissage du moment ; sous 5 % de la pression attendue, c'est un raté. Une explosion plus faible lance moins le vilebrequin, de l'ordre de son à-coup au ralenti, et le régulateur l'efface en 0,25 s : le régime erre. Tout cela tire de son propre générateur, et ne décale aucun tirage du reste. Rendu à l'arrêt, `hot_hatch_na` au ralenti : crêtes des bouffées dispersées de 26 % sur la came d'origine (la dispersion propre du son, qui n'est pas une mesure), de 28 % sur 265°/11 mm, de 34 % sur 280°/12/106°, et l'intervalle entre bouffées passe de ± 0,8 ms à ± 0,9 ms. Sur 300°/13/104°, une came que personne ne laisserait tourner à 775 tr/min, la dispersion calculée dépasse 50 % : une explosion sur deux ou trois manque, le régime erre de ± 5 ms par intervalle.
+**Le son.** La came change le calage des bouffées (les `evo`… du son, ceux d'origine tant que la came l'est), la section qu'elle découvre dans ses 60 premiers degrés (`ExhaustGas::setTiming` ; la durée de la bouffée en sort, par le calcul de « La bouffée »), et la pression à l'ouverture, lue dans le cycle calculé régime par régime. Le ralenti galope : à chaque explosion, la pression est tirée en loi normale (somme de trois tirages uniformes) avec l'écart que la came ajoute à la dispersion d'origine, √(COV² − COV₀²), les gaz résiduels pris au remplissage du moment ; sous 5 % de la pression attendue, c'est un raté. Une explosion plus faible lance moins le vilebrequin, de l'ordre de son à-coup au ralenti, et le régulateur l'efface en 0,25 s : le régime erre. Tout cela tire de son propre générateur, et ne décale aucun tirage du reste. Rendu à l'arrêt, `hot_hatch_na` au ralenti : les crêtes des bouffées se dispersent de 25 % sur la came d'origine (la dispersion propre du son, qui n'est pas une mesure), et d'autant sur 265°/11 mm et 280°/12/106° : rien de plus. Sur 300°/13/104°, une came que personne ne laisserait tourner à 775 tr/min, elle atteint 55 % : une explosion sur deux ou trois manque, et le régime erre de ± 6 ms par intervalle au lieu de ± 2,7.
 
 **Le calage variable.** Le déphaseur d'admission a ± 20° de vilebrequin autour du calage de base (40° en tout, de l'ordre d'un VVT-i, de mémoire). Son meilleur calage à pleine charge sort du même cycle : trois calages, puis le sommet de la parabole qui passe par eux. Il avance l'admission en bas (de + 16 à + 20° sous 4000 tr/min) et la retarde en haut (− 9° à 7000, − 18° à 8000). Pied levé et au ralenti, il reste en butée retard, le moins de croisement possible ; il tourne à 150°/s (supposé). Une came à deux profils encadre le profil réglé : 25° et 15 % de levée de moins pour le doux, autant de plus pour le pointu (supposé, de l'ordre d'un VTEC). La bascule a lieu là où leurs courbes de couple se croisent, calculé, avec ± 2 % d'hystérésis, et seulement au-dessus de 60 % de remplissage (supposé). Le couple de la fiche est le meilleur des deux ; dans la bande d'hystérésis, les deux diffèrent de moins de 1 %, et le modèle de conduite ne le compte pas. À la bascule, chaque cylindre verrouille son culbuteur à sa prochaine fermeture d'admission, revenu sur le cercle de base : un tic à 4,5 kHz, de la moitié de l'énergie du tic du siège (une goupille de 5 g à 1 m/s contre une soupape de 40 g à 0,5 m/s, supposés), à son propre générateur.
 
@@ -1937,9 +2162,9 @@ Une came plus pointue avec ses ressorts d'origine abaisse l'affolement : sur `ho
 
 Face au simple arbre, les culbuteurs ne perdent que leur frottement : −0,4 % de couple, +1 à +1,6 % au WLTC. Face au double arbre, c'est surtout la section de deux soupapes qui coûte. Un vrai couple : la Corvette de 1992, LT1 à culbuteurs (101,6 × 88,4, rupteur vers 5700), 224 kW à 5000 et 461 Nm à 3600 ; la ZR-1, LT5 à double arbre (99 × 93, 7000), 280 kW à 5800 puis 302 kW (chiffres de mémoire). Le modèle donne 208 kW à 5200 et 472 Nm à 2850 au premier, 315 kW à 6450 et 542 Nm à 4350 au second : un écart de 1,52 au lieu de 1,25 à 1,35. Le sens est juste, l'écart trop grand : la zone rouge plus haute du LT5 pousse aussi sa pression moyenne (`naturalBmep`), et le LT1 avait ses propres conduits et sa propre came. Rien n'a été ajusté pour coller à ces chiffres. Deux autres moteurs à tiges, réglés comme eux (de mémoire) : le Ford Windsor 302 HO (101,6 × 76,2), 168 kW à 4200 et 407 Nm à 3200, que le modèle donne à 173 kW à 5300 et 386 Nm à 2850 (zone rouge de 5800 supposée), soupapes affolées à 6376 tr/min ; le BMC série A de 1275 cm³ de la Mini Cooper S (70,6 × 81,3), 57 kW à 5800 et 107 Nm à 3000, que le modèle donne à 51 kW à 5700 et 106 Nm à 3100 (zone rouge de 6500), 97 g en mouvement à chaque soupape, une chaîne à 964 Hz, soupapes affolées à 7179 tr/min.
 
-**Le son des poussoirs.** À chaque ouverture, le corps du poussoir, poussé par la came sur sa rampe, rattrape la course de fuite du plongeur et frappe tout ce qui est au-dessus : la tige, le culbuteur et la soupape, vus du poussoir multipliés par R². L'impulsion vaut μ·v, μ étant la masse réduite des deux côtés et v la vitesse de la rampe divisée par le rapport. Rapportée à celle du culbuteur d'un simple arbre qui rattrape son jeu sur la queue (`kRockerShare`, le seul niveau supposé de cette chaîne), elle donne 1,79 fois plus sur le V8 : +5 dB. Le choc fait sonner la tige en flexion, à son deuxième mode d'une poutre appuyée, 4·(π/2L²)·√(EI/ρA) : 2,1 kHz sur le V8, 1,9 à 2,9 kHz sur les moteurs publiés. Il rayonne par le couvre-culasse, comme le culbuteur, et à son propre générateur. Mesuré face au simple arbre au ralenti (800 tr/min) : relief de la bande du choc en fenêtres de 1 ms +2,6 dB sous le capot, −0,04 dB dehors, et la bande 8-16 kHz face à 500-2000 Hz ne bouge pas dehors (−66,91 dB contre −66,91). Le choc ne passe donc pas devant l'échappement. Un rattrapage mécanique (poussoirs à jeu) frapperait plus fort ; le modèle suppose des poussoirs hydrauliques, dont le film d'huile n'est pas modélisé autrement.
+**Le son des poussoirs.** À chaque ouverture, le corps du poussoir, poussé par la came sur sa rampe, rattrape la course de fuite du plongeur et frappe tout ce qui est au-dessus : la tige, le culbuteur et la soupape, vus du poussoir multipliés par R². L'impulsion vaut μ·v, μ étant la masse réduite des deux côtés et v la vitesse de la rampe divisée par le rapport. Rapportée à celle du culbuteur d'un simple arbre qui rattrape son jeu sur la queue (`kRockerShare`, le seul niveau supposé de cette chaîne), elle donne 1,79 fois plus sur le V8 : +5 dB. Le choc fait sonner la tige en flexion, à son deuxième mode d'une poutre appuyée, 4·(π/2L²)·√(EI/ρA) : 2,1 kHz sur le V8, 1,9 à 2,9 kHz sur les moteurs publiés. Il rayonne par le couvre-culasse, comme le culbuteur, et à son propre générateur. Mesuré face au simple arbre au ralenti (800 tr/min) : relief de la bande du choc en fenêtres de 1 ms +1,7 dB sous le capot, +0,01 dB dehors, et la bande 8-16 kHz face à 500-2000 Hz ne bouge pas dehors (−67,29 dB contre −67,29). Le choc ne passe donc pas devant l'échappement. Un rattrapage mécanique (poussoirs à jeu) frapperait plus fort ; le modèle suppose des poussoirs hydrauliques, dont le film d'huile n'est pas modélisé autrement.
 
-**Le son de l'affolement.** Moins de charge, ce sont des bouffées plus faibles ; un rebond chaotique, des cycles inégaux ; une soupape qui retombe vite, un siège qui claque. Le claquement suit la vitesse d'arrivée (impulsion m·v), rapportée au tic d'origine du siège, calé au ralenti où la soupape se pose à la vitesse de la rampe à ce régime, et à son propre générateur ; il finit ses rebonds quand le régime retombe. Mesuré sur `hot_hatch_na`, face au même moteur dont les soupapes ne s'affoleraient jamais : à 15 % au-delà (9361 tr/min), −2,4 dB(A) dehors et un écart d'énergie d'un cycle à l'autre de 0,33 au lieu de 0,18 ; à 25 % au-delà, +1,7 dB sous le capot entre 6 et 12 kHz. Sous l'affolement, le son est identique au bit près (test). En conduite, le rupteur arrête le moteur avant l'affolement d'origine : il ne s'entend qu'avec une came plus pointue, ou un rétrogradage qui fait passer le moteur au-delà.
+**Le son de l'affolement.** Moins de charge, ce sont des bouffées plus faibles ; un rebond chaotique, des cycles inégaux ; une soupape qui retombe vite, un siège qui claque. Le claquement suit la vitesse d'arrivée (impulsion m·v), rapportée au tic d'origine du siège, calé au ralenti où la soupape se pose à la vitesse de la rampe à ce régime, et à son propre générateur ; il finit ses rebonds quand le régime retombe. Mesuré sur `hot_hatch_na`, face au même moteur dont les soupapes ne s'affoleraient jamais : à 15 % au-delà (9361 tr/min), −2,1 dB(A) dehors et un écart d'énergie d'un cycle à l'autre de 0,27 au lieu de 0,10 ; à 25 % au-delà, +1,1 dB sous le capot entre 6 et 12 kHz. Sous l'affolement, le son est identique au bit près (test). En conduite, le rupteur arrête le moteur avant l'affolement d'origine : il ne s'entend qu'avec une came plus pointue, ou un rétrogradage qui fait passer le moteur au-delà.
 
 **Ce que lisent et exposent les autres sujets.** Exposés : `valveFloatRpm(const EngineConfig&)` (0 sans soupapes), et pour un réglage donné `valvetrainParts`, `valveSpringOf`, `noseDecelerationMs2`, `valvetrainProfileOf`, `floatOverload`, `floatTrappedShare`, `valveFloatShare`. Lus comme paramètres : `camLiftMm` et `camDurationDeg` (`camLobeOf`, 0 d'origine), dont la fermeture de l'admission se déduit à cheval sur l'axe de came (50° après le point mort bas d'origine) ; `compressionRatio` (0 : la règle du démarreur). Un rotatif et un deux-temps n'ont pas de soupapes (`hasValves`) : rien de tout cela ne s'y applique.
 
@@ -2165,7 +2390,7 @@ Avec deux turbos, `GasNetwork` a deux collecteurs (un moteur en ligne coupé en 
 ### Ce qui n'est pas modélisé
 
 - L'anti-lag et le tube déporté, seulement sur un turbo simple : le volet les cache sur les autres montages.
-- L'énergie des bouffées est la même par turbine (`kPulsePa`) : l'avantage des collecteurs séparés aux bouffées mieux espacées n'est pas compté.
+- L'énergie des bouffées est la même par turbine (`kPulsePa`) : l'avantage des collecteurs séparés aux bouffées mieux espacées n'est pas compté, sauf avec des turbines à double entrée.
 - Un turbo simple sur un V reste dessiné un par rangée dans les vues (choix antérieur).
 
 ### Ce qui vient d'ailleurs
@@ -2267,7 +2492,7 @@ Clausius-Clapeyron intégrée avec une chaleur latente linéaire (Kirchhoff) : `
 - **La bouteille.** 10 lb (4,536 kg), au taux de remplissage réglementaire de 0,68 kg par litre (6,67 L), 6,8 kg d'aluminium (supposé). Le liquide parti laisse un volume que du liquide doit vaporiser pour le remplir : `ṁ_vap = ṁ·ρ_v/(ρ_l − ρ_v)`, et `C·dT/dt = −ṁ_vap·h_fg + hA·(T_air − T)` (liquide à 2,5 kJ/(kg·K), paroi à 2 W/K, supposés). Pour 75 kW : −0,8 bar en 10 s ; plus de liquide après 133 s, la bouteille à 8,8 °C ; 5 s plus tard, la vapeur seule donne 4,5 g/s, 85 % de moins. Les forums parlent de 80 à 120 s à 100 ch pour cette bouteille, Holley de 7 à 10 quarts de mile pour un kit de 125 ch. Mais la bouteille est ici un seul bloc à l'équilibre : la pression qui baisse nettement dès le troisième passage, que rapportent les préparateurs, vient d'un liquide qui se stratifie, et n'y est pas. Elle se remplit à chaque changement de moteur, ou par le bouton de la jauge.
 - **L'activation.** Contacteur de plein gaz (pédale à 95 %), fenêtre de régime de max(3000, 0,4·régime maximal) à 97 % du régime maximal (les fabricants déconseillent d'ouvrir sous 3000 tr/min), combustion en marche. Un débit constant donne une puissance constante, donc un couple en `1/ω` : 417 Nm à 3000 tr/min sur un 2 L qui en fait 194. L'embrayage reste celui d'origine, à 1,6 fois le couple d'origine : il peut patiner.
 - **La charge.** Le liquide se vaporise à la température de la bouteille, puis la vapeur et l'essence prennent celle du mélange : `ṁ_air·cp·(T3 − T) = ṁ_N₂O·[h_fg(T_b) + c_v·(T − T_b)] + ṁ_ess·[L + c_ess·(T − T_b)]`, avec la chaleur de vaporisation de l'essence lue en paramètre. À pression égale, le cylindre se partage entre les moles : le protoxyde et l'essence prennent la place de l'air, et le froid lui en rend. Sur hot_hatch_na à 6750 tr/min, −27,5 °C, et l'air admis reste à 100 % : les deux effets s'annulent, et le kit donne sa puissance (+74,5 kW). Les préparateurs annoncent 60 à 75 °F (33 à 42 K) de moins à l'admission ; ici 47 K, pour un kit de 75 kW sur un 2 L, gros pour ce moteur. L'écart au gaz parfait de la vapeur (de l'ordre de 60 kJ/kg) est ignoré : le refroidissement est plutôt sous-estimé.
-- **Le son.** `EngineSound::setCharge` ajoute à la pression d'ouverture de l'échappement ce que la charge ajoute au couple, avec le rapport de `boostFill` (0,4 pour 0,9 de couple). Sur `--scenario launch`, hot_hatch_na : 89,6 → 93,2 dB(A) LAeq, la voiture allant aussi plus vite. **Aucune écoute n'a été faite.**
+- **Le son.** `EngineSound::setCharge` ajoute à la pression d'ouverture de l'échappement ce que la charge ajoute au couple, avec le rapport de `boostFill` (0,4 pour 0,9 de couple). Sur `--scenario launch`, hot_hatch_na et 100 kW : 86,9 → 88,9 dB(A) LAeq, la voiture allant aussi plus vite. **Aucune écoute n'a été faite.**
 
 ### Ce qui se lit, ce qui s'expose
 
@@ -2306,9 +2531,9 @@ Ces rendements tombent dans les plages publiées pour un balayage en boucle (rap
 
 **La consommation.** L'essence arrive avec l'air (carburateur, injection indirecte) : ce qui file droit à l'échappement et ce qui repart après un raté sont perdus, carburant = brûlé / (piégeage × part qui brûle). Injectée dans le cylindre (`Direct`), elle arrive après la fermeture de la lumière : seuls les ratés coûtent. L'huile est mélangée à l'essence à 1 pour 50 en volume (Trabant 601), et part avec elle : sans mélange qui passe, pas d'huile. Le CO₂ compte tout le carburant, y compris l'imbrûlé, qui serait en réalité des hydrocarbures : il est surestimé.
 
-**Le son.** Les lumières remplacent les soupapes : l'aire découverte suit la course du piston, avec un chanfrein de 3° au bord (supposé), et la bouffée dure le volume à l'ouverture sur la section de la lumière (1,0 ms sur le préréglage). Le balayage pousse vers l'échappement, sur la durée du transfert, le volume chaud de ce qui entre (1,3 fois l'air frais, supposé), au lieu du piston qui chasse sa cylindrée sur 240°. La pression à l'ouverture vient du cycle intégré, rapportée à celle d'un quatre-temps à l'ouverture de sa soupape : 0,72 (3,4 bar contre 4,8). Aucune soupape ne retombe ; pas de culbuteur ; le souffle mécanique perd la distribution (−1,5 dB). Bloc à −2 dB (pression maximale de 35 à 45 bar au lieu de 70, −5 dB, mais deux fois plus d'explosions, +3 dB, supposé), plancher du ralenti à −3 dB comme sur le rotatif. Les ratés tirent de leur propre générateur : la suite du moteur ne bouge pas. Chaque cylindre garde la pureté de sa charge ; un raté ouvre la lumière sur 28 % de la pression, sans coup dans le bloc.
+**Le son.** C'est le calcul de tous les moteurs (« La bouffée »), des lumières à la place des soupapes. Le piston découvre une lumière aux coins arrondis, de 0,4 fois sa hauteur (supposé) : doucement, puis franchement ; sa hauteur et sa largeur sont celles du cycle. Pendant le transfert, l'air qui entre, réchauffé dans le carter (335 K), prend la place d'autant de gaz brûlé et le pousse vers l'échappement, au lieu du piston qui chasse sa cylindrée sur 240°. Les deux explosions d'un cylindre partagent son tube ; avec une chambre de détente, chaque tube entre dans la sienne. La pression à l'ouverture vient du cycle intégré : ce que la combustion y ajoute, rapporté à un quatre-temps à l'ouverture de sa soupape, 0,54 (2,1 bar contre 3,9). Aucune soupape ne retombe ; pas de culbuteur ; le souffle mécanique perd la distribution (−1,5 dB). Bloc à −2 dB (pression maximale de 35 à 45 bar au lieu de 70, −5 dB, mais deux fois plus d'explosions, +3 dB, supposé), plancher du ralenti à −3 dB comme sur le rotatif. Les ratés tirent de leur propre générateur : la suite du moteur ne bouge pas. Chaque cylindre garde la pureté de sa charge ; un raté ouvre la lumière sur un air qui n'a que sa propre pression, et ne frappe le bloc qu'au quart.
 
-Mesuré à régime tenu, préréglage, dehors : 65 % de ratés à 830 tr/min et 0,15 de charge, 44 % à 0,3, aucun à 0,5. Sur le spectrogramme du ralenti, en fenêtres de 40 ms, la cadence (41,5 Hz) s'accompagne de raies entre les siennes, absentes à 0,6 de charge ; la ligne d'origine de la carrosserie des années 80 a une bosse vers 83 Hz, qui domine le ralenti des deux cycles. À 3000 tr/min pleine charge, les raies tombent à 150, 300 et 450 Hz, une octave au-dessus du même moteur en quatre temps (75 Hz). LAeq dehors à 3000 tr/min pleine charge : 68,6 dB(A), 65,8 en quatre temps, 69,7 avec la chambre de détente. **L'écoute reste à faire.**
+Mesuré à régime tenu, préréglage, dehors : 65 % de ratés à 830 tr/min et 0,15 de charge, 44 % à 0,3, aucun à 0,5. Sur le spectrogramme du ralenti, en fenêtres de 40 ms, la cadence (41,5 Hz) s'accompagne de raies entre les siennes, absentes à 0,6 de charge ; la ligne d'origine de la carrosserie des années 80 a une bosse vers 83 Hz, qui domine le ralenti des deux cycles. À 3000 tr/min pleine charge, les raies tombent à 150, 300 et 450 Hz, une octave au-dessus du même moteur en quatre temps (75 Hz). Dehors, à 3000 tr/min et pleine charge : 75,6 dB(A), 66,4 en quatre temps, 80,3 avec la chambre de détente. **L'écoute reste à faire.**
 
 **La chambre de détente (`Exhaust::Expansion`).** Sa géométrie, par cylindre : un collecteur 1,1 fois le diamètre équivalent de la lumière, un diffuseur jusqu'à 2,75 fois lui (Blair : de 2,5 à 3,25), un ventre, un cône de retour jusqu'à une pointe de 0,6 fois le collecteur (Jennings : de 0,58 à 0,62) et longue de 12 fois son diamètre, puis un petit silencieux garni de dix fois sa section et une sortie (supposés : il faut un silencieux à une voiture). L'accord vient de la vitesse du son du gaz chaud, c = √(γRT) = 501 m/s à 650 K (supposé ; Jennings compte 1700 ft/s, 518 m/s) : la bouffée culmine à l'ouverture du transfert, et le milieu du cône de retour doit la renvoyer quand la lumière d'échappement est encore à moitié ouverte, 2L = c × trajet / 6N, au régime de puissance nominale (0,88 fois le maximum). La règle de Jennings, qui renvoie l'onde à la fermeture même, donnait dans le cycle intégré un sommet 25 % sous le régime visé : la lumière presque fermée ne laisse rien repousser. Les parts de longueur (collecteur 0,27, diffuseur 0,38, ventre 0,17, cône 0,36, ce dernier compté pour moitié) sont supposées. Le diffuseur renvoie une dépression pendant le balayage, qui fait entrer plus d'air dans le carter ; le cône de retour, une surpression qui repousse le mélange frais avant la fermeture. Sur le préréglage : 0,27 m de collecteur, 0,39 de diffuseur, 0,17 de ventre, 0,37 de cône, 38, 104 et 23 mm de diamètres.
 
@@ -2431,6 +2656,11 @@ N est la charge de l'essieu moteur, report de charge compris, comme avant. κ es
 
 Toutes les fonctions passent par `revforge::portable` (une arc tangente portable s'ajoute à `portable_math.hpp`, à 2·10⁻¹⁶ de celle de la bibliothèque) : le pneu revient à chaque pas.
 
+**La gomme** (`tyre`, `--tyre`) relève toute la courbe, sans toucher à la raideur ni à la forme (`tyreGradeGrip`) : tourisme 1, été 1,12 (rapport des décélérations d'une même voiture selon ses pneus, sport auto et ADAC),
+sport 1,18, semi-slick 1,30 (tirés du skidpad de coupés et de supercars, Car and Driver), les λ_μ de la brique véhicule. Le pneu de dragster homologué pour la route vaut 1,70 : **supposé** pour un enrobé ordinaire, car les
+chiffres publiés (1,8 g de pointe annoncé par Dodge pour la Demon) viennent d'une piste préparée. Du tourisme au dragster, le 0 à 100 de la GTI atmosphérique passe de 9,04 à 7,86 s, celui du V8 de 6,78 à 5,89 s. Au défaut,
+rien ne change au bit près.
+
 **Ce que disent les ajustements publiés.** Le jeu d'avant tirait B, C et E de trois caractéristiques d'origines diverses : K/N de mémoire, un sommet « entre 8 et 12 % » demandé, un glissement franc lu chez Bosch. Vérifié à la source, en calculant chaque jeu à 4 kN (5 kN pour Weber) par la formule, sans ses décalages :
 
 | Jeu | K/N | μ | C | E | κ* | F(κ = 1)/sommet | Lecture |
@@ -2503,6 +2733,8 @@ Mesuré par `measurePerformance` : `revforge-render --out none --preset X --scen
 | `hot_hatch_na` (118 kW, 1250 kg, traction) | 8,68 | 9,03 → 9,19 → **9,04** | 9,21 → 10,24 → **9,16** | 8,65 → 8,72 | 8,94 → 8,96 | 9,06 → 10,07 → **9,03** | 8,53 → 8,57 | ≈ 8 s (Focus ST170) |
 | `five_cyl_turbo` (297 kW, 1500 kg, 4 roues) | 5,11 | 5,05 | 5,05 | 5,05 | 5,08 → 5,09 | 6,55 → 6,53 → **4,77** | 4,71 → 4,70 | 4,1 s (RS3 8V, launch) |
 | `inline_six` (223 kW, 1500 kg, propulsion) | 6,45 | 6,70 → 6,95 → **6,86** | 8,53 → 8,90 → **6,97** | 6,36 → 6,46 | 6,57 → 6,70 | 8,38 → 8,77 → **6,87** | 6,18 → 6,15 | 5,2 s (M3 E46, 252 kW) |
+| `iron_six_biturbo` (228 kW, 1565 kg, propulsion ; launch à 4300) | — | 6,84 | — | 6,46 | 6,92 | 7,10 | 6,48 | 4,6 à 5,6 s à 97 km/h (un coupé trois-litres séquentiel des années 1990) |
+| `iron_six_warhorse` (1481 kW, 1340 kg, propulsion ; launch à 5500) | — | 6,58 | — | 6,14 | 6,37 | 6,98 | 6,35 | — |
 | `v6_gt` (146 kW, 1650 kg, propulsion) | 8,29 | 8,55 | 9,61 → 9,64 → **9,01** | 8,78 → 9,00 | 8,77 → 8,91 | 9,44 → 9,48 → **8,86** | 8,58 → 8,74 | ≈ 8 s |
 | `flat_six` (250 kW, 1450 kg, propulsion) | 4,81 | 5,71 → 5,63 → **5,33** | 6,12 → 6,29 → **5,90** | 5,40 → 5,50 | 5,61 → 5,68 | 6,06 → 6,24 → **5,87** | 5,35 → 5,52 | 4,8 s (911 Carrera S 997) |
 | `boxer_four_turbo` (253 kW, 1450 kg, 4 roues) | 5,24 | 5,22 | 5,22 | 5,22 | 5,22 | 5,82 → 6,96 → **4,91** | 4,90 → 4,92 | ≈ 5 s (Impreza WRX STI) |
@@ -2563,7 +2795,7 @@ Le dimensionnement d'un compresseur mécanique, que le modèle de conduite redem
 
 ### Ce qui manque
 
-- Une seule adhérence, sèche ; pas de pluie, de neige, ni de pneu de sport. Les deux roues d'un essieu, et les quatre d'une transmission intégrale, sont une seule roue : ni différentiel, ni répartition du couple. Le chemin des roues d'un hôte, lui, a quatre roues, leurs différentiels et un revêtement par roue : « Les roues d'un hôte ».
+- Une seule courbe, sèche, que la gomme ne fait que relever ; ni pluie, ni neige. Les deux roues d'un essieu, et les quatre d'une transmission intégrale, sont une seule roue : ni différentiel, ni répartition du couple. Le chemin des roues d'un hôte, lui, a quatre roues, leurs différentiels et un revêtement par roue : « Les roues d'un hôte ».
 - Un seul pneu mesuré, à une seule charge ; le glissement franc publié va de 0,65 à 0,97 du sommet selon la source, et le 0 à 100 sans antipatinage des propulsions en dépend directement.
 - Le pilote automatique ne lève pas le pied quand les roues patinent : sans antipatinage, il garde le pied au plancher. L'essayeur de la fiche ne dose que la pédale : l'embrayage reste au robot, les rapports passent au régime de pleine charge. Sa bande passante, son retard et ses quatre pédales de départ sont supposés ; la fiche étant le meilleur de neuf départs, elle garde un peu du hasard d'un départ, quelques centièmes à quelques dixièmes selon la pédale. Elle coûte aussi plus cher à calculer : dans le WASM (mesuré sous Chromium sans fenêtre), de 0,05 s (`hot_hatch_turbo`, qui ne patine pas) à 0,64 s (`two_stroke_triple`), 0,19 s pour `v8_cross_plane` et 0,30 s pour `city_14`. Recalculée à chaque mouvement d'un curseur sur le thread de la page, elle le figeait autant : le site la calcule maintenant dans un worker, une fois le réglage posé (« … » en attendant ; voir « La fiche, hors du thread de la page »).
 - **Des tests ont changé de conditions, pas de seuils.** Trois vérifiaient en conduite une affirmation qui supposait l'adhérence illimitée : le sport n'est jamais plus lent que l'éco et l'éco monte avant le normal (`shift_modes_test`), le film d'un carburateur soufflé (`jonctions_test`). Sans antipatinage, le pneu à sommet les contredit pour une raison physique (la voiture patine) ; ils se mesurent maintenant antipatinage sport, à seuils inchangés. Trois autres, sur la fiche (la masse décide du 0 à 100, `powertrain_test` ; le protoxyde fait gagner 0,5 s, `charge_air_test` ; la caisse rétro légère bat la compacte, `retro_body_test`), étaient passés à l'antipatinage sport avec le pneu à sommet : l'essayeur les fait passer de nouveau tels qu'ils étaient écrits. Deux tests de la boîte ont aussi changé de mesure : l'oscillation de la chaîne se lit au sommet de son spectre, et non plus au compte des passages à zéro, que la dérive lente faussait une fois l'oscillation amortie (3,45 Hz en deuxième pour 3,56 attendus, 1,66 avec l'ancien compte) ; le rapport « sous charge » attend que l'embrayage soit serré. À vérifier par la relecture. Avec les coefficients de TNO, deux autres : la durée d'un passage de séquentielle se mesure roues reprises (elle l'était à 28 km/h et κ = 0,3, crabots en attente : 92 ms au lieu de 67), et l'indépendance des deux turbos à la durée des pas se mesure à quatre roues motrices (en propulsion, le rebond au rupteur, roues patinant, amplifiait un quart de tr/min d'écart jusqu'à 0,2 % sur l'arbre ; contre-épreuve : le reste du pas oublié, il échoue).
@@ -3243,7 +3475,7 @@ Le test retrouve TNO : C_α de 32,9 à 60,6 kN/rad de 2 à 8 kN, à 3 % près ; 
 - **La charge** : les forces suivent la parabole de Rill par F_N et 2·F_N (éq. 3.109), les glissements une droite (éq. 3.110). Au-delà de 2·F_N, la valeur par newton de 2·F_N (supposé : la parabole y redescendrait jusqu'à s'annuler vers 13 kN). F_N suit l'indice de charge du pneu : 4 kN × charge maximale / 615 kg (la règle de Chrono, rapportée à TNO, supposé), les indices des tailles de l'étude étant pris de mémoire (supposés) : 185/65R15 88, 225/45R17 91, 235/40R18 95, 245/35R20 95, 305/30R21 104, 215/65R16C 109, 195/60R14 86.
 - **Le carrossage** : un glissement latéral de plus, porté par la rotation de la roue (il s'éteint à l'arrêt), qui donne la raideur de carrossage de TNO, 0,9·F_z par radian, en régime établi. Le sommet ne change pas : la courbe se décale.
 - **Le moment d'autoalignement** : la chasse pneumatique de Rill, qui s'annule avant le sommet de F_y, sur une longueur de contact 2·√(r₀·Δz) ; avec (n/L)₀ = 0,178, elle donne 27 mm à 4 kN, les 28 mm de TNO (calculé). Les glissements de la chasse suivent λ (supposé).
-- **λ_μ** multiplie s_M, F_M, s_S et F_S (Rill, éq. 3.111), sans toucher la pente : tourisme 1, été 1,12, sport 1,18, semi-slick 1,30 (`TyreGrade`, § 2), fois le revêtement, fois le facteur de l'hôte.
+- **λ_μ** multiplie s_M, F_M, s_S et F_S (Rill, éq. 3.111), sans toucher la pente : tourisme 1, été 1,12, sport 1,18, semi-slick 1,30, dragster 1,70 (`TyreGrade`, § 2), fois le revêtement, fois le facteur de l'hôte.
 - **La résistance au roulement** : Pauwelussen, f_R = 0,0082 + 0,0015·(V/100) + 0,0003·(V/100)⁴ (0,0095 à 80 km/h), ou celle du revêtement. Elle agit comme un frottement sur la roue, F_z·f_R·r, que la transmission traite comme un frein : la roue arrêtée reste tenue.
 
 **La carcasse** (le premier ordre de Rill, § 4.2) : un ressort amorti, c·x + d·ẋ, dont la vitesse ẋ fait que sa force égale celle du régime établi au glissement qu'il voit, (v*·d + f)·ẋ = f·(r·Ω − v) − |r·Ω|·c·x, f la dérivée globale F/s. **La variante d'arrêt** retire v_N du terme de transport : à l'arrêt, la carcasse garde sa force, comme un ressort. Elle borne aussi la force : par l'ellipse des sommets tant que le pneu adhère ; quand il glisse, chaque composante par celle du régime établi, sans quoi une roue bloquée, sans transport, verrait sa carcasse s'enrouler. À l'arrêt ou presque (roue et contact sous 0,25 m/s, supposé), la borne est celle du vecteur, dans la direction de la carcasse : l'ellipse des sommets, ou la part qu'en garde le régime établi au-delà. La vitesse du contact n'y est plus un glissement, mais le balancement de la carcasse elle-même, dont la direction change sans cesse : bornée composante par composante, la force qui retenait la voiture y passait, et une voiture freinée en travers d'une pente de 15 % se balançait sans fin vers 4 Hz en descendant de 300 à 440 mm par minute. La déformation avance par Euler semi-implicite : en long, la force est exactement linéaire en la vitesse de roulement de fin de pas, ce qui donne à la roue sa pente sans approximation ; en travers, explicite face à la caisse (ω·h ≈ 0,02, loin de la limite).

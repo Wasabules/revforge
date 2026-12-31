@@ -50,6 +50,7 @@ private:
     double frontShare_ = 0.6;
     double transferPerMs2_ = 0.0;
     double radiusM_ = 0.3;
+    double tyreGrip_ = 1.0;
     std::array<double, kWheels> grip_{1.0, 1.0, 1.0, 1.0};
     bool ownTyres_ = false;
     bool derivative_ = true;

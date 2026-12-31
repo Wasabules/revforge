@@ -2,7 +2,7 @@
 
 # The model and its calibration
 
-> **Dated figures.** Each section gives its figures as measured when it was written. Since then, the finishing work changed three defaults: the thermal network acts on a warm engine, the air-to-air intercooler is an ε-NTU core, and the tyre has a grip peak. The 0-100 km/h times of the sections before "The tyre, slip control and the start" assume the old tyre, without a peak; those of the current code are in that section's table, and the meetings between settings, re-measured after the finishing work was merged, in "When settings meet (2)". Since then again, this tyre's coefficients are those of a single published fit (TNO): the table, the tyre section, the meetings where the wheels spin and "The wheels of a host" are re-measured with them.
+> **Dated figures.** Each section gives its figures as measured when it was written. Since then, the finishing work changed three defaults: the thermal network acts on a warm engine, the air-to-air intercooler is an ε-NTU core, and the tyre has a grip peak. The 0-100 km/h times of the sections before "The tyre, slip control and the start" assume the old tyre, without a peak; those of the current code are in that section's table, and the meetings between settings, re-measured after the finishing work was merged, in "When settings meet (2)". Since then again, this tyre's coefficients are those of a single published fit (TNO): the table, the tyre section, the meetings where the wheels spin and "The wheels of a host" are re-measured with them. Lastly, the sound: the exhaust pulse is now computed, from the cylinder to the line ("The exhaust pulse", "The manifold"), and the stock line, the outlets and the output level were redone with it. The levels and spectra of the sections that do not mention this computation predate it; those of "The exhaust", "The cabin", the anti-lag and the two-stroke are re-measured.
 
 ## Why simulate the gas path
 
@@ -84,6 +84,11 @@ Time to reach 90% of the established pressure, held at speed, from gentle drivin
 
 `hot_hatch_turbo` used to reach 90% in 2.0 s at 2500 rpm and 1.6 s at 3800 rpm, with pressure already there at part load; it now takes 1.2 s and 0.6 s starting from almost nothing. Its 0-100 moves from 6.84 to 6.89 s, peak power from 198 to 194 kW.
 
+**A twin-scroll turbine** (`twinScroll`, `--twin-scroll`) spins the shaft up earlier. Each pulse only has half the throat, and meets no other before the wheel: the gas computed for the sound
+gets 25 to 45% more work out of it at 1500 rpm, 15 to 30% at 2500, nothing more at redline. The turbine's power therefore gains up to 35% (`kDividedGain`), in proportion to the pulses, which fade
+as rpm rises. Pulling from 2000 rpm, the hot hatch turbo reaches 25, 50, 70 and 90% of its boost 54, 92, 118 and 139 rpm earlier, the five-cylinder 50, 70 and 90% 76, 126 and 157 rpm earlier.
+Published tests disagree: about 380 rpm on a tuners' forum, next to nothing on other dynos, where the housing changes size too.
+
 ### The air path on screen
 
 In the gas (`fluidGas.ts`), a naturally aspirated engine keeps its simple duct. On a turbo, the intake is a real chain of computed sections: airbox (large section, where the filter brakes), inlet duct, compressor, hot pipe, intercooler (a large volume that brakes and cools, about 6 L with the pipes on a 2 L, as in C++), cold pipe, blow-off, throttle, plenum. The gas does not compute its own turbo: it receives the pressure ratio, the compressor outlet and the valve openings from C++, and its turbine has the same size law. Its pressure before the turbine stays within 15% of C++ at the rated point. In the animations' slow motion, the gas gets twelve times less physical time: the volume then takes twelve times longer to fill on screen.
@@ -92,9 +97,29 @@ The views (`turboChain.ts` for the engine, 2D and 3D; `ExhaustView` and `CarStag
 
 ### Turbo sound
 
-The whistle is at shaft speed: its second order dominates, with a little of the first (imbalance). Pitch and level therefore follow the real shaft, its rise after a stab, its slow fall without a valve. Under `setTurbo`, blow-off and flutter no longer have an envelope: their level follows the jet's strength, flow times the square root of pressure (the valve stays broadband noise, around 1.8 to 3.8 kHz), or the return through the compressor wheel. Their draws come from a separate generator: they shift no other sound. Without `setTurbo`, an `EngineSound` driven from outside keeps the older behaviour, deduced from pressure.
+The whistle is at shaft speed: its second order dominates, with a little of the first (imbalance). Pitch and level therefore follow the real shaft, its rise after a stab, its slow fall without a valve. Under `setTurbo`, blow-off and flutter no longer have an envelope: their level follows the jet's strength, flow times the square root of pressure (the valve stays broadband noise, around 1.8 to 3.8 kHz), or the return through the compressor wheel (surge, below). Their draws come from a separate generator: they shift no other sound. Without `setTurbo`, an `EngineSound` driven from outside keeps the older behaviour, deduced from pressure.
 
-The dominant order, the flutter level and the split between orders remain choices: no reference recording was compared, and only listening will settle them.
+The level of the blow-off and of the flutter follows the size of the turbo (`releaseLoudness`): a jet's power goes as ṁ·Δp and its amplitude as the square root, relative to a 2.0 L at 1.3 bar. A 3.5 bar turbo on a 2,000 hp engine is thus 9 to 14 dB louder, that of a 1.2 L slightly quieter. Before, they all blew alike, and the surge of a large turbo was lost behind its engine.
+
+**Surge, or flutter** (`SurgeSound`). The rhythm comes from the calculation: on `iron_six_warhorse` with its air-to-air intercooler, from 16 returns of air per second right after lift-off down to 8 at the lowest, 14 to 18 with anti-lag, against 12 to 20 on eleven real surges (game sounds, measured, never copied). The timbre is fitted to them. A first version, a band of noise around 700 Hz behind the air filter, had the rhythm and the level, and sounded wrong: no treble, 8 ms edges, a fixed note. It now has:
+
+- a rounded swell at each return (6 dB in about twenty milliseconds), and a wheel that stays stalled between two;
+- a hiss from 1.5 to 9 kHz, whose treble dies between the pulses more than the lows, and a body around 620 Hz;
+- the note of rotating stall, at half the shaft speed (studies give 0.5 to 0.9), higher at the start of each pulse, falling from pulse to pulse with the shaft: from 1070 to 610 Hz;
+- the level of a near-sonic jet, 1e-4 of what it dissipates (order of magnitude of IEC 60534-8-3, from memory): 3 Pa at 1 m on a 2.0 L at 1.3 bar, open mouth. A closed airbox keeps back 10 dB and the treble (assumed).
+
+The returning air also loads the shaft: the wheel churns it whichever way it goes, P = σ·|ṁ|·U² (Gravdahl and Egeland, 1999). Before, a turbo without a valve kept its momentum throughout the surge.
+
+The dominant order and the split between orders remain choices, and only listening will settle them.
+
+### A wastegate dumped to the open air
+
+On a tuned car, the gas that bypasses the turbine does not come back into the line: it leaves through its own bit of pipe (`openWastegate`, `--open-wastegate`, `OpenGate`). It starts from the manifold, ahead of
+the wheel, with the pulses whole, and nothing holds it back. The pipe is 45 cm long, from 38 mm (the smallest external gate on sale) to 76 mm, sized for what it dumps at rated speed. It resonates between the
+valve and the mouth, the mouth radiates the derivative of its flow, and the jet blows, as U⁸ (Lighthill), hence in puffs. With the valve closed, nothing runs and nothing is drawn.
+
+During a full-load launch, behind the car, it adds 5 dB(A) to the hot hatch turbo (85.1 to 90.5), whose line is quiet, and 1 dB(A) to the 2,000 hp engine (110.3 to 111.6). The share of gas going through it comes
+from the turbo's boost control. The share at rated speed (35%), the target speed (0.6 times that of sound) and the pipe's length are assumed. No effect with variable geometry, which has no valve.
 
 ## The turbo's pipe
 
@@ -167,35 +192,37 @@ Off the throttle, an ordinary turbo loses its gas: the fuel is cut, the valve ve
 It works when the pedal is lifted (under 3%) and the engine is above 27% of its maximum speed, outside the limiter and shift cuts, and as long as the pressure stays below the point where the turbine valve (wastegate) opens: whatever more it brought would leave through it. The ECU suspends it there, and resumes it at the bottom of that valve's band, from 0.976 to 0.88 of the target pressure (the constants of its law, `turbo.cpp`): the boost limit of rally ECUs. At a lift, the pressure left by full throttle therefore makes it wait for it to come down, blow-off valve open: 0.05 s more on the 2.0 L. While it works, the ECU holds the blow-off valve shut, as real builds do: otherwise the pressure would leave that way. Air pushing against a nearly closed throttle comes back through the wheel: the surge already computed, around 17 Hz here, becomes the audible "chatter", valve fitted or not.
 
 - **Ignition retard.** Throttle at 30%, spark 55° after best torque, so 35° after top dead centre. Torque follows a parabola, `1 − (Δ/68°)²`, 0.35 here: the shape of ECU "torque ratio" tables. The work the piston does not receive goes into the gas, less 20% into the walls: `T3` climbs towards 1090 °C. Lambda 0.9: this surplus does not burn, for lack of oxygen, and it counts.
-- **Air injection.** A valve, 17 mm on a 2 L, links the cold pipe to the manifold. Its flow is an orifice law between the charge pressure and the pressure before the turbine, solved by bisection at each step (explicitly, it would chatter); a check valve stops it if the manifold pushes harder. The ECU adds the matching fuel, up to λ 0.65 in the cylinder, and 70% of this surplus burns in the manifold, if it is hot enough. The heat arrives without going through the cycle. On the 2.0 L at 4400 rpm, compressor, flame and turbine sustain one another like a gas turbine: without the boost limit, pressure held at 0.99, turbine valve open, without any value asking for it, and the engine no longer braked (−1.5 Nm pedal lifted). The ε-NTU air-to-air core is enough for that: at a third of its rated flow, it returns the charge at 306 K, against 318 with the former law, and these 3.7% of density make the cylinder, at 25% opening and 40° of retard, return as much as its friction and pumping. With the limit, interrupted at the lift, the loop restarts on a cooled manifold: the pressure falls to 0.41 after 3 s, and the engine brakes (−15 Nm). Throttle at 25%, 40° of retard: less open (15%), it lacks the air to carry the surplus, and the system stays much weaker.
+- **Air injection.** A valve, 17 mm on a 2 L, links the cold pipe to the manifold. Its flow is an orifice law between the charge pressure and the pressure before the turbine, solved by bisection at each step (explicitly, it would chatter); a check valve stops it if the manifold pushes harder. The ECU adds the matching fuel, up to λ 0.65 in the cylinder, and 70% of this surplus burns in the manifold, if it is hot enough. The heat arrives without going through the cycle. On the 2.0 L at 4400 rpm, compressor, flame and turbine sustain one another like a gas turbine: without the boost limit, pressure held at 0.99, turbine valve open, without any value asking for it, and the engine no longer braked (−1.5 Nm pedal lifted). The ε-NTU air-to-air core is enough for that: at a third of its rated flow, it returns the charge at 306 K, against 318 with the former law, and these 3.7% of density make the cylinder, at 25% opening and 40° of retard, return as much as its friction and pumping. With the limit, interrupted at the lift, the loop restarts on a cooled manifold: the pressure falls to 0.31 after 3 s, and the engine brakes (−19 Nm). Throttle at 25%, 40° of retard: less open (15%), it lacks the air to carry the surplus, and the system stays much weaker.
 - **Cylinder cut.** Two firings out of five, in firing order (F C C F C): the pattern thus moves from one cylinder to the next on 4 or 6 cylinders. Throttle at 35%. The mixture of the cut cylinders passes through unburnt, and 45% ignites in the manifold if the gas there exceeds 800 K (all of it at 1100 K): cold, it does not light, and the manifold cools further, as seen around 1900 rpm (260 °C), where the system no longer does anything.
 
-Nothing regulates the torque that remains. Pedal lifted, the engine brakes far less: without the boost limit, air injection even gave 9 Nm more than its losses on the 5-cylinder in fourth; with it, the engine brakes by 14 Nm. In neutral, every petrol turbo tried finds idle again (tested).
+Nothing regulates the torque that remains. Pedal lifted, the engine brakes far less: without the boost limit, air injection even gave 9 Nm more than its losses on the 5-cylinder in fourth; with it, the engine brakes by 19 Nm. In neutral, every petrol turbo tried finds idle again (tested).
+
+**In neutral, it stops after a second** (`kAntiLagNeutralS`, assumed: these controllers have a settable time limit), until the next blip: there is no pick-up to prepare, and no car to slow the engine. Without this limit, a 3.1-litre at 3.5 bar (`iron_six_warhorse`) stayed above 5500 rpm with the pedal released, since what burned gave back as much as friction took. In gear, nothing changes.
 
 **The diesel is left out, by choice.** No throttle to crack, no spark to retard, no prepared mixture to pass through unburnt. A post-injection into oxygen-rich gas exists to regenerate a filter, at 600 °C: no figure was found to make an anti-lag of it. The site hides the choice, and everything stays identical to the bit (tested).
 
 ### The four choices, measured
 
-`hot_hatch_turbo` (2.0 L, 1.3 bar) on `--scenario turbo --seconds 32`, read with `--trace`, except the catch after a 3 s lift (`anti_lag_test`), the WLTC (`--scenario wltc --fuel 1`) and the spec sheet's 0-100. The mean runs from 0.3 to 3 s after the last lift. Measured again with the boost limit, on the code that brings together the tyre, the thermal network and the ε-NTU core.
+`hot_hatch_turbo` (2.0 L, 1.3 bar) on `--scenario turbo --seconds 32`, read with `--trace`, except the catch after a 3 s lift (`anti_lag_test`), the WLTC (`--scenario wltc --fuel 1`) and the spec sheet's 0-100. The mean runs from 0.3 to 3 s after the last lift. Measured again since the air coming back through the compressor brakes the wheel (`reverseFlowPower`, "The turbo"): the shaft falls a little faster.
 
 | | Off | Retard | Air | Cut |
 |---|---|---|---|---|
-| Shaft, 1 s after the lift (rpm) | 54,000 | 105,000 | 132,000 | 106,000 |
-| Shaft, 3 s after | 22,000 | 98,000 | 109,000 | 100,000 |
-| Pressure at 3 s (share of 1.3 bar) | 0.01 | 0.29 | 0.41 | 0.36 |
-| 90% of the pressure, after a 0.35 s lift | 0.39 s | 0.23 s | 0.22 s | 0.24 s |
-| 90% of the pressure, stab from 1800 rpm | 2.20 s | 1.59 s | 1.92 s | 2.01 s |
-| 90% of the pressure, after a 3 s lift (test, in fourth) | 0.97 s | 0.52 s | 0.49 s | 0.53 s |
+| Shaft, 1 s after the lift (rpm) | 51,000 | 100,000 | 125,000 | 103,000 |
+| Shaft, 3 s after | 21,000 | 96,000 | 100,000 | 100,000 |
+| Pressure at 3 s (share of 1.3 bar) | 0.01 | 0.33 | 0.31 | 0.30 |
+| 90% of the pressure, after a 0.43 s lift | 0.40 s | 0.26 s | 0.22 s | 0.26 s |
+| 90% of the pressure, stab from 1800 rpm | 2.21 s | 1.64 s | 1.93 s | 2.03 s |
+| 90% of the pressure, after a 3 s lift (test, in fourth) | 0.97 s | 0.53 s | 0.51 s | 0.54 s |
 | Peak `T3` | 834 °C | 1076 °C | 1094 °C | 922 °C |
-| Crankshaft torque, pedal lifted | −80 Nm | −37 Nm | −15 Nm | −24 Nm |
-| Torque taken from this air charge | 0 | 54 Nm | 28 Nm | 58 Nm |
-| Air sent to the manifold | 0 | 0 | 19 g/s | 0 |
-| Fuel, pedal lifted | 0 | 2.05 g/s | 2.76 g/s | 2.25 g/s |
-| Fuel over the 32 s | 0.136 L | 0.163 L | 0.171 L | 0.165 L |
+| Crankshaft torque, pedal lifted | −80 Nm | −38 Nm | −19 Nm | −25 Nm |
+| Torque taken from this air charge | 0 | 52 Nm | 26 Nm | 57 Nm |
+| Air sent to the manifold | 0 | 0 | 15 g/s | 0 |
+| Fuel, pedal lifted | 0 | 1.97 g/s | 2.43 g/s | 2.17 g/s |
+| Fuel over the 32 s | 0.136 L | 0.162 L | 0.166 L | 0.164 L |
 | WLTC, L/100 km and g CO₂/km | 8.90 and 210 | 9.48 and 224 | 9.39 and 222 | 9.55 and 225 |
-| 0-100 km/h | 6.57 s | 6.38 s | 6.36 s | 6.36 s |
+| 0-100 km/h | 6.58 s | 6.39 s | 6.36 s | 6.38 s |
 
-The differences have their cause. Retard heats without depending on the manifold temperature, but at a low flow. Air injection alone raises the flow through the turbine, hence the fastest shaft, and it is the dearest in fuel. The cut burns less well what it sends. After a 0.35 s lift, all three catch almost together: the pressure left by full throttle first exceeds the limit, and none works until it comes down (without the limit, the cut caught in 0.18 s, on a still-hot manifold, retard and air injection in 0.21 s). Lower in the revs the cut goes out, and air injection is cooled by fresh air: around 1800 rpm, only retard clearly wins.
+The differences have their cause. Retard heats without depending on the manifold temperature, but at a low flow. Air injection alone raises the flow through the turbine, hence the fastest shaft after a second, and it is the dearest in fuel. The cut burns less well what it sends. After a 0.43 s lift, all three catch almost together: the pressure left by full throttle first exceeds the limit, and none works until it comes down (without the limit, the cut caught in 0.18 s, on a still-hot manifold, retard and air injection in 0.21 s). Lower in the revs the cut goes out, and air injection is cooled by fresh air: around 1800 rpm, only retard clearly wins.
 
 ### Consumption
 
@@ -206,12 +233,13 @@ The brake torque given to `ConsumptionMeter` follows the admitted air, not the t
 Everything goes through `setTurbo` (`TurboDrive::antiLag`), with its own generator. Without anti-lag, none of this code runs: no fingerprint moves.
 
 - The fuel is not cut: no `overrun`, no pressure drop of a lift. The pressure when the valve opens is multiplied by the extra heat retard leaves (`evoRatio`).
-- The cut acts on the firing forces: a cut cylinder opens on 28% of the pressure and does not strike the block. Against retard, the firing line loses 8 dB (140 Hz), and the sub-harmonics of the pattern (21 to 35 Hz) gain 6 to 18: the sound is chopped by the cause, not by an envelope.
-- The bangs leave by the same path as `pops`. One chance per valve opening, depending on whether the manifold can ignite what arrives: 8 per second on the cut, 4 on retard and 1 on air injection. Their amplitude follows the square root of the energy per opening, against an ordinary 90 J bang: about 360 J for a cut cylinder.
-- The flame is a low noise, around 380 Hz, at the square root of the heat released, which crosses the line like the rest. The 8-16 kHz band does not rise above that of the same turbo at full throttle (−69 dB against −64 dB).
+- The cut acts on the firing forces: a cut cylinder has only its air, compressed then expanded, to give back when the valve opens, and strikes the block at a quarter (the pistons, the valvetrain). At a frozen speed and load, the firing line does not move, and those of the pattern, between its own (72 and 96 Hz at 3600 rpm), gain 21 dB: the sound is chopped by the cause, not by an envelope.
+- Without its bangs, none of the three systems is louder at the outlet than the same lift without anti-lag (85 to 86 dB(A) at 1 m): a cylinder opening under vacuum draws gas back from the line, and that reversed pulse is just as audible. The bangs make the racket: 95 dB(A) with them, on the cut.
+- The bangs leave by the same path as `pops`. One chance per valve opening, depending on whether the manifold can ignite what arrives: over the 3 s after the lift, 9 per second on the cut, 5 on retard and 2 on air injection. Their amplitude follows the square root of the energy per opening, against an ordinary 90 J bang: about 360 J for a cut cylinder.
+- The flame is a low noise, around 380 Hz, at the square root of the heat released, which crosses the line like the rest. Pedal lifted, the 8-16 kHz band stays 5 to 6 dB below that of the same turbo at full throttle with retard and air injection; with the cut, its cracks take it 5 dB above.
 - The outlet jet follows the real flow, at the computed temperature.
 
-**Listening still to do.** Nothing could be listened to or compared with a recording: the chances, the heat shares and the flame level are assumed, and only listening will decide.
+**Listening still to do.** The cracks have the colour and duration of real pops ("Lifting off"); the chances, the heat shares and the flame level are assumed, and only listening will decide.
 
 ### What is assumed, and what is missing
 
@@ -265,22 +293,21 @@ A first version, which destroyed every spectral line above 850 Hz to avoid the z
 real engines, the lines stay sharp up to 2 or 3 kHz, and a test was locking in this defect. Inspired by the code of
 engine-sim and the Sound Design Toolkit, the current chain sends all of the gas through the exhaust line.
 
-1. **Cylinders.** Each one keeps its own pressure, different on every cycle and tied to the real fill. The valve opens
-   quickly, but the cam lifts gently, over 15° of crankshaft rotation: a 3 ms front at idle, 0.4 ms at 6000 rpm. Without
-   this, each firing made a click in the mids at idle, where real engines have a continuous bed of sound. The cylinder
-   empties in about 2 ms at full load, much more slowly at low load, because it then opens on little pressure.
-   Combustion varies more at low rpm.
+1. **Cylinders.** Each one opens on the pressure its combustion left in it, different on every cycle and tied to the real fill, and empties through
+   its port into one tube of the manifold. This calculation is what makes the sound: see "The exhaust pulse". Combustion varies more at low rpm.
 2. **Crankshaft.** It speeds up on each firing and slows down on each compression, especially at idle.
-3. **Headers.** One delay line per cylinder, with a length specific to the layout, whose walls hold back the highs. A
-   cross-plane V8 fires at equal intervals, but does not alternate between banks: two consecutive puffs in one bank
-   get in each other's way there, hence the "burble" (« glouglou »).
-4. **Turbine.** It takes its energy from the puffs, which come out softer and weaker.
-5. **Turbulence.** A sample-to-sample jitter (22 µs) gradually undoes the spectral lines toward the highs, with no
-   cutoff, and a noise proportional to the varying flow is added to it. According to measurements on a V6, it grows very
-   quickly with rpm at full load, and stays roughly stable at part load.
+3. **Manifold.** One tube per cylinder, which the wave travels down and back up, with a length set by the layout or by the chosen manifold. A
+   cross-plane V8 fires at equal intervals, but does not alternate between banks: two consecutive puffs in one bank get in each other's way there,
+   hence the "burble" (« glouglou »). See "The manifold".
+4. **Turbine.** A small volume that the tubes fill and that it empties: it takes part of the strength and heat of the puffs, without smearing them.
+5. **Turbulence.** A jitter of the path (40 µs rms from 60 m/s in the pipe, below 1.5 kHz, almost nothing at idle) gradually undoes the spectral
+   lines toward the highs, with no cutoff. Two flow noises are added, each with its own cause: the jet at the valve seats and the turbulence of the
+   pipe. See "Flow noise" in "The exhaust pulse", and "Hiss at high speed". The muffler noise has a colour that follows the speed of the gas
+   (Strouhal): 1.5 kHz from 8 m/s in the outlet, then in proportion, around 400 Hz at idle (reference fitted to 19 real idles).
 6. **The line.** A 4096-point impulse response, computed by transfer matrices from the geometry: pipes, catalytic
    converter, resonator, packed muffler, outlet to open air. It follows the displacement and the length of the car, and
-   all of the gas goes through it, spectral lines and hiss alike; only the mouth noise and the rumble bypass it. The radiated pressure follows the derivative of the flow.
+   all of the gas goes through it, spectral lines and hiss alike; only the mouth noise and the rumble bypass it. Before it, the wave steepens in
+   the bare pipes ("In the line", below). The radiated pressure follows the derivative of the flow.
    The calculation is checked against the analytical formula for an expansion chamber. Partitioned convolution. Above
    700 Hz, the back-and-forth reflections gradually blur, and only the direct path stays sharp: flow and temperature
    shift the resonances from one moment to the next. Without this, 35 cm sections form a comb of fixed bumps every
@@ -304,25 +331,150 @@ threshold, it lost 72% of its pressure, and the sound jumped by 8 dB at constant
 If it is not given the fill, the sound deduces it from the rise in rpm: it can therefore work from rpm alone, for
 example read from a CAN bus.
 
+## The exhaust pulse
+
+The sound of an exhaust is born here: what leaves a chamber when it opens, and what its path makes of it on the way to the line (`ExhaustGas`,
+`core/src/exhaust_gas.*`). Before, every firing replayed a shape written in advance, stretched by rpm and load. On a big turbo, all that came out was a
+thick hiss, "an unpleasant roar" (« un mauvais rugissement »). The puff is now a calculation, **the same one for every combustion engine**: the valves
+of a four-stroke, the port that a rotor uncovers, that of a two-stroke. Only the area of the opening, the law by which it opens and the stroke that
+empties the chamber change.
+
+**What is trapped.** At full load, the exhaust opens on 5.3 bar (a cylinder 90% full, gas still at 1,440 K); at one fifth of the load, on 1.4 bar, almost
+in balance. That is what separates an engine that runs from an engine that pulls. With no load, pumping and a slow combustion still have to be paid
+for: at idle, a tenth of the torque costs 16 to 20% of the fuel (`ConsumptionModel`), and that fuel is what fills the chamber with hot gas. A diesel,
+which has no throttle, keeps all of its air at any load.
+
+**The opening and its tube, in series.** The flow follows Saint-Venant, with a sonic throat, and the tube opposes its impedance (ρc/S): both are solved
+together, and nothing oscillates. The opening of a valve is the curtain it uncovers, then its throat, with the flow given by `valveTrainOf`; it opens at
+the speed of its cam. The gas inside it has a mass, over 8 mm (assumed): when the pressures cross, the flow takes a tenth of a millisecond to turn
+around. Without it, the flow reversed with a snap, up to 10 dB too much at 4 kHz at idle.
+
+**The manifold tube.** Half the bore (42 mm on a two-litre), with gas at 1,000 K. A wave this strong does not keep its shape: its crest travels faster
+than its foot, and the front steepens. At the junction it meets those of the other cylinders, and what the junction sends back climbs up to the valve:
+85% of a round trip in a turbo manifold; where the tubes of a naturally aspirated engine merge, since they are not all the same length, the lows
+(below 150 Hz) come back the same way, the rest for one fifth.
+
+**The turbine.** Its volute only counts for 5% of the displacement that empties into it: the puffs reach the wheel whole. A large volume smeared them, and
+only hiss came out of the turbine; that was the cause of the roar. Its throat is 1.75 times the one that would make the pressures before and after the
+engine equal, and its wastegate enlarges it as it opens. The gas cools as it expands (12% at a pressure ratio of 2, at 70% efficiency), and a mass over
+1.5 cm prevents it from turning around at once: without it, off the throttle, 10 dB too much around 4 kHz against eight real turbo overruns. A twin-scroll
+turbine (`twinScroll`) has two volutes, each fed by every other cylinder of the firing order: two consecutive puffs never land in the same one.
+
+**In the line.** The wave keeps steepening along the longest bare pipe, until it catches up with what precedes it. A shock is born there, and it swallows
+the crest that pushes it: a puff keeps its gas, but wears down, all the more so when it is strong (`WaveFront`, the exact solution of the Burgers
+equation). This is the rasp of an open line, and what stops it from growing without end.
+
+**Flow noise** has two causes, each with its own colour. The jet at the seat of each valve, for the time of a discharge: thin and fast, above 3 kHz, it
+makes the highs of an idle. Its eddies live for as long as the gas takes to cover two pipe diameters: one burst per firing at full speed, a swell at
+idle. And the turbulence of the pipe, in U³ (60 dB per decade; 57 measured on a muffler, Selamet): nothing at low rpm, and most of what is heard above
+2 kHz when a big turbo blows at full power.
+
+**Off the throttle**, the injection is cut, and a cylinder is no more than a pump. The air leaves it cold, but into tubes that full load has left around
+900 K: it takes back 45% of the heat of a full-load gas there. In cold tubes, a denser gas carried waves strong enough to steepen into shocks, and an
+overrun was 4 to 5 dB too bright at high rpm. A remainder of fuel still burns one cycle in twelve; when tuned to crackle, three to six in ten.
+
+**The calculation, against itself.** A strong wave follows the published laws (Fubini before the shock, Fay and Blackstock after it). From 48 to
+192 kHz, the octaves from 125 Hz to 1 kHz change by less than 0.4 dB, and the 4 kHz one by 1.4 at most. This check is what exposed a defect of the
+turbine: the momentum of its gas was read back after the gas had cooled, and so braked a constant flow; outside, at full power, turbos lost 1 to
+2.4 dB(A) to it (`tests/exhaust_gas_test.cpp`).
+
+**Against real engines.** Nineteen well-known engines, from a four-cylinder to a W16, recorded at the exhaust. The simulator follows the same rise in rpm,
+with the dimensions of each engine and only its public settings: line, gas path, manifold, crankshaft, turbine. A-weighted octaves, relative to the
+total, median of the engines:
+
+| | 63 Hz | 125 | 250 | 500 | 1 kHz | 2 kHz | 4 kHz | 8 kHz |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Rise in rpm, real (19) | −15.9 | −4.9 | −0.4 | −2.3 | −5.9 | −12.0 | −19.6 | −26.2 |
+| simulated | −20.6 | −3.1 | 1.3 | −5.0 | −8.9 | −11.7 | −19.8 | −32.5 |
+| Idle, real (19) | −12.7 | −3.9 | −8.8 | −12.1 | −12.7 | −18.7 | −26.5 | −33.1 |
+| simulated | −14.5 | −4.3 | −4.4 | −10.1 | −14.5 | −20.5 | −23.6 | −29.7 |
+| Off the throttle, real (15) | −10.1 | 1.8 | 1.4 | −2.5 | −9.4 | −16.5 | −25.4 | −34.8 |
+| simulated | −15.1 | 2.2 | 2.6 | −4.9 | −10.1 | −15.3 | −24.7 | −34.9 |
+
+These recordings come from games: their level is not calibrated, and a studio may have retouched them. They give the colour and the spectral lines, not
+the strength; that comes from the Dutch register ("The exhaust"). Every figure given above as assumed, and those of the jitter, the flow noises and the
+turbine, were set on the whole set, never on one engine. **Listening decides.**
+
+**What is still missing.** The 8 kHz octave of a rise and the lows of an overrun (63 Hz), 4 to 7 dB too weak. Idles, slightly too bright. One tube per cylinder down to a
+single junction: neither a 4-2-1 manifold, nor one crossed between two banks.
+
+## The manifold
+
+`headers` (`--headers`, "Manifold" in the exhaust panel) chooses the length of each cylinder's path, and so the moment when its puff reaches the line. Two
+puffs that do not have the same path no longer arrive at equal intervals: orders appear below the firing rate, and they are a good part of what tells two
+engines of the same layout apart. Neither the torque nor the spec sheet depends on it.
+
+| Value | Lengths | What is heard |
+|---|---|---|
+| `stock` | almost equal on an inline engine; by bank on a V; one to two on a flat engine | the signature of the layout: the beat of a flat four |
+| `equal` | 62 cm for all | the firing order alone, clean and regular |
+| `long` | 85 cm for all | the same, with the echo of the junction lower |
+| `cast` | a cast log along the head, outlet at the end: one more bore pitch per cylinder | grain, all the more so when the bank is long |
+| `cast_center` | the same, outlet in the middle | gaps half as large |
+
+The bore pitch is 1.1 bores (1.08 to 1.15 on common engines), 0.8 when two rows overlap (65 mm for 81 on the Volkswagen VR6). A cast log keeps the mean
+length of its bank: it only adds gaps. An inline six with two turbos has one per turbine. The setting has no effect on a rotary, nor on a two-stroke, where
+each chamber has its tuned pipe.
+
 ## The exhaust
 
 Previously, the line's response was normalized, then an automatic level equalized the engines: a straight-through line
 came out 2.4 dB(A) *quieter* than a stock line, even though the geometry alone already gave 14 to 51 dB of insertion
 loss. The physics was there, and the normalization threw it away. The response now stays absolute.
 
-**Six lines, from their geometry** (`ExhaustLine`, copied for drawing into `EXHAUST_LINES`): stock (catalytic converter,
-Helmholtz resonator tuned to the drone, muffler), sport (free-flowing muffler, little wool), straight-through, no muffler,
-no resonator, comfort (several volumes). The transfer matrices do everything: no gain is entered per line. The mouth
+**Eight lines, from their geometry** (`ExhaustLine`, copied for drawing into `EXHAUST_LINES`): stock (catalytic converter,
+Helmholtz resonator tuned to the drone, two-chamber muffler), sport (freer converter, straight packed muffler), straight-through, no muffler,
+no resonator, comfort (several volumes), open valves and short exit. The transfer matrices do everything: no gain is entered per line. The mouth
 follows Levine and Schwinger, through the approximation of Silva et al. (2009) for |R| and the end correction. The source
 impedance is 2 Zc: neither rigid (resonances too pronounced) nor anechoic.
 
 | Sport 4-cyl., stationary, 0.5 m | Difference from stock | Target (registers, Japan) |
 |---|---:|---:|
-| Comfort | −10.9 dB | no target |
-| No resonator | +2.0 dB | +1.5 (0 to +3), weak |
-| Sport | +8.9 dB | +7 (+3 to +11) |
-| No muffler | +11.9 dB | +11 (+9 to +14) |
-| Straight-through | +21.5 dB | +15 (+10 to +25), weak |
+| Comfort | −6.4 dB | no target |
+| No resonator | +3.9 dB | +1.5 (0 to +3), weak |
+| Sport | +4.5 dB | +7 (+3 to +11) |
+| No muffler | +8.3 dB | +11 (+9 to +14) |
+| Open valves | +14.7 dB | no target |
+| Straight-through | +16.7 dB | +15 (+10 to +25), weak |
+
+**The level, against a public register.** In the Netherlands, every registered car has its stationary noise on record, with the microphone 50 cm from the
+outlet and at 45° (ISO 5130), at the test rpm ([RDW](https://opendata.rdw.nl/)). Seventy tests of well-known cars were simulated with their dimensions:
+those with a stock line are −2.3 dB from the register on average, standard deviation 4.6, and a single car can be 11 dB away. By family: −1.8 for
+four-cylinders under 1.5 L, +2.2 above 1.7 L, −4.3 for sixes, −2.5 for V8s and V10s, −1.7 for turbos, and −8.1 for the 911s, the family furthest off. The
+area of the stock muffler's chambers holds this average; no car has its own correction. The "at the microphone" listening position (`--listener mic`) is
+at this place.
+
+**Open valves** (`valved`): a metal converter, a large pipe, and a muffler that the gas crosses through a perforated tube, with no detour. The lows only see
+a pipe there; the highs escape through the holes into the empty can and bounce around in it. This is the line of modern sports cars under load: it is
+within 5 dB of the register on the Ferrari 488, the Chiron, the Lamborghini V10s and the Audi R8 V10, 6 dB too weak on the 458, and 9 dB too loud on the
+Audi R8 V8 and the Corvette Z06. **Short exit** (`short`): one metre of bare pipe, from the manifold or the turbine to open air.
+
+**What each part takes**, derived from its cause and not from an entered loss:
+
+- **The catalytic converter**: a honeycomb of one-millimetre channels, where sound wears down by viscosity and conduction, in √f. In proportion to f, as
+  before, it removed 23 dB at 10 kHz instead of 10.
+- **A lined chamber** takes more as the frequency rises, up to 3 kHz: beyond that, it cannot take more than what touches it.
+- **A perforated tube in wool** lets the lows through, and the highs along its axis: once the wave is shorter than two diameters, it goes straight
+  through without touching the wool. The loss peaks around f·D/c = 0.45, then falls roughly as f^−1.6.
+- **For the highs, a chamber is a room.** Above its first cross mode (1.841·c/πD), sound bounces in every direction and only leaves by its openings: the
+  chamber spreads the highs in time, without touching their spectrum. A randomly drawn tail kept fixed spectral bands with a 4.5 dB standard deviation around
+  4 kHz, when nineteen real rises have 0.8: it was a metal that did not move as the rpm rose.
+- **The resonator** follows the area of the pipe: the same volume for all stifled small cars by 3 to 5 dB.
+
+**The size of the muffler** (`mufflerPercent`, `--muffler-size`, from 30 to 200% of the volume of the line's own): wider chambers, a longer packing. The
+resonator, in the middle, does not change. At full load, at the microphone 50 cm away:
+
+| | 30% | 50% | 200% | What moves |
+|---|---:|---:|---:|---|
+| Stock | +4 to +7 dB(A) | +2 to +5 | −2 to −6 | the mids, from 500 Hz to 2 kHz (±10 dB) |
+| Comfort | +5 to +13 | +2 to +9 | −6 to −12 | the same, and the 250 Hz octave |
+| Sport | +3 to +5 | +2 to +3 | −4 to −5 | the lows, and the highs above 2 kHz (−5 to −8 dB at 200%) |
+| Open valves | under 1 | under 1 | −1 | almost nothing: the gas goes straight through |
+
+One line does not suit every car: out of seventeen recorded engines, five sound closer with a muffler larger than that of their line (1.4 to 2 times). At
+100%, the sound is that of the line alone, bit for bit. On a two-stroke, the line is part of the tuning, and so of the torque.
+
+A flow loss in the baffles was tried, then removed: it brought the stock lines closer, and left only 2 dB between stock and sport.
 
 **One or two outlets.** On a V or flat engine with at least 4 cylinders, unless a single outlet is chosen, two lines are genuinely simulated, each bank in
 its own, at half the displacement and cross-section. The H-pipe mixes the two banks before the outlets, the X-pipe even
@@ -331,6 +483,8 @@ more. A line that passes every transmission-loss test can still sound like a can
 **What pops and the jet owe to the line.** A pop comes out through the line: held back as much as its mids. The mean flow
 gives the gas speed at the outlet, and therefore the mouth noise (57 dB per decade of rpm, Selamet) and, very close up, the
 wind of the jet: ½ρU² on the axis, with U ∝ 6D/z, over a cone of 5.4° at half speed, where the ear receives wind and puffs.
+
+**Known limit.** The reflection of the ground toward the microphone is that of a point source: its notches are slightly too marked around 8 kHz.
 
 A test is not enough to judge these lines: at the same load and in the same place, no recording comparing several exhausts on the same car, with the same microphone, has been found. The differences come from Japanese manufacturer measurements and from
 registers; the timbres remain to be listened to.
@@ -343,18 +497,24 @@ starter is in the bay, the turbo at the intake, the gearbox under the floor, in 
 No gain is entered per position: everything follows from this layout and from `SoundField`, in this order:
 
 1. **Directivity** of the mouth, according to the angle and ka (Levine and Schwinger, through one pole and one zero per
-   angle), plus the effect of the flow (1 + M cos θ, Masovic). Beyond ka ≈ 5, the jet diffuses: the on-axis gain levels off.
-2. **The body**: the shortest path around it, over the roof or along the sides, and Maekawa attenuation, softened to
-   10·log(1 + 20 N).
-3. **The air**: ISO 9613-1, at 20 °C and 50%. Nothing up close, 6 dB at 8 kHz at 50 m.
-4. **Delay and 1/r.** One delay line per source and per ear: the Doppler effect and late arrival come on their own. The
+   angle), plus the effect of the flow (1 + M cos θ, Masovic), around the outlet's axis (`outletAxis`): rearward, or towards the
+   side for a short exit with the engine in front. Beyond ka ≈ 5, the jet diffuses: the on-axis gain levels off.
+2. **The hot jet.** Hot gas carries sound faster than air and bends it out of its axis: a "cone of silence" opens behind an outlet
+   (`jetShadowDb`, `SoundField::setJet`). The law is that of Masovic et al. (DAGA 2017), measured on a pipe at 300 °C and Mach 0.25;
+   it gives back what Gorazd et al. (2012) read on the axis of a cold pipe at Mach 0.036, 10 dB less at ka = 6 and beyond. With a
+   50 mm pipe and gas at 500 K: on axis, −6 dB at 1 kHz and −8 at 2 kHz, never more than −10; at 26°, −1 dB at 2 kHz; at 45°, nothing.
+   Below 2 m/s, the hot gas rises instead of forming a jet (assumed). The reverberation of the place loses nothing to it.
+3. **The body**: the shortest path around it, over the roof or along the sides, and Maekawa attenuation, softened to
+   10·log(1 + 20 N). When the head crosses its edge, the shadow comes or fades in 15 ms.
+4. **The air**: ISO 9613-1, at 20 °C and 50%. Nothing up close, 6 dB at 8 kHz at 50 m.
+5. **Delay and 1/r.** One delay line per source and per ear: the Doppler effect and late arrival come on their own. The
    pressure of a monopole follows 1/r at any distance, with no near-field term (Rienstra and Hirschberg, §6.2). What bounds
    the level up close is the extent of the source: 0.35 times the radius for an outlet, measured from its acoustic center,
    0.61 radius past the mouth.
-5. **The ground**: the image of the source, reflected off asphalt (Delany and Bazley). Below 250 Hz, it stays in phase;
+6. **The ground**: the image of the source, reflected off asphalt (Delany and Bazley). Below 250 Hz, it stays in phase;
    higher up, only a part (25%) stays coherent, because real recordings do not dig a comb deeper than 3 dB.
-6. **The place**: a little reverberation, so as not to listen in a vacuum.
-7. **The head**: stereo using Brown and Duda. A path around a sphere of 8.75 cm to each ear (hence the time difference), and
+7. **The place**: a little reverberation, so as not to listen in a vacuum.
+8. **The head**: stereo using Brown and Duda. A path around a sphere of 8.75 cm to each ear (hence the time difference), and
    a shadow shelf α(θ) (hence the level difference). No HRTF: the cost of one convolution per source and per ear, plus
    measured data to ship, for a gain in elevation and front-back perception, 3 to 10 dB on the shadow behind the head.
    Without it, front-back localization is weak: headphones do not tell you whether the car is in front or behind.
@@ -390,15 +550,16 @@ orders in directly, without going through the air (`structureGain`). The cabin a
 
 | Insulation | Sheet steel | Glass | Firewall | Leaks | City car, idle | City car, full throttle |
 |---|---:|---:|---:|---:|---:|---:|
-| Race | 4 kg/m² | 4.8 | 6.5 | 0.3% | 52.1 | 85.0 |
-| Sport | 5.5 | 8 | 9 | 0.08% | 38.8 | 74.4 |
-| Standard | 7 | 10 | 12 | 0.025% | 33.9 | 69.8 |
-| Comfort | 10 | 13 | 17 | 0.008% | 30.5 | 66.3 |
-| Luxury | 15 | 20 | 26 | 0.002% | 26.5 | 62.1 |
+| Race | 4 kg/m² | 4.8 | 6.5 | 0.3% | 54.1 | 89.3 |
+| Sport | 5.5 | 8 | 9 | 0.08% | 41.2 | 78.9 |
+| Standard | 7 | 10 | 12 | 0.025% | 36.5 | 74.4 |
+| Comfort | 10 | 13 | 17 | 0.008% | 33.2 | 71.0 |
+| Luxury | 15 | 20 | 26 | 0.002% | 29.6 | 66.7 |
 
-Open windows turn the driver's window into a hole (30% leak) and raise road noise, through the wheel arches: +8.7 dB(A) over
-a ride (« balade »), real +5 on the road. At idle, on the naturally aspirated 2.0 with a sport line, +2.4 dB(A) (43.7 → 46.1): the
-80 to 160 Hz boom, which comes through the body, stays in front; at 1 kHz, +12 dB. That level beats by ±2 dB with the idle, which
+Open windows turn the driver's window into a hole (30% leak) and raise road noise, through the wheel arches: +4 to
++11 dB(A) when driving, depending on the car, real +5 on the road. At idle, on the naturally aspirated 2.0 with a sport line, only
++1 dB(A) (46.9 → 47.9): it is made of lows, which already cross the body, and the window only lets more of its highs in (+8 dB at
+500 Hz, +14 at 1 kHz, +17 at 2 kHz). The city car gains 4 dB there. That level beats by ±2 dB with the idle, which
 breathes over about 2.5 s.
 
 **The sample rate.** The site computes the sound at 48 kHz whatever the sound card (`SIMULATION_RATE`, engine.ts): the simulator is not
@@ -408,12 +569,51 @@ failed one time in two. The CLI still renders at `--rate`, 44.1 kHz by default.
 
 **Engine placement** (`placement`) changes the position of the block and the intake, that of the seat and the firewall, the
 length of the line (about 0.4 times for mid-engine, 0.25 times for rear-engine), and the share of mass on the front: these
-effects are linked. In the cabin, the block and the intake gain 3 to 5 dB behind the seats. **At full throttle, on a
-free-flowing line, the outlet stays dominant and masks this difference:** at total level, mid-engine and front-engine come out
-the same. With a comfort line: front 67.9, mid 71.6, rear 73.4.
+effects are linked. In the cabin, the block and the intake gain 3 to 5 dB behind the seats. **At full throttle, the
+outlet stays dominant and masks this difference.** City car, stock line: front 74.4, mid 70.7, rear 74.5 dB(A); comfort line: 67.0,
+66.0 and 68.5.
 
 Missing: ventilation. Real idles of city cars and sedans are 3 to 6 dB louder than the model, and a fan at idle can add
 15 dB(A) on a Volvo 240.
+
+## Hiss at high speed
+
+Flat out, a continuous hiss covered the engine, "a white noise that is almost omnipresent" (« un bruit blanc quasiment omniprésent »). Each noise source was muted on
+its own, and the rest compared with real recordings: seven cabins at 90-130 km/h, windows closed, and sixteen stretches of engines at full throttle (exhaust
+microphones, passes, under the hood, on board). Four causes, none of them in the limiter or in aliasing:
+
+| Cause | Before | Now |
+|---|---|---|
+| **The wind** | a broad noise centred on 1500 Hz | centred on 500 Hz (assumed, set against the cabins below), same 60·lg(v) law |
+| **The body's leaks** | the same loss at every frequency: above 1 kHz, everything came through them | 12 dB per octave of loss above 2 kHz (assumed): a seal opens behind trim |
+| **The exhaust's flow noise** at full load | a noise in proportion to the flow, in front of the lines above 1 kHz | two flow noises, each with its own cause: the jet of the valves and the turbulence of the pipe ("The exhaust pulse") |
+| **The gas jitter** | drawn at every sample, up to 10 kHz: it turned the lines into white noise up to the top of the spectrum | below 1.5 kHz, and following the speed of the gas: it undoes the lines around themselves |
+
+**The cabin at 130 km/h**, city car, A-weighted octaves against the total:
+
+| | 500 Hz | 1 kHz | 2 kHz | 4 kHz | Total |
+|---|---:|---:|---:|---:|---:|
+| Seven real cabins (median) | −5.6 | −7.1 | −14.6 | −24.1 | |
+| Before | −6.0 | −6.3 | −9.4 | −18.9 | 68.2 dB(A) |
+| Now | −5.4 | −8.0 | −13.8 | −26.3 | 68.8 dB(A) |
+
+**Flat out**, one index: the noise between the lines, from 1 to 11 kHz, against the whole sound (dB(A); the lower, the less it hisses).
+
+| Full throttle (V8 at 220 km/h, V12 at 340, hot hatch at 187) | Before | Now | Real recordings |
+|---|---:|---:|---|
+| V8, behind the car | −3.4 | −5.0 | outside: −2.2 to −17.3, median −6.6 |
+| V12, behind the car | −3.7 | −4.9 | |
+| V8, cabin | −9.3 | −15.1 | on board: −19.5 and −20.5 (two recordings only) |
+| V12, cabin | −5.7 | −11.4 | |
+| Hot hatch, cabin | −13.4 | −12.1 | |
+
+In the hot hatch, what hisses is the wind and the tires: its sport line, brought back to the level of the register, covers them less. Without them ("Wind
+noise" and "Tyre roll" in the listening panel, `--wind-noise 0 --tyre-noise 0`), the index is −18.0; −18.5 in the V8, and −13.8 in the V12, whose lines go
+higher.
+
+Outside, what remains at that speed is mostly physical: at 220 km/h, the tires (CNOSSOS, extended beyond its 130 km/h) and the air together make almost as much noise as
+the engine of a car with a stock line. The recordings are not calibrated, their own background noise counts in the index, and their rpm is unknown: they
+give a range, not a target. **Listening remains to be done.**
 
 ## From real level to output
 
@@ -421,12 +621,13 @@ The sound level meter (`LevelMeter`) reads the pressure before the volume: A-wei
 (class 1 at common sample rates, the highest pole corrected for the warping of the bilinear transform), "fast" time constant
 of 125 ms. This is the figure displayed: **an estimate**, which no microphone has checked.
 
-An ear at 118 dB(A) and a speaker at 70 dB cannot have anything in common: `toneGain` compresses the real level, piecewise,
-toward an output level. It rises by about half: 40 dB(A) to −42 dBFS, 80 to −22.5, 100 to −15, 120 to −13. Attack in 1 s,
-release in 2 s, 0.04 s when the head moves: a throttle blip keeps its contrast, the gain does not catch up with it. The volume
-stays separate. An RMS ceiling at 0.25, then the limiter, preserve the waveform: during a run-up, its average gain is 1.000 on
-all engines except the V10 with a straight-through line (0.97, 117 dB(A) behind). Before, it acted continuously at full load
-(0.35 to 0.40).
+An ear at 118 dB(A) and a speaker at 70 dB cannot have anything in common: `toneGain` narrows the real level, piecewise and
+without ever reversing the order, toward an output level: 40 dB(A) to −31 dB, 60 to −24.5, 80 to −19, 100 to −14.5, 120 to −11.
+What is set at the output is a loudness, not a dB(A) figure: everything counts from 40 Hz up (ITU-R BS.1770, without its treble
+shelf). Set in dB(A), which overlooks the bass, a car on a light throttle, all bass, came out as loud as at full throttle. The
+gain settles in 0.25 s when the sound rises, 0.04 s when the head moves, and only comes back up in 2 s: on lift-off, the sound
+drops by its whole difference, and the pops stand out of it. The volume stays separate. An RMS ceiling at 0.25, then the
+limiter, preserve the waveform: at full throttle, its average gain is 0.9999 (a test holds it).
 
 **Laws**: load only acts on the exhaust, as on real recordings (Saturn: +15 to +22 dB above 500 Hz at the exhaust microphone,
 nothing at the engine microphone).
@@ -434,25 +635,29 @@ nothing at the engine microphone).
 | Law | Target | Measured |
 |---|---:|---:|
 | Block, dB(A) at 1 m, full load | Anderton, 50 log N + 60 log B − 203 (petrol; diesels have their own formulas) | ±2 dB from 3750 rpm up, as much as −5 at 2000 |
-| Exhaust at no load | 10 dB per doubling of rpm | 10.0 |
-| Full load − no load | +12 (+10 to +15) | +13.9 |
-| Idle − stationary test | −25 (±6) | −20.8 |
-| Road at 7.5 m, 130 km/h | CNOSSOS: 72 + 34 lg (v/70) | 83.9 versus 81.1 |
+| Exhaust at no load | 10 dB per doubling of rpm (7 to 14) | 12.1 |
+| Full load − no load | +12 (+10 to +15) | +14.4 |
+| Idle − stationary test | −25 (±6) | −25.8 |
+| Road at 7.5 m, 130 km/h | CNOSSOS: 72 + 34 lg (v/70) | 80.7 versus 81.1 |
 
-`exhaustLaw`, a slope of 3.6 dB per octave, is the only tuning in this column, along with a factor of 0.5 on the diesel filter: the synthesis already gives almost everything,
-and this slope was what it lacked.
+The rise with rpm comes straight out of the computed pulse and wave fronts: no slope is added. `exhaustLaw` only keeps two fixed factors: 0.9 for the gas, which contracts as it cools in the line, and 0.5 on a diesel, for its filter and its turbine (registers put it 4 dB below a petrol engine of the same size).
 
 | Preset | Stationary test (R51.03, 0.5 m) | Target | Cabin, idle | Target | Cabin, full throttle | Target |
 |---|---:|---:|---:|---:|---:|---:|
-| City car 1.4 | 76 | 78 ±4 | 34 | 40-46 | 70 | 72-76 |
-| Sport 4-cyl. | 89.5 | 86 ±4 | 43 | 45-56 | 79.5 | 82-98 |
-| GTI turbo | 88.5 | 88 ±6 | 42.5 | 41-52 | 82 | 78-85 |
-| Diesel | 73 | 74 ±4 | 41.5 | 43-50 | 72.5 | 68-75 |
-| Inline 6 | 93 | 87-93 ±3 | 48 | 45-56 | 82 | 82-98 |
-| V8 | 93 | 93 ±4 | 48.5 | 45-56 | 84 | 82-98 |
-| Flat 6 | 93 | 96 ±3 | 49 | 45-56 | 86.5 | 82-98 |
-| V12 | 102 | 108 ±4 | 48 | 52-72 | 88.5 | 88-98 |
-| V10, straight-through line, race | 108 | 112 ±6 | 68 | 56-61 | 107.5 | 98-108 |
+| City car 1.4 | 76 | 78 ±4 | 36.5 | 40-46 | 74.5 | 72-76 |
+| Sport 4-cyl. | 88.5 | 86 ±4 | 46 | 45-56 | 74 | 82-98 |
+| GTI turbo | 89.5 | 88 ±6 | 51 | 41-52 | 78.5 | 78-85 |
+| Diesel | 76.5 | 74 ±4 | 41.5 | 43-50 | 70 | 68-75 |
+| Inline 6 | 84 | 87-93 ±3 | 54 | 45-56 | 83.5 | 82-98 |
+| V8, open valves; sport line | 99.5; 89.5 | 93 ±4 | 55; 51.5 | 45-56 | 92; 77 | 82-98 |
+| Flat 6, open valves; sport line | 98.5; 90.5 | 96 ±3 | 51.5; 48 | 45-56 | 93; 84.5 | 82-98 |
+| V12, open valves; sport line | 104; 91.5 | 108 ±4 | 56; 53.5 | 52-72 | 87.5; 83.5 | 88-98 |
+| V10, straight-through line, race | 106.5 | 112 ±6 | 67 | 56-61 | 107.5 | 98-108 |
+
+A real car with exhaust valves is type-approved with them closed: the register compares with the second value. Still below their
+target are the city car's idle in the cabin (3.5 dB), the sport 4-cylinder at full throttle (8 dB) and the V12 with its valves
+closed in the stationary test (12 dB); above it, the V10's idle (6 dB). At a track car's test point, three quarters of the
+maximum speed, the V10 gives 113.6 dB(A).
 
 These targets come from the Dutch RDW database (registration documents, values U.1 and U.3) and from *auto motor und sport*.
 They say that a level is plausible, not that a sound is right.
@@ -519,7 +724,7 @@ The stroke is not a stored setting: `V = π/4 × bore² × stroke × cylinders` 
 **What the stroke really changes.**
 
 - *Torque*, only through mean piston speed: above 24 m/s, `breathing` loses `0.012 × excess²`, without going below 0.55. It is a good indicator: flow through the valves, whose area follows the bore, reads on piston speed (Taylor's Mach index). A 39.8 mm Formula 1 V8 at 18,000 rpm does 23.9 m/s. Below this limit, at equal displacement, the curve does not move.
-- *The sound*, by two paths that move together at constant displacement, separated by removing each in turn. The stroke sets the length of the pulse (`blowdownBase`, `√stroke`, for the same expelled volume): behind the car, at full throttle, the level loses 1.9 dB from 69 to 110 mm, and with this path removed it no longer moves (89.8 to 89.9 dB(A)); at the end of the pipe, the 8-16 kHz band gains 1.9 dB. The bore sets the block noise (Anderton's law, `60 log10 bore`): in the engine bay, 108.0 dB(A) at 96 mm bore, 102.2 at 76, and 105.2 throughout if it is removed. The mean flow and the line follow the displacement. More treble from a longer pulse is not the expected direction: it follows from the model and has not been checked against real engines.
+- *The sound*, by two paths that move together at constant displacement, separated by removing each in turn. The valves and the header follow the bore: for the same volume, a long stroke empties its cylinder through a smaller hole, and the pulse lasts longer. The difference stays small and changes sign with the drive: behind the car, −0.4 dB from 69 to 110 mm over a full-throttle launch, +1.3 dB at 5000 rpm held at full load; at the end of the pipe, the treble does not move (8-16 kHz against 500-2000 Hz, within 0.3 dB). The bore sets the block noise (Anderton's law, `60 log10 bore`): in the engine bay, 108.6 dB(A) at 96 mm bore, 102.9 at 76. The mean flow and the line follow the displacement.
 - *The drawing and the gas*: the crank, the rod (1.6 strokes), the block height, the volume of each cylinder and the piston area.
 - *The displacement*, if the bore stays: everything that follows from it.
 
@@ -633,6 +838,8 @@ At the same pedal, Eco < Normal < Sport ≤ Track at every demand and in every g
 
 **To avoid hunting:** it only upshifts if the engine lands above the floor (2% margin), and if the next gear pulls, 10% below the landing rpm, a share of the road resistance chosen so as not to fall back under the kickdown threshold (1.25 to 2.6 times). It only downshifts to accelerate if the engine stays below 88% of the lower gear's upshift point and if the wheels gain from it, given what the tyres can transmit: one gear less on spinning wheels brings nothing. Right after a shift, it only goes back if the car has really stopped pulling. And if the road changes under the gear (a climb, a trailer) so that it no longer holds the reserve it needed to be chosen, the foot asks for more than that reserve leaves (above 1/reserve) and the car no longer gains (under 0.3 m/s²), it takes the lower gear back, if it pulls more and would not upshift at once: below the kickdown threshold, nothing else did it. A weak car thus stayed in 4th at 1500 rpm on a 3 % climb, gaining 0.25 km/h per second, when 3rd pulled 1.8 times more at the wheels; the eight journey fingerprints (inline six, from Eco to Track mode) did not move. All this applies to the modes other than Normal, and to Normal as soon as the road is not flat (slope, trailer): on the flat, its original logic has none of these guards, and can still hesitate for a moment between 1st and 2nd at a very light pedal.
 
+**At the end of the range, no waiting.** Between two shifts, the logic leaves a delay (`gapSec`, 2.5 s in Normal), which is only there to avoid hunting. A thousand-horsepower car runs through a gear faster than that: it sat on the limiter for the rest of the time. In Normal mode, pedal to the floor and engine past its full-throttle upshift point, the gear now goes up as soon as 0.4 s after the last one (`upshiftDue`), on a host's wheels too. The other modes already did so at the limiter.
+
 **Shift duration** stays the gearbox's own, with one deliberate exception: Sport (0.85) and Track (0.7) shorten the piloted clutch and the handover, and cut more torque during an upshift on a dual-clutch or torque-converter box. That is what real controllers do: more hydraulic pressure, a firmer clutch, at the cost of a harder shift. A sequential gains nothing: its barrel has its own duration. A manual gearbox is never touched.
 
 **Torque-converter lock-up** depends on the mode: from an 84% turbine/pump speed ratio in Eco (90% elsewhere), and up to full load in Sport and Track, from first gear in Track.
@@ -665,7 +872,7 @@ At the same pedal, Eco < Normal < Sport ≤ Track at every demand and in every g
 
 **Changing journey while driving** keeps the speed: the new journey is joined at its first leg that moves, and the slope arrives progressively.
 
-**What the model cannot do:** the car does not roll back (speed stays positive), so a hill start assumes hill hold. There is only one grip: no tyre width, no downforce, no lateral load transfer. A corner is therefore no faster on a wider car. Line and position on the road do not exist: a leg lasts a time, not a distance, and a weak car simply does not reach its speed before the leg ends. The modes rest on steady-state curves: turbo lag does not enter the computation of the points.
+**What the model cannot do:** the car does not roll back (speed stays positive), so a hill start assumes hill hold. Grip only depends on the chosen compound: no tyre width, no downforce, no lateral load transfer. A corner is therefore no faster on a wider car. Line and position on the road do not exist: a leg lasts a time, not a distance, and a weak car simply does not reach its speed before the leg ends. The modes rest on steady-state curves: turbo lag does not enter the computation of the points.
 
 ## Stalling
 
@@ -690,6 +897,11 @@ A test protects it: without the cut, the sound only varies by 4 to 6 dB and rese
 - **Pops:** unburned fuel ignites in the pipe, especially just after lifting off, never at idle, under load or on a diesel. It is a wave that makes
   the pipe resonate according to its length and the displacement. Strength, brightness, duration and frequency depend on the exhaust. A first attempt
   using white-noise cracks sounded like "a pebble on the underbody" (« un caillou sur le fond de caisse »).
+- **Their strength** follows the square root of their energy: an ordinary pocket, 90 J; or, set to "strong", the whole charge of a cylinder let through,
+  1.2 kJ in half a litre, and more if the compressor is still blowing.
+- **In volleys:** nearly one time in two, the still-hot pipe lights the next charge, two to four cracks 42 to 64 ms apart.
+- **Their colour** is that of thirty-four recorded pops: the octaves from 500 Hz to 2 kHz 5 to 8 dB below the total, still −13 dB at 4 kHz and −17 at 8 kHz,
+  in dB(A), all fading together in 30 to 40 ms. A sharp, broad crack, not a rumble.
 - **Turbo:** the blow-off valve opens under manifold vacuum and empties the duct; without it, air comes back through the compressor in bursts (flutter). The shaft keeps its momentum: its whistle falls slowly, faster when the valve still lets it pump air. See "The turbo".
 
 ## Consumption
@@ -823,8 +1035,8 @@ The `retro_coupe` preset is a 2.5 L inline six, 84 mm bore, 6400 rpm, single cam
 | 0 to 100 km/h | 8.75 s | 9.71 s | 8.58 s |
 | WLTC | 9.65 L/100 km | 9.67 L/100 km | 9.56 L/100 km |
 | 120 km/h | 9.51 L/100 km | 9.13 L/100 km | 9.21 L/100 km |
-| Cabin, idle, full throttle | 43.9, 73.3 dB(A) | 39.6, 66.9 dB(A) | with the same insulation: 44.4, 72.9 dB(A) |
-| Outside, at 5 m, full throttle | 77.4 dB(A) | 77.7 dB(A) | 77.7 dB(A) |
+| Cabin, idle, full throttle | 47.0, 80.5 dB(A) | 42.7, 75.2 dB(A) | with the same insulation: 47.5, 79.9 dB(A) |
+| Outside, at 5 m, full throttle | 77.8 dB(A) | 77.1 dB(A) | 77.1 dB(A) |
 
 Measured with `measurePerformance`, `--fuel 1` and `soundSheet`. Levels remain estimates.
 
@@ -859,26 +1071,26 @@ Four filters (`AirFilter`, `core/src/air_filter.cpp`): stock paper in its airbox
 
 Computed gain for a 2 L: the panel stays at 2 dB or less. The cone and stacks lose 1 to 7 dB below 100 Hz, where the box resonates on its snorkel, then gain 10 to 25 dB between 200 Hz and 2 kHz. With no box, the intake opens into the engine bay: it leaves with it (`Source::Bay`, bonnet closed), no longer through an inlet behind the grille. These levels are compared with no recording: **only listening will settle them**.
 
-**The figures.** Computed by this model, compact car of 1300 kg (coupe of 1650 kg for the V8). The level is an estimated LAeq during an 8 s full-load launch, never a measurement.
+**The figures.** Computed by this model, front-wheel-drive compact car of 1300 kg (rear-wheel-drive coupe of 1650 kg for the V8), 6800 rpm redline. The level is an estimated LAeq during an 8 s full-load launch, never a measurement.
 
 | Engine | Filter | Peak torque (Nm) | Peak power (kW) | Air at peak power (°C) | Drop at peak power (kPa) | 0-100 km/h (s) | WLTC (L/100 km) | Cabin, launch (dB(A)) | In front, launch (dB(A)) |
 |---|---|---|---|---|---|---|---|---|---|
-| 2.0 L NA | Paper | 174 | 96.8 | 20 | 2.1 | 9.99 | 8.80 | 72.4 | 82.1 |
-|  | Panel | 174 | 97.3 | 20 | 1.8 | 9.97 | 8.80 | 72.5 | 82.4 |
-|  | Cone | 168 | 93.3 | 32 | 0.8 | 10.21 | 8.77 | 75.9 | 84.0 |
-|  | Stacks | 173 | 93.6 | 32 | 0.1 | 10.16 | 8.77 | 77.6 | 85.0 |
-| 5.0 L V8 | Paper | 473 | 275.1 | 20 | 4.7 | 6.28 | 15.81 | 77.6 | 84.8 |
-|  | Panel | 475 | 277.9 | 20 | 4.0 | 6.26 | 15.81 | 77.6 | 85.4 |
-|  | Cone | 463 | 270.8 | 32 | 1.8 | 6.37 | 15.76 | 80.7 | 86.2 |
-|  | Stacks | 482 | 273.4 | 32 | 0.3 | 6.37 | 15.76 | 83.8 | 88.5 |
-| 2.0 L turbo, 1.3 bar | Paper | 354 | 193.5 | 20 | 2.9 | 8.09 | 8.69 | 70.2 | 83.7 |
-|  | Panel | 354 | 193.6 | 20 | 2.5 | 8.09 | 8.69 | 70.1 | 84.1 |
-|  | Cone | 350 | 190.0 | 32 | 1.1 | 8.06 | 8.69 | 74.2 | 84.2 |
-|  | Stacks | 350 | 190.2 | 32 | 0.2 | 8.06 | 8.68 | 76.5 | 85.5 |
+| 2.0 L NA | Paper | 174 | 96.8 | 20 | 2.1 | 9.82 | 8.80 | 74.5 | 88.1 |
+|  | Panel | 174 | 97.2 | 20 | 1.8 | 9.82 | 8.80 | 73.7 | 88.1 |
+|  | Cone | 168 | 93.2 | 32 | 0.8 | 10.05 | 8.77 | 79.2 | 88.5 |
+|  | Stacks | 172 | 93.5 | 32 | 0.1 | 9.98 | 8.77 | 82.6 | 89.1 |
+| 5.0 L V8 | Paper | 434 | 242.1 | 20 | 3.8 | 6.53 | 15.49 | 74.8 | 89.6 |
+|  | Panel | 436 | 244.1 | 20 | 3.2 | 6.52 | 15.50 | 74.5 | 89.5 |
+|  | Cone | 423 | 236.6 | 32 | 1.4 | 6.59 | 15.44 | 77.9 | 89.2 |
+|  | Stacks | 438 | 238.8 | 32 | 0.2 | 6.55 | 15.43 | 81.2 | 90.2 |
+| 2.0 L turbo, 1.3 bar | Paper | 358 | 193.5 | 20 | 2.9 | 8.29 | 8.69 | 74.8 | 89.5 |
+|  | Panel | 358 | 193.6 | 20 | 2.5 | 8.30 | 8.69 | 75.0 | 89.5 |
+|  | Cone | 354 | 190.1 | 32 | 1.1 | 8.28 | 8.69 | 79.3 | 89.7 |
+|  | Stacks | 355 | 190.3 | 32 | 0.2 | 8.30 | 8.69 | 81.6 | 90.8 |
 
-On the turbo, at 6000 rpm: shaft at 176,700 rpm with paper, 176,500 with the panel, 179,650 with the cone. The time to reach 90% of the pressure at 2500 rpm goes from 1.31 s to 1.35 s with the cone: the hot air costs more than the lower drop brings. Yet this turbo's 0-100 gains 0.03 s with less torque: this 350 Nm front-driver spins its wheels, and with all-wheel drive the same cone loses 0.09 s (6.32 to 6.41 s). WLTC consumption barely moves, as expected: at part load the throttle does the restricting, not the filter.
+On the turbo, at 6000 rpm: shaft at 176,600 rpm with paper, 176,400 with the panel, 179,500 with the cone. The time to reach 90% of the pressure at 2500 rpm goes from 1.38 s to 1.42 s with the cone: the hot air costs more than the lower drop brings. Yet this turbo's 0-100 loses nothing, with less torque: this 350 Nm front-driver spins its wheels, and with all-wheel drive the same cone loses 0.09 s (6.13 to 6.22 s). WLTC consumption barely moves, as expected: at part load the throttle does the restricting, not the filter.
 
-At a held speed, the difference in the cabin depends heavily on engine speed, since body modes can cover everything: 0.4 dB at 5000 rpm, up to 9 dB at 6500 rpm for the cone, on the 2 L at full load. At 30% load the cone's stays under 3 dB; behind the car the exhaust stays in charge, within 1 dB. At idle the level moves by no more than 2 dB in the cabin, and 3 to 11 dB with the head above the engine: low-speed balance holds, and a quiet exhaust is not covered by a fixed background.
+At a held speed, the difference in the cabin depends heavily on engine speed, since body modes can cover everything: at full load on the 2 L, the cone goes from −4 dB at 5000 rpm to +7 dB at 6500, the stacks from 0 to +10 dB. At 30% load the cone's stays under 2 dB; behind the car the exhaust stays in charge, within 1 dB. At idle the level moves by no more than 1 dB in the cabin, and 3 to 9 dB with the head above the engine: low-speed balance holds, and a quiet exhaust is not covered by a fixed background.
 
 **The gas on screen** (`AIR_FILTER_GAS`, `fluidGas.ts`): friction follows the same ratio, the inlet section shrinks without a box, and the air enters hotter. The volume between compressor and throttle does not change. **The views** draw the box, a panel's frame, the cone, or one stack per cylinder with no plenum or central throttle. The vacuum gauge shows the intake air, only with a cone or stacks: it is `intakeAirK`, what the torque sees.
 
@@ -921,9 +1133,9 @@ Against real engines in two versions, at equal displacement:
 
 The model gives −9 to −20% of power, −1 to −3% of torque, and a peak at ×0.74 to ×0.81. **The direction and the high-rev case are right; the gap on a modest-revving 2 L and on peak torque stays smaller than in reality.** These real pairs differ by more than their valves: the 16-valve also has sharper cams, more compression and a higher limiter, which this setting does not touch. No constant was adjusted to match this table.
 
-**The sound.** The blowdown empties through a smaller section: its duration grows with it (τ = V / (Cd·A·a)), ×1.56, and its peak flow falls as much, for the same gas. The flow pushed by the piston does not change. Lost filling towards the limiter adds to this. Measured at held revs, `hot_hatch_na`, outside: −2.7 dB(A) at 900 rpm, −3.1 at 4000, −3.3 at 6000; `v8_cross_plane`: −1.7, −2.3, −2.7. Nothing measured says a real 8-valve is 3 dB quieter: **this is what the calculation gives, and listening will decide.** The lines keep their structure: comb from 13.8 to 13.4 dB, over a lap.
+**The sound.** The cylinder empties through the section of a single valve ("The exhaust pulse"): the pulse rises more slowly and lasts longer. Lost filling towards the limiter adds to this. Measured at held revs, outside, `hot_hatch_na`: −0.6 dB(A) at idle, then at full load −2.5 at 4000 rpm and −3.0 at 6000; `v8_cross_plane`: −0.9, −2.1, −1.5. Replayed this way, real two-valve engines have the colour of their recordings within 3 dB, like the four-valve ones.
 
-The valvetrain changes voice, and each part is a marked choice. Under a larger head, the seat resonates lower (stiffness in d, mass in d³): 2.85 kHz instead of 3.6. Each closing strikes only one head; the total mass being nearly equal, the impact energy stays the same. Mechanical hiss loses 0.7 dB, the valvetrain being 30% of it (assumed) with half as many cams. Above all, the rocker takes up its lash at each opening: a tick around 2.4 kHz (assumed), with its own generator, living in the idle floor and following cam speed, far more slowly than the block. Its strength (`kRockerShare`) is not derived: it is chosen to stand out under the bonnet at idle without coming out of the car. Relief from 1.8 to 3.2 kHz, in 1 ms windows: under the bonnet from 10.0 to 12.6 dB at 800 rpm, from 9.2 to 13.2 at 1500, from 6.1 to 6.2 at 6000; outside at 800 rpm, from 9.6 to 8.4. **Mechanical noise therefore does not pass in front of the exhaust**, but with a quieter exhaust the 8-16 kHz over 500-2000 Hz ratio rises by 2.4 dB at idle outside (−21.1 to −18.7): to watch when listening. Hydraulic lash adjusters would remove this tick; the model assumes mechanical lash.
+The valvetrain changes voice, and each part is a marked choice. Under a larger head, the seat resonates lower (stiffness in d, mass in d³): 2.85 kHz instead of 3.6. Each closing strikes only one head; the total mass being nearly equal, the impact energy stays the same. Mechanical hiss loses 0.7 dB, the valvetrain being 30% of it (assumed) with half as many cams. Above all, the rocker takes up its lash at each opening: a tick around 2.4 kHz (assumed), with its own generator, living in the idle floor and following cam speed, far more slowly than the block. Its strength (`kRockerShare`) is not derived: it is chosen to stand out under the bonnet at idle without coming out of the car. Relief from 1.8 to 3.2 kHz, in 1 ms windows: under the bonnet, from 9.6 to 11.0 dB at 800 rpm, from 9.8 to 10.3 at 1500, from 5.9 to 6.1 at 6000; outside at 800 rpm, from 7.1 to 7.4. **Mechanical noise therefore does not pass in front of the exhaust**, and the 8-16 kHz over 500-2000 Hz ratio at idle outside only moves by 0.4 dB (−27.7 to −27.3). Hydraulic lash adjusters would remove this tick; the model assumes mechanical lash.
 
 **What is not modelled.** The chamber itself: off-centre plug, slightly slower combustion, less advance. Consumption therefore knows nothing of it, and moves only through friction, gearing and load: 0 to +1.7% over the WLTC. Residual gas, more plentiful when the cylinder empties badly at very high revs, does not reduce the next filling. Air noise in the valve stays that of the twin cam. Timing stays the same, and the chain makes no noise of its own, on either.
 
@@ -947,12 +1159,12 @@ The valvetrain changes voice, and each part is a marked choice. Under a larger h
 
 | | Torque | Power | 0-100 | WLTC | CO₂ | First-second torque at 1500 rpm | Dip at 1500 / 4000 | LAeq in front |
 |---|---|---|---|---|---|---|---|---|
-| 4 cyl., injection | 173.6 Nm | 96.8 kW | 9.51 s | 8.64 L | 204 g | 132.0 Nm | 0 / 0% | 82.2 dB(A) |
-| 4 cyl., carburetor | 167.3 Nm | 89.3 kW | 9.91 s | 10.02 L | 237 g | 122.2 Nm | 23.5 / 11.7% | 82.3 dB(A) |
-| 4 cyl., multiple | 170.6 Nm | 93.5 kW | 9.77 s | 9.63 L | 227 g | 122.2 Nm | 14.7 / 12.8% | 84.8 dB(A) |
-| V8, injection | 401.3 Nm | 197.5 kW | 7.23 s | 13.76 L | 325 g | 288.4 Nm | 0 / 0% | 85.2 dB(A) |
-| V8, carburetor | 387.0 Nm | 182.5 kW | 7.34 s | 15.99 L | 378 g | 275.4 Nm | 12.9 / 0.8% | 85.7 dB(A) |
-| V8, multiple | 394.4 Nm | 190.7 kW | 7.42 s | 15.38 L | 363 g | 276.2 Nm | 8.2 / 1.0% | 89.8 dB(A) |
+| 4 cyl., injection | 173.4 Nm | 96.8 kW | 9.73 s | 8.62 L | 203 g | 130.8 Nm | 0 / 0% | 88.1 dB(A) |
+| 4 cyl., carburetor | 167.2 Nm | 89.2 kW | 9.98 s | 10.03 L | 237 g | 120.7 Nm | 23.0 / 11.5% | 88.0 dB(A) |
+| 4 cyl., multiple | 170.5 Nm | 93.4 kW | 9.97 s | 9.62 L | 227 g | 120.9 Nm | 15.2 / 12.7% | 89.2 dB(A) |
+| V8, injection | 401.3 Nm | 197.5 kW | 7.07 s | 13.73 L | 324 g | 287.7 Nm | 0 / 0% | 87.4 dB(A) |
+| V8, carburetor | 387.0 Nm | 182.5 kW | 7.30 s | 16.02 L | 378 g | 274.0 Nm | 11.8 / 1.2% | 87.5 dB(A) |
+| V8, multiple | 394.4 Nm | 190.7 kW | 7.27 s | 15.47 L | 365 g | 275.2 Nm | 9.2 / 1.9% | 91.1 dB(A) |
 
 Expected power gap: the BMW 2002 with one carburetor, two, and injection are rated about 100, 120 and 130 PS, with compression and cams that also differ. Here the gap comes from the fuel system alone, and so stays smaller. Between a carburetor and closed-loop injection, consumption historically differed by 10 to 20% depending on the era and the tune: an order of magnitude, not a target.
 
@@ -977,8 +1189,8 @@ Expected power gap: the BMW 2002 with one carburetor, two, and injection are rat
 **Sound.** `firing` remains a two-turn cycle: two firings per rotor, 360°/rotors of shaft apart. The profile's `cylinders` and `firingCount` are thus twice the rotors, and `boreM`, `strokeM` give a square cylinder of one chamber's volume: everything that follows flow, exhaust line included, comes out right. What comes next is specific to the rotary:
 
 - Ports (`kPortEvo`…): opening at 195° of shaft after top dead centre, closing at 588°, intake from 572° to 850°, over the 1080° cycle. **This timing is that of a peripheral-port 13B, from memory, and was not cross-checked against a manufacturer's manual**; a side-exhaust Renesis differs noticeably.
-- Only one port width makes this timing possible: the leading tip opens it, the trailing tip closes it 120° of rotor later, so (588 − 195 − 360)/3 = 11° of rotor, 33° of shaft. It opens over 4° of shaft, the thickness of the seal (assumed), instead of a cam's 15°.
-- The blowdown (`blowdownS`): volume at opening over port area, 14 cm² on the reference (assumed, within 30%), scaled from the 2 ms of the reference cylinder: 1.6 ms. Gas is released at 15% more pressure, from a shorter expansion.
+- Only one port width makes this timing possible: the leading tip opens it, the trailing tip closes it 120° of rotor later, so (588 − 195 − 360)/3 = 11° of rotor, 33° of shaft. The seal uncovers it over these 33°, gently then fully: its corners are rounded, and it is one and a half times as wide as it is high (assumed).
+- The blowdown comes from the same calculation as a cylinder's ("The exhaust pulse", `ExhaustGas`): the chamber follows a pure sine over 540° of shaft per double stroke, and empties through a port of 14 cm² on the reference (assumed, within 30%). Gas is released at 15% more pressure, from a shorter expansion.
 - The rotor pushes out the same volume over 393° instead of 240°: a more continuous flow.
 - No valvetrain noise: no valve lands. Block at −5 dB (40 bar peak pressure rather than 70, **order of magnitude, not cross-checked**), idle floor at −3 dB, less shaft ripple (assumed).
 - **One memory per chamber, not per firing.** Residual gas passes from one cycle to the next in the same chamber, so every three turns, where a cylinder meets it again every two. This is where the third orders come from, and why the half orders fade, with no gain added to get them. A fixed difference between a rotor's three faces was tried, then removed: it changed nothing measurable, and the figure would have been invented.
@@ -987,8 +1199,8 @@ Orders measured at 4000 rpm, stock line, held speed (`tools/analyze_orders.py`, 
 
 | Order | 1 | 5/3 | 2 | 5/2 | 3 | 4 | 6 | mean halves | mean thirds |
 |---|---|---|---|---|---|---|---|---|---|
-| Twin-rotor 1.3 L | −25.7 | −29.8 | 0 | −38.5 | −30.1 | −1.3 | −24.9 | −44.0 | −39.4 |
-| 4-cylinder 2.15 L | −21.2 | −38.7 | −2.9 | −25.7 | −28.2 | 0 | −22.5 | −34.8 | −41.2 |
+| Twin-rotor 1.3 L | −29.4 | −31.4 | 0 | −35.5 | −16.9 | −23.2 | −17.3 | −41.9 | −36.3 |
+| 4-cylinder 2.15 L | −28.7 | −43.7 | 0 | −35.1 | −18.4 | −11.4 | −28.6 | −40.7 | −48.3 |
 
 A 360° twin, measured the same way, has its strongest order at 1. `tests/rotary_test.cpp` protects thirds and halves.
 
@@ -1003,7 +1215,7 @@ A 360° twin, measured the same way, has its strongest order at 1. `tests/rotary
 | Best point of the map | 287 g/kWh | 241 g/kWh |
 | Oil, WLTC | 707 mL/1000 km | 103 mL/1000 km |
 
-The match in torque and power is a choice of the 4-cylinder's displacement, for the comparison. The twin-rotor itself was not tuned: its 167 kW and 227 Nm are at −2% and +8% of the 170 kW and 211 Nm of the 13B-MSP of the same displacement (figures from memory), a gap left as it is. On a sport line it reaches 181 kW and 242 Nm. The preset's stock line is also the one that holds the "grain" check of `engine_sound_test.cpp`: on the sport line, very strong in the bass, that ratio falls to −41 dB, under the −40 threshold, within the −47 to −3 dB range of measured cars.
+The match in torque and power is a choice of the 4-cylinder's displacement, for the comparison. The twin-rotor itself was not tuned: its 167 kW and 227 Nm are at −2% and +8% of the 170 kW and 211 Nm of the 13B-MSP of the same displacement (figures from memory), a gap left as it is. On a sport line it reaches 181 kW and 242 Nm.
 
 **What stays simplified.** No wear, no seals, no low-speed "ring-a-ding", no variable ports: an intake with a single timing. The turbo's exhaust temperature follows the piston law, although a rotary runs hotter. In `EngineView`, what connects to its ports (turbo, supercharger, carburetors, filter) is an outline, without animated wheels: the full chain stays on the gas view and on the car. The gas on screen (`GasNetwork`) truly computes three chambers per rotor, over 1080°, with one runner per rotor: their volume is written like a piston with an infinite rod, in cycle degrees.
 
@@ -1086,8 +1298,13 @@ An engine is described by its firing order and by the place of each number: its 
 - **Cylinder offset.** On a VR and a W, each row's bore axis passes e = 12.5 mm from the crankshaft, towards the outside of its head (VW, SSP 248). Top dead centre comes when crankpin, gudgeon pin and crankshaft line up, at asin(e/(l+r)) from the row axis: the piston travel is r·cos a + √(l² − (r·sin a − e)²). A cylinder's crankpin therefore sits at φ = β + asin(e/(l+r)) − θ, θ being its firing angle.
 - **Crankpins.** On a VR6, the pairs an inline six shares (1/6, 2/5, 3/4) are split by 15° + 2·asin(12.5/(164 + 45.15)) = 21.85°; SSP 248 draws 21.833°. On a W, the two cylinders of one throw are split by the head angle minus their firing gap: +12° on the W12 (72 − 60), −18° on the W8 (72 − 90), the SSP 248 "splitpins". The W16 and the V16 come out on shared pins (90 − 90, 45 − 45). The drawing uses a rod of 1.6 strokes: 22.6° on the drawn VR6.
 - **Sound.** `applyArchitecture` (`engine_config.cpp`) gives each firing its instant (uneven on the V14), the head it blows into (`bank`, hence line A or B when there are two) and the length of its runner: 0.62 m on a single head, 0.55 and 0.72 on two, as inline and V. The row far from the exhaust also crosses the head by the gap between both rows at the deck, 2·(H·sin(α/2) + e·cos(α/2)) with H = 2.1·stroke + 0.36·bore: 57 mm more on the VR6. No gain is tuned for the unevenness: it comes from the firing order and the split between lines. A VR has one head, hence one line, whatever outlets are chosen.
+- **An inline engine with two turbos.** Parallel or sequential, it has two groups of cylinders, each with its own turbine, and the rear one joins the common pipe 6 cm further (`kRearGroupHeaderM`, assumed). On a straight-six (1-5-3-6-2-4), firing alternates between the groups: that gap gives orders 1.5 and 4.5, which a single manifold lacks. Order 4.5 falls 9 to 17 dB below the strongest, against 8 to 16 on the recording of a stock sequential 3.0; two others, tuned, have less. Only `iron_six_biturbo` is concerned.
 - **Starter.** `compressionLoadNm` puts the compressions at the real firing angles.
 - **Views and gas.** The drawing takes placement, angles and crankpins from the architecture; a VR has one throw per cylinder, staggered (seven main bearings for six), a W two rods per throw. The gas links each runner to its own head's collector, and pulses leave at their angle. On the V10, the V12 and the flat-plane V8, which so far blew by the parity of the number (a V12's odd cylinders fired six times in a row into the same collector), each cylinder now blows into the head it is drawn in.
+
+**Shared crankpins** (`sharedPins`, `--shared-pins`). A 90° V only fires evenly if its cylinder count suits it: a V8 does, a V2, a V6 or a V10 does not, unless its pins are split. When the two facing cylinders share
+theirs, the right bank fires 90° after the left: 90 and 150° on a V6, 90 and 54° on a V10, 270 and 450° on a V2. The rhythm limps, and whole and half orders appear below the firing note. No effect elsewhere; these three
+engines then go through `architectureOf` for their sound.
 
 ### The engines, and their sources
 
@@ -1630,7 +1847,7 @@ advance map offset (0). The charge pressure and temperature of a boosted engine 
 aspirated, 0.82 boosted).
 
 Exposed: `fuelProperties`, `energyPerAirJPerKg`, `evaporationCoolingK` (with saturation), `compressionRatioOf`, `indicatedEfficiency`,
-`compressionEfficiencyShare`, `fuelTorqueShare`, `douaudEyzatDelayS`, `endGasCycle`, `mbtAdvanceDeg`, `knockingShare`, `draperHz`,
+`compressionEfficiencyShare`, `fuelTorqueShare`, `douaudEyzatDelayS`, `endGasCycle`, `KnockPoint::mbtDeg`, `knockingShare`, `draperHz`,
 `dieselIgnitionDelayDeg`; `KnockMap::at` gives, for a speed and a charge pressure, best torque, the **stock map** (`stockDeg`, to use as
 the reference requested advance) and the knock limit; `DrivingModel` gives the applied advance, the limit, the advance taken away and the
 share of knocking cycles (`rf_spark_advance`, `rf_knock_limit`, `rf_knock_retard`, `rf_knock_share`). The map is only built when combustion
@@ -1717,6 +1934,8 @@ It arms flat out (90 %), car stopped, engine decoupled: clutch pedal down, or an
 
 At a standstill, `hot_hatch_turbo` at 4500 rpm: 4406 rpm and 1.03 of the target boost at the brake release, the gas before the turbine up to 1129 °C (899 without launch control), 27 bangs in three seconds.
 
+On the site, one button (or the L key) runs the whole sequence: held, it brakes the car to a standstill, takes first and puts the pedal to the floor against the brake; released, the car goes, flat out until the driver touches a pedal. An engine without launch control is given one, at 60 % of its maximum speed and at most 4000 rpm (`launchRpmFor`).
+
 **Limit:** without launch control, the automated gearbox already lets the clutch slip against the brakes (at 2350 rpm on `hot_hatch_turbo`), which also spools the turbo: that forced start, unrealistic for a dry clutch, even gives 5.94 s from the release, against 6.10 with launch control. It is the behaviour from before, kept. Likewise, with the brake held, the driven wheels spin (the brake acts on the body): slip control cuts the engine there.
 
 ### The flat shift
@@ -1749,7 +1968,7 @@ Everything goes through `setEcu`: the pressure at the opening of the fired cylin
 | Read: valve float speed (pushrods) | `limiterRpmFor(redline, valveFloatRpm)` | 0: the redline |
 | Read: coolant temperature (thermal) | `warmupRichness(coolantC)`, `demandedLambda(…, coolantC)` | 90 °C: no enrichment |
 | Read: ambient air (atmosphere) | gas at the cylinder outlet, `kPortIntakeK` | 293 K |
-| Exposed: requested advance (° BTDC) | `demandedAdvanceDeg(e, rpm, load, knock)`, `mbtAdvanceDeg` | |
+| Exposed: requested advance (° BTDC) | `demandedAdvanceDeg(e, rpm, load, knock)`, `ecuMbtAdvanceDeg` | |
 | Exposed: requested mixture | `demandedLambda(e, load, coolantC)`, `fullLoadLambdaOf` | |
 | Exposed: torque and heat by advance and λ | `sparkTorqueShare`, `sparkExhaustGain`, `lambdaTorqueShare`, `lambdaHeatShare`, `ecuFullLoadShare` | |
 | Exposed: what it does at each step | `DrivingModel::ecuAction()`, `ecuAdvanceDeg()`, `ecuLambda()` | |
@@ -1768,7 +1987,7 @@ Telemetry: `rf_ecu_advance`, `rf_ecu_lambda`, `rf_ecu_fired`, `rf_ecu_limiter`, 
 
 **The port-injection film.** Aquino's x-τ model (SAE 810494), shared with the carburettor (`WallFilm`). The deposited share `X = 0.55·(1 − E(T_eq))`: 55 % of the spray hits the valve and the port (assumed), minus what flashes off the wall. `E` is the distillation curve of an EN 228 petrol (E70 33 %, E100 56 %, E150 88 %, mid summer grades), read at the temperature the wall would need at atmospheric pressure for the same evaporation: `1/T_eq = 1/T_wall + ln(p/p₀)/B`, B = L_v·M/R = 3668 K (Clausius-Clapeyron, M = 0.1 kg/mol). The wall is at coolant plus 15 K (assumed). The film leaves by evaporating, `τ_ev = 0.25 s·exp(B(1/T − 1/T_ref))·p/p₀`, or dragged by the air, `τ_air = 2 s·(50/v)^0.75`: `1/τ = 1/τ_ev + 1/τ_air`. Warm at full load, X = 0.22 and τ = 0.23 s; at 20 °C, X = 0.53 and τ = 1.3 s; under vacuum (0.3 bar), X falls to 0.05. The ECU compensates with the inverse model, `injected = (wanted − estimated_film/τ̂)/(1 − X̂)`, with X̂ and τ̂ from its 90 °C calibration. At 90 °C it is exact on tip-in; on lift-off it cuts everything but cannot remove what evaporates from the wall. When cold, the mixture goes lean on tip-in (under 0.85 of the wanted richness) and rich on lift-off (over 1.1); torque follows `torqueOfRichness`, the carburettor's. `DrivingModel` reads the coolant temperature through `setCoolantC`, 90 °C until the thermal agent provides it: at 90 °C the film does not run, and the model stays bit-exact. The carburettor gets the same cold correction (`coldFilmShare`), nothing at 90 °C. Direct injection has no film.
 
-**Diesel.** `mechanical` is the original diesel, bit-exact. Combustion is computed point by point (`dieselBurn`). Ignition delay from Hardenberg and Hase (1979, Heywood eq. 10.37): `τ(°CA) = (0.36 + 0.22·S̄p)·exp[E_A(1/(R̃T) − 1/17190) + (21.2/(p − 12.4))^0.63]`, `E_A = 618,840/(CN + 25)`, at top dead centre of a polytropic compression (n = 1.35, ε = 18), EN 590 diesel (cetane 51). The mechanical pump delivers through its cam, the same volume per degree at any speed; its pressure follows, from 150 to 850 bar (assumed). What is injected during the delay burns at once, as a 0.8 ms triangle (Heywood: 5 to 10°). The common rail delivers through an orifice, from 250 to 1600 bar with load and speed; a 1.5 mg pilot (for 500 cm³, 1 to 2 mg published) burns 12° earlier, and the main injection arrives in its flame: only the physical delay of a breaking jet remains, `t = 28.65·ρ_l·d/√(ρ_a·Δp)` (Hiroyasu). The rest burns by diffusion (Wiebe, m = 1), over the injection plus a mixing time of 30°·√(800 bar/p), in degrees because swirl follows engine speed (Heywood: 40 to 60° at any speed). The pressure rise is `(γ − 1)·(dQ/dθ)/V` at each peak (pilot, premix, diffusion), where it falls around the combustion centroid, set at 8° after top dead centre. At idle on the stock 2 L: 5.2 bar/° with the pump, 2.5 bar/° with common rail (5 to 10 and 2 to 5 bar/° published), i.e. 6.4 dB less. The knock (`knockEnv`) and Anderton's diesel block law take this difference, drawn from 81 load and speed points at each engine change. LAeq at idle: 78.0 → 73.3 dB(A) in the bay (−4.7), 45.3 → 42.5 behind (−2.8); PSA claims 3 dB for the pilot, Denso 6.5 dB at idle for its 1800 bar rail. At full load, the faster diffusion gives 2 to 4 dB more than the pump: a model result, not verified. Efficiency follows the degree of constant volume, `η(θc) + ½·η''(θc)·σ²`, σ² the spread of the combustion. Full-load torque follows the smoke limit, `λ_min = 1 + c/√p`, with λ = 1.43 at 600 bar: the excess air of the original full load (8.5 bar BMEP plus 2 bar friction at 46 % indicated efficiency).
+**Diesel.** `mechanical` is the original diesel, bit-exact. Combustion is computed point by point (`dieselBurn`). Ignition delay from Hardenberg and Hase (1979, Heywood eq. 10.37): `τ(°CA) = (0.36 + 0.22·S̄p)·exp[E_A(1/(R̃T) − 1/17190) + (21.2/(p − 12.4))^0.63]`, `E_A = 618,840/(CN + 25)`, at top dead centre of a polytropic compression (n = 1.35, ε = 18), EN 590 diesel (cetane 51). The mechanical pump delivers through its cam, the same volume per degree at any speed; its pressure follows, from 150 to 850 bar (assumed). What is injected during the delay burns at once, as a 0.8 ms triangle (Heywood: 5 to 10°). The common rail delivers through an orifice, from 250 to 1600 bar with load and speed; a 1.5 mg pilot (for 500 cm³, 1 to 2 mg published) burns 12° earlier, and the main injection arrives in its flame: only the physical delay of a breaking jet remains, `t = 28.65·ρ_l·d/√(ρ_a·Δp)` (Hiroyasu). The rest burns by diffusion (Wiebe, m = 1), over the injection plus a mixing time of 30°·√(800 bar/p), in degrees because swirl follows engine speed (Heywood: 40 to 60° at any speed). The pressure rise is `(γ − 1)·(dQ/dθ)/V` at each peak (pilot, premix, diffusion), where it falls around the combustion centroid, set at 8° after top dead centre. At idle on the stock 2 L: 5.2 bar/° with the pump, 2.5 bar/° with common rail (5 to 10 and 2 to 5 bar/° published), i.e. 6.4 dB less. The knock (`knockEnv`) and Anderton's diesel block law take this difference, drawn from 81 load and speed points at each engine change. LAeq at idle: 78.0 → 73.5 dB(A) in the bay (−4.5), 47.0 → 44.0 behind (−3.0); PSA claims 3 dB for the pilot, Denso 6.5 dB at idle for its 1800 bar rail. At full load, the faster diffusion gives 2 to 4 dB more than the pump: a model result, not verified. Efficiency follows the degree of constant volume, `η(θc) + ½·η''(θc)·σ²`, σ² the spread of the combustion. Full-load torque follows the smoke limit, `λ_min = 1 + c/√p`, with λ = 1.43 at 600 bar: the excess air of the original full load (8.5 bar BMEP plus 2 bar friction at 46 % indicated efficiency).
 
 | `diesel_four`, 2 L turbo | Torque | Power | 0-100 | WLTC | Best BSFC | Idle, bay |
 |---|---|---|---|---|---|---|
@@ -1823,7 +2042,7 @@ A race cam gives nothing without revs: at 6800 rpm it loses 13 % of torque and 5
 
 **Combustion spread.** Burnt gas slows the laminar flame: S_L = S_L0·(1 − 2.06·x^0.77) (Metghalchi and Keck, 1982). The spread of the indicated mean pressure follows its inverse: COV = 1.04 %·(S_L0/S_L)^1.62. Both constants are set on two orders of magnitude, 3 % at a stock idle and 10 % (the driveability limit) near 27 % burnt gas (Heywood, chapter 9, from memory); beyond, misfires. A diesel ignites by itself: none of this applies to it.
 
-**The sound.** The cam changes the timing of the puffs (the sound's `evo`…, the stock ones as long as the cam is), their duration (τ = V/(Cd·A·a), with the mean area of the first 60 degrees), and the pressure at opening, read from the calculated cycle speed by speed. The idle lopes: at each firing, the pressure is drawn from a normal law (sum of three uniform draws) with the spread the cam adds to the stock one, √(COV² − COV₀²), the residuals taken at the current filling; below 5 % of the expected pressure, it is a misfire. A weaker firing kicks the crankshaft less, in the order of its idle jolt, and the governor erases it in 0.25 s: the speed wanders. All of it draws from its own generator, and shifts no draw of the rest. Rendered at standstill, `hot_hatch_na` at idle: puff crests spread by 26 % on the stock cam (the sound's own spread, not a measurement), 28 % on 265°/11 mm, 34 % on 280°/12/106°, and the interval between puffs goes from ± 0.8 ms to ± 0.9 ms. On 300°/13/104°, a cam nobody would leave idling at 775 rpm, the calculated spread exceeds 50 %: one firing in two or three is missing, and the speed wanders by ± 5 ms per interval.
+**The sound.** The cam changes the timing of the puffs (the sound's `evo`…, the stock ones as long as the cam is), the area it uncovers in its first 60 degrees (`ExhaustGas::setTiming`; the pulse's duration comes out of it, through the computation of "The exhaust pulse"), and the pressure at opening, read from the calculated cycle speed by speed. The idle lopes: at each firing, the pressure is drawn from a normal law (sum of three uniform draws) with the spread the cam adds to the stock one, √(COV² − COV₀²), the residuals taken at the current filling; below 5 % of the expected pressure, it is a misfire. A weaker firing kicks the crankshaft less, in the order of its idle jolt, and the governor erases it in 0.25 s: the speed wanders. All of it draws from its own generator, and shifts no draw of the rest. Rendered at standstill, `hot_hatch_na` at idle: puff crests spread by 25 % on the stock cam (the sound's own spread, not a measurement), and by as much on 265°/11 mm and 280°/12/106°: nothing more. On 300°/13/104°, a cam nobody would leave idling at 775 rpm, it reaches 55 %: one firing in two or three is missing, and the speed wanders by ± 6 ms per interval instead of ± 2.7.
 
 **Variable valve timing.** The intake phaser has ± 20 crank degrees around the base timing (40° in all, of the order of a VVT-i, from memory). Its best full-load timing comes from the same cycle: three timings, then the top of the parabola through them. It advances the intake low down (+ 16 to + 20° below 4000 rpm) and retards it up high (− 9° at 7000, − 18° at 8000). Off throttle and at idle, it stays against the retard stop, the least overlap possible; it turns at 150°/s (assumed). A two-step cam brackets the chosen profile: 25° and 15 % of lift less for the mild one, as much more for the wild one (assumed, of the order of a VTEC). The switch happens where their torque curves cross, calculated, with ± 2 % of hysteresis, and only above 60 % filling (assumed). The data-sheet torque is the better of the two; within the hysteresis band they differ by less than 1 %, and the driving model does not count it. At the switch, each cylinder locks its rocker at its next intake closing, back on the base circle: a 4.5 kHz tick, with half the energy of the seat's (a 5 g pin at 1 m/s against a 40 g valve at 0.5 m/s, assumed), from its own generator.
 
@@ -1904,9 +2123,9 @@ A sharper cam on its stock springs lowers valve float: on `hot_hatch_na`, 12.5 m
 
 Against the single cam, pushrods only lose their friction: −0.4 % torque, +1 to +1.6 % on the WLTC. Against the twin cam, the two-valve section costs most. A real pair: the 1992 Corvette's LT1 pushrod V8 (101.6 × 88.4, limiter near 5700), 224 kW at 5000 and 461 Nm at 3600; the ZR-1's twin-cam LT5 (99 × 93, 7000), 280 kW at 5800, later 302 kW (figures from memory). The model gives 208 kW at 5200 and 472 Nm at 2850 for the first, 315 kW at 6450 and 542 Nm at 4350 for the second: a ratio of 1.52 instead of 1.25 to 1.35. The direction is right, the gap too large: the LT5's higher redline also raises its mean pressure (`naturalBmep`), and the LT1 had its own ports and cam. Nothing was tuned to match these figures. Two more pushrod engines, set up the same way (from memory): the Ford Windsor 302 HO (101.6 × 76.2), 168 kW at 4200 and 407 Nm at 3200, which the model gives as 173 kW at 5300 and 386 Nm at 2850 (assumed 5800 redline), valves floating at 6376 rpm; the 1275 cc BMC A-series of the Mini Cooper S (70.6 × 81.3), 57 kW at 5800 and 107 Nm at 3000, which the model gives as 51 kW at 5700 and 106 Nm at 3100 (6500 redline), 97 g moving at each valve, a valvetrain ringing at 964 Hz, valves floating at 7179 rpm.
 
-**Lifter noise.** At each opening, the lifter body, pushed by the cam on its ramp, takes up the plunger's leak-down travel and strikes everything above it: pushrod, rocker and valve, seen from the lifter multiplied by R². The impulse is μ·v, μ being the reduced mass of both sides and v the ramp speed divided by the ratio. Against the single cam's rocker taking up its lash on the stem (`kRockerShare`, the only assumed level in this chain), it is 1.79 times stronger on the V8: +5 dB. The blow rings the pushrod in bending, at the second mode of a pinned beam, 4·(π/2L²)·√(EI/ρA): 2.1 kHz on the V8, 1.9 to 2.9 kHz on published engines. It radiates through the valve cover, like the rocker, from its own generator. Measured against the single cam at idle (800 rpm): relief of the blow's band in 1 ms windows +2.6 dB under the hood, −0.04 dB outside, and the 8–16 kHz band against 500–2000 Hz does not move outside (−66.91 dB against −66.91). The blow does not get in front of the exhaust. A mechanical take-up (solid lifters with lash) would strike harder; the model assumes hydraulic lifters, whose oil film is not modelled otherwise.
+**Lifter noise.** At each opening, the lifter body, pushed by the cam on its ramp, takes up the plunger's leak-down travel and strikes everything above it: pushrod, rocker and valve, seen from the lifter multiplied by R². The impulse is μ·v, μ being the reduced mass of both sides and v the ramp speed divided by the ratio. Against the single cam's rocker taking up its lash on the stem (`kRockerShare`, the only assumed level in this chain), it is 1.79 times stronger on the V8: +5 dB. The blow rings the pushrod in bending, at the second mode of a pinned beam, 4·(π/2L²)·√(EI/ρA): 2.1 kHz on the V8, 1.9 to 2.9 kHz on published engines. It radiates through the valve cover, like the rocker, from its own generator. Measured against the single cam at idle (800 rpm): relief of the blow's band in 1 ms windows +1.7 dB under the hood, +0.01 dB outside, and the 8–16 kHz band against 500–2000 Hz does not move outside (−67.29 dB against −67.29). The blow does not get in front of the exhaust. A mechanical take-up (solid lifters with lash) would strike harder; the model assumes hydraulic lifters, whose oil film is not modelled otherwise.
 
-**The sound of valve float.** Less charge means weaker blowdowns; chaotic bouncing, uneven cycles; a valve landing fast, a seat that clatters. The clatter follows the landing speed (impulse m·v), against the seat's stock tick, set at idle where the valve lands at that speed's ramp velocity, from its own generator; it finishes its bounces when revs drop. Measured on `hot_hatch_na` against the same engine whose valves would never float: 15 % beyond (9361 rpm), −2.4 dB(A) outside and a cycle-to-cycle energy spread of 0.33 instead of 0.18; 25 % beyond, +1.7 dB under the hood between 6 and 12 kHz. Below valve float, the sound is identical to the bit (test). When driving, the limiter stops the engine before stock valve float: it is only heard with a sharper cam, or a downshift that over-revs the engine.
+**The sound of valve float.** Less charge means weaker blowdowns; chaotic bouncing, uneven cycles; a valve landing fast, a seat that clatters. The clatter follows the landing speed (impulse m·v), against the seat's stock tick, set at idle where the valve lands at that speed's ramp velocity, from its own generator; it finishes its bounces when revs drop. Measured on `hot_hatch_na` against the same engine whose valves would never float: 15 % beyond (9361 rpm), −2.1 dB(A) outside and a cycle-to-cycle energy spread of 0.27 instead of 0.10; 25 % beyond, +1.1 dB under the hood between 6 and 12 kHz. Below valve float, the sound is identical to the bit (test). When driving, the limiter stops the engine before stock valve float: it is only heard with a sharper cam, or a downshift that over-revs the engine.
 
 **What other subjects read and what this exposes.** Exposed: `valveFloatRpm(const EngineConfig&)` (0 without valves), and for a given setting `valvetrainParts`, `valveSpringOf`, `noseDecelerationMs2`, `valvetrainProfileOf`, `floatOverload`, `floatTrappedShare`, `valveFloatShare`. Read as parameters: `camLiftMm` and `camDurationDeg` (`camLobeOf`, 0 for stock), from which intake closing follows symmetrically about the cam axis (50° after bottom dead centre stock); `compressionRatio` (0: the starter's rule). A rotary and a two-stroke have no valves (`hasValves`): none of this applies to them.
 
@@ -2132,7 +2351,7 @@ With two turbos, `GasNetwork` has two headers (an inline engine split front and 
 ### Not modelled
 
 - Anti-lag and the remote turbo pipe, single turbo only: the panel hides them on the other layouts.
-- Pulse energy is the same per turbine (`kPulsePa`): the gain of split headers with better-spaced pulses is not counted.
+- Pulse energy is the same per turbine (`kPulsePa`): the gain of split headers with better-spaced pulses is not counted, except with twin-scroll turbines.
 - A single turbo on a V is still drawn one per bank in the views (earlier choice).
 
 ### From elsewhere
@@ -2234,7 +2453,7 @@ Clausius-Clapeyron integrated with a linear latent heat (Kirchhoff): `a = 3.1615
 - **The bottle.** 10 lb (4.536 kg), at the regulatory filling ratio of 0.68 kg per litre (6.67 L), 6.8 kg of aluminium (assumed). Liquid leaving frees a volume that liquid must boil to fill: `ṁ_vap = ṁ·ρ_v/(ρ_l − ρ_v)`, and `C·dT/dt = −ṁ_vap·h_fg + hA·(T_air − T)` (liquid at 2.5 kJ/(kg·K), wall at 2 W/K, assumed). For 75 kW: −0.8 bar in 10 s; no liquid left after 133 s, the bottle at 8.8 °C; 5 s later, vapour alone gives 4.5 g/s, 85 % less. Forums speak of 80 to 120 s at 100 hp for this bottle, Holley of 7 to 10 quarter miles for a 125 hp kit. But the bottle is a single lump at equilibrium here: the clear pressure drop by the third pass that tuners report comes from a stratifying liquid, and is not in it. It refills at every engine change, or with the gauge's button.
 - **Activation.** Wide-open-throttle switch (pedal at 95 %), rpm window from max(3000, 0.4·redline) to 97 % of the redline (makers advise against opening below 3000 rpm), combustion running. A constant flow gives a constant power, hence a torque in `1/ω`: 417 Nm at 3000 rpm on a 2 L that makes 194. The clutch stays the original one, at 1.6 times the original torque: it can slip.
 - **The charge.** The liquid vaporises at the bottle temperature, then the vapour and the fuel take the mixture's: `ṁ_air·cp·(T3 − T) = ṁ_N₂O·[h_fg(T_b) + c_v·(T − T_b)] + ṁ_fuel·[L + c_fuel·(T − T_b)]`, with the fuel's latent heat read as a parameter. At equal pressure, the cylinder is shared between the moles: nitrous and fuel take air's place, and the cold gives some back. On hot_hatch_na at 6750 rpm, −27.5 °C, and the air admitted stays at 100 %: the two effects cancel, and the kit gives its power (+74.5 kW). Tuners claim 60 to 75 °F (33 to 42 K) less at the intake; here 47 K, for a 75 kW kit on a 2 L, large for this engine. The vapour's departure from an ideal gas (around 60 kJ/kg) is ignored: the cooling is rather underestimated.
-- **Sound.** `EngineSound::setCharge` adds to the exhaust opening pressure what the charge adds to torque, at the ratio of `boostFill` (0.4 for 0.9 of torque). On `--scenario launch`, hot_hatch_na: 89.6 → 93.2 dB(A) LAeq, the car also going faster. **No listening has been done.**
+- **Sound.** `EngineSound::setCharge` adds to the exhaust opening pressure what the charge adds to torque, at the ratio of `boostFill` (0.4 for 0.9 of torque). On `--scenario launch`, hot_hatch_na and 100 kW: 86.9 → 88.9 dB(A) LAeq, the car also going faster. **No listening has been done.**
 
 ### What is read, what is exposed
 
@@ -2273,9 +2492,9 @@ These efficiencies fall within the ranges published for loop scavenging (deliver
 
 **Consumption.** When the petrol comes with the air (carburetor, port injection), what goes straight to the exhaust and what leaves after a misfire are lost: fuel = burnt / (trapping × share that burns). Injected into the cylinder (`Direct`), it arrives after the port closes: only misfires cost. The oil is mixed into the petrol at 1 to 50 by volume (Trabant 601) and leaves with it: no mixture flowing, no oil. CO₂ counts all the fuel, including the unburnt part, which would really be hydrocarbons: it is overestimated.
 
-**Sound.** Ports replace the valves: the uncovered area follows piston travel, with a 3° chamfer at the edge (assumed), and the blowdown lasts the volume at opening over the port area (1.0 ms on the preset). Scavenging pushes towards the exhaust, over the transfer duration, the hot volume of what comes in (1.3 times the fresh air, assumed), instead of the piston expelling its displacement over 240°. The pressure at opening comes from the integrated cycle, relative to a four-stroke's at valve opening: 0.72 (3.4 bar against 4.8). No valve seats; no rocker; the mechanical hash loses the valvetrain (−1.5 dB). Block at −2 dB (peak pressure of 35 to 45 bar instead of 70, −5 dB, but twice the firings, +3 dB, assumed), idle floor at −3 dB as on the rotary. Misfires draw from their own generator: the rest of the engine does not move. Each cylinder keeps the purity of its charge; a misfire opens the port on 28 % of the pressure, with no knock in the block.
+**Sound.** It is every engine's computation ("The exhaust pulse"), with ports instead of valves. The piston uncovers a port with rounded corners, 0.4 times its height (assumed): gently, then fully; its height and width are those of the cycle. During the transfer, the air coming in, warmed in the crankcase (335 K), takes the place of as much burnt gas and pushes it towards the exhaust, instead of the piston expelling its displacement over 240°. A cylinder's two firings share its pipe; with an expansion chamber, each pipe enters its own. The pressure at opening comes from the integrated cycle: what combustion adds there, relative to a four-stroke at valve opening, 0.54 (2.1 bar against 3.9). No valve seats; no rocker; the mechanical hash loses the valvetrain (−1.5 dB). Block at −2 dB (peak pressure of 35 to 45 bar instead of 70, −5 dB, but twice the firings, +3 dB, assumed), idle floor at −3 dB as on the rotary. Misfires draw from their own generator: the rest of the engine does not move. Each cylinder keeps the purity of its charge; a misfire opens the port on air that only has its own pressure, and strikes the block at a quarter.
 
-Measured at held speed, preset, outside: 65 % misfires at 830 rpm and 0.15 load, 44 % at 0.3, none at 0.5. On the idle spectrogram, in 40 ms windows, the firing rate (41.5 Hz) comes with lines between its own, absent at 0.6 load; the stock line of the 80s body has a bump near 83 Hz that dominates the idle of both cycles. At 3000 rpm full load, the lines fall at 150, 300 and 450 Hz, an octave above the same engine as a four-stroke (75 Hz). LAeq outside at 3000 rpm full load: 68.6 dB(A), 65.8 as a four-stroke, 69.7 with the expansion chamber. **Listening remains to be done.**
+Measured at held speed, preset, outside: 65 % misfires at 830 rpm and 0.15 load, 44 % at 0.3, none at 0.5. On the idle spectrogram, in 40 ms windows, the firing rate (41.5 Hz) comes with lines between its own, absent at 0.6 load; the stock line of the 80s body has a bump near 83 Hz that dominates the idle of both cycles. At 3000 rpm full load, the lines fall at 150, 300 and 450 Hz, an octave above the same engine as a four-stroke (75 Hz). Outside, at 3000 rpm and full load: 75.6 dB(A), 66.4 as a four-stroke, 80.3 with the expansion chamber. **Listening remains to be done.**
 
 **The expansion chamber (`Exhaust::Expansion`).** Its geometry, per cylinder: a header 1.1 times the port's equivalent diameter, a diffuser up to 2.75 times it (Blair: 2.5 to 3.25), a belly, a baffle cone down to a stinger 0.6 times the header (Jennings: 0.58 to 0.62) and 12 of its diameters long, then a small packed silencer of ten times its area and a tail (assumed: a car needs a silencer). The tuning comes from the speed of sound of the hot gas, c = √(γRT) = 501 m/s at 650 K (assumed; Jennings counts 1700 ft/s, 518 m/s): the blowdown peaks when the transfers open, and the middle of the baffle cone must return it while the exhaust port is still half open, 2L = c × travel / 6N, at rated power speed (0.88 of the maximum). Jennings's rule, which returns the wave at closing itself, put the peak 25 % below the target in the integrated cycle: the almost-closed port lets nothing be pushed back. The length shares (header 0.27, diffuser 0.38, belly 0.17, cone 0.36, the latter counted for half) are assumed. The diffuser sends back a suction during scavenging, which draws more air into the crankcase; the baffle cone, an overpressure that pushes the fresh charge back before closing. On the preset: 0.27 m of header, 0.39 of diffuser, 0.17 of belly, 0.37 of cone, 38, 104 and 23 mm diameters.
 
@@ -2398,6 +2617,10 @@ N is the driven axle's load, load transfer included, as before. κ is taken betw
 
 Everything goes through `revforge::portable` (a portable arctangent joins `portable_math.hpp`, within 2·10⁻¹⁶ of the library's): the tyre comes back at every step.
 
+**The compound** (`tyre`, `--tyre`) raises the whole curve, without touching its stiffness or shape (`tyreGradeGrip`): touring 1, summer 1.12 (ratio of one car's decelerations depending on its tyres, sport auto and ADAC),
+sport 1.18, semi-slick 1.30 (drawn from the skidpad of coupés and supercars, Car and Driver), the vehicle brick's λ_μ. The street-legal drag tyre is 1.70: **assumed** for ordinary asphalt, since published figures (the 1.8 g peak
+Dodge claims for the Demon) come from a prepared strip. From touring to drag, the naturally aspirated hot hatch's 0-100 goes from 9.04 to 7.86 s, the V8's from 6.78 to 5.89 s. At the default, nothing changes, bit for bit.
+
 **What the published fits say.** The former set drew B, C and E from three characteristics of various origins: K/N from memory, a peak "between 8 and 12 %" that had been asked for, a full slide read in Bosch. Checked at the source, each set computed at 4 kN (5 kN for Weber) with the formula, without its shifts:
 
 | Set | K/N | μ | C | E | κ* | F(κ = 1)/peak | Reading |
@@ -2470,6 +2693,8 @@ Measured by `measurePerformance`: `revforge-render --out none --preset X --scena
 | `hot_hatch_na` (118 kW, 1250 kg, front) | 8.68 | 9.03 → 9.19 → **9.04** | 9.21 → 10.24 → **9.16** | 8.65 → 8.72 | 8.94 → 8.96 | 9.06 → 10.07 → **9.03** | 8.53 → 8.57 | ≈ 8 s (Focus ST170) |
 | `five_cyl_turbo` (297 kW, 1500 kg, AWD) | 5.11 | 5.05 | 5.05 | 5.05 | 5.08 → 5.09 | 6.55 → 6.53 → **4.77** | 4.71 → 4.70 | 4.1 s (RS3 8V, launch) |
 | `inline_six` (223 kW, 1500 kg, rear) | 6.45 | 6.70 → 6.95 → **6.86** | 8.53 → 8.90 → **6.97** | 6.36 → 6.46 | 6.57 → 6.70 | 8.38 → 8.77 → **6.87** | 6.18 → 6.15 | 5.2 s (M3 E46, 252 kW) |
+| `iron_six_biturbo` (228 kW, 1565 kg, rear; launch at 4300) | — | 6.84 | — | 6.46 | 6.92 | 7.10 | 6.48 | 4.6 to 5.6 s to 97 km/h (a 1990s sequential 3.0 coupe) |
+| `iron_six_warhorse` (1481 kW, 1340 kg, rear; launch at 5500) | — | 6.58 | — | 6.14 | 6.37 | 6.98 | 6.35 | — |
 | `v6_gt` (146 kW, 1650 kg, rear) | 8.29 | 8.55 | 9.61 → 9.64 → **9.01** | 8.78 → 9.00 | 8.77 → 8.91 | 9.44 → 9.48 → **8.86** | 8.58 → 8.74 | ≈ 8 s |
 | `flat_six` (250 kW, 1450 kg, rear) | 4.81 | 5.71 → 5.63 → **5.33** | 6.12 → 6.29 → **5.90** | 5.40 → 5.50 | 5.61 → 5.68 | 6.06 → 6.24 → **5.87** | 5.35 → 5.52 | 4.8 s (911 Carrera S 997) |
 | `boxer_four_turbo` (253 kW, 1450 kg, AWD) | 5.24 | 5.22 | 5.22 | 5.22 | 5.22 | 5.82 → 6.96 → **4.91** | 4.90 → 4.92 | ≈ 5 s (Impreza WRX STI) |
@@ -2530,7 +2755,7 @@ The sizing of a supercharger, which the driving model asks for at every step, we
 
 ### What is missing
 
-- One dry grip; no rain, snow, or sport tyre. The two wheels of an axle, and the four of an all-wheel drive, are a single wheel: no differential, no torque split. The path of a host's wheels does have four wheels, their differentials and a surface per wheel: "The wheels of a host".
+- One dry curve, which the compound only scales up; no rain or snow. The two wheels of an axle, and the four of an all-wheel drive, are a single wheel: no differential, no torque split. The path of a host's wheels does have four wheels, their differentials and a surface per wheel: "The wheels of a host".
 - A single measured tyre, at a single load; the published full-slide grip ranges from 0.65 to 0.97 of the peak depending on the source, and rear-wheel drives' 0-100 without slip control depends directly on it.
 - The autopilot does not lift off when the wheels spin: without slip control, it keeps the foot to the floor. The spec sheet's tester only modulates the pedal: the clutch stays with the robot, the gears go in at the full-load shift speed. His bandwidth, his delay and his four start pedals are assumed; since the spec sheet is the best of nine starts, it keeps a little of a start's luck, a few hundredths to a few tenths depending on the pedal. It also costs more to compute: in the WASM (measured under headless Chromium), from 0.05 s (`hot_hatch_turbo`, which does not spin) to 0.64 s (`two_stroke_triple`), 0.19 s for `v8_cross_plane` and 0.30 s for `city_14`. Recomputed at every slider movement on the page thread, it froze the page as long: the site now computes it in a worker, once the setting is placed ("…" meanwhile; see "The spec sheet, off the page thread").
 - **Some tests changed conditions, not thresholds.** Three checked, while driving, a claim that assumed unlimited grip: Sport is never slower than Eco and Eco shifts before Normal (`shift_modes_test`), a blown carburetor's film (`jonctions_test`). Without slip control the peaked tyre contradicts them for a physical reason (the car spins); they are now measured with sport slip control, thresholds unchanged. Three others, on the spec sheet (mass decides the 0-100, `powertrain_test`; nitrous gains 0.5 s, `charge_air_test`; the light retro body beats the compact, `retro_body_test`), had moved to sport slip control with the peaked tyre: the tester makes them pass again as they were written. Two gearbox tests also changed their measurement: the driveline oscillation is read at its spectral peak, no longer by counting zero crossings, which the slow drift skewed once the oscillation had died out (3.45 Hz in second for 3.56 expected, 1.66 with the former count); the "under load" gear waits for the clutch to be closed. To be checked in review. With TNO's coefficients, two others: the length of a sequential shift is measured with the wheels gripping (it was at 28 km/h and κ = 0.3, the dogs waiting: 92 ms instead of 67), and the two turbos' independence of the step length is measured with all-wheel drive (with rear drive, the limiter's bounce, wheels spinning, amplified a quarter of an rpm of gap up to 0.2 % on the shaft; counter-check: with the step's remainder forgotten, it fails).
@@ -3218,7 +3443,7 @@ The test finds TNO again: C_α from 32.9 to 60.6 kN/rad from 2 to 8 kN, within 3
 - **Load**: the forces follow Rill's parabola through F_N and 2·F_N (eq. 3.109), the slips a straight line (eq. 3.110). Beyond 2·F_N, the per-newton value at 2·F_N (assumed: the parabola would come back down there until it vanished around 13 kN). F_N follows the tyre's load index: 4 kN × maximum load / 615 kg (Chrono's rule, scaled to TNO, assumed), the indices of the study's sizes being taken from memory (assumed): 185/65R15 88, 225/45R17 91, 235/40R18 95, 245/35R20 95, 305/30R21 104, 215/65R16C 109, 195/60R14 86.
 - **Camber**: one more lateral slip, carried by the wheel's rotation (it dies out at a standstill), which gives TNO's camber stiffness, 0.9·F_z per radian, in steady state. The peak does not change: the curve shifts.
 - **The self-aligning moment**: Rill's pneumatic trail, which vanishes before the F_y peak, over a contact length 2·√(r₀·Δz); with (n/L)₀ = 0.178, it gives 27 mm at 4 kN, TNO's 28 mm (calculated). The trail's slips follow λ (assumed).
-- **λ_μ** multiplies s_M, F_M, s_S and F_S (Rill, eq. 3.111), without touching the slope: touring 1, summer 1.12, sport 1.18, semi-slick 1.30 (`TyreGrade`, § 2), times the surface, times the host's factor.
+- **λ_μ** multiplies s_M, F_M, s_S and F_S (Rill, eq. 3.111), without touching the slope: touring 1, summer 1.12, sport 1.18, semi-slick 1.30, drag 1.70 (`TyreGrade`, § 2), times the surface, times the host's factor.
 - **Rolling resistance**: Pauwelussen, f_R = 0.0082 + 0.0015·(V/100) + 0.0003·(V/100)⁴ (0.0095 at 80 km/h), or the surface's. It acts as a friction on the wheel, F_z·f_R·r, which the driveline treats as a brake: the stopped wheel stays held.
 
 **The carcass** (Rill's first order, § 4.2): a damped spring, c·x + d·ẋ, whose velocity ẋ makes its force equal the steady-state force at the slip it sees, (v*·d + f)·ẋ = f·(r·Ω − v) − |r·Ω|·c·x, f the global derivative F/s. **The standstill variant** removes v_N from the transport term: at a standstill, the carcass keeps its force, like a spring. It also bounds the force: by the ellipse of the peaks as long as the tyre grips; when it slides, each component by the steady-state one, otherwise a locked wheel, with no transport, would see its carcass wind up. At a standstill or nearly (wheel and contact under 0.25 m/s, assumed), the bound is that of the vector, along the carcass: the ellipse of the peaks, or the share the steady state keeps of it beyond. The contact's velocity is no longer a slip there, but the sway of the carcass itself, whose direction keeps changing: bounded component by component, the force holding the car went with it, and a car braked across a 15 % slope swayed without end around 4 Hz while creeping down 300 to 440 mm a minute. The deflection advances by semi-implicit Euler: longitudinally, the force is exactly linear in the end-of-step rolling speed, which gives the wheel its slope without approximation; laterally, explicit against the body (ω·h ≈ 0.02, far from the limit).

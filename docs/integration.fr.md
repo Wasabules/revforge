@@ -100,8 +100,8 @@ et mouvements du baladeur de la boîte) est compté, et rien ne se perd quand de
 128 échantillons, le son découplé est celui de `revforge_car_process`, au bit près.
 
 Quand les deux côtés ne partagent pas la mémoire (deux modules WebAssembly, deux processus), l'état passe en octets :
-`revforge_car_sound_frame` → `revforge_sound_push_frame` à chaque pas (680 octets, les quatre roues des sons du châssis
-comprises), et `revforge_car_sound_setup` → `revforge_sound_push_setup` chaque fois que `revforge_car_generation` change (1752
+`revforge_car_sound_frame` → `revforge_sound_push_frame` à chaque pas (688 octets, les quatre roues des sons du châssis
+comprises), et `revforge_car_sound_setup` → `revforge_sound_push_setup` chaque fois que `revforge_car_generation` change (1784
 octets). Un véhicule fait de même par `revforge_vehicle_sound_frame` et `revforge_vehicle_sound_setup`. Dans le navigateur, le paquet
 npm le fait par de simples messages, sans `SharedArrayBuffer`, que GitHub Pages ne peut pas activer (pas d'en-têtes COOP/COEP) :
 
@@ -297,7 +297,7 @@ La position d'écoute est dans le repère de la voiture : en mètres, au sol et 
 z vers le haut. Une caméra du monde s'y ramène par l'inverse de la pose de la voiture.
 
 - **Les positions toutes prêtes** (`revforge_sound_set_listener`) : dehors derrière, habitacle, sous le capot, devant, de côté,
-  loin, à la sortie d'échappement. La tête y glisse, comme sur le site.
+  loin, à la sortie d'échappement, au micro du contrôle de bruit (à 50 cm d'elle, à 45°). La tête y glisse, comme sur le site.
 - **La caméra d'un jeu** (`revforge_sound_set_listener_pose`) : la position, le regard (`forward`), le haut de la tête (`up`), et
   `seconds`. Donnée à chaque image avec sa durée, la tête y va en ligne droite à vitesse constante : la vitesse relative est la
   vraie, Doppler compris, sans plafond (`setListenerPosition` glisse à 15 m/s au plus). Une caméra de bord de piste entend un
@@ -329,11 +329,11 @@ distance), la directivité et l'occultation.
 | `ROAD` | les pneus et le vent ; avec un véhicule, le vent seul : ses pneus roulent à leurs roues |
 | `WHEEL_FRONT_LEFT`, `WHEEL_FRONT_RIGHT`, `WHEEL_REAR_LEFT`, `WHEEL_REAR_RIGHT` | chaque roue : roulement, frottement et cri du pneu, vibreurs, gravier, herbe, talonnement. Muettes tant qu'un modèle de véhicule ne donne pas ses roues, sauf le cri des roues motrices qui patinent (`wheel_slip_ms`, positif quand elles tournent plus vite que la route) : la brique véhicule (`revforge_sound_push_vehicle`, ou ses octets), ou `EngineSound::setChassis` en C++ (transporté par `SoundDrive::hasChassis` ; voir « Les sons du châssis » dans docs/modele.md) |
 
-Niveaux mesurés à 1 m (efficaces sur une seconde, au point mort) : au ralenti, de 0,02 à 0,5 Pa (60 à 87 dB) ; à pleine charge
-au rupteur, de 0,8 à 4 Pa (92 à 107 dB) sur les lignes d'origine et sportives, jusqu'à 60 Pa (129 dB) sur un V10 en ligne
-directe, avec des crêtes de détonation de plusieurs centaines de pascals. Gain conseillé : un gain fixe de 0,02 (1 Pa → −34 dBFS)
+Niveaux mesurés à 1 m (efficaces sur une seconde, au point mort, les deux sorties ensemble) : au ralenti, de 0,02 à 0,4 Pa (58 à
+85 dB) ; à pleine charge au rupteur, de 0,3 à 6 Pa (84 à 109 dB) sur les lignes d'origine et sportives, de 9 à 30 Pa (113 à 124 dB)
+clapets ouverts ou en ligne directe, avec des crêtes de détonation de plusieurs centaines de pascals. Gain conseillé : un gain fixe de 0,02 (1 Pa → −34 dBFS)
 avant l'atténuation par la distance du spatialiseur, avec un limiteur sur le bus ; ou, pour retrouver la correspondance de
-Revforge, multiplier le résultat spatialisé par `revforge_tone_gain(niveau à l'écoute en dB(A))` (0,38 à 80 dB, 0,09 à 100 dB).
+Revforge, multiplier le résultat spatialisé par `revforge_tone_gain(niveau à l'écoute en dB(A))` (0,22 à 80 dB, 0,04 à 100 dB).
 Absents des pistes : le chemin solidien des supports moteur (qui ne mène qu'à l'habitacle), le vent du jet à la sortie,
 l'habitacle lui-même. Le sonomètre n'avance pas dans ce mode.
 
@@ -358,9 +358,10 @@ celui de la table.
   `redlineRpm` 6800, `exhaust` stock, `aspiration` natural, `boostBar` 1,0, `startTemp` warm…), `electric` (faux), et la boîte
   (`boxKind`, `boxGears`, `boxFamily`, `boxRatios` en `"3.3,1.94,1.31"`, `boxFinal`, `boxTeeth`…), dont les zéros laissent le
   choix au constructeur.
-- Pour la brique véhicule seulement (`revforge_vehicle_create_json`) : `tyre` (`touring`, `summer`, `sport`, `semislick` ;
-  absent, ceux de la carrosserie), `abs`, `tcs` (l'antipatinage par les freins), `esp` (des booléens ; absents, en marche). Ni les
-  préréglages compilés, ni la voiture et son son n'en dépendent.
+- `tyre` (`touring`, `summer`, `sport`, `semislick`, `drag`) : l'adhérence des pneus. Absent, ceux de tourisme pour la voiture seule,
+  ceux de la carrosserie pour la brique véhicule.
+- Pour la brique véhicule seulement (`revforge_vehicle_create_json`) : `abs`, `tcs` (l'antipatinage par les freins), `esp` (des
+  booléens ; absents, en marche). Ni les préréglages compilés, ni la voiture et son son n'en dépendent.
 - Les clés inconnues sont ignorées. Un champ entier refuse un nombre à virgule ; les nombres se lisent sans locale et s'arrondissent
   une seule fois en float.
 - Bornes : de 1 à 16 cylindres, de 0 à 8 rapports, dimensions et masse strictement positives.
@@ -426,28 +427,28 @@ tenue, 0 à 100) qu'en natif.
 
 ## Ce que cela coûte
 
-Mesuré sur la machine de développement (12 cœurs, partagés avec d'autres travaux au même moment : le meilleur de trois essais),
+Mesuré sur la machine de développement (12 cœurs, partagés avec d'autres travaux au même moment : le meilleur de cinq essais),
 30 s de pilote automatique (`revforge-render --scenario lap` en natif, `tools/bench_library.mjs` pour le WebAssembly sous node),
 blocs de 128 échantillons à 44,1 kHz, physique comprise, sur un cœur ; entre parenthèses, la part d'un cœur que prend le temps
-réel. Le WebAssembly coûte environ un quart de plus que le natif :
+réel. Le WebAssembly coûte de 10 à 30 % de plus que le natif :
 
 | Voiture | Natif mono | Natif stéréo | WebAssembly (node) mono | WebAssembly stéréo |
 | --- | --- | --- | --- | --- |
-| `city_14` | 0,99 s | 1,10 s | 1,22 s (4,1 %) | 1,35 s (4,5 %) |
-| `v8_cross_plane` | 1,55 s | 1,72 s | 1,92 s (6,4 %) | 2,09 s (7,0 %) |
+| `city_14` | 1,13 s | 1,53 s | 1,46 s (4,9 %) | 1,65 s (5,5 %) |
+| `v8_cross_plane` | 1,91 s | 2,10 s | 2,21 s (7,4 %) | 2,42 s (8,1 %) |
 
-La brique véhicule, mesurée de même (`tools/bench_library.mjs`) : son châssis de référence à 120 Hz coûte 0,22 ms de
+La brique véhicule, mesurée de même (`tools/bench_library.mjs`) : son châssis de référence à 120 Hz coûte 0,20 ms de
 WebAssembly par image de 60 Hz (`hot_hatch_turbo`, `v8_cross_plane`), et 91 µs en natif par pas de 1/60 s sous l'hôte de test
 (« La dynamique du véhicule » dans docs/modele.md) ; son son découplé, les quatre sources des roues et les sons du châssis compris,
-prend de 9,5 à 11,3 % d'un cœur à 48 kHz en stéréo (le son de la voiture seul, de 5 à 8 %). La piste d'essai se mesure elle-même
+prend de 10,6 à 12,7 % d'un cœur à 48 kHz en stéréo (le son de la voiture seul, de 5,5 à 8 %). La piste d'essai se mesure elle-même
 dans le navigateur (Playwright, sans écran, rendu logiciel) : la physique de 0,3 à 0,5 ms par image de 60 Hz, le rendu de 2 à 5 ms
 par image, et le son du worklet de 10 % (Firefox) à 26 % (Chromium) du temps réel, gonflé par le rendu logiciel qui partage les
-cœurs. Un véhicule prend environ 54 ko du module, son son les 1,3 Mo de tout son.
+cœurs. Un véhicule prend environ 54 ko du module, son son les 1,4 Mo de tout son.
 
-Mémoire par voiture : environ 1,3 Mo avec son son (les lignes à retard des dix sources prennent 640 ko à 48 kHz, les convolutions
-de l'habitacle et de l'échappement l'essentiel du reste), environ 20 ko sans son (la physique seule), plus son mémo quand le moteur
+Mémoire par voiture : environ 1,4 Mo avec son son (les lignes à retard des dix sources prennent 640 ko à 48 kHz, les convolutions
+de l'habitacle et de l'échappement l'essentiel du reste), environ 30 ko sans son (la physique seule), plus son mémo quand le moteur
 a des tables coûteuses (de quelques ko à quelques dizaines). Le module WebAssembly de la bibliothèque a une mémoire fixe de 16 Mo,
-sans croissance : une douzaine de voitures avec son, ou des centaines sans (`REVFORGE_LIBRARY_MEMORY_MB` à la configuration pour
+sans croissance : onze voitures avec son, ou des centaines sans (`REVFORGE_LIBRARY_MEMORY_MB` à la configuration pour
 la changer). Configurer une voiture (la créer, changer son moteur) coûte de moins d'une milliseconde à quelques dizaines (une
 régulation de pression étalonnée) : à faire hors du fil audio quand on le peut.
 

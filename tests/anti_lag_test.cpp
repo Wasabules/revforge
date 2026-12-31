@@ -127,8 +127,9 @@ TEST_CASE("les différences entre systèmes sortent de leur mécanisme") {
     // Elle retire moins de couple au moteur, mais elle paie son air en essence : c'est celle qui brûle le plus, et qui lance le plus vite.
     CHECK(air.lost < 0.7 * retard.lost);
     CHECK(air.lost < 0.7 * cut.lost);
-    CHECK(air.fuelGps > 1.2 * retard.fuelGps);
-    CHECK(air.fuelGps > 1.2 * cut.fuelGps);
+    // De 15 % seulement face à la coupure : son turbo pompe, et l'air qui revient freine l'arbre (`reverseFlowPower`), donc l'air qu'il envoie.
+    CHECK(air.fuelGps > 1.1 * retard.fuelGps);
+    CHECK(air.fuelGps > 1.1 * cut.fuelGps);
     CHECK(air.shaftAt1s > 1.2 * retard.shaftAt1s);
     CHECK(air.shaftAt1s > 1.2 * cut.shaftAt1s);
     // Le lambda suit : le retard noie le cylindre, la coupure ne change rien au mélange, l'injection d'air apporte l'oxygène de son surplus.
@@ -238,16 +239,35 @@ TEST_CASE("pied levé au point mort, aucun moteur ne reste accroché en haut") {
         for (const AntiLag kind : kSystems) {
             DrivingModel model(withAntiLag(kind, id));
             for (int i = 0; i < 300; ++i) model.stepNeutral(0.01, 1.0);
-            double last = model.rpm();
+            double afterThree = model.rpm();
             for (int i = 0; i < 2000; ++i) {
                 model.stepNeutral(0.01, 0.0);
-                if (model.antiLagActive()) last = model.rpm();
+                if (i == 300) afterThree = model.rpm();
             }
             CAPTURE(id);
             CAPTURE(static_cast<int>(kind));
             CHECK_FALSE(model.antiLagActive());
             CHECK(model.rpm() < 1.3 * model.idleRpm());
-            CHECK(last < 0.5 * model.redlineRpm());
+            CHECK(afterThree < 0.5 * model.redlineRpm());
+        }
+    }
+}
+
+TEST_CASE("au point mort, l'anti-lag s'arrête après une seconde : le plus gros turbo redescend au ralenti, et il reprend au coup de gaz suivant") {
+    for (const AntiLag kind : kSystems) {
+        CAPTURE(static_cast<int>(kind));
+        DrivingModel model(withAntiLag(kind, "iron_six_warhorse"));
+        for (int blip = 0; blip < 2; ++blip) {
+            for (int i = 0; i < 200; ++i) model.stepNeutral(0.01, 1.0);
+            double active = 0.0;
+            for (int i = 0; i < 600; ++i) {
+                model.stepNeutral(0.01, 0.0);
+                if (model.antiLagActive()) active += 0.01;
+            }
+            CHECK(active > 0.5);
+            CHECK(active < 1.1);
+            CHECK(model.rpm() < 1.3 * model.idleRpm());
+            CHECK_FALSE(model.stalled());
         }
     }
 }
@@ -341,6 +361,32 @@ Heard renderLift(AntiLag kind, int block = 128, const char* id = "hot_hatch_turb
     return out;
 }
 
+/**
+ * Le même lever de pied, lu à la sortie en pascals : ce que l'anti-lag fait au gaz, avant le gain de sortie. Avec ou sans ses détonations, et avec ou sans
+ * la fin de combustion qu'il renvoie à l'ouverture de la soupape.
+ */
+double liftedExhaustDb(AntiLag kind, bool bangs, bool lateBurn = true) {
+    Powertrain p = withAntiLag(kind);
+    p.engine.pops = PopLevel::Off;
+    DrivingModel model(p);
+    pull(model);
+    EngineSound sound(kRate);
+    sound.setProfile(p.profile());
+    constexpr int kSlice = 512;
+    Samples track;
+    for (int u = 0; u < 180; ++u) {
+        model.stepPedal(static_cast<double>(kSlice) / kRate, 0.0, 0.0);
+        sound.setTargetRpm(static_cast<float>(model.rpm()));
+        sound.setDrive(static_cast<float>(model.load()), static_cast<float>(model.boost()), model.cut(), model.cranking(), static_cast<float>(model.throttle()));
+        TurboDrive turbo = model.turboDrive();
+        if (!bangs) turbo.antiLag.ignition = 0.0f;
+        if (!lateBurn) turbo.antiLag.evoRatio = 1.0f;
+        sound.setTurbo(turbo);
+        addTrack(sound, Source::ExhaustA, track, kSlice);
+    }
+    return trackDbA(track, 40 * kSlice);
+}
+
 /** Énergie à une fréquence (Goertzel), sur la seconde moitié. */
 double powerNear(const Samples& all, double hz, double span) {
     const Samples x = slice(all, all.size() / 2, all.size());
@@ -366,11 +412,17 @@ TEST_CASE("le son de chaque système vient de ce qu'il fait au gaz") {
     const Heard retard = renderLift(AntiLag::Retard);
     const Heard air = renderLift(AntiLag::AirInjection);
     const Heard cut = renderLift(AntiLag::CylinderCut);
-    MESSAGE("efficace : sans " << rms(off.samples) << ", retard " << rms(retard.samples) << ", air " << rms(air.samples) << ", coupure " << rms(cut.samples) << " ; détonations " << off.pops << ", " << retard.pops << ", " << air.pops << ", " << cut.pops);
-    // Il brûle : plus fort qu'une coupure d'injection.
-    CHECK(rms(retard.samples) > 1.5 * rms(off.samples));
-    CHECK(rms(air.samples) > 1.3 * rms(off.samples));
-    CHECK(rms(cut.samples) > 1.3 * rms(off.samples));
+    const double quiet = liftedExhaustDb(AntiLag::Off, false), late = liftedExhaustDb(AntiLag::Retard, false), fed = liftedExhaustDb(AntiLag::AirInjection, false), chopped = liftedExhaustDb(AntiLag::CylinderCut, false);
+    const double lateCold = liftedExhaustDb(AntiLag::Retard, false, false), fedCold = liftedExhaustDb(AntiLag::AirInjection, false, false);
+    const double banging = liftedExhaustDb(AntiLag::CylinderCut, true);
+    MESSAGE("à la sortie, sans détonations : " << quiet << " dB(A), retard " << late << " (" << lateCold << " sans sa fin de combustion), air " << fed << " (" << fedCold << "), coupure " << chopped << ", et " << banging << " avec ; détonations " << off.pops << ", " << retard.pops << ", " << air.pops << ", " << cut.pops);
+    // Un allumage tardif ouvre la soupape sur un gaz qui brûle encore : une bouffée plus forte que la même charge allumée à l'heure.
+    CHECK(late > lateCold + 1.0);
+    CHECK(fed > fedCold + 0.5);
+    // Une injection coupée n'est pas plus discrète pour autant : chaque cylindre, ouvert sous vide, aspire le gaz de la ligne, une bouffée à l'envers. Ce qui
+    // fait le vacarme de l'anti-lag, ce sont ses détonations.
+    CHECK(banging > quiet + 8.0);
+    CHECK(banging > chopped + 6.0);
     // Les détonations : d'autant plus que ce qui arrive au collecteur arrive imbrûlé. Ni réglage de détonations, ni coupure d'injection.
     CHECK(cut.pops * 2 > 3 * retard.pops);
     CHECK(retard.pops > air.pops);
@@ -411,7 +463,8 @@ TEST_CASE("la coupure de cylindres hache le son, au rythme de l'ordre d'allumage
     const double roundBetween = powerNear(full, 96.0, 2.0) + powerNear(full, 72.0, 2.0);
     MESSAGE("raies du motif : " << between << " contre " << roundBetween << " pour un moteur rond ; raie d'allumage " << firedLine << " contre " << powerNear(full, 120.0, 2.0));
     CHECK(between > 4.0 * roundBetween);
-    CHECK(firedLine < powerNear(full, 120.0, 2.0));
+    // Sa raie d'allumage ne grandit pas pour autant : un cylindre coupé chasse encore son air.
+    CHECK(firedLine < 1.3 * powerNear(full, 120.0, 2.0));
 }
 
 TEST_CASE("le son de l'anti-lag ne dépend pas de la taille des blocs, et n'alloue rien") {

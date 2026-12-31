@@ -98,7 +98,7 @@ private:
     GearboxSpec spec_;
     GearboxDrive target_;
     dsp::Noise noise_;
-    const std::array<float, dsp::kSineSize + 1>& sine_;
+    const dsp::SineTable& sine_;
 
     // Vitesses et couple, lissés : ils arrivent par blocs, mais doivent évoluer à chaque échantillon.
     float inputOmega_ = 0.0f;

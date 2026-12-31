@@ -15,7 +15,7 @@ import { fixed, i18n, presetName, t, translatePage } from './i18n.js';
 const STEP = 1 / 120;
 const PRESETS = ['hot_hatch_turbo', 'city_14', 'inline_six', 'flat_six', 'v8_cross_plane', 'v10_open', 'retro_coupe', 'diesel_four', 'electric', 'twin_rotor_13'];
 const BODIES = ['car', 'city', 'compact', 'coupe', 'supercar', 'van', 'retro'];
-const TYRES = ['body', 'touring', 'summer', 'sport', 'semislick'];
+const TYRES = ['body', 'touring', 'summer', 'sport', 'semislick', 'drag'];
 const ZONES = ['start', 'slalom', 'skidpad', 'braking', 'surfaces'];
 
 const $ = (id) => document.getElementById(id);

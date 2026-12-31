@@ -13,6 +13,7 @@ export const VALVE_EXHAUST_REACH = 0.7778619134302062;
 export const VALVE_LIFT_PER_BORE = 0.12;
 export const VALVE_THROAT_PER_HEAD = 0.636;
 export const VALVE_DISCHARGE = 0.7;
+export const VALVE_SINGLE_EXHAUST_DISCHARGE = 0.95;
 
 export interface ValveSizes {
   perCylinder: number;
@@ -25,10 +26,10 @@ export interface ValveSizes {
 }
 
 /** Les orifices en série : la jupe de la levée, puis la gorge du siège. */
-function valveArea(headMm: number, liftMm: number): number {
+function valveArea(headMm: number, liftMm: number, discharge = VALVE_DISCHARGE): number {
   const curtain = Math.PI * headMm * liftMm * (2 / Math.PI);
   const throat = VALVE_THROAT_PER_HEAD * headMm * headMm;
-  return VALVE_DISCHARGE / Math.sqrt(1 / (curtain * curtain) + 1 / (throat * throat));
+  return discharge / Math.sqrt(1 / (curtain * curtain) + 1 / (throat * throat));
 }
 
 const quarterValve = (boreMm: number, reach: number) => (boreMm / 2 - VALVE_EDGE_MM - reach * VALVE_BRIDGE_FOUR_MM) / (reach + 0.5);
@@ -42,7 +43,7 @@ export function valveSizes(camshaft: Camshaft, boreMm: number): ValveSizes {
   if (twoValves(camshaft)) {
     const intakeMm = (boreMm - 2 * VALVE_EDGE_MM - VALVE_BRIDGE_TWO_MM) / (1 + VALVE_EXHAUST_SHARE);
     const exhaustMm = VALVE_EXHAUST_SHARE * intakeMm;
-    return { perCylinder: 2, intakeMm, exhaustMm, intakeAreaMm2: valveArea(intakeMm, lift), exhaustAreaMm2: valveArea(exhaustMm, lift) };
+    return { perCylinder: 2, intakeMm, exhaustMm, intakeAreaMm2: valveArea(intakeMm, lift), exhaustAreaMm2: valveArea(exhaustMm, lift, VALVE_SINGLE_EXHAUST_DISCHARGE) };
   }
   const intakeMm = quarterValve(boreMm, VALVE_INTAKE_REACH);
   const exhaustMm = quarterValve(boreMm, VALVE_EXHAUST_REACH);
