@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { CALCUL_A_PART, ouvrir } from './aide';
+import { choisir, ouvrir, CALCUL_A_PART } from './aide';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 /**
@@ -52,8 +52,7 @@ test('glisser la masse ne fige pas la page : la fiche attend le curseur, le 0 à
   await page.goto('./?test');
   await expect(page.getByTestId('start')).toHaveText('Démarrer le moteur');
   // Un V8 propulsion qui patine : son 0 à 100 est celui de l'essayeur, jusqu'à neuf départs.
-  await ouvrir(page, 'share');
-  await page.getByTestId('preset').selectOption('v8_cross_plane');
+  await choisir(page, 'v8_cross_plane');
   const sprint = page.getByTestId('spec-100');
   await expect(sprint).not.toHaveText('…', CALCUL_A_PART);
   const before = Number((await sprint.textContent())!.replace(/[^0-9,]/g, '').replace(',', '.'));

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { ouvrir, voir } from './aide';
+import { choisir, ouvrir, voir } from './aide';
 
 declare global {
   interface Window {
@@ -164,8 +164,7 @@ test('marche arrière : sous le point mort, le rapport passe à R et la voiture 
 
 test('un V8 sur une boîte trop faible la casse : on le voit, et on la remplace', async ({ page }) => {
   await open(page);
-  await ouvrir(page, 'share');
-  await page.getByTestId('preset').selectOption('v8_cross_plane');
+  await choisir(page, 'v8_cross_plane');
   await choose(page, 'Choisie');
   await panel(page).getByRole('slider', { name: 'Couple admissible' }).fill('120');
   await expect(page.getByTestId('box-too-weak')).toBeVisible();

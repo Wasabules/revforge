@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 import { engineLayout } from '../src/lib/engineLayout';
 import type { EngineConfig } from '../src/lib/config';
-import { ouvrir } from './aide';
+import { choisir, ouvrir } from './aide';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -90,8 +90,7 @@ test('ni diesel, ni carburateur ; un rotatif n’a pas de préchambre', async ({
 
 test('la Formule 1 V6 annonce son mélange pauvre et ses 100 kg/h', async ({ page }) => {
   const errors = await open(page, NA);
-  await ouvrir(page, 'share');
-  await page.getByTestId('preset').selectOption('formula_v6');
+  await choisir(page, 'formula_v6');
   await expect.poll(async () => (await config(page)).fuelFlowKgH).toBe(100);
   const button = page.getByTestId('open-engine');
   for (const part of ['préchambre', 'mélange pauvre λ 1,40', '100 kg/h au plus']) await expect(button).toContainText(part);

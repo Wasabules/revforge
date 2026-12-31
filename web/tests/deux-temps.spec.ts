@@ -1,6 +1,6 @@
 import { mkdirSync, readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
-import { ouvrir, voir } from './aide';
+import { choisir, ouvrir, voir } from './aide';
 import type { EngineConfig } from '../src/lib/config';
 import { SMALL_ENGINE_CC } from '../src/lib/engineLayout';
 import { EXHAUST_LINES } from '../src/lib/exhaustLines';
@@ -188,8 +188,7 @@ async function open(page: Page, hash = ''): Promise<string[]> {
 }
 
 async function choosePreset(page: Page) {
-  await ouvrir(page, 'share');
-  await page.getByTestId('preset').selectOption('two_stroke_triple');
+  await choisir(page, 'two_stroke_triple');
 }
 
 test.describe('sur le site', () => {

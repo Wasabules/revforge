@@ -33,13 +33,11 @@ export class FluidField {
   /** Écart de température à l'air ambiant (K). */
   temp: Float32Array;
   private temp0: Float32Array;
-  /** Gaz visible : brume, vapeur (`smoke`) ; suies (`soot`) ; flamme (`flame`). */
+  /** Gaz visible : brume, vapeur (`smoke`) ; suies (`soot`). */
   smoke: Float32Array;
   private smoke0: Float32Array;
   soot: Float32Array | null = null;
   private soot0: Float32Array | null = null;
-  flame: Float32Array | null = null;
-  private flame0: Float32Array | null = null;
   kind: Uint8Array;
   /** Nid d'abeille : le gaz n'y avance que dans l'axe. */
   straightener: Uint8Array | null = null;
@@ -52,9 +50,8 @@ export class FluidField {
   private blackEdge = new Int32Array(0);
   private invNeighbours: Float32Array;
   private neighbours: Uint8Array;
-  /** Les traceurs facultatifs ne coûtent rien tant qu'ils sont vides. */
+  /** Un traceur facultatif ne coûte rien tant qu'il est vide. */
   sootActive = false;
-  flameActive = false;
 
   /** Itérations de pression par pas. */
   iterations = 14;
@@ -64,10 +61,9 @@ export class FluidField {
   gravity = 0;
   /** Force du confinement de tourbillons, sans dimension. */
   confinement = 0;
-  /** Temps de refroidissement, de dissipation de la brume et de la flamme (s). */
+  /** Temps de refroidissement et de dissipation de la brume (s). */
   coolTau = 0.4;
   smokeTau = 0.8;
-  flameTau = 0.012;
   /** Perte de vitesse (s) : en vrai, le jet s'étale dans la troisième dimension, ce qu'une grille plane ignore. */
   dragTau = 0;
   /** Température ambiante (K). */
@@ -81,7 +77,7 @@ export class FluidField {
   private noiseV: Float32Array | null = null;
   private noisePhase = 0;
 
-  constructor(nx: number, ny: number, h: number, withSoot = false, withFlame = false) {
+  constructor(nx: number, ny: number, h: number, withSoot = false) {
     const n = nx * ny;
     this.nx = nx;
     this.ny = ny;
@@ -101,10 +97,6 @@ export class FluidField {
     if (withSoot) {
       this.soot = new Float32Array(n);
       this.soot0 = new Float32Array(n);
-    }
-    if (withFlame) {
-      this.flame = new Float32Array(n);
-      this.flame0 = new Float32Array(n);
     }
     this.kind = new Uint8Array(n);
     this.backX = new Float32Array(n);
@@ -151,7 +143,6 @@ export class FluidField {
     this.temp.fill(0);
     this.smoke.fill(0);
     this.soot?.fill(0);
-    this.flame?.fill(0);
   }
 
   /** Un pas de calcul. Les entrées (`CELL_INLET`) doivent avoir été posées juste avant. */
@@ -163,12 +154,6 @@ export class FluidField {
       this.advect(swap, this.soot0, Math.exp(-dt / (this.smokeTau * 1.4)));
       this.soot = this.soot0;
       this.soot0 = swap;
-    }
-    if (this.flameActive && this.flame && this.flame0) {
-      const swap = this.flame;
-      this.advect(swap, this.flame0, Math.exp(-dt / this.flameTau));
-      this.flame = this.flame0;
-      this.flame0 = swap;
     }
     this.applyForces(dt);
     this.project();

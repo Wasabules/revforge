@@ -7,7 +7,7 @@ import { engineLayout, EnginePose } from '../src/lib/engineLayout';
 import { GasNetwork, type GasInputs } from '../src/lib/fluidGas';
 import { firingOrder } from '../src/lib/motion';
 import { drivingRadius, newRollerFrame, rollerLayout, RollerMotion } from '../src/lib/rollerModel';
-import { ouvrir, voir } from './aide';
+import { choisir, ouvrir, voir } from './aide';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -136,8 +136,7 @@ async function open(page: Page) {
   page.on('pageerror', (error) => errors.push(error.message));
   page.on('console', (message) => message.type() === 'error' && errors.push(message.text()));
   await page.goto('./?test');
-  await ouvrir(page, 'share');
-  await page.getByTestId('preset').selectOption('scooter_50');
+  await choisir(page, 'scooter_50');
   await expect.poll(() => page.evaluate(() => (window as any).__revforge.config().body)).toBe('scooter');
   return errors;
 }
@@ -171,7 +170,7 @@ test('le scooter part d\'une nuit dehors, tient sa note, et ses vues suivent', a
   await expect(page.getByTestId('shoe-clutch')).toBeVisible();
   await expect(page.getByTestId('shoe-clutch-caption')).toContainText('masselottes');
   await voir(page, 'engine');
-  await expect(page.getByText(/^Monocylindre/)).toBeVisible();
+  await expect(page.locator('figcaption', { hasText: /^Monocylindre/ })).toBeVisible();
   await page.keyboard.up('Space');
   expect(errors).toEqual([]);
 });

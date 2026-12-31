@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
-import { ouvrir } from './aide';
+import { choisir, ouvrir } from './aide';
 import type { EngineConfig } from '../src/lib/config';
 import { engineLayout, EnginePose } from '../src/lib/engineLayout';
 import { GasNetwork } from '../src/lib/fluidGas';
@@ -251,23 +251,22 @@ test.describe('les trois curseurs', () => {
 
   test('un préréglage reste intact et reconnu, même après un aller-retour du curseur', async ({ page }) => {
     await open(page, '');
-    await ouvrir(page, 'share');
-    await page.getByTestId('preset').selectOption('v10_open');
+    await choisir(page, 'v10_open');
     await ouvrir(page, 'engine');
     await expect(reading(page, CC)).toHaveText('5204 cm³');
     await expect(reading(page, STROKE)).toHaveText('91,7 mm');
     await expect(slider(page, STROKE)).toHaveValue('91.5');
     const start = await hash(page);
     const preset = page.getByTestId('preset');
-    await expect(preset).toHaveValue('v10_open');
+    await expect(preset).toHaveAttribute('data-preset', 'v10_open');
 
     await slider(page, STROKE).fill('95');
     await expect(reading(page, CC)).toHaveText('5391 cm³');
-    await expect(preset).not.toHaveValue('v10_open');
+    await expect(preset).not.toHaveAttribute('data-preset', 'v10_open');
     await slider(page, STROKE).fill('91.5');
     await expect(reading(page, CC)).toHaveText('5204 cm³');
     await expect(reading(page, STROKE)).toHaveText('91,7 mm');
-    await expect(preset).toHaveValue('v10_open');
+    await expect(preset).toHaveAttribute('data-preset', 'v10_open');
     expect((await hash(page)).split('.')[2]).toBe('5204');
     expect(start === '' || (await hash(page)) === start).toBe(true);
   });

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { ouvrir } from './aide';
+import { choisir, ouvrir } from './aide';
 
 interface Telemetry { rpm: number; gear: number; speed: number; shifting: number; boxPending: number; legKind: number; gradePct: number }
 const telemetry = (page: Page) => page.evaluate(() => (window as unknown as { __revforge: { telemetry(): Telemetry } }).__revforge.telemetry());
@@ -53,8 +53,7 @@ test('le mode choisi change le régime où la boîte passe, en roulant', async (
   // à son essieu avant, pour 6,3 kN d'adhérence une fois le poids reporté sur l'arrière : elle passe le sommet au serrage de
   // l'embrayage, ne garde plus que 0,71 de l'adhérence en patinant, et la boîte attend la vitesse avant de monter, quel que soit
   // le mode. La citadine de 57 kW reste sous le sommet.
-  await ouvrir(page, 'share');
-  await page.getByTestId('preset').selectOption('city_14');
+  await choisir(page, 'city_14');
   await page.keyboard.press('Escape');
   await start(page);
   await page.getByRole('button', { name: 'Conduite', exact: true }).click();
@@ -138,8 +137,7 @@ test('les choix disparaissent là où ils ne s\'appliquent pas', async ({ page }
   await page.getByRole('button', { name: 'Automatique', exact: true }).click();
   await expect(shift(page)).toBeVisible();
   // En électrique, un seul rapport : pas de mode, mais des trajets.
-  await ouvrir(page, 'share');
-  await page.getByTestId('preset').selectOption('electric');
+  await choisir(page, 'electric');
   await expect(shift(page)).toHaveCount(0);
   await page.getByRole('button', { name: 'Balade', exact: true }).click();
   await expect(shift(page)).toHaveCount(0);
@@ -149,8 +147,7 @@ test('les choix disparaissent là où ils ne s\'appliquent pas', async ({ page }
 test('le lien de partage ne porte ni le mode ni le trajet', async ({ page }) => {
   await open(page);
   await page.getByRole('button', { name: 'Balade', exact: true }).click();
-  await ouvrir(page, 'share');
-  await page.getByTestId('preset').selectOption('v8_cross_plane');
+  await choisir(page, 'v8_cross_plane');
   const link = await page.evaluate(() => location.hash);
   await scenario(page).selectOption('track');
   await shift(page).selectOption('sport');

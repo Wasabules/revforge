@@ -177,10 +177,17 @@ export interface EngineConfig {
   tyre: Tyre;
 }
 
+/** Les familles de la galerie des préréglages, dans l'ordre où elle les montre. */
+export const PRESET_CATEGORIES = ['everyday', 'hot', 'coupe', 'supercar', 'classic', 'two_wheels', 'race'] as const;
+export type PresetCategory = (typeof PRESET_CATEGORIES)[number];
+
 export interface Preset {
   id: string;
   name: string;
   description: string;
+  /** Une voiture connue dont il s'inspire : une référence pour s'y retrouver, jamais une promesse de lui ressembler en tout. */
+  inspiredBy: string;
+  category: PresetCategory;
   config: EngineConfig;
 }
 
@@ -631,9 +638,11 @@ const DEFAULTS: EngineConfig = {
 export const SITE_START_TEMP: StartTemp = DEFAULTS.startTemp;
 
 export const PRESETS: Preset[] = (presetData as Record<string, unknown>[]).map((entry) => {
-  const { id, name, description, ...config } = entry;
+  const { id, name, description, inspiredBy, category, ...config } = entry;
   return {
     id: id as string,
+    inspiredBy: inspiredBy as string,
+    category: category as PresetCategory,
     // L'anglais vient du fichier, le français du dictionnaire : relus à chaque affichage, ils suivent la langue.
     get name() { return presetText(id as string, 'name', name as string); },
     get description() { return presetText(id as string, 'description', description as string); },

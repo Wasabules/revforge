@@ -3,7 +3,7 @@ import { layoutKey } from '../src/lib/engineLayout';
 import { gasKey } from '../src/lib/fluid';
 import { rotaryKey } from '../src/lib/rotary';
 import type { EngineConfig } from '../src/lib/config';
-import { ouvrir } from './aide';
+import { choisir, mesures, ouvrir } from './aide';
 
 /** Là où les réglages se rencontrent : voir « Quand les réglages se rencontrent » dans docs/modele.md. */
 const BASE = '4.inline.2000.84.6800.stock.natural.petrol.0.off.dump_valve~compact.1350.18.front.1';
@@ -166,6 +166,7 @@ test.describe('les sujets du moteur réunis', () => {
     await open(page, `${BASE}~~adv=6`);
     await ouvrir(page, 'engine');
     await expect(page.getByTestId('panel-engine').getByTestId('combustion-figures')).toContainText('dépasse la limite de cliquetis');
+    await mesures(page);
     await expect(page.getByTestId('meter-knock')).toHaveCount(1);
   });
 
@@ -208,6 +209,7 @@ test.describe('le froid réuni', () => {
     // La batterie a suivi l'arrêt avec son inertie : plus froide que le compartiment chaud (-18 °C), plus chaude que l'air.
     expect(parked.startBatteryC).toBeLessThan(-19);
     expect(parked.startBatteryC).toBeGreaterThan(-25);
+    await mesures(page);
     // Les jauges avant le premier démarrage : le réseau de la page, pas un chiffre écrit d'avance.
     await expect.poll(() => shown(page, 'gauge-coolant-value')).toBe(Math.round(parked.startCoolantC));
     await expect.poll(() => shown(page, 'gauge-oil-value')).toBe(Math.round(parked.startOilC));
@@ -246,6 +248,7 @@ test.describe('le froid réuni', () => {
     const errors: string[] = [];
     page.on('pageerror', (error) => errors.push(error.message));
     await open(page, `${BASE}~~amb=-30,start=warm`);
+    await mesures(page);
     await page.getByTestId('start').click();
     await expect.poll(() => telemetry(page).then((t) => t.rpm), { timeout: 10_000 }).toBeGreaterThan(500);
     // Couper le contact : le son se suspend, le modèle avec lui.
@@ -275,8 +278,7 @@ test.describe('le froid réuni', () => {
     test.setTimeout(60_000);
     // La Cadillac en huile d'été par -25 °C ne prend pas (le démarreur, `demarreur.spec.ts`).
     await open(page);
-    await ouvrir(page, 'share');
-    await page.getByTestId('preset').selectOption('v16_cadillac');
+    await choisir(page, 'v16_cadillac');
     const hash = await page.evaluate(() => {
       const { encodeConfig, config } = (window as any).__revforge;
       return encodeConfig({ ...config(), ambientC: -25, startTemp: 'cold' });

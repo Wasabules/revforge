@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { ouvrir, voir } from './aide';
+import { mesures, ouvrir, voir } from './aide';
 import { engineLayout } from '../src/lib/engineLayout';
 import type { EngineConfig } from '../src/lib/config';
 import { GasNetwork, P_ATM, type GasInputs } from '../src/lib/fluidGas';
@@ -235,6 +235,7 @@ test.describe('à l\'écran', () => {
 
   test('les graphiques montrent la pression du compresseur', async ({ page }) => {
     const errors = await start(page, link('roots'));
+    await mesures(page);
     await page.getByTestId('charts-toggle').click();
     await expect(page.getByTestId('charts-body')).toContainText('Pression du compresseur');
     expect(errors).toEqual([]);

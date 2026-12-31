@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { ouvrir, voir, type PanelId } from './aide';
+import { choisir, mesures, ouvrir, type PanelId, voir } from './aide';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -110,8 +110,7 @@ test.describe('les volets de réglage', () => {
     await ouvrir(page, 'engine');
     await page.getByRole('button', { name: '6', exact: true }).click();
     await expect(page.getByTestId('open-engine-summary')).toContainText('6 cyl');
-    await ouvrir(page, 'share');
-    await page.getByTestId('preset').selectOption('electric');
+    await choisir(page, 'electric');
     await expect(page.getByTestId('open-engine-summary')).toContainText('Électrique');
     await expect(page.getByTestId('open-share-summary')).toHaveText('Électrique');
   });
@@ -167,13 +166,6 @@ test.describe('les volets de réglage', () => {
     expect((await telemetry(page)).rpm).toBeLessThan(1500);
     await page.keyboard.up('ArrowUp');
     expect(await slider.inputValue()).not.toBe(value);
-    // Dans la liste des préréglages non plus.
-    await ouvrir(page, 'share');
-    await page.getByTestId('preset').focus();
-    await page.keyboard.down('ArrowUp');
-    await page.waitForTimeout(300);
-    expect((await telemetry(page)).throttle).toBeLessThan(0.3);
-    await page.keyboard.up('ArrowUp');
   });
 
   test('le volet laisse voir le compte-tours, la voiture et les pédales', async ({ page }) => {
@@ -184,7 +176,9 @@ test.describe('les volets de réglage', () => {
     for (const id of PANELS) {
       await ouvrir(page, id);
       const box = (await page.getByTestId(`panel-${id}`).boundingBox())!;
-      for (const seen of [page.getByTestId('gauge-rpm'), page.getByTestId('car-stage'), page.getByRole('button', { name: 'Accélérateur' }), page.getByTestId('start')]) {
+      // La galerie des préréglages prend la place de la voiture ; le poste de conduite reste toujours là.
+      const cockpit = [page.getByTestId('gauge-rpm'), page.getByRole('button', { name: 'Accélérateur' }), page.getByTestId('start')];
+      for (const seen of id === 'share' ? cockpit : [...cockpit, page.getByTestId('car-stage')]) {
         expect(overlap(box, (await seen.boundingBox())!)).toBe(false);
       }
     }
@@ -307,6 +301,7 @@ test.describe('les jauges lisent la simulation', () => {
 
   test('températures et contre-pression sont celles du modèle du gaz, et montent sous charge', async ({ page }) => {
     await start(page);
+    await mesures(page);
     await atIdle(page);
     await page.waitForTimeout(1000);
     const cold = await shown(page, 'gauge-collector-value');
@@ -327,7 +322,9 @@ test.describe('les jauges lisent la simulation', () => {
   test('le niveau en dB(A) et ses repères viennent de la télémétrie', async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 1100 });
     await start(page);
+    await mesures(page);
     await atIdle(page);
+    await page.getByTestId('meter-level').scrollIntoViewIfNeeded();
     await page.waitForTimeout(600);
     const quiet = await shown(page, 'meter-level-value');
     const level = (await telemetry(page)).levelDbA;
@@ -343,6 +340,8 @@ test.describe('les jauges lisent la simulation', () => {
   test('un seuil dangereux change la couleur et le dit en toutes lettres', async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 1100 });
     await start(page, '#m=8.cross_plane.5000.96.6000.straight.natural.petrol.0.off.dump_valve~coupe.1700.19.rear.1');
+    await mesures(page);
+    await page.getByTestId('meter-level').scrollIntoViewIfNeeded();
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     await page.keyboard.down('Space');
     await expect(page.getByTestId('level-danger')).toBeVisible({ timeout: 10_000 });
@@ -353,6 +352,7 @@ test.describe('les jauges lisent la simulation', () => {
   test('vitesse, accélération et pédale lisent la conduite', async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 1320 });
     await start(page);
+    await mesures(page);
     await page.getByRole('button', { name: 'Conduite', exact: true }).click();
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     await page.keyboard.down('Space');
@@ -376,6 +376,7 @@ test.describe('les jauges lisent la simulation', () => {
     await start(page);
     await page.getByRole('button', { name: 'Conduite', exact: true }).click();
     await page.getByRole('button', { name: 'Manuelle', exact: true }).click();
+    await mesures(page);
     await page.getByTestId('dynamics').scrollIntoViewIfNeeded();
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     await page.keyboard.press('ArrowRight');
@@ -406,6 +407,7 @@ test.describe('les jauges lisent la simulation', () => {
 
   test('tendances : la dernière valeur est celle de l\'historique, et le survol remonte le temps', async ({ page }) => {
     await start(page);
+    await mesures(page);
     await page.getByTestId('trends').scrollIntoViewIfNeeded();
     await page.waitForTimeout(1500);
     const value = await shown(page, 'trend-rpm-value');
@@ -424,11 +426,12 @@ test.describe('les jauges lisent la simulation', () => {
     await expect(page.getByTestId('trends').locator('.foot')).not.toContainText('il y a');
   });
 
-  test('le tableau de toutes les valeurs dit d\'où vient chacune, seulement s\'il est ouvert', async ({ page }) => {
+  test('le tableau de toutes les valeurs dit d\'où vient chacune, sur la page des mesures seulement', async ({ page }) => {
     await start(page);
     await expect(page.getByTestId('readings-table')).toHaveCount(0);
-    await page.getByTestId('readings-toggle').click();
+    await mesures(page);
     const table = page.getByTestId('readings-table');
+    await table.scrollIntoViewIfNeeded();
     await expect(table).toContainText('tr/min');
     await expect(table).toContainText('Modèle du gaz');
     await expect(table).toContainText('Modèle de conduite');
@@ -442,8 +445,8 @@ test.describe('les jauges lisent la simulation', () => {
 
   test('électrique : ni collecteur ni gaz d\'échappement, et rien ne casse', async ({ page }) => {
     const errors = await open(page);
-    await ouvrir(page, 'share');
-    await page.getByTestId('preset').selectOption('electric');
+    await choisir(page, 'electric');
+    await mesures(page);
     await expect(page.getByTestId('gauge-manifold')).toHaveCount(0);
     await expect(page.getByTestId('gauge-collector')).toHaveCount(0);
     await expect(page.getByTestId('gauge-back')).toHaveCount(0);
@@ -466,6 +469,7 @@ test.describe('animations coupées', () => {
   test('les jauges restent vraies et vivantes, le gaz affiché ne calcule rien', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     const errors = await start(page, TURBO);
+    await mesures(page);
     await atIdle(page);
     await page.waitForTimeout(800);
     expect(await shown(page, 'gauge-manifold-value')).toBeLessThan(-0.3);
@@ -524,20 +528,23 @@ test.describe('ce qui ne se voit pas ne coûte rien', () => {
 
   test('une valeur qui ne change pas n\'est pas réécrite : moteur coupé, les jauges ne touchent plus au DOM', async ({ page }) => {
     await open(page);
-    await page.waitForTimeout(500);
-    const writes = await page.evaluate(async () => {
+    const writesOf = (selectors: string[]) => page.evaluate(async (selectors) => {
       let count = 0;
       const observer = new MutationObserver((records) => (count += records.length));
       // Tout sauf les valeurs lues par les aides techniques, rafraîchies une fois par seconde.
       const filter = ['transform', 'stroke-dasharray', 'stroke-dashoffset', 'x', 'width', 'class'];
-      for (const selector of ['.rail', '.cockpit', '.analysis']) {
+      for (const selector of selectors) {
         observer.observe(document.querySelector(selector)!, { attributes: true, attributeFilter: filter, characterData: true, childList: true, subtree: true });
       }
       await new Promise((resolve) => setTimeout(resolve, 1000));
       observer.disconnect();
       return count;
-    });
-    expect(writes).toBe(0);
+    }, selectors);
+    await page.waitForTimeout(500);
+    expect(await writesOf(['.rail', '.cockpit'])).toBe(0);
+    await mesures(page);
+    await page.waitForTimeout(500);
+    expect(await writesOf(['[data-testid="readings-page"]', '.cockpit'])).toBe(0);
   });
 
   test('l\'annonce vocale n\'est pas inondée : les valeurs se relisent, sans zone annoncée', async ({ page }) => {

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { ouvrir } from './aide';
+import { mesures, ouvrir } from './aide';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const TURBO4 = '4.inline.1984.83.6500.sport.turbo.petrol.0.off.dump_valve~compact.1400.18.all.1.3';
@@ -58,6 +58,7 @@ test.describe('la régulation de pression', () => {
 
   test('électronique : l\'électrovanne travaille, et le graphique montre la cible à côté de la pression', async ({ page }) => {
     const errors = await open(page, ELECTRONIC);
+    await mesures(page);
     await page.getByTestId('start').click();
     await expect.poll(() => tele(page).then((t) => t.rpm)).toBeGreaterThan(500);
     await page.keyboard.down('Space');
@@ -90,6 +91,7 @@ test.describe('la régulation de pression', () => {
     test.skip(!SHOTS, 'une capture à regarder, rien à vérifier de plus');
     await page.setViewportSize({ width: 360, height: 780 });
     await open(page, ELECTRONIC);
+    await mesures(page);
     await page.getByTestId('start').click();
     await expect.poll(() => tele(page).then((t) => t.rpm)).toBeGreaterThan(500);
     await page.keyboard.down('Space');

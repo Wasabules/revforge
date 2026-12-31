@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
-import { ouvrir } from './aide';
+import { choisir, ouvrir } from './aide';
 
 const LINK = '6.inline.2500.84.6400.stock.natural.petrol.0.off.dump_valve~retro.1150.14.rear.1_front_light_single';
 
@@ -18,7 +18,7 @@ function bodySpecsOf() {
 test('sans navigateur : le dessin et le gaz recopient bien chaque carrosserie du C++', () => {
   const specs = bodySpecsOf();
   expect(Object.keys(specs)).toContain('retro');
-  const stage = readFileSync(new URL('../src/components/CarStage.svelte', import.meta.url), 'utf-8');
+  const stage = readFileSync(new URL('../src/lib/carShapes.ts', import.meta.url), 'utf-8');
   const gas = readFileSync(new URL('../src/lib/fluidGas.ts', import.meta.url), 'utf-8');
   const scales = gas.match(/LINE_SCALE[^=]*= \{([^}]*)\}/)![1];
   for (const [name, spec] of Object.entries(specs)) {
@@ -112,8 +112,7 @@ test('le préréglage monte cette carrosserie, et son image se distingue des aut
 
   await page.goto('about:blank');
   await page.goto('./?test');
-  await ouvrir(page, 'share');
-  await page.getByTestId('preset').selectOption('retro_coupe');
+  await choisir(page, 'retro_coupe');
   await expect.poll(() => page.evaluate(() => location.hash)).toContain('~retro.1150.14.rear.');
   await expect.poll(() => page.evaluate(() => (window as any).__revforge.spec().ratios.length)).toBe(5);
 });

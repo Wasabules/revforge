@@ -1,10 +1,12 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { BODIES, EXHAUST_LINES, hasMuffler, lengthensMuffler, TURBO_SCALE, isRotary, isTwoStroke, type Body, type EngineConfig } from '../lib/config';
+  import { BODIES, EXHAUST_LINES, hasMuffler, lengthensMuffler, TURBO_SCALE, isRotary, isTwoStroke, type EngineConfig } from '../lib/config';
+  import { SHAPES, outlineOf, smooth, spokesOf, wheelRadii, type Limb, type OpenShape, type Shape, type Vertex } from '../lib/carShapes';
   import { expansionChamber } from '../lib/twoStroke';
   import { animate, fit, gasColor, heatedPart, mix, pipeColor, readTheme, type Theme } from '../lib/canvas';
   import type { Telemetry } from '../lib/engine';
   import { fixed, t } from '../lib/i18n.svelte';
+  import { drawFlames, drawTyreSmoke } from '../lib/effects';
   import { PLUME_CELL_M, PLUME_EXIT_ROW, PLUME_PIPE_CELLS } from '../lib/fluid';
   import { type Motion } from '../lib/motion';
   import { architectureOf, firingOrderOf } from '../lib/architecture';
@@ -17,302 +19,144 @@
   }
   let { config, telemetry, motion, brake }: Props = $props();
 
-  /** Silhouette vue de profil, avant à droite : longueur et hauteur en mètres, points en fractions. */
-  interface Shape {
-    length: number;
-    height: number;
-    rearAxle: number;
-    wheelbase: number;
-    outline: [number, number][];
-    glass: [number, number][];
-    /** Une caisse à arêtes franches : sans lui, le contour s'arrondit et les passages de roue suivent le pneu. */
-    trim?: Trim;
-    /** Une moto, une monoplace : ni portière ni vitre, un pilote dont on voit le casque. */
-    open?: OpenShape;
-  }
-  /** Ce qu'une carrosserie fermée n'a pas. Fractions de la silhouette, comme le contour ; épaisseurs et rayons en mètres. */
-  interface OpenShape {
-    /** Le point le plus haut, casque compris (m). */
-    top: number;
-    /** Un flanc de pneu plus haut que celui d'une voiture : `BodySpec::sidewallM`. */
-    sidewall: number;
-    /** Le casque : sa place, celle de la tête dans le C++ (`OpenBody::seatXM`, `seatZM`). */
-    helmet: [number, number];
-    /** Le corps du pilote, qui se voit sur une moto. */
-    rider: { path: [number, number][]; width: number }[];
-    /** Les tubes : fourche, bras oscillant, arceau, supports d'aileron. */
-    struts: { path: [number, number][]; width: number }[];
-    /** Ce qui tient les roues, devant elles : fourche et bras oscillant. */
-    arms: { path: [number, number][]; width: number }[];
-    /** Les surfaces pleines : ailerons. */
-    panels: [number, number][][];
-    /** La sortie d'échappement (m, depuis l'arrière et le sol) : `rearAxleM + outletXM` et `outletHeightM` du C++. */
-    exit: [number, number];
-    /** Le phare, s'il y en a un, et le feu. */
-    headlight?: [number, number];
-    taillight: [number, number];
-    /** Le milieu et le bas du moteur (m), s'il n'est pas à la place habituelle : `OpenBody::engineXM`. */
-    engine?: [number, number];
-  }
-  /** Ce qui fait une voiture carrée : tout en fractions de la silhouette, sauf le rayon et le jeu, en mètres. */
-  interface Trim {
-    corner: number;
-    pillar: number;
-    archGap: number;
-    /** De `x0` à `x1`, de `y0` à `y1`. */
-    frontBumper: [number, number, number, number];
-    rearBumper: [number, number, number, number];
-    headlight: [number, number, number, number];
-    taillight: [number, number, number, number];
-    strip: [number, number, number];
-    gutter: [number, number, number];
-    mirror: [number, number];
-    handle: [number, number];
-  }
-  const SHAPES: Record<Body, Shape> = {
-    city: {
-      length: 3.75, height: 1.5, rearAxle: 0.6, wheelbase: 2.45,
-      outline: [[0, 0.3], [0.005, 0.56], [0.05, 0.86], [0.17, 0.99], [0.48, 1], [0.67, 0.67], [0.88, 0.59], [0.99, 0.46], [1, 0.26], [0.97, 0.15], [0.03, 0.15]],
-      glass: [[0.07, 0.62], [0.17, 0.92], [0.46, 0.93], [0.62, 0.65]],
-    },
-    compact: {
-      length: 4.3, height: 1.45, rearAxle: 0.75, wheelbase: 2.62,
-      outline: [[0, 0.32], [0.005, 0.56], [0.06, 0.8], [0.2, 0.98], [0.47, 1], [0.66, 0.68], [0.9, 0.58], [0.99, 0.44], [1, 0.25], [0.97, 0.14], [0.03, 0.14]],
-      glass: [[0.09, 0.64], [0.2, 0.92], [0.45, 0.93], [0.61, 0.66]],
-    },
-    coupe: {
-      length: 4.6, height: 1.3, rearAxle: 0.85, wheelbase: 2.72,
-      outline: [[0, 0.35], [0.01, 0.6], [0.06, 0.68], [0.28, 0.97], [0.45, 1], [0.6, 0.68], [0.88, 0.54], [0.99, 0.42], [1, 0.24], [0.97, 0.13], [0.03, 0.13]],
-      glass: [[0.15, 0.67], [0.3, 0.92], [0.44, 0.93], [0.56, 0.67]],
-    },
-    supercar: {
-      length: 4.55, height: 1.15, rearAxle: 0.95, wheelbase: 2.65,
-      outline: [[0, 0.42], [0.005, 0.74], [0.12, 0.8], [0.33, 0.97], [0.5, 1], [0.7, 0.58], [0.93, 0.36], [1, 0.26], [0.995, 0.15], [0.96, 0.1], [0.03, 0.1]],
-      glass: [[0.3, 0.72], [0.37, 0.92], [0.49, 0.93], [0.64, 0.6]],
-    },
-    van: {
-      length: 4.9, height: 1.95, rearAxle: 1.0, wheelbase: 3.2,
-      outline: [[0, 0.24], [0, 0.93], [0.03, 1], [0.66, 1], [0.8, 0.62], [0.93, 0.5], [1, 0.36], [1, 0.2], [0.97, 0.12], [0.03, 0.12]],
-      glass: [[0.56, 0.6], [0.56, 0.92], [0.66, 0.93], [0.76, 0.62]],
-    },
-    retro: {
-      length: 4.25, height: 1.36, rearAxle: 0.95, wheelbase: 2.5,
-      outline: [[0.02, 0.15], [0.004, 0.24], [0.002, 0.66], [0.012, 0.715], [0.2, 0.735], [0.29, 0.995], [0.6, 1], [0.69, 0.71], [0.975, 0.645], [0.998, 0.615], [1, 0.27], [0.985, 0.16]],
-      glass: [[0.222, 0.725], [0.302, 0.95], [0.587, 0.955], [0.664, 0.715]],
-      trim: {
-        corner: 0.025, pillar: 0.415, archGap: 0.06,
-        frontBumper: [0.905, 1.012, 0.26, 0.385],
-        rearBumper: [-0.012, 0.125, 0.26, 0.385],
-        headlight: [0.966, 0.997, 0.5, 0.585],
-        taillight: [0.003, 0.034, 0.53, 0.655],
-        strip: [0.125, 0.905, 0.46],
-        gutter: [0.3, 0.592, 0.975],
-        mirror: [0.652, 0.748],
-        handle: [0.43, 0.625],
-      },
-    },
-    motorcycle: {
-      length: 2.07, height: 1.14, rearAxle: 0.32, wheelbase: 1.42,
-      outline: [[0.015, 0.8], [0.1, 0.87], [0.27, 0.74], [0.38, 0.74], [0.45, 0.9], [0.58, 0.95], [0.69, 0.98], [0.76, 1], [0.87, 0.79], [0.85, 0.66], [0.77, 0.55], [0.73, 0.28], [0.62, 0.15], [0.4, 0.15], [0.34, 0.34], [0.32, 0.56], [0.16, 0.72]],
-      glass: [[0.665, 0.95], [0.72, 1.07], [0.765, 1.06], [0.835, 0.87]],
-      open: {
-        top: 1.42, sidewall: 0.015,
-        helmet: [0.5314, 1.0965],
-        rider: [
-          { path: [[0.31, 0.85], [0.37, 0.98], [0.485, 1.03]], width: 0.2 },
-          { path: [[0.485, 1.02], [0.56, 0.86], [0.7, 0.86]], width: 0.085 },
-          { path: [[0.31, 0.82], [0.5, 0.68], [0.35, 0.42]], width: 0.12 },
-        ],
-        struts: [],
-        arms: [
-          { path: [[0.755, 0.84], [0.8406, 0.27]], width: 0.05 },
-          { path: [[0.36, 0.38], [0.1546, 0.27]], width: 0.06 },
-        ],
-        panels: [],
-        exit: [0.26, 0.42],
-        headlight: [0.835, 0.75],
-        taillight: [0.02, 0.8],
-      },
-    },
-    formula: {
-      length: 5.5, height: 0.95, rearAxle: 0.95, wheelbase: 3.6,
-      outline: [[0.055, 0.3], [0.1, 0.44], [0.24, 0.62], [0.36, 0.95], [0.425, 1.02], [0.465, 1], [0.49, 0.72], [0.52, 0.64], [0.6, 0.63], [0.78, 0.5], [0.93, 0.3], [0.985, 0.2], [0.975, 0.13], [0.86, 0.12], [0.7, 0.05], [0.12, 0.05], [0.06, 0.14]],
-      glass: [[0.575, 0.6], [0.582, 0.68], [0.6, 0.68], [0.615, 0.6]],
-      open: {
-        top: 1.05, sidewall: 0.045,
-        helmet: [0.5455, 0.8632],
-        rider: [],
-        struts: [
-          { path: [[0.47, 0.9], [0.535, 1.02], [0.6, 0.94], [0.625, 0.62]], width: 0.05 },
-          { path: [[0.035, 0.84], [0.08, 0.34]], width: 0.04 },
-        ],
-        arms: [],
-        exit: [0.55, 0.5],
-        taillight: [0.045, 0.3],
-        panels: [
-          [[0.0, 0.86], [0.005, 1], [0.075, 0.94], [0.075, 0.8]],
-          [[0.915, 0.1], [0.925, 0.2], [1, 0.12], [1, 0.05]],
-        ],
-      },
-    },
-    // Un scooter : un tablier devant, un plancher, le moteur sous la selle avec la roue arrière. Le pilote est assis droit.
-    scooter: {
-      length: 1.64, height: 1.03, rearAxle: 0.27, wheelbase: 1.16,
-      outline: [[0.05488, 0.5631], [0.06098, 0.6602], [0.1037, 0.7233], [0.2439, 0.6796], [0.4024, 0.6796], [0.4543, 0.6311], [0.4634, 0.4369], [0.5061, 0.2913], [0.6585, 0.2913], [0.7104, 0.4078], [0.7317, 0.699], [0.7317, 0.9417], [0.7683, 1.01], [0.8354, 0.9515], [0.8598, 0.8155], [0.8445, 0.6408], [0.8841, 0.4854], [0.8293, 0.4175], [0.7683, 0.2524], [0.6829, 0.1942], [0.5, 0.1942], [0.4268, 0.3495], [0.3171, 0.4369], [0.122, 0.4466]],
-      glass: [[0.753, 0.9709], [0.7774, 1.068], [0.7927, 1.068], [0.8323, 0.9369]],
-      open: {
-        top: 1.6, sidewall: -0.031,
-        helmet: [0.3659, 1.4078],
-        rider: [
-          { path: [[0.2866, 0.7864], [0.3171, 1.01], [0.3476, 1.184]], width: 0.19 },
-          { path: [[0.3537, 1.165], [0.5, 0.9612], [0.7134, 0.9709]], width: 0.08 },
-          { path: [[0.2866, 0.7573], [0.5488, 0.7087], [0.5854, 0.3495]], width: 0.12 },
-        ],
-        struts: [],
-        arms: [
-          { path: [[0.811, 0.5825], [0.872, 0.1932]], width: 0.045 },
-          { path: [[0.3659, 0.2621], [0.1646, 0.1932]], width: 0.085 },
-        ],
-        panels: [],
-        exit: [0.07, 0.3],
-        headlight: [0.8476, 0.8738],
-        taillight: [0.06098, 0.6408],
-        engine: [0.68, 0.2],
-      },
-    },
-  };
-
   let canvas: HTMLCanvasElement;
   let scroll = 0;
-  const smoke: { x: number; y: number; age: number; size: number }[] = [];
 
-  function outlinePath(ctx: CanvasRenderingContext2D, points: [number, number][], toX: (x: number) => number, toY: (y: number) => number) {
-    ctx.beginPath();
-    const last = points[points.length - 1];
-    ctx.moveTo((toX(last[0]) + toX(points[0][0])) / 2, (toY(last[1]) + toY(points[0][1])) / 2);
-    for (let i = 0; i < points.length; i++) {
-      const [x, y] = points[i];
-      const [nx, ny] = points[(i + 1) % points.length];
-      ctx.quadraticCurveTo(toX(x), toY(y), (toX(x) + toX(nx)) / 2, (toY(y) + toY(ny)) / 2);
+  /** Montrer le moteur, la ligne et leurs gaz par-dessus la voiture, ou la voiture seule. Le choix est retenu. */
+  const INSIDE_KEY = 'revforge.inside';
+  function storedInside(): boolean {
+    try {
+      return localStorage.getItem(INSIDE_KEY) !== 'off';
+    } catch {
+      return true;
     }
-    ctx.closePath();
+  }
+  let inside = $state(storedInside());
+  function toggleInside() {
+    inside = !inside;
+    try {
+      localStorage.setItem(INSIDE_KEY, inside ? 'on' : 'off');
+    } catch {
+      // Le choix vaut alors pour cette visite.
+    }
   }
 
-  /** Le contour à arêtes franches : des segments droits, chaque angle à peine cassé. */
-  function angularPath(ctx: CanvasRenderingContext2D, points: [number, number][], toX: (x: number) => number, toY: (y: number) => number, radius: number) {
-    ctx.beginPath();
-    const last = points[points.length - 1];
-    ctx.moveTo((toX(last[0]) + toX(points[0][0])) / 2, (toY(last[1]) + toY(points[0][1])) / 2);
-    for (let i = 0; i < points.length; i++) {
-      const [x, y] = points[i];
-      const [nx, ny] = points[(i + 1) % points.length];
-      ctx.arcTo(toX(x), toY(y), (toX(x) + toX(nx)) / 2, (toY(y) + toY(ny)) / 2, radius);
-    }
-    ctx.closePath();
+  /** Les tracés de la carrosserie et des pneus montés, en mètres : refaits seulement quand ils changent. */
+  function pathsOf(shape: Shape, tyre: number) {
+    const all = (parts: Vertex[][], radius?: number, closed?: boolean) => new Path2D(parts.map((part) => smooth(part, radius, closed)).join(''));
+    const axis = (limbs: Limb[]) => limbs.map(({ path, width }) => ({ path: new Path2D(smooth(path, 0.06, false)), width }));
+    const open = shape.open;
+    return {
+      outline: new Path2D(outlineOf(shape, tyre)),
+      panes: all(shape.panes),
+      seams: all(shape.seams, 0.1, false),
+      creases: all(shape.creases, 0.1, false),
+      details: all(shape.details),
+      headlight: all(shape.headlight ? [shape.headlight] : []),
+      taillight: all([shape.taillight]),
+      spokes: new Path2D(spokesOf(shape.rim)),
+      screen: all(open ? [open.screen] : []),
+      panels: all(open?.panels ?? []),
+      front: (open?.front ?? []).map((part) => all([part])),
+      struts: axis(open?.struts ?? []),
+      rider: axis(open?.rider ?? []),
+      arms: axis(open?.arms ?? []),
+    };
   }
+  type Paths = ReturnType<typeof pathsOf>;
+  let pathsKey = '';
+  let paths: Paths;
 
-  /** Un trait épais à bouts ronds, d'un point à l'autre. */
-  function limb(ctx: CanvasRenderingContext2D, path: [number, number][], width: number, toX: (x: number) => number, toY: (y: number) => number) {
-    ctx.lineWidth = width;
-    ctx.lineCap = 'round';
+  /** Se place en mètres, le sol à 0 et les hauteurs vers le haut ; les épaisseurs de trait se donnent alors en pixels divisés par `scale`. */
+  function inMetres(ctx: CanvasRenderingContext2D, left: number, ground: number, scale: number) {
+    ctx.save();
+    ctx.translate(left, ground);
+    ctx.scale(scale, -scale);
     ctx.lineJoin = 'round';
-    ctx.beginPath();
-    path.forEach(([x, y], i) => (i ? ctx.lineTo(toX(x), toY(y)) : ctx.moveTo(toX(x), toY(y))));
-    ctx.stroke();
-    ctx.lineCap = 'butt';
-    ctx.lineJoin = 'miter';
+    ctx.lineCap = 'round';
   }
 
-  /** Ce qui passe derrière la carrosserie d'un engin ouvert : tubes et ailerons. */
-  function drawOpenBehind(ctx: CanvasRenderingContext2D, theme: Theme, open: OpenShape, toX: (x: number) => number, toY: (y: number) => number, scale: number) {
-    ctx.strokeStyle = theme.metal;
-    for (const { path, width } of open.struts) limb(ctx, path, width * scale, toX, toY);
-    for (const panel of open.panels) {
-      ctx.beginPath();
-      panel.forEach(([x, y], i) => (i ? ctx.lineTo(toX(x), toY(y)) : ctx.moveTo(toX(x), toY(y))));
-      ctx.closePath();
-      ctx.fillStyle = theme.raised;
-      ctx.fill();
-      ctx.strokeStyle = theme.text;
-      ctx.lineWidth = 2;
-      ctx.stroke();
+  function limbs(ctx: CanvasRenderingContext2D, parts: Paths['arms'], color: string) {
+    ctx.strokeStyle = color;
+    for (const { path, width } of parts) {
+      ctx.lineWidth = width;
+      ctx.stroke(path);
     }
   }
 
-  /** Le pilote : son corps d'un gris uni, son casque et sa visière. */
-  function drawRider(ctx: CanvasRenderingContext2D, theme: Theme, open: OpenShape, toX: (x: number) => number, toY: (y: number) => number, scale: number) {
+  /** Une pièce pleine, cernée. */
+  function plate(ctx: CanvasRenderingContext2D, path: Path2D, fill: string, edge: string, width: number) {
+    ctx.fillStyle = fill;
+    ctx.fill(path);
+    ctx.strokeStyle = edge;
+    ctx.lineWidth = width;
+    ctx.stroke(path);
+  }
+
+  /**
+   * La caisse, transparente : on voit la mécanique à travers. Ce qui est dans la tôle est coupé à son contour, tracé en dernier : feux et
+   * plis affleurent toujours. En mètres (`inMetres`).
+   */
+  function drawBody(ctx: CanvasRenderingContext2D, theme: Theme, shape: Shape, px: number, braking: number) {
+    const skin = mix(theme.surface, theme.raised, 0.4);
+    const glass = mix(theme.raised, theme.text, 0.07);
+    const lamp = mix(theme.text, theme.accent, 0.15);
+    const stop = mix(theme.raised, theme.danger, 0.6 + 0.4 * braking);
+    if (shape.open) {
+      limbs(ctx, paths.struts, theme.metal);
+      plate(ctx, paths.panels, skin, theme.text, 1.5 * px);
+      plate(ctx, paths.screen, glass, theme.metal, px);
+    }
+    ctx.save();
+    ctx.clip(paths.outline);
+    ctx.fillStyle = skin;
+    ctx.fill(paths.outline);
+    ctx.lineWidth = px;
+    ctx.strokeStyle = theme.line;
+    ctx.stroke(paths.creases);
+    ctx.fillStyle = lamp;
+    ctx.fill(paths.headlight);
+    if (!shape.open) {
+      ctx.fillStyle = stop;
+      ctx.fill(paths.taillight);
+    }
+    plate(ctx, paths.panes, glass, theme.metal, px);
     ctx.strokeStyle = theme.lineStrong;
-    for (const { path, width } of open.rider) limb(ctx, path, width * scale, toX, toY);
-    const x = toX(open.helmet[0]);
-    const y = toY(open.helmet[1]);
-    const radius = 0.13 * scale;
+    ctx.stroke(paths.seams);
+    ctx.restore();
+    ctx.strokeStyle = theme.text;
+    ctx.lineWidth = 1.75 * px;
+    ctx.stroke(paths.outline);
+    ctx.fillStyle = theme.metal;
+    ctx.fill(paths.details);
+    if (shape.open) {
+      for (const part of paths.front) plate(ctx, part, skin, theme.text, 1.5 * px);
+      ctx.fillStyle = stop;
+      ctx.fill(paths.taillight);
+    }
+  }
+
+  /** Le pilote : son corps d'un gris uni, détaché de la machine par un liseré, son casque et sa visière. En mètres. */
+  function drawRider(ctx: CanvasRenderingContext2D, theme: Theme, open: OpenShape, px: number) {
+    ctx.strokeStyle = theme.surface;
+    for (const { path, width } of paths.rider) {
+      ctx.lineWidth = width + 3 * px;
+      ctx.stroke(path);
+    }
+    limbs(ctx, paths.rider, theme.lineStrong);
+    const [x, y] = open.helmet;
     ctx.beginPath();
-    ctx.arc(x, y, radius, 0, Math.PI * 2);
+    ctx.arc(x, y, 0.13, 0, Math.PI * 2);
     ctx.fillStyle = theme.raised;
     ctx.fill();
     ctx.strokeStyle = theme.text;
-    ctx.lineWidth = 2;
+    ctx.lineWidth = 1.75 * px;
     ctx.stroke();
     ctx.beginPath();
-    ctx.arc(x, y, radius * 0.72, -0.62, 0.28);
+    ctx.arc(x, y, 0.094, -0.28, 0.62);
     ctx.strokeStyle = theme.metal;
-    ctx.lineWidth = Math.max(2, radius * 0.3);
+    ctx.lineWidth = 0.04;
     ctx.stroke();
-  }
-
-  /** Un passage de roue carré : droit de chaque côté du pneu, plat au-dessus, les angles coupés. */
-  function squareArch(ctx: CanvasRenderingContext2D, theme: Theme, center: number, tyre: number, gap: number, sill: number, X: (m: number) => number, Y: (m: number) => number) {
-    const half = tyre + gap;
-    const top = 2 * tyre + gap;
-    const cut = gap;
-    ctx.beginPath();
-    ctx.moveTo(X(center - half), Y(sill - 0.03));
-    ctx.lineTo(X(center - half), Y(top - cut));
-    ctx.lineTo(X(center - half + cut), Y(top));
-    ctx.lineTo(X(center + half - cut), Y(top));
-    ctx.lineTo(X(center + half), Y(top - cut));
-    ctx.lineTo(X(center + half), Y(sill - 0.03));
-    ctx.fillStyle = theme.bg;
-    ctx.fill();
-    ctx.strokeStyle = theme.text;
-    ctx.lineWidth = 2;
-    ctx.lineJoin = 'miter';
-    ctx.stroke();
-  }
-
-  /** Pare-chocs épais, baguette, phare et feu rectangulaires, gouttière, rétroviseur et poignée carrés. */
-  function drawTrim(ctx: CanvasRenderingContext2D, theme: Theme, trim: Trim, bodyX: (f: number) => number, bodyY: (f: number) => number, braking: number) {
-    const block = ([x0, x1, y0, y1]: [number, number, number, number], fill: string, edge: string, radius: number) => {
-      ctx.beginPath();
-      ctx.roundRect(bodyX(x0), bodyY(y1), bodyX(x1) - bodyX(x0), bodyY(y0) - bodyY(y1), radius);
-      ctx.fillStyle = fill;
-      ctx.fill();
-      ctx.strokeStyle = edge;
-      ctx.lineWidth = 1;
-      ctx.stroke();
-    };
-    const line = (x0: number, x1: number, y: number, color: string, width: number) => {
-      ctx.strokeStyle = color;
-      ctx.lineWidth = width;
-      ctx.lineCap = 'butt';
-      ctx.beginPath();
-      ctx.moveTo(bodyX(x0), bodyY(y));
-      ctx.lineTo(bodyX(x1), bodyY(y));
-      ctx.stroke();
-    };
-    line(trim.strip[0], trim.strip[1], trim.strip[2], theme.lineStrong, 2);
-    line(trim.gutter[0], trim.gutter[1], trim.gutter[2], theme.lineStrong, 1);
-    const rubber = mix(theme.raised, theme.text, 0.18);
-    block(trim.frontBumper, rubber, theme.text, 2);
-    block(trim.rearBumper, rubber, theme.text, 2);
-    block(trim.headlight, mix(theme.text, theme.accent, 0.15), theme.text, 1);
-    block(trim.taillight, mix(theme.raised, theme.danger, 0.65 + 0.35 * braking), theme.text, 1);
-    // La poignée et le rétroviseur : deux petits rectangles, à l'échelle de la voiture.
-    const size = Math.max(2, (bodyX(0.03) - bodyX(0)) * 0.6);
-    ctx.fillStyle = theme.lineStrong;
-    ctx.fillRect(bodyX(trim.handle[0]), bodyY(trim.handle[1]), size * 1.6, Math.max(2, size * 0.4));
-    ctx.fillStyle = theme.text;
-    ctx.fillRect(bodyX(trim.mirror[0]), bodyY(trim.mirror[1]), size, size * 0.7);
   }
 
   function tube(ctx: CanvasRenderingContext2D, points: [number, number][], width: number, color: string) {
@@ -647,49 +491,59 @@
     labels.push({ x: turboX, text: t('live.turbo') });
   }
 
-  function wheel(ctx: CanvasRenderingContext2D, theme: Theme, x: number, y: number, radius: number, rimRadius: number, angle: number, turning: number, braking: number, driven: boolean) {
+  function wheel(ctx: CanvasRenderingContext2D, theme: Theme, shape: Shape, x: number, y: number, radius: number, rimRadius: number, angle: number, turning: number, braking: number, driven: boolean) {
+    const disc = (r: number, fill: string) => {
+      ctx.fillStyle = fill;
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.fill();
+    };
+    const ring = (r: number, width: number, color: string) => {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = width;
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.stroke();
+    };
     ctx.save();
     ctx.translate(x, y);
-    ctx.fillStyle = theme.bg;
-    ctx.beginPath();
-    ctx.arc(0, 0, radius + 3, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#0c0a09';
-    ctx.strokeStyle = driven ? theme.accent : theme.lineStrong;
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.arc(0, 0, radius, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
+    // Le pneu, sa bande de roulement, puis le creux de la jante. Les roues motrices ont le liseré de la couleur du thème.
+    disc(radius, '#0c0a09');
+    ring(radius - 0.75, 1.5, driven ? theme.accent : theme.lineStrong);
+    disc(rimRadius, mix('#0c0a09', theme.raised, 0.55));
     // Disque de frein : rougit quand on freine.
-    ctx.fillStyle = mix(theme.raised, theme.danger, braking);
-    ctx.beginPath();
-    ctx.arc(0, 0, rimRadius * 0.72, 0, Math.PI * 2);
-    ctx.fill();
+    disc(rimRadius * 0.7, mix(theme.lineStrong, theme.danger, braking));
+    disc(rimRadius * 0.4, mix('#0c0a09', theme.raised, 0.55));
     ctx.rotate(angle);
     // Au-delà d'une certaine vitesse, l'œil ne suit plus les branches : un disque flou.
-    // Cinq branches : l'image se mettrait à tourner à l'envers au-delà de 38 rad/s.
-    const blur = Math.min(1, Math.max(0, (turning - 10) / 20));
-    ctx.strokeStyle = theme.metal;
-    ctx.globalAlpha = 1 - blur * 0.92;
-    ctx.lineWidth = Math.max(1.5, rimRadius * 0.14);
-    for (let i = 0; i < 5; i++) {
-      ctx.rotate((Math.PI * 2) / 5);
-      ctx.beginPath();
-      ctx.moveTo(0, 0);
-      ctx.lineTo(rimRadius, 0);
-      ctx.stroke();
+    // Cinq branches : l'image se mettrait à tourner à l'envers au-delà de 38 rad/s, et plus tôt s'il y en a davantage.
+    const from = 10 * Math.min(1, 5 / Math.max(shape.rim.spokes, 1));
+    const blur = Math.min(1, Math.max(0, (turning - from) / (2 * from)));
+    ctx.save();
+    ctx.scale(rimRadius, rimRadius);
+    ctx.fillStyle = theme.metal;
+    if (shape.rim.disc) {
+      // Un enjoliveur plein : trois repères, sans quoi on ne le verrait pas tourner.
+      ctx.globalAlpha = 0.5;
+      disc(0.93, theme.metal);
+      ctx.globalAlpha = 0.6 * (1 - blur * 0.92);
+      ctx.fillStyle = theme.raised;
+      for (let i = 0; i < 3; i++) {
+        ctx.rotate((Math.PI * 2) / 3);
+        ctx.fillRect(0.35, -0.045, 0.4, 0.09);
+      }
+    } else {
+      ctx.globalAlpha = 1 - blur * 0.92;
+      ctx.fill(paths.spokes);
+      if (blur > 0) {
+        ctx.globalAlpha = 0.3 * blur;
+        disc(0.93, theme.metal);
+      }
     }
-    ctx.globalAlpha = 1;
-    ctx.strokeStyle = theme.text;
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.arc(0, 0, rimRadius, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.fillStyle = theme.lineStrong;
-    ctx.beginPath();
-    ctx.arc(0, 0, rimRadius * 0.16, 0, Math.PI * 2);
-    ctx.fill();
+    ctx.restore();
+    ring(rimRadius * 0.965, Math.max(1.5, rimRadius * 0.07), theme.text);
+    disc(rimRadius * 0.17, theme.text);
+    disc(rimRadius * 0.08, theme.raised);
     ctx.restore();
   }
 
@@ -705,7 +559,9 @@
     // Échelle : la voiture occupe la largeur, mais tient en hauteur.
     const ground = height - 44;
     const scale = Math.min((width - 40) / (shape.length + 1.1), (ground - 14) / ((shape.open?.top ?? shape.height) + 0.12));
-    const carLeft = (width - shape.length * scale) / 2;
+    // Un peu plus de place derrière que devant : c'est là que vont la fumée et les flammes.
+    const spare = width - shape.length * scale;
+    const carLeft = Math.min(spare / 2 + 0.3 * scale, spare - 0.2 * scale);
     const X = (m: number) => carLeft + m * scale;
     const Y = (m: number) => ground - m * scale;
 
@@ -736,82 +592,31 @@
 
     // La caisse plonge au freinage et s'assoit à l'accélération.
     const pitch = Math.max(-0.035, Math.min(0.035, motion.acceleration * 0.0065));
-    const rimM = (config.rimInch * 25.4) / 2000;
-    const tyreM = rimM + 0.095 - 0.002 * (config.rimInch - 14) + (shape.open?.sidewall ?? 0);
+    const { rim: rimM, tyre: tyreM } = wheelRadii(shape, config.rimInch);
+    const key = `${config.body} ${config.rimInch}`;
+    if (key !== pathsKey) {
+      pathsKey = key;
+      paths = pathsOf(shape, tyreM);
+    }
+    const px = 1 / scale;
     const rearX = shape.rearAxle;
     const frontX = shape.rearAxle + shape.wheelbase;
     const midX = (rearX + frontX) / 2;
     const toCar = (mx: number, my: number): [number, number] => [X(mx), Y(my)];
+
+    // Celle de l'autre roue sort derrière la caisse.
+    motion.tyreSmoke.radius = tyreM;
+    const smokeStage = { rearX: X(rearX), frontX: X(frontX), ground, scale, width, dark: motion.painter.onDark(theme) };
+    drawTyreSmoke(ctx, motion.tyreSmoke, 0, smokeStage);
 
     ctx.save();
     ctx.translate(X(midX), Y(0.5));
     ctx.rotate(-pitch);
     ctx.translate(-X(midX), -Y(0.5));
 
-    // Caisse transparente : on voit la mécanique à travers.
-    const bodyX = (f: number) => X(f * shape.length);
-    const bodyY = (f: number) => Y(f * shape.height);
-    const trim = shape.trim;
-    if (shape.open) drawOpenBehind(ctx, theme, shape.open, bodyX, bodyY, scale);
-    if (trim) angularPath(ctx, shape.outline, bodyX, bodyY, trim.corner * scale);
-    else outlinePath(ctx, shape.outline, bodyX, bodyY);
-    ctx.fillStyle = theme.surface;
-    ctx.globalAlpha = 0.88;
-    ctx.fill();
-    ctx.globalAlpha = 1;
-    ctx.strokeStyle = theme.text;
-    ctx.lineWidth = 2;
-    ctx.stroke();
-    if (trim) {
-      const sill = shape.outline[0][1] * shape.height;
-      squareArch(ctx, theme, rearX, tyreM, trim.archGap, sill, X, Y);
-      squareArch(ctx, theme, frontX, tyreM, trim.archGap, sill, X, Y);
-    }
-    // Vitres : des arêtes nettes, un montant au milieu.
-    ctx.beginPath();
-    shape.glass.forEach(([gx, gy], i) => (i ? ctx.lineTo(bodyX(gx), bodyY(gy)) : ctx.moveTo(bodyX(gx), bodyY(gy))));
-    ctx.closePath();
-    ctx.fillStyle = theme.raised;
-    ctx.fill();
-    ctx.strokeStyle = theme.lineStrong;
-    ctx.lineWidth = 1;
-    ctx.stroke();
-    if (shape.open) drawRider(ctx, theme, shape.open, bodyX, bodyY, scale);
-    // Montant et portière : une carrosserie fermée seulement.
-    if (!shape.open) {
-      const pillar = trim?.pillar ?? (shape.glass[1][0] + shape.glass[2][0]) / 2;
-      const glassBottom = Math.min(shape.glass[0][1], shape.glass[3][1]);
-      ctx.lineWidth = 3;
-      ctx.strokeStyle = theme.surface;
-      ctx.beginPath();
-      ctx.moveTo(bodyX(pillar), bodyY(shape.glass[1][1]));
-      ctx.lineTo(bodyX(pillar), bodyY(glassBottom));
-      ctx.stroke();
-      // Portière, phares et feux.
-      ctx.lineWidth = 1;
-      ctx.strokeStyle = theme.line;
-      ctx.beginPath();
-      ctx.moveTo(bodyX(pillar), bodyY(glassBottom));
-      ctx.lineTo(bodyX(pillar), bodyY(0.2));
-      ctx.stroke();
-    }
-    if (trim) {
-      drawTrim(ctx, theme, trim, bodyX, bodyY, telemetryBrake() / 0.4);
-    } else if (shape.open) {
-      const { headlight, taillight } = shape.open;
-      if (headlight) {
-        ctx.fillStyle = mix(theme.text, theme.accent, 0.15);
-        ctx.fillRect(bodyX(headlight[0]) - 6, bodyY(headlight[1]), 10, 4);
-      }
-      ctx.fillStyle = theme.danger;
-      ctx.fillRect(bodyX(taillight[0]), bodyY(taillight[1]), 5, 4 + 12 * telemetryBrake());
-    } else {
-      const front = shape.outline.reduce((best, p) => (p[0] > best[0] ? p : best));
-      ctx.fillStyle = mix(theme.text, theme.accent, 0.15);
-      ctx.fillRect(bodyX(0.985) - 12, bodyY(front[1] + 0.12), 12, 4);
-      ctx.fillStyle = theme.danger;
-      ctx.fillRect(bodyX(0.003), bodyY(shape.outline[1][1] - 0.05), 6, 5 + 26 * telemetryBrake());
-    }
+    inMetres(ctx, carLeft, ground, scale);
+    drawBody(ctx, theme, shape, px, telemetryBrake() / 0.4);
+    ctx.restore();
 
     const floor = 0.26;
     const litres = config.displacementCc / 1000;
@@ -819,7 +624,9 @@
     /** Ce qui passe sur le flanc, devant les roues : la ligne d'une moto. */
     const flank: (() => void)[] = [];
 
-    if (config.electric) {
+    if (config.electric && !inside) {
+      // Une carrosserie fermée, et rien qui dépasse.
+    } else if (config.electric) {
       // Batterie dans le plancher, moteur sur l'essieu.
       ctx.fillStyle = theme.raised;
       ctx.strokeStyle = theme.cool;
@@ -863,15 +670,18 @@
       if (config.drive !== 'front' || behind) reaches.push(rearX);
       if (config.drive !== 'rear' || !behind) reaches.push(frontX);
       if (config.drive === 'rear' && !behind) reaches.pop();
-      for (const reach of reaches) tube(ctx, [toCar(left, shaftY), toCar(reach, shaftY)], 2.5, theme.lineStrong);
+      if (inside) for (const reach of reaches) tube(ctx, [toCar(left, shaftY), toCar(reach, shaftY)], 2.5, theme.lineStrong);
 
-      ctx.fillStyle = theme.raised;
-      ctx.strokeStyle = theme.text;
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.roundRect(X(left), Y(engineY + blockHeight), blockWidth * scale, blockHeight * scale, 4);
-      ctx.fill();
-      ctx.stroke();
+      // Le bloc d'une moto se voit toujours : rien ne le couvre.
+      if (inside || shape.open?.arms.length) {
+        ctx.fillStyle = theme.raised;
+        ctx.strokeStyle = theme.text;
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.roundRect(X(left), Y(engineY + blockHeight), blockWidth * scale, blockHeight * scale, 4);
+        ctx.fill();
+        ctx.stroke();
+      }
       // Chaque case s'allume quand c'est le tour de son cylindre, à la même horloge que les autres vues.
       const rotary = isRotary(config);
       // Un rotor, comme un cylindre de deux-temps, s'allume à chaque tour d'arbre : son horloge va deux fois plus vite, et chacun a sa case.
@@ -882,7 +692,7 @@
       const perCell = config.cylinders / row;
       const order = firingOrderOf(config);
       const cellWidth = (blockWidth * scale - 6) / row;
-      for (let i = 0; i < config.cylinders; i++) {
+      for (let i = 0; inside && i < config.cylinders; i++) {
         const cell = Math.floor(i / perCell);
         // Le rang de ce cylindre dans le cycle : à son angle d'allumage, inégal sur un V14.
         const firing = architecture ? architecture.firingDeg[order.indexOf(i + 1)] / 720 : order.indexOf(i + 1) / config.cylinders;
@@ -892,7 +702,9 @@
         ctx.fillRect(X(left) + 3 + cell * cellWidth, Y(engineY + blockHeight) + 3, Math.max(cellWidth - 2, 1), blockHeight * scale * 0.42);
       }
       // L'air entre à la vitesse que demande le moteur, plus dense sous pression.
-      if (config.aspiration === 'turbo') {
+      if (!inside) {
+        // La voiture seule : le chemin de l'air est sous le capot.
+      } else if (config.aspiration === 'turbo') {
         drawTurboChain(ctx, theme, { behind, atRear, left, blockWidth, blockHeight, engineY, floor, shape, scale, toCar, labels });
       } else {
         const airPath: [number, number][] = behind
@@ -926,22 +738,25 @@
         : [toCar(left, engineY + 0.1), toCar(left - 0.1, floor), toCar(rearX + 0.1, floor), toCar(rearX, floor + 0.14), toCar(tail + 0.2, floor + 0.12), toCar(tail, floor + 0.04)];
       const pipeWidth = Math.max(3, (config.exhaust === 'straight' || config.exhaust === 'short' ? 0.075 : 0.06) * scale);
       const drawLine = () => {
-        tube(ctx, line, pipeWidth, pipeColor(theme, motion.heat));
+        // La voiture seule ne montre de la ligne que ce qui en dépasse : le bout, ou tout sur une moto.
+        const [endX, endY] = along(line, 1);
+        const seen: [number, number][] = inside || open?.arms.length ? line : [[endX + 0.09 * scale, endY], [endX, endY]];
+        tube(ctx, seen, pipeWidth, inside ? pipeColor(theme, motion.heat) : theme.metal);
 
-        // Le panache d'abord, derrière la ligne : il sort de la grille de calcul, à l'échelle de la voiture.
+        // Le panache d'abord, derrière la ligne : il sort de la grille de calcul, à l'échelle de la voiture. Puis les flammes.
         if (!motion.reduced && gasReady()) {
           const [exitX, exitY] = along(line, 1);
           const cell = PLUME_CELL_M * scale;
-          const ratio = canvas.width / Math.max(width, 1);
-          motion.painter.shimmer(ctx, canvas, ratio, exitX, exitY, cell, -1, PLUME_PIPE_CELLS, PLUME_EXIT_ROW, 0.03);
           motion.painter.drawPlume(ctx, theme, exitX, exitY, cell, -1, PLUME_PIPE_CELLS, PLUME_EXIT_ROW);
+          drawFlames(ctx, motion.flames, exitX, exitY, scale, -1, motion.painter.onDark(theme));
         }
-        drawLineGas(ctx, theme, line, pipeWidth);
+        if (inside) drawLineGas(ctx, theme, line, pipeWidth);
       };
       if (!open?.arms.length) drawLine();
 
       // Les volumes, à la température calculée du gaz qu'ils contiennent.
       const volumeStyle = (kind: string) => {
+        if (!inside) return theme.metal;
         const net = motion.gas.net;
         for (const section of net.sections) {
           if (section.kind !== kind) continue;
@@ -969,6 +784,7 @@
       };
       /** Le gaz du ventre d'une chambre de détente, tel que le calcule le réseau. */
       const bellyStyle = () => {
+        if (!inside) return theme.metal;
         if (!gasReady()) return theme.raised;
         const net = motion.gas.net;
         for (const section of net.sections) {
@@ -1013,7 +829,7 @@
       const startX = behind ? 0.15 : rearX + 0.15;
       const drawn = EXHAUST_LINES[config.exhaust].map((item) => item.part);
       // Une moto les porte sur sa ligne : le catalyseur sous le moteur, le silencieux le long de la roue.
-      const parts = open?.arms.length ? [] : drawn;
+      const parts = open?.arms.length || !inside ? [] : drawn;
       if (open?.arms.length) {
         const grown = hasMuffler(config.exhaust) ? Math.sqrt((config.mufflerPercent ?? 100) / 100) : 1;
         flank.push(() => {
@@ -1036,7 +852,7 @@
       if (parts.includes('muffler') && behind) box(0.05 + 0.15 * longer, 0.3 * longer, 0.14 * taller, t('part.muffler'), 'muffler');
       // La chambre de détente, à ses vraies dimensions (celle d'un cylindre, les autres derrière elle) : du collecteur, le long du
       // plancher vers l'arrière, diffuseur, ventre et cône de retour, puis la pointe.
-      if (config.exhaust === 'expansion' && !open?.arms.length) {
+      if (config.exhaust === 'expansion' && !open?.arms.length && inside) {
         const c = expansionChamber(config);
         const room = behind ? Math.max(left - 0.2, 0.4) : Math.max(left - rearX, 0.4);
         const fit = Math.min(1, room / (c.header + c.diffuser + c.belly + c.baffle + c.stinger));
@@ -1062,7 +878,12 @@
         ctx.stroke();
         labels.push({ x: (xs[0] + xs[3]) / 2, text: t('part.chamber') });
       }
-
+    }
+    // Le pilote est assis dessus : sa jambe passe devant le moteur.
+    if (shape.open) {
+      inMetres(ctx, carLeft, ground, scale);
+      drawRider(ctx, theme, shape.open, px);
+      ctx.restore();
     }
     ctx.restore();
 
@@ -1075,38 +896,19 @@
     wheelAngles[0] += rates[0] * seconds;
     wheelAngles[1] += rates[1] * seconds;
     const braking = brake > 0.05 && motion.speed > 1 ? Math.min(1, brake) : 0;
-    wheel(ctx, theme, X(rearX), ground - tyreM * scale, tyreM * scale, rimM * scale, wheelAngles[0], rates[0], braking, rearDriven);
-    wheel(ctx, theme, X(frontX), ground - tyreM * scale, tyreM * scale, rimM * scale, wheelAngles[1], rates[1], braking, frontDriven);
+    wheel(ctx, theme, shape, X(rearX), ground - tyreM * scale, tyreM * scale, rimM * scale, wheelAngles[0], rates[0], braking, rearDriven && inside);
+    wheel(ctx, theme, shape, X(frontX), ground - tyreM * scale, tyreM * scale, rimM * scale, wheelAngles[1], rates[1], braking, frontDriven && inside);
     if (shape.open?.arms.length) {
-      ctx.strokeStyle = theme.metal;
-      for (const { path, width: thick } of shape.open.arms) limb(ctx, path, thick * scale, bodyX, bodyY);
+      inMetres(ctx, carLeft, ground, scale);
+      limbs(ctx, paths.arms, theme.metal);
+      ctx.restore();
     }
     for (const draw of flank) draw();
 
-    // Patinage : fumée de pneus derrière la roue motrice.
-    const slipping = Math.abs(motion.slip) > 4;
-    if (slipping && Math.random() < seconds * 60) {
-      const at = X(rearDriven ? rearX : frontX);
-      smoke.push({ x: at - tyreM * scale * 0.6, y: ground - 3, age: 0, size: 6 });
-    }
-    for (let i = smoke.length - 1; i >= 0; i--) {
-      const s = smoke[i];
-      s.age += seconds;
-      s.x -= (20 + motion.speed * 0.9) * seconds;
-      s.y -= 12 * seconds;
-      s.size += 16 * seconds;
-      if (s.age > 1.1) {
-        smoke.splice(i, 1);
-        continue;
-      }
-      ctx.fillStyle = theme.dim;
-      ctx.globalAlpha = 0.28 * (1 - s.age / 1.1);
-      ctx.beginPath();
-      ctx.arc(s.x, s.y, s.size, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    ctx.globalAlpha = 1;
+    // Patinage : la fumée de la roue proche passe devant la voiture.
+    drawTyreSmoke(ctx, motion.tyreSmoke, 1, smokeStage);
 
+    if (!inside) labels.length = 0;
     (canvas as unknown as { __labels: string[] }).__labels = labels.map((label) => label.text);
     // Légende sous la route : chaque nom pointe sur sa pièce, sans se chevaucher.
     ctx.font = '11px "Inter Tight", system-ui, sans-serif';
@@ -1134,11 +936,22 @@
   const bodyName = $derived(BODIES.find((item) => item.value === config.body)?.label ?? '');
 </script>
 
-<div class="stage" role="img" aria-label={t('car.aria', { body: bodyName })} data-testid="car-stage">
-  <canvas bind:this={canvas}></canvas>
+<div class="stage">
+  <div role="img" aria-label={t('car.aria', { body: bodyName })} data-testid="car-stage">
+    <canvas bind:this={canvas}></canvas>
+  </div>
+  <button type="button" aria-pressed={inside} title={t('car.inside.title')} onclick={toggleInside} data-testid="car-inside"><i></i>{t('car.inside')}</button>
 </div>
 
 <style>
-  .stage { width: 100%; }
+  .stage { position: relative; width: 100%; }
   canvas { display: block; width: 100%; height: var(--car-h, clamp(170px, 27vw, 310px)); }
+  button { position: absolute; top: 0; right: 0; display: inline-flex; align-items: center; gap: 7px; min-height: 32px; padding: 0 8px; border: 0; background: none; color: var(--text-dim); font: inherit; font-size: 0.76rem; cursor: pointer; }
+  button:hover { color: var(--text); }
+  /* Un interrupteur : le bouton glisse à droite quand le moteur se voit. */
+  i { position: relative; width: 26px; height: 14px; border-radius: 7px; background: var(--surface-high); }
+  i::after { content: ''; position: absolute; top: 2px; left: 2px; width: 10px; height: 10px; border-radius: 50%; background: var(--text-dim); transition: transform 0.15s; }
+  button[aria-pressed='true'] i { background: var(--control); }
+  button[aria-pressed='true'] i::after { background: var(--on-control); transform: translateX(12px); }
+  @media (prefers-reduced-motion: reduce) { i::after { transition: none; } }
 </style>

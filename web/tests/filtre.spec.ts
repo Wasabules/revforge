@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { ouvrir, voir } from './aide';
+import { mesures, ouvrir, voir } from './aide';
 import { GasNetwork, P_ATM, type GasInputs } from '../src/lib/fluidGas';
 import type { EngineConfig } from '../src/lib/config';
 
@@ -32,6 +32,8 @@ test.describe('le filtre à air', () => {
     await expect(page.getByTestId('air-filter-help')).toContainText('chaud');
     await expect(figures).toContainText(/3\d °C/);
     await expect(summary).toContainText('Cône');
+    // L'air admis se lit sur la page des mesures.
+    await mesures(page);
     await expect(page.getByTestId('gauge-intake-air')).toHaveCount(1);
     // L'air chaud se paie sur la fiche : un petit écart, pas un miracle.
     await expect.poll(() => chevaux(page)).toBeLessThan(paper);

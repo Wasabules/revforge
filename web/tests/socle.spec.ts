@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
-import { ouvrir } from './aide';
+import { choisir, ouvrir } from './aide';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -82,8 +82,7 @@ test.describe('le lien de partage', () => {
     expect(result.base).toBe(`${BASE}_front_standard_single_medium_roots_off_400_dohc_stock_injection`);
     expect(result.electric).toBe('electric~compact.1800.19.rear.1_front_standard_single_medium_roots_off_400_dohc_stock_injection');
     // La page elle-même : un préréglage ouvert ne porte aucun réglage du socle.
-    await ouvrir(page, 'share');
-    await page.getByTestId('preset').selectOption('v8_cross_plane');
+    await choisir(page, 'v8_cross_plane');
     expect((await link(page)).split('~').length).toBeLessThanOrEqual(3);
   });
 

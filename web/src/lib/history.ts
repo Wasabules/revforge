@@ -8,7 +8,7 @@ import type { Motion } from './motion';
 
 export const HISTORY_HZ = 30;
 /** L'atmosphère d'où partent les pressions relatives de la télémétrie (`rf_turbo_charge` en C++). */
-const ATMOSPHERE_BAR = 1.01325;
+export const ATMOSPHERE_BAR = 1.01325;
 const CAPACITY = HISTORY_HZ * 180;
 
 export type ChannelKey =

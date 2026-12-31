@@ -3415,6 +3415,22 @@ A motorcycle or a single-seater does not have a small car engine: no flywheel, n
 
 **What is not done.** The C++ sizes a car gearbox (three shafts, hypoid final drive, reverse), of which the view only takes the ratios: the whine follows those teeth, not the ones on screen. On a motorcycle the gears themselves slide; the view shows separate dog rings. A dual-clutch or torque-converter gearbox keeps the car views. Straight-cut gears, as on these machines, need `boxTeeth: spur`: the default is helical.
 
+## Tyre smoke and flames on screen
+
+Two effects of the car view, with no feedback to the physics or to the sound. They are computed in metres and in real time, like the car and
+the road, whereas the gas in the exhaust line follows the slow motion of the display.
+
+**Smoke** (`tyreSmoke.ts`) follows the slip of the driven wheels computed by `DrivingModel`. The skin of the tyre heats by 34 K per metre
+slid, loses 0.8 times its rise per second, starts smoking 90 K above the rolling rubber and smokes fully at 260 K. A stab of throttle thus
+gives a wisp, a long wheelspin a cloud, and the smoke goes on while the rubber cools. Each puff leaves the contact patch, stays in the air
+while the car moves away, and thins out as it spreads.
+
+**Flames** (`exhaustFlames.ts`) come from the pops of the sound (`pops`), one per pop, never from a timer. Their size follows the square root
+of the energy the line lets out (90 J as the reference). A real pop burns for a few hundredths of a second: it is shown three times slower,
+long enough to be seen.
+
+**Limit:** these constants are orders of magnitude chosen by eye, not measurements.
+
 ## The wheels of a host
 
 So that a video game can use it, Revforge has a second path: the game's physics engine keeps the body (a rigid body, with its collisions), and Revforge takes everything that turns and touches the road. Four separate wheels, their brakes, their differentials, and the tyre of "The tyre, slip control and the start", wheel by wheel; the engine, clutch and gearbox are the internal model's, with their own way of choosing gears and of clutching ("The gearbox on the wheels of a host"). This is step 2; step 3 (combined-slip tyre, suspension, steering) follows the study `docs/vehicule.md` on the `etude/dynamique` branch, whose § 1 set the contract below. Code: `core/src/driving_wheels.cpp` (the path inside `DrivingModel`), `core/src/driveline.cpp` (wheels and differentials), `core/src/line_host.cpp` (a demonstration host); tests: `tests/roues_test.cpp`.

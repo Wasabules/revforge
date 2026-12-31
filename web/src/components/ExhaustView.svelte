@@ -6,7 +6,8 @@
   import { animate, fit, heatedPart, mix, pipeColor, readTheme, type Theme } from '../lib/canvas';
   import type { Telemetry } from '../lib/engine';
   import { fixed, speedLabel, t, whole } from '../lib/i18n.svelte';
-  import { PLUME_EXIT_ROW, PLUME_PIPE_CELLS } from '../lib/fluid';
+  import { drawFlames } from '../lib/effects';
+  import { PLUME_CELL_M, PLUME_EXIT_ROW, PLUME_PIPE_CELLS } from '../lib/fluid';
   import { P_ATM, separateLines } from '../lib/fluidGas';
   import type { Motion } from '../lib/motion';
 
@@ -1427,6 +1428,9 @@
       painter.drawPlume(ctx, theme, view.exitX, view.lineY + view.lineGap, scale, 1, PLUME_PIPE_CELLS, PLUME_EXIT_ROW);
       // Deux sorties : le même panache à chacune, un seul est calculé.
       if (view.lineGap > 0) painter.drawPlume(ctx, theme, view.exitX, view.lineY - view.lineGap, scale, 1, PLUME_PIPE_CELLS, PLUME_EXIT_ROW);
+      const dark = painter.onDark(theme);
+      drawFlames(ctx, motion.flames, view.exitX, view.lineY + view.lineGap, scale / PLUME_CELL_M, 1, dark);
+      if (view.lineGap > 0) drawFlames(ctx, motion.flames, view.exitX, view.lineY - view.lineGap, scale / PLUME_CELL_M, 1, dark);
     }
     drawEngine(ctx, theme, view);
     drawRunners(ctx, theme, view);
