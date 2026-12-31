@@ -1,6 +1,6 @@
 import { mkdirSync, readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
-import { ouvrir, voir } from './aide';
+import { choisir, ouvrir, voir } from './aide';
 import type { EngineConfig } from '../src/lib/config';
 import { GasNetwork, type GasInputs } from '../src/lib/fluidGas';
 import { firingOrder } from '../src/lib/motion';
@@ -241,8 +241,7 @@ async function open(page: Page, hash = ''): Promise<string[]> {
 }
 
 async function choosePreset(page: Page) {
-  await ouvrir(page, 'share');
-  await page.getByTestId('preset').selectOption('twin_rotor_13');
+  await choisir(page, 'twin_rotor_13');
   await ouvrir(page, 'engine');
 }
 

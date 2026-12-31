@@ -87,6 +87,12 @@ export class GasPainter {
     this.gas = gas;
   }
 
+  /** Vrai sur un fond sombre : la lumière d'une flamme s'y ajoute. */
+  onDark(theme: Theme): boolean {
+    this.adopt(theme);
+    return this.dark;
+  }
+
   private adopt(theme: Theme): void {
     if (theme === this.theme) return;
     this.theme = theme;
@@ -213,7 +219,7 @@ export class GasPainter {
   }
 
   private fillPlume(field: FluidField, data: Uint8ClampedArray): void {
-    const { nx, ny, temp, smoke, soot, flame, kind } = field;
+    const { nx, ny, temp, smoke, soot, kind } = field;
     const { heatR, heatG, heatB, hazeR, hazeG, hazeB } = this;
     // Les suies d'un diesel sont noires, l'huile d'un deux-temps bleue : le même traceur.
     const oil = this.gas.net.isTwoStroke;
@@ -233,7 +239,6 @@ export class GasPainter {
     }
     const fade = this.plumeFade;
     const useSoot = field.sootActive && soot !== null;
-    const useFlame = field.flameActive && flame !== null;
     // Ligne du bas de l'image = haut du champ : le sol du calcul est en bas à l'écran.
     for (let j = 0; j < ny; j++) {
       let out = (ny - 1 - j) * nx * 4;
@@ -245,14 +250,14 @@ export class GasPainter {
         }
         const heat = temp[c];
         const s = smoke[c];
-        if (s < 0.004 && heat < 8 && !useSoot && !useFlame) {
+        if (s < 0.004 && heat < 8 && !useSoot) {
           data[out + 3] = 0;
           continue;
         }
         let t = (heat / (T_TO - T_FROM)) * (T_LEVELS - 1);
         t = t < 0 ? 0 : t > T_LEVELS - 1 ? T_LEVELS - 1 : t | 0;
-        // Brume : du gaz visible ; lueur : un gaz encore assez chaud pour rougir.
-        let alpha = s * 2.8;
+        // Brume : de la vapeur dense à froid, à peine un voile une fois la ligne chaude. Le gaz ne luit pas : sa chaleur le teinte seulement.
+        let alpha = 3.2 * s * s;
         if (alpha > 0.92) alpha = 0.92;
         const glow = heat > 160 ? (heat - 160) / 480 : 0;
         const tint = glow > 1 ? 1 : glow;
@@ -260,11 +265,11 @@ export class GasPainter {
         let g = hazeG + (heatG[t] - hazeG) * tint;
         let b = hazeB + (heatB[t] - hazeB) * tint;
         if (tint > 0.01) {
-          const lit = tint * 0.5;
+          const lit = tint * 0.13;
           if (lit > alpha) alpha = lit;
         } else if (heat > 30) {
           // Un gaz chaud sans fumée : à peine une teinte, la distorsion fait le reste.
-          const faint = heat / 2400;
+          const faint = heat / 6000;
           if (faint > alpha) alpha = faint;
         }
         if (useSoot) {
@@ -276,20 +281,6 @@ export class GasPainter {
             b += (sootB - b) * share;
             const a = share * 0.9;
             if (a > alpha) alpha = a;
-          }
-        }
-        if (useFlame) {
-          const f = flame![c] * 2.2;
-          if (f > 0.01) {
-            const share = f > 1 ? 1 : f;
-            // Le cœur de la flamme tire vers le jaune pâle, ses bords vers l'orange.
-            const fr = 255;
-            const fg = 130 + 110 * share;
-            const fb = 30 + 150 * share * share;
-            r += (fr - r) * share;
-            g += (fg - g) * share;
-            b += (fb - b) * share;
-            if (share > alpha) alpha = share;
           }
         }
         data[out] = r;
@@ -359,7 +350,7 @@ export class GasPainter {
     context.globalCompositeOperation = 'copy';
     context.drawImage(canvas, x0, y0, sw, sh, 0, 0, sw, sh);
     context.globalCompositeOperation = 'source-over';
-    const sizeDevice = size * ratio;
+    const sizeDevice = Math.ceil(size * ratio);
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     for (let j = 1; j + box + 1 < ny; j += box) {
@@ -383,8 +374,10 @@ export class GasPainter {
         const dyPx = Math.round(py * ratio);
         const sx = dxPx - x0;
         const sy = dyPx - y0;
-        if (sx < 0 || sy < 0 || sx + sizeDevice > sw || sy + sizeDevice > sh) continue;
-        ctx.drawImage(scratch, sx, sy, sizeDevice, sizeDevice, dxPx + dx, dyPx + dy, sizeDevice, sizeDevice);
+        // Le carreau est remplacé, pas recouvert : posé sur lui-même, ce qui est translucide (la fumée d'un pneu) s'y verrait en double.
+        if (sx - dx < 0 || sy - dy < 0 || sx - dx + sizeDevice > sw || sy - dy + sizeDevice > sh) continue;
+        ctx.clearRect(dxPx, dyPx, sizeDevice, sizeDevice);
+        ctx.drawImage(scratch, sx - dx, sy - dy, sizeDevice, sizeDevice, dxPx, dyPx, sizeDevice, sizeDevice);
         if (--budget <= 0) {
           ctx.restore();
           return;

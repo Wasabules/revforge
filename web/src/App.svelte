@@ -1,28 +1,23 @@
 <script lang="ts">
-  import { onMount, untrack } from 'svelte';
-  import BatteryGauge from './components/BatteryGauge.svelte';
+  import { onMount, tick, untrack } from 'svelte';
   import CarSettings from './components/CarSettings.svelte';
   import CarStage from './components/CarStage.svelte';
-  import ChartsPanel from './components/ChartsPanel.svelte';
   import Choices from './components/Choices.svelte';
-  import ConsumptionPanel from './components/ConsumptionPanel.svelte';
   import DrivingChoices from './components/DrivingChoices.svelte';
-  import Dynamics from './components/Dynamics.svelte';
   import EngineSettings from './components/EngineSettings.svelte';
   import EngineView from './components/EngineView.svelte';
   import ExhaustSettings from './components/ExhaustSettings.svelte';
   import ExhaustView from './components/ExhaustView.svelte';
   import GaugeBank from './components/GaugeBank.svelte';
   import GearboxPanel from './components/GearboxPanel.svelte';
-  import LevelMeter from './components/LevelMeter.svelte';
   import ListenerPanel, { type Place } from './components/ListenerPanel.svelte';
   import Panel from './components/Panel.svelte';
   import Pedal from './components/Pedal.svelte';
   import PowerCurves from './components/PowerCurves.svelte';
+  import PresetGallery from './components/PresetGallery.svelte';
+  import ReadingsPage from './components/ReadingsPage.svelte';
   import Slider from './components/Slider.svelte';
-  import Spectrum from './components/Spectrum.svelte';
   import Tachometer from './components/Tachometer.svelte';
-  import Trends from './components/Trends.svelte';
   import { crossInline, oddFire } from './lib/architecture';
   import { AIR_FILTERS, BODIES, BOX_KINDS, CUSTOM_ID, DRIVES, EXHAUSTS, HEADERS, PRESETS, ROUTINGS, decodeConfig, encodeConfig, findPreset, strokeMm, type EngineConfig, type ShiftModeId, ANTI_LAGS, CAMSHAFTS, SUPERCHARGER_KINDS, FUEL_SYSTEMS, TYRES, isOpenBody, isRotary, usesTwinTurbo } from './lib/config';
   import { cycleOf } from './lib/cycles';
@@ -36,6 +31,9 @@
   import { Motion, rememberAnimations, rememberSpeed, SPEEDS, systemReducesMotion } from './lib/motion';
   import { EMPTY_SPEC, Engine, gearLabel, IDLE_TELEMETRY, KW_TO_HP, Listener, Mode, NoAudioOutput, type ModeValue, type Spec, type Telemetry } from './lib/engine';
   import { fixed, lang, setLang, t, whole, type MessageKey } from './lib/i18n.svelte';
+
+  /** Le dépôt d'origine : le code du simulateur, sa bibliothèque et ses documents. */
+  const REPOSITORY = 'https://github.com/Wasabules/revforge';
 
   /** Pendant un glissé, ce qui coûte attend que le curseur reste immobile ce temps-là : la fiche, le son, les pièces de la vue du moteur. */
   const PAUSE_MS = 150;
@@ -98,6 +96,8 @@
 
   const fromLink = decodeConfig(decodeURIComponent(location.hash.replace(/^#m=/, '')));
   let config = $state<EngineConfig>(fromLink ?? PRESETS[1].config);
+  /** Le moteur de l'arrivée : tant qu'il tourne, l'adresse n'a pas besoin de le dire. */
+  const startedAs = encodeConfig(fromLink ?? PRESETS[1].config);
   let loaded = $state(false);
   let running = $state(false);
   let starting = $state(false);
@@ -415,9 +415,10 @@
 
   async function copyLink() {
     history.replaceState(null, '', `#m=${encodeConfig(config)}`);
-    // Le lien ne porte pas la langue : celui qui l'ouvre garde la sienne.
+    // Le lien ne porte ni la langue ni la page : celui qui l'ouvre garde la sienne, et arrive sur le tableau de bord.
     const link = new URL(location.href);
     link.searchParams.delete('lang');
+    link.searchParams.delete('page');
     try {
       await navigator.clipboard.writeText(link.href);
       notice = () => t('notice.copied');
@@ -448,6 +449,46 @@
     const live = running && telemetry !== IDLE_TELEMETRY;
     const resting = live ? null : engine.restingThermal(now);
     readings.update(now, telemetry, shown, live, resting ?? { coolantC: spec.startCoolantC, oilC: spec.startOilC, batteryC: spec.startBatteryC, batteryV: spec.startBatteryV });
+  }
+
+  // ── Deux pages, le même poste de conduite : le tableau de bord, et toutes les mesures. ──
+
+  type PageId = 'dashboard' | 'readings';
+  const PAGES: { id: PageId; label: MessageKey }[] = [
+    { id: 'dashboard', label: 'page.dashboard' },
+    { id: 'readings', label: 'page.readings' },
+  ];
+  const pageInAddress = (): PageId => (new URLSearchParams(location.search).get('page') === 'readings' ? 'readings' : 'dashboard');
+  let page = $state<PageId>(pageInAddress());
+  // Les vues en 3D coûtent cher à refaire : montées la première fois que le tableau de bord paraît, puis cachées et en pause.
+  let dashboardSeen = $state(pageInAddress() === 'dashboard');
+  /** L'adresse d'une page, pour l'ouvrir dans un autre onglet : la même voiture, sans le reste. */
+  const pageLink = (id: PageId) => `${id === 'readings' ? '?page=readings' : './'}#m=${encodeConfig(config)}`;
+
+  function showPage(id: PageId) {
+    page = id;
+    if (id === 'dashboard') dashboardSeen = true;
+    void tick().then(() => window.scrollTo(0, 0));
+  }
+
+  function openPage(event: MouseEvent, id: PageId) {
+    // Un clic qui demande un autre onglet garde son sens.
+    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    if (id === page) return;
+    const address = new URL(location.href);
+    if (id === 'readings') address.searchParams.set('page', id);
+    else address.searchParams.delete('page');
+    history.pushState(null, '', address);
+    showPage(id);
+  }
+
+  /** Le bouton Précédent du navigateur change de page, jamais de moteur : l'adresse retrouvée reprend celui qui tourne. */
+  function onPopState() {
+    const id = pageInAddress();
+    if (id === page) return;
+    showPage(id);
+    if (location.hash || encodeConfig(config) !== startedAs) history.replaceState(null, '', `#m=${encodeConfig(config)}`);
   }
 
   // ── Les vues : une à la fois, montée la première fois qu'on la demande, puis en pause cachée. ──
@@ -510,7 +551,7 @@
     }
   }
   /** Une vue cachée ne reçoit plus la télémétrie : son texte ne se recalcule pas pour rien. */
-  const feed = (id: ViewId) => (view === id ? telemetry : IDLE_TELEMETRY);
+  const feed = (id: ViewId) => (page === 'dashboard' && view === id ? telemetry : IDLE_TELEMETRY);
 
   // ── Les volets de réglage ──
 
@@ -631,7 +672,7 @@
   let dockHeight = $state(0);
 </script>
 
-<svelte:window onkeydown={(event) => onKey(event, true)} onkeyup={(event) => onKey(event, false)} onblur={releaseAll} />
+<svelte:window onkeydown={(event) => onKey(event, true)} onkeyup={(event) => onKey(event, false)} onblur={releaseAll} onpopstate={onPopState} />
 
 <div class="page" style:--panel-top="{barHeight + 8}px" style:--dock-h="{dockHeight}px">
   <div class="bar" data-sticky-bar bind:clientHeight={barHeight} use:heated>
@@ -640,12 +681,18 @@
       <header class="top">
         <h1>Rev<span>forge</span></h1>
         <p>{t('header.tagline')}</p>
+        <nav class="pages" aria-label={t('page.nav')}>
+          {#each PAGES as item (item.id)}
+            <a href={pageLink(item.id)} aria-current={page === item.id ? 'page' : undefined} onclick={(event) => openPage(event, item.id)} data-testid="page-{item.id}">{t(item.label)}</a>
+          {/each}
+          <a href={REPOSITORY} target="_blank" rel="noopener" title={t('page.source.title')} data-testid="source-link">GitHub</a>
+        </nav>
       </header>
       <nav class="config" aria-label={t('panel.nav')}>
         {#each PANEL_IDS as id (id)}
           <button type="button" use:openerAction={id} class="plate" class:open={panel === id} aria-haspopup="dialog" aria-expanded={panel === id} aria-controls="panel-{id}" aria-labelledby="config-{id}" aria-describedby="config-{id}-summary" onclick={() => togglePanel(id)} data-testid="open-{id}">
             <span class="name" id="config-{id}">{t(PANEL_LABEL[id])}</span>
-            <span class="value" id="config-{id}-summary" data-testid="open-{id}-summary">{summaries[id]}</span>
+            <span class="value" id="config-{id}-summary" title={summaries[id]} data-testid="open-{id}-summary">{summaries[id]}</span>
           </button>
         {/each}
       </nav>
@@ -663,7 +710,7 @@
     <p class="failure" role="alert">{failure()}</p>
   {/if}
 
-  <main class:with-panel={panel !== null}>
+  <main class:with-panel={panel !== null && panel !== 'share'}>
     <section class="card cockpit" aria-label={t('section.cockpit')}>
       <div class="dial">
         <Tachometer rpm={() => motion.rpm} speed={() => motion.speed} gear={() => gearLabel(telemetry)} redline={spec.redline} idle={spec.idle} {running} showRoad={driveMode !== 'neutral'} sample={(now) => sample(now)} />
@@ -683,7 +730,7 @@
       <!-- Une place réservée : le voyant qui s'allume ne déplace pas la pédale sous le doigt. -->
       <div class="flags">
         {#if running && telemetry.startFailed && telemetry.stalled}
-          <p class="flag danger"><span>{t('common.state')}</span><strong data-testid="start-failed">{t('state.startFailed')}</strong></p>
+          <p class="flag danger"><span>{t('common.state')}</span><strong data-testid="start-failed">{t('state.startFailed')} · {decimal(telemetry.batteryV)} V</strong></p>
         {:else if running && telemetry.stalled}
           <p class="flag danger"><span>{t('common.state')}</span><strong data-testid="stalled">{t('state.stalled')}</strong></p>
         {:else if running && telemetry.preheat > 0}
@@ -705,7 +752,8 @@
         {:else if running && telemetry.ecuTraction > 0.02}
           <p class="flag"><span>{t('common.state')}</span><strong data-testid="live-traction">{t('state.traction')}</strong></p>
         {:else if telemetry.cranking}
-          <p class="flag info"><span>{t('common.state')}</span><strong>{t('state.cranking')}</strong></p>
+          <!-- La batterie se lit ici quand elle compte : sous le démarreur. Le reste du temps, elle est sur la page des mesures. -->
+          <p class="flag info"><span>{t('common.state')}</span><strong data-testid="live-cranking">{t('state.cranking')} · {decimal(telemetry.batteryV)} V</strong></p>
         {:else if Math.abs(telemetry.slip) > 4}
           <p class="flag"><span>{t('common.state')}</span><strong>{t('state.slip')}</strong></p>
         {:else if running && telemetry.antiLag}
@@ -748,21 +796,14 @@
         {/if}
 
         {#if !config.electric && !restarting}
-          <!-- Tenu, la jauge du bouton monte avec la pression du turbo : c'est elle qu'on attend pour lâcher. Moteur calé, « Relancer » prend sa place : la
-               batterie, dessous, ne descend pas. -->
+          <!-- Tenu, la jauge du bouton monte avec la pression du turbo : c'est elle qu'on attend pour lâcher. Moteur calé, « Relancer » prend sa place :
+               ce qui est dessous ne descend pas. -->
           <div class="launch" data-testid="launch-control" data-launch={launch}>
             <Pedal label={t('launch.label')} hint={t(`launch.${launch}`)} pressure={launch === 'off' ? 0 : launch !== 'holding' ? 0.15 : config.aspiration === 'turbo' ? Math.min(Math.max(telemetry.boost, 0.15), 1) : 1}
               disabled={!running} onchange={(value) => (value > 0 ? armLaunch() : releaseLaunch())} />
           </div>
         {/if}
       </div>
-
-      <!-- La batterie, sous le démarreur qu'elle alimente. Un électrique n'en a pas. -->
-      {#if !shown.electric}
-        <div class="battery-slot">
-          <BatteryGauge {readings} telemetry={() => telemetry} running={() => running} sample={(now) => sample(now)} />
-        </div>
-      {/if}
 
       <div class="modes">
         <Choices label={t('mode.label')} options={DRIVE_MODES} value={driveMode} onchange={chooseDriveMode} />
@@ -784,7 +825,8 @@
       </div>
     </section>
 
-    <div class="center">
+    {#if dashboardSeen}
+    <div class="center" hidden={page !== 'dashboard'}>
       <section class="card stage" aria-label={t('section.car')}>
         <CarStage config={shown} {telemetry} {motion} {brake} />
         <dl class="figures" data-testid="spec">
@@ -838,43 +880,31 @@
           </section>
         {/if}
       </section>
-      <!-- Dans la largeur, sous la vue : une lecture de plus, sur peu de hauteur. -->
-      <section class="card conso" aria-label={t('conso.title')}><ConsumptionPanel config={shown} telemetry={() => telemetry} running={() => running} onreset={() => engine.resetTrip()} /></section>
     </div>
+    {/if}
 
-    <aside class="rail" aria-label={t('section.instruments')}>
-      <section class="card">
-        <GaugeBank config={shown} {spec} {motion} {readings} telemetry={() => telemetry} running={() => running} {sample} onrefill={() => engine.refillNitrous()} />
-      </section>
-      <section class="card" aria-label={t('section.curves.aria')}>
-        <PowerCurves {spec} rpm={telemetry.rpm} {liveHp} liveTorque={liveTorque} {running} />
-      </section>
-      <section class="card">
-        <LevelMeter telemetry={() => telemetry} running={() => running} sample={(now) => sample(now)} />
-      </section>
-    </aside>
+    {#if page === 'dashboard'}
+      <!-- Ce qu'on surveille en roulant. Tout le reste a sa page. -->
+      <aside class="rail" aria-label={t('section.instruments')}>
+        <section class="card">
+          <GaugeBank brief config={shown} {spec} {motion} {readings} telemetry={() => telemetry} running={() => running} {sample} onrefill={() => engine.refillNitrous()} />
+        </section>
+        <section class="card" aria-label={t('section.curves.aria')}>
+          <PowerCurves {spec} rpm={telemetry.rpm} {liveHp} {liveTorque} {running} />
+        </section>
+        <a class="more plate" href={pageLink('readings')} onclick={(event) => openPage(event, 'readings')} data-testid="all-readings">
+          <strong>{t('page.all')}</strong>
+          <span>{t('page.all.what')}</span>
+        </a>
+      </aside>
+    {:else}
+      <ReadingsPage config={shown} {spec} {engine} {motion} {readings} history={telemetryLog} telemetry={() => telemetry} rpm={telemetry.rpm} {liveHp} {liveTorque} {running} {sample} />
+    {/if}
   </main>
-
-  <div class="analysis">
-    <section class="card" aria-label={t('section.dynamics')}>
-      <h2>{t('section.dynamics')}</h2>
-      <Dynamics config={shown} {motion} {readings} telemetry={() => telemetry} running={() => running} sample={(now) => sample(now)} />
-    </section>
-    <section class="card" aria-label={t('section.trends')}>
-      <h2>{t('section.trends')}</h2>
-      <Trends history={telemetryLog} redline={spec.redline} peakTorque={spec.peakTorque} topSpeed={spec.topSpeed} />
-    </section>
-    <section class="card" aria-label={t('section.spectrum.aria')}>
-      <h2>{t('section.spectrum')}</h2>
-      <Spectrum analyser={engine.analyser} {running} />
-    </section>
-  </div>
-
-  <ChartsPanel history={telemetryLog} {engine} config={shown} {spec} rpm={telemetry.rpm} {running} />
 
   <footer>
     <p aria-hidden="true">{t('header.tagline')}</p>
-    <p>{t('footer.note')}</p>
+    <p>{t('footer.note')} <a href={REPOSITORY} target="_blank" rel="noopener" data-testid="source-footer">{t('footer.source')}</a></p>
   </footer>
 
   <!-- Les volets restent montés, cachés : leur état survit, et le lien, la position d'écoute et la fiche continuent de vivre. -->
@@ -893,27 +923,24 @@
   <Panel id="listener" title={t('section.listener')} open={panel === 'listener'} onclose={closePanel}>
     <ListenerPanel config={shown} settled={config} telemetry={panel === 'listener' ? telemetry : IDLE_TELEMETRY} {motion} {engine} {loaded} {running} bind:place={listener} bind:roadNoise />
   </Panel>
-  <Panel id="share" title={t('panel.share')} open={panel === 'share'} onclose={closePanel}>
-    <label class="preset">
-      <span>{t('builder.preset')}</span>
-      <select value={preset?.id ?? CUSTOM_ID} onchange={(event) => choosePreset(event.currentTarget.value)} data-testid="preset">
-        {#each PRESETS as item (item.id)}
-          <option value={item.id}>{item.name}</option>
-        {/each}
-        {#if !preset}
-          <option value={CUSTOM_ID}>{t('builder.custom')}</option>
-        {/if}
-      </select>
-      <small>{preset?.description ?? t('builder.customHelp')}</small>
-    </label>
-    <div class="actions">
-      <button type="button" onclick={copyLink} data-testid="share">{t('builder.copyLink')}</button>
-      <button type="button" disabled={!loaded} onclick={() => exportWav('blips')} data-testid="export-blips">{t('builder.wavBlips')}</button>
-      <button type="button" disabled={!loaded} onclick={() => exportWav('lap')} data-testid="export-lap">{t('builder.wavLap')}</button>
+  <Panel id="share" title={t('panel.share')} wide open={panel === 'share'} onclose={closePanel}>
+    <!-- Ce qui est monté, et ce qu'on en fait ; dessous, tout ce qu'on peut monter à la place. -->
+    <div class="mounted">
+      <div class="preset">
+        <strong data-testid="preset" data-preset={preset?.id ?? CUSTOM_ID}>{preset?.name ?? t('builder.custom')}</strong>
+        <small>{preset?.description ?? t('builder.customHelp')}</small>
+      </div>
+      <div class="actions">
+        <button type="button" onclick={copyLink} data-testid="share">{t('builder.copyLink')}</button>
+        <button type="button" disabled={!loaded} onclick={() => exportWav('blips')} data-testid="export-blips">{t('builder.wavBlips')}</button>
+        <button type="button" disabled={!loaded} onclick={() => exportWav('lap')} data-testid="export-lap">{t('builder.wavLap')}</button>
+      </div>
     </div>
     {#if notice}
       <p class="help" role="status">{notice()}</p>
     {/if}
+    <PresetGallery chosen={preset?.id} onchoose={choosePreset} />
+    <p class="help">{t('gallery.note')}</p>
   </Panel>
   <Panel id="display" title={t('panel.display')} open={panel === 'display'} onclose={closePanel}>
     <fieldset class="group">
@@ -936,7 +963,7 @@
 
 <style>
   /* Le volet a la largeur du rail, qu'il recouvre sur un écran moyen : il laisse la vue et le poste de conduite. */
-  .page { --panel-w: clamp(320px, 25vw, 460px); padding: 0 12px 24px; }
+  .page { --panel-w: clamp(320px, 25vw, 460px); --cockpit-w: clamp(290px, 21vw, 460px); padding: 0 12px 24px; }
   /* Les boutons de réglage restent à portée : le volet s'accroche sous cette barre. */
   .bar { position: sticky; top: 0; z-index: 10; margin: 0 -12px 8px; background: var(--bg); }
   .heat-bar { height: 4px; background: var(--heat); }
@@ -946,12 +973,17 @@
   h1 span { color: var(--heat-text); }
   /* L'accroche se lit au pied de la page : la barre garde sa hauteur pour les plaques. */
   .top p { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .pages { display: flex; flex-wrap: wrap; gap: 0 14px; margin-top: 6px; }
+  .pages a { padding: 2px 0 4px; color: var(--text-quiet); font-size: var(--type-body); font-weight: 600; line-height: 1.2; text-decoration: none; white-space: nowrap; }
+  .pages a:hover { color: var(--text); }
+  .pages a[aria-current] { color: var(--text); box-shadow: inset 0 -2px 0 var(--heat-text); }
   .config { flex: 1; min-width: 0; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; }
   .config button { display: flex; flex-direction: column; justify-content: space-between; gap: 4px; min-width: 0; min-height: clamp(72px, 9.5vh, 92px); padding: 10px 14px; color: var(--text); text-align: left; cursor: pointer; --cut: 16px; }
   .config button:hover { --plate: var(--surface-high); }
   .config button.open, .config button.open:hover { --plate: var(--heat); color: var(--on-heat); }
   .name { font-family: var(--display); font-size: clamp(1.25rem, 1.65vw, 1.875rem); font-weight: 800; line-height: 1; text-transform: uppercase; }
-  .value { color: var(--text-dim); font-size: clamp(0.75rem, 0.95vw, 0.9375rem); line-height: 1.2; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+  /* Deux lignes, l'essentiel d'abord : un moteur très modifié en remplirait dix, et la barre mangeait le haut de l'écran. Le reste est au survol et dans le volet. */
+  .value { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; color: var(--text-dim); font-size: clamp(0.75rem, 0.95vw, 0.9375rem); line-height: 1.2; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
   .open .value { color: inherit; font-weight: 600; }
 
   .motion-note { margin: 0 0 8px; padding: 8px 12px; background: var(--surface); color: var(--text-dim); font-size: var(--type-body); }
@@ -959,7 +991,6 @@
   .failure { margin: 0 0 8px; padding: 10px 14px; color: var(--text); background: color-mix(in srgb, var(--danger) 26%, var(--surface)); }
 
   main {
-    --cockpit-w: clamp(290px, 21vw, 460px);
     --rail-w: clamp(310px, 25vw, 640px);
     display: grid;
     grid-template-columns: var(--cockpit-w) minmax(0, 1fr) var(--rail-w);
@@ -967,12 +998,17 @@
     align-items: start;
   }
   .card { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 12px 14px; background: var(--surface); }
-  h2 { margin: 0; color: var(--text-dim); font-family: var(--display); font-size: 1.125rem; font-weight: 700; line-height: 1.1; text-transform: uppercase; letter-spacing: 0.01em; }
 
   /* Le poste de conduite reste sous la main : ce qu'il montre ne demande pas le gaz, il ne coûte rien de plus. */
   .cockpit { position: sticky; top: calc(var(--panel-top, 0px)); gap: 8px; max-height: calc(100vh - var(--panel-top, 0px) - 8px); overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; --pedal-h: 92px; }
   .center { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+  .center[hidden] { display: none; }
+  main > :global(.readings-page) { grid-column: 2 / -1; }
   .rail { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+  .more { display: flex; flex-direction: column; gap: 2px; padding: 12px 14px; color: var(--text); text-decoration: none; }
+  .more:hover { --plate: var(--surface-high); }
+  .more strong { font-family: var(--display); font-size: 1.375rem; font-weight: 800; line-height: 1; text-transform: uppercase; }
+  .more span { color: var(--text-dim); font-size: var(--type-small); }
   .stage { gap: 4px; padding: 6px 14px 10px; }
   .views { gap: 8px; }
   .pane { min-width: 0; }
@@ -1017,14 +1053,15 @@
   .modes { display: flex; flex-direction: column; gap: 10px; padding-top: 4px; }
   .help { margin: 0; color: var(--text-dim); font-size: var(--type-small); }
 
-  .analysis { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 8px; margin-bottom: 8px; align-items: stretch; }
   footer { display: flex; flex-direction: column; gap: 2px; margin-top: 12px; color: var(--text-dim); font-size: var(--type-small); }
   footer p { margin: 0; }
+  footer a { color: var(--text); }
 
-  .preset { display: flex; flex-direction: column; gap: 6px; }
-  .preset span, .preset small { color: var(--text-dim); font-size: var(--type-small); }
-  select { min-height: 44px; padding: 0 12px; border: 0; background: var(--surface-raised); color: var(--text); font-size: 1rem; }
-  .actions { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 4px; }
+  .mounted { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px 24px; }
+  .preset { display: flex; flex: 1 1 260px; flex-direction: column; gap: 4px; }
+  .preset strong { font-family: var(--display); font-size: 1.5rem; font-weight: 700; line-height: 1.05; }
+  .preset small { color: var(--text-dim); font-size: var(--type-body); }
+  .actions { display: flex; flex-wrap: wrap; gap: 8px; }
   .actions button { min-height: 44px; padding: 0 14px; border: 0; background: var(--surface-raised); color: var(--text); font-size: var(--type-body); cursor: pointer; }
   .actions button:hover:not(:disabled) { background: var(--surface-high); }
   .actions button:disabled { opacity: 0.45; cursor: not-allowed; }
@@ -1049,18 +1086,10 @@
       --view-max: none;
     }
   }
-  /* Un grand écran : la vue laisse assez de place pour que le bas du tableau tienne aussi sans défiler. */
-  @media (min-width: 1181px) and (min-height: 1200px) {
-    main {
-      /* Les plaques prennent de la hauteur en haut : la voiture en rend autant, pour que l'analyse reste au même endroit. */
-      --car-h: clamp(170px, calc(25vh - 44px), 360px);
-      --view-h: clamp(420px, calc(100vh - 25vh - 740px), 900px);
-    }
-  }
   @media (max-width: 1180px) {
-    main { --cockpit-w: 300px; grid-template-columns: var(--cockpit-w) minmax(0, 1fr); }
+    .page { --cockpit-w: 300px; }
+    main { grid-template-columns: var(--cockpit-w) minmax(0, 1fr); }
     .rail { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); align-items: start; }
-    .analysis { grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
     .config { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     .config button { min-height: 60px; padding: 8px 12px; --cut: 12px; }
     /* Sept plaques sur quatre colonnes : la dernière ferme la rangée. */
@@ -1077,18 +1106,15 @@
     .dial { order: 1; --tach-max: 300px; }
     .live { order: 1; }
     .flags { order: 1; }
-    .battery-slot { order: 1; }
     .stage { order: 2; }
+    main > :global(.readings-page) { order: 2; }
     .config { order: 3; flex: none; grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .config button { min-height: 68px; }
     .name { font-size: 1.5rem; }
     .value { font-size: 0.8125rem; }
     .modes { order: 4; padding: 0; }
     .rail { order: 5; }
-    .conso { order: 5; }
     .views { order: 6; }
-    .analysis { order: 7; margin: 0; }
-    :global(.panel-charts) { order: 8; }
     footer { order: 9; margin: 0; }
     /* Le démarrage et les pédales se collent au bas de l'écran : toujours sous le pouce. */
     .dock { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; flex-direction: row; flex-wrap: wrap; padding: 8px 8px calc(8px + env(safe-area-inset-bottom)); background: var(--surface); box-shadow: 0 -12px 28px rgb(0 0 0 / 0.55); --pedal-h: 72px; }

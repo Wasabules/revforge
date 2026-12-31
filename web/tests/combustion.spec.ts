@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import type { EngineConfig } from '../src/lib/config';
 import { gasKey } from '../src/lib/fluid';
 import { compressionRatioOf, GasNetwork, type GasInputs } from '../src/lib/fluidGas';
-import { ouvrir } from './aide';
+import { mesures, ouvrir } from './aide';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -69,6 +69,7 @@ test('au défaut, la fiche dit la marge au cliquetis, sans jauge ni avance calcu
   const figures = page.getByTestId('panel-engine').getByTestId('combustion-figures');
   await expect(figures).toContainText('Rendement ×1,000');
   await expect(figures).toContainText('reste 2,0° sous la limite de cliquetis');
+  await mesures(page);
   await expect(page.getByTestId('meter-knock')).toHaveCount(0);
   await page.getByTestId('start').click();
   await expect.poll(() => page.evaluate(() => (window as any).__revforge.telemetry().rpm), { timeout: 15_000 }).toBeGreaterThan(500);
@@ -84,6 +85,7 @@ test('plus de compression : la fiche dit qu\'il cliquette, la jauge apparaît, e
   const figures = panel.getByTestId('combustion-figures');
   await expect(figures).toContainText('dépasse la limite de cliquetis');
   await expect(figures).toContainText('le capteur de cliquetis retire');
+  await mesures(page);
   await expect(page.getByTestId('meter-knock')).toHaveCount(1);
   if (SHOTS) {
     await panel.getByTestId('section-combustion').scrollIntoViewIfNeeded();

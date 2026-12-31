@@ -11,6 +11,7 @@ import { camKey } from './cam';
 import type { EngineConfig } from './config';
 import { CELL_INLET, CELL_OPEN, CELL_WALL, FluidField } from './fluidField';
 import { GasNetwork, type GasInputs, type PlacedSection } from './fluidGas';
+import { GasRandom } from './gasRandom';
 import { familyOf } from './machine';
 import { hasReeds } from './twoStroke';
 
@@ -121,19 +122,6 @@ function buildChamber(section: PlacedSection, index: number, pipeDiameter: numbe
   return { section, index, field, inletCells: Int32Array.from(inlet), outletCells: Int32Array.from(outlet), baffles, monolithFrom, monolithTo };
 }
 
-/** Générateur déterministe, pour que deux passages donnent la même image et que les tests ne dépendent pas du hasard. */
-class Lfsr {
-  private state = 0x2f6e2b1;
-  next(): number {
-    let x = this.state;
-    x ^= x << 13;
-    x ^= x >>> 17;
-    x ^= x << 5;
-    this.state = x | 0;
-    return (x >>> 0) / 4294967296;
-  }
-}
-
 /** Ce qui impose de reconstruire le réseau : les réglages qui changent ses pièces, et l'air du jour dans lequel il s'ouvre. */
 export const gasKey = (config: EngineConfig): string =>
   `${config.cylinders}|${config.layout}|${oddFire(config)}|${crossInline(config)}|${config.displacementCc}|${config.boreMm}|${config.exhaust}|${config.mufflerPercent}|${config.aspiration}|${config.fuel}|${config.body}|${config.boostBar}|${config.turboRelease}|${config.turboSize}|${config.redlineRpm}|${config.turboPipeMm}|${config.camshaft}|${config.fuelSystem}|${config.airFilter}|${config.placement}|${config.superchargerKind}|${config.antiLag}|${config.cycle}|${config.intercooler}|${config.turboLayout}|${config.ambientC}|${config.altitudeM}|${config.compressionRatio}|${config.headers}|${familyOf(config) === 'car' ? '' : config.routing}|${camKey(config)}|${hasReeds(config) ? 'reeds' : ''}`;
@@ -165,7 +153,7 @@ export class GasFlow {
   private cursor = 0;
   private spawnIn = new Float64Array(16);
   private spawnOut = new Float64Array(16);
-  private random = new Lfsr();
+  private random = new GasRandom();
   /** Conduit d'admission, découpé par le compresseur : première cellule, nombre de cellules. */
   ducts: { first: number; count: number; id: number; hot: boolean }[] = [];
 
@@ -187,20 +175,17 @@ export class GasFlow {
   /** Pas de temps physique de la dernière image (s). */
   lastSeconds = 0;
 
-  /** Force de la flamme à la sortie, 0 à 1 : vient de `Motion.flame`. */
-  flame = 0;
   /** Vitesse de la voiture (m/s) : l'air qu'elle traverse balaie le panache. */
   carSpeed = 0;
   private jetWander = 0;
 
   constructor() {
-    const field = new FluidField(PLUME_NX, PLUME_NY, PLUME_CELL_M, true, true);
+    const field = new FluidField(PLUME_NX, PLUME_NY, PLUME_CELL_M, true);
     field.gravity = 9.81;
     field.confinement = 0.35;
     field.dragTau = 0.07;
     field.coolTau = 0.32;
     field.smokeTau = 0.5;
-    field.flameTau = 0.03;
     field.iterations = 8;
     field.turbulence = 0.09;
     this.plume = field;
@@ -376,11 +361,9 @@ export class GasFlow {
     // Un deux-temps brûle son huile avec son essence : la brume d'huile sort avec tout ce qui passe, surtout avec le mélange frais qui
     // file droit à l'échappement, et l'huile ne brûle qu'à moitié dans la charge enfermée (supposé). Le peintre la teinte en bleu.
     const dark = speed > 0 && net.isDiesel ? burnt * Math.max(0, inputs.load - 0.45) * 1.8 : speed > 0 && net.isTwoStroke ? TWO_STROKE_SMOKE * (1 - 0.5 * burnt) : 0;
-    const flame = speed > -5 ? this.flame : 0;
     // Au-delà, le panache est de toute façon balayé : inutile de faire remonter le calcul hors du tube.
     field.windX = this.carSpeed < 30 ? this.carSpeed : 30;
     if (dark > 0.005) field.sootActive = true;
-    if (flame > 0.005) field.flameActive = true;
     const inlet = this.plumeInlet;
     // Un jet réel n'est jamais parfaitement symétrique : un peu de turbulence à la sortie, qui suit sa vitesse.
     this.jetWander += (this.random.next() * 2 - 1 - this.jetWander) * 0.25;
@@ -396,15 +379,9 @@ export class GasFlow {
       field.temp[c] = temp;
       field.smoke[c] = light;
       if (field.sootActive && field.soot) field.soot[c] = dark;
-      if (field.flameActive && field.flame) field.flame[c] = flame;
     }
     field.step(seconds);
-    if (field.flameActive && flame <= 0.005 && this.frame % 90 === 0 && field.flame) {
-      // Plus de flamme depuis longtemps : ce traceur ne coûte plus rien.
-      let top = 0;
-      for (let c = 0; c < field.count; c++) if (field.flame[c] > top) top = field.flame[c];
-      if (top < 0.01) field.flameActive = false;
-    }
+    // Plus de suies depuis longtemps : ce traceur ne coûte plus rien.
     if (field.sootActive && dark <= 0.005 && this.frame % 90 === 0 && field.soot) {
       let top = 0;
       for (let c = 0; c < field.count; c++) if (field.soot[c] > top) top = field.soot[c];

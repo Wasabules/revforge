@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { ouvrir } from './aide';
+import { mesures, ouvrir } from './aide';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -47,6 +47,7 @@ test.describe('la thermique', () => {
     expect(t.coldEnrichment).toBeGreaterThan(0.1);
     expect(t.coldFrictionNm).toBeGreaterThan(0);
     expect(t.oilViscosity).toBeGreaterThan(80);
+    await mesures(page);
     await expect(page.getByTestId('gauge-coolant-sub')).toContainText('ralenti +');
     await expect(page.getByTestId('gauge-coolant-sub')).toContainText('essence +');
     await expect(page.getByTestId('gauge-oil-sub')).toContainText('frottements +');
@@ -80,6 +81,7 @@ test.describe('la thermique', () => {
     expect(t.coldEnrichment).toBe(0);
     // Finitions : le réseau agit aussi parti chaud, mais l'huile reste près de 100 °C : à peine un écart de frottements.
     expect(Math.abs(t.coldFrictionNm)).toBeLessThan(0.05 * t.warmFrictionNm);
+    await mesures(page);
     await expect(page.getByTestId('gauge-coolant-sub')).toContainText('Calorstat');
     await expect(page.getByTestId('gauge-coolant-sub')).not.toContainText('ralenti');
     await expect(page.getByTestId('gauge-oil-sub')).not.toContainText('frottements +');

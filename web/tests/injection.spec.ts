@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { ouvrir } from './aide';
+import { mesures, ouvrir } from './aide';
 
 /**
  * L'injection, sur la page : les chiffres calculés dans le volet de l'alimentation, là où ils ont un sens, et la jauge du
@@ -42,7 +42,8 @@ test.describe('l’injection, dans le volet de l’alimentation', () => {
     await expect(panel.getByTestId('egr-figures')).toContainText('15');
     await panel.getByTestId('dpf').getByRole('button', { name: 'Oui' }).click();
     await expect(panel.getByTestId('dpf-figures')).toContainText('kPa');
-    // Le filtre a sa jauge, qui lit la simulation.
+    // Le filtre a sa jauge sur la page des mesures, qui lit la simulation.
+    await mesures(page);
     await expect(page.getByTestId('gauge-bank').getByTestId('gauge-dpf')).toHaveCount(1);
     // Une injection indirecte n'a pas de filtre, même si le réglage reste posé : ni commande, ni jauge.
     await panel.getByTestId('fuel-system').getByRole('button', { name: 'Injection', exact: true }).click();
@@ -80,6 +81,7 @@ test.describe('l’injection, dans le volet de l’alimentation', () => {
     await page.getByTestId('panel-engine').getByTestId('dpf').getByRole('button', { name: 'Oui' }).click();
     await page.getByTestId('panel-engine-close').click();
     await page.getByTestId('start').click();
+    await mesures(page);
     // À mi-chemin entre deux régénérations : l'aiguille vers 50 %, et une contre-pression lue de la simulation.
     await expect(page.getByTestId('gauge-dpf')).toHaveAttribute('aria-valuenow', /^(4\d|5\d)/, { timeout: 15000 });
     await expect(page.getByTestId('gauge-dpf-state')).toContainText('kPa');

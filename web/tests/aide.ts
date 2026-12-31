@@ -14,6 +14,20 @@ export async function ouvrir(page: Page, id: PanelId) {
   await expect(box).toBeVisible();
 }
 
+/** Monte ce préréglage depuis la galerie, puis referme le volet : large, il couvre la voiture, les vues et les jauges. */
+export async function choisir(page: Page, id: string) {
+  await ouvrir(page, 'share');
+  await page.getByTestId(`preset-${id}`).click();
+  await expect(page.getByTestId('preset')).toHaveAttribute('data-preset', id);
+  await page.getByTestId('panel-share-close').click();
+}
+
+/** Passe à la page de toutes les mesures, moteur en marche ou non : le poste de conduite reste là. */
+export async function mesures(page: Page) {
+  await page.getByTestId('page-readings').click();
+  await expect(page.getByTestId('readings-page')).toBeVisible();
+}
+
 /** Affiche cette vue : montée à la première demande, en pause ensuite. */
 export async function voir(page: Page, id: ViewId) {
   await page.getByTestId(`view-${id}`).click();

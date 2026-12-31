@@ -7,11 +7,13 @@ import { ambientAirOf } from './atmosphere';
 import { activeClutch, advanceRace, bearingTouches, type RaceState } from './clutchMechanism';
 import type { EngineConfig, Exhaust } from './config';
 import type { Telemetry } from './engine';
+import { ExhaustFlames } from './exhaustFlames';
 import { GasFlow, gasKey } from './fluid';
 import { ANTI_LAG_CODE, GasNetwork, antiLagFires, type GasInputs } from './fluidGas';
 import { GasPainter } from './fluidRender';
 import { architectureOf, firingOrderOf } from './architecture';
 import { firingsPerCycle, isRotary } from './rotary';
+import { TyreSmoke } from './tyreSmoke';
 
 export const SLOW_MOTION = 12;
 
@@ -206,7 +208,9 @@ export class Motion {
   lastCylinder = 0;
   sinceFiring = 1;
   burning = false;
-  flame = 0;
+  /** Les flammes à la sortie, une par détonation, et la fumée des pneus qui patinent. */
+  readonly flames = new ExhaustFlames();
+  readonly tyreSmoke = new TyreSmoke();
   private lastPops = 0;
   private lastNow = -1;
 
@@ -342,18 +346,41 @@ export class Motion {
     this.pulses.length = kept;
 
     if (t.pops !== this.lastPops) {
-      this.flame = 1;
+      const joules = POP_JOULES[config.exhaust] ?? 90;
+      if (!this.reduced && t.pops > this.lastPops && !config.electric) {
+        this.gas.pop(joules);
+        this.flames.burst(joules);
+      }
       this.lastPops = t.pops;
-      if (!this.reduced) this.gas.pop(POP_JOULES[config.exhaust] ?? 90);
     }
-    // Une détonation dure une vingtaine de millisecondes : au ralenti, on a le temps de la voir.
-    this.flame = Math.max(0, this.flame - seconds * 3);
+    this.advanceEffects(seconds, config);
 
     this.gasDue = true;
     this.dueSeconds = seconds;
     this.dueBefore = before;
     this.dueTurns = turns;
     if (gas) this.stepGas(config);
+  }
+
+  /** La fumée des pneus et les flammes : à l'échelle de temps de la voiture, pas à celle du gaz. */
+  private advanceEffects(seconds: number, config: EngineConfig): void {
+    const { flames, tyreSmoke } = this;
+    if (this.reduced) {
+      flames.clear();
+      tyreSmoke.clear();
+      return;
+    }
+    const speed = this.speed / 3.6;
+    const net = this.gas.net;
+    flames.speedMs = speed;
+    if (net.n > 0) flames.mouth = 0.5 * net.pipeDiameter * Math.sqrt(net.sections[net.sections.length - 1].area);
+    flames.advance(seconds);
+    tyreSmoke.slipMs = this.slip;
+    tyreSmoke.speedMs = speed;
+    tyreSmoke.massKg = config.massKg;
+    tyreSmoke.rear = config.drive !== 'front';
+    tyreSmoke.front = config.drive !== 'rear';
+    tyreSmoke.advance(seconds);
   }
 
   private stepGas(config: EngineConfig): void {
@@ -415,7 +442,6 @@ export class Motion {
     }
     // Les animations peuvent revenir en marche : le gaz repart de lui-même.
     this.gas.active = !config.electric;
-    this.gas.flame = this.flame;
     this.gas.carSpeed = this.speed / 3.6;
     inputs.turnsTotal = this.turns;
     this.gas.advance(seconds / this.slow, before, turns, inputs);

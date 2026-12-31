@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { CALCUL_A_PART, ouvrir, voir } from './aide';
+import { choisir, mesures, ouvrir, voir, CALCUL_A_PART } from './aide';
 
 declare global {
   interface Window {
@@ -73,6 +73,9 @@ test('moteur coupé, Espace garde son rôle habituel', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 720 });
   await page.goto('./');
   await expect(page.getByTestId('start')).toHaveText('Démarrer le moteur');
+  // Le tableau de bord tient sur un écran : c'est la page des mesures qui défile.
+  await mesures(page);
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   await page.keyboard.press('Space');
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
 });
@@ -111,11 +114,11 @@ test('tous les préréglages jouent, sans erreur ni silence', async ({ page }) =
   test.setTimeout(120_000);
   const errors = await start(page);
   await ouvrir(page, 'share');
-  const select = page.getByTestId('preset');
-  const ids = await select.locator('option').evaluateAll((options) => options.map((option) => (option as HTMLOptionElement).value));
+  const cards = page.getByTestId('presets').locator('button[data-testid^="preset-"]');
+  const ids = await cards.evaluateAll((buttons) => buttons.map((button) => button.getAttribute('data-testid')!.slice('preset-'.length)));
   expect(ids.length).toBeGreaterThanOrEqual(15);
   for (const id of ids) {
-    await select.selectOption(id);
+    await page.getByTestId(`preset-${id}`).click();
     await expect.poll(() => level(page), { message: id, timeout: 5000 }).toBeGreaterThan(0.002);
   }
   expect(errors).toEqual([]);
@@ -129,7 +132,7 @@ test('régler un moteur crée « Mon moteur », et le lien le restitue', async (
   await page.getByRole('button', { name: 'Turbo', exact: true }).click();
   await page.getByRole('button', { name: 'Flutter' }).click();
   await page.getByRole('button', { name: '8', exact: true }).click();
-  await expect(page.getByTestId('preset')).toHaveValue('custom');
+  await expect(page.getByTestId('preset')).toHaveAttribute('data-preset', 'custom');
   await expect(page.getByTestId('summary')).toContainText('8 cylindres');
   const url = page.url();
   expect(url).toContain('#m=8.');
@@ -147,7 +150,7 @@ test('régler un moteur crée « Mon moteur », et le lien le restitue', async (
 
 test('un lien invalide retombe sur un moteur par défaut', async ({ page }) => {
   await page.goto('./#m=abc.def');
-  await expect(page.getByTestId('preset')).toHaveValue('four_cyl_sport');
+  await expect(page.getByTestId('preset')).toHaveAttribute('data-preset', 'four_cyl_sport');
 });
 
 test('la fiche technique suit les réglages : puissance, couple, performances', async ({ page }) => {
@@ -328,8 +331,7 @@ test('la fiche indique le démarreur de ce moteur', async ({ page }) => {
   await page.goto('./');
   await expect(page.getByTestId('start')).toHaveText('Démarrer le moteur');
   await expect(page.getByTestId('starter')).toContainText('à réducteur');
-  await ouvrir(page, 'share');
-  await page.getByTestId('preset').selectOption('v8_cross_plane');
+  await choisir(page, 'v8_cross_plane');
   await expect(page.getByTestId('starter')).toContainText('à entraînement direct');
   await expect(page.getByTestId('starter')).toContainText('denture droite');
 });

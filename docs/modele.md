@@ -3449,6 +3449,22 @@ Une moto et une monoplace n'ont pas un moteur de voiture en plus petit : ni vola
 
 **Ce qui n'est pas fait.** Le C++ dimensionne une boîte de voiture (trois arbres, pont hypoïde, marche arrière) dont la vue ne reprend que les rapports : le sifflement suit ces dents-là, pas celles qu'on voit. Sur une moto, ce sont les pignons eux-mêmes qui coulissent ; la vue montre des crabots séparés. Une boîte à double embrayage ou à convertisseur garde les vues d'une voiture. Des dentures droites, comme sur ces machines, demandent `boxTeeth: spur` : le défaut est hélicoïdal.
 
+## La fumée des pneus et les flammes à l'écran
+
+Deux effets de la vue de la voiture, sans aucun retour vers la physique ni vers le son. Ils sont calculés en mètres et en temps réel,
+comme la voiture et la route, alors que le gaz de la ligne suit le ralenti de l'affichage.
+
+**La fumée** (`tyreSmoke.ts`) suit le glissement des roues motrices que calcule `DrivingModel`. La peau du pneu chauffe de 34 K par mètre
+glissé, perd 0,8 fois son échauffement par seconde, commence à fumer à 90 K au-dessus de la gomme qui roule et fume pleinement à 260 K. Un
+coup d'accélérateur donne donc un filet, un long patinage un nuage, et la fumée continue le temps que la gomme refroidisse. Chaque bouffée
+part de l'aire de contact, reste dans l'air pendant que la voiture s'en va, et s'éclaircit en s'étalant.
+
+**Les flammes** (`exhaustFlames.ts`) naissent des détonations du son (`pops`), une par détonation, jamais d'un minuteur. Leur taille suit la
+racine de l'énergie que la ligne laisse sortir (90 J de référence). Une vraie détonation brûle quelques centièmes de seconde : elle est
+montrée trois fois plus lente, le temps de la voir.
+
+**Limite :** ces constantes sont des ordres de grandeur choisis à l'œil, pas des mesures.
+
 ## Les roues d'un hôte
 
 Pour qu'un jeu vidéo puisse s'en servir, Revforge a un second chemin : le moteur physique du jeu garde la caisse (un solide, avec ses collisions), et Revforge prend tout ce qui tourne et touche la route. Quatre roues séparées, leurs freins, leurs différentiels, et le pneu de « Le pneu, l'antipatinage et le départ », roue par roue ; le moteur, l'embrayage et la boîte sont ceux du modèle interne, avec leur propre façon de choisir les rapports et d'embrayer (« La boîte sur les roues d'un hôte »). C'est l'étape 2 ; l'étape 3 (pneu combiné, suspension, direction) suit l'étude `docs/vehicule.md` de la branche `etude/dynamique`, dont le § 1 a fixé le contrat ci-dessous. Code : `core/src/driving_wheels.cpp` (le chemin dans `DrivingModel`), `core/src/driveline.cpp` (roues et différentiels), `core/src/line_host.cpp` (un hôte de démonstration) ; tests : `tests/roues_test.cpp`.

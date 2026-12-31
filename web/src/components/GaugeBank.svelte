@@ -19,8 +19,10 @@
     sample: (now: number, gas: boolean) => void;
     /** Remplir la bouteille de protoxyde. */
     onrefill?: () => void;
+    /** Le tableau de bord : les jauges qu'on surveille en roulant, sans leurs lignes de détail. Les autres sont sur la page des mesures. */
+    brief?: boolean;
   }
-  let { config, spec, motion, readings, telemetry, running, sample, onrefill }: Props = $props();
+  let { config, spec, motion, readings, telemetry, running, sample, onrefill, brief = false }: Props = $props();
 
   const clock = new InstrumentClock();
   let root: HTMLElement;
@@ -210,7 +212,7 @@
   });
 </script>
 
-<div class="bank" bind:this={root} data-testid="gauge-bank">
+<div class="bank" class:brief bind:this={root} data-testid="gauge-bank">
   <Gauge id="speed" label={t('common.speed')} note={t('gauge.speed.note')} unit="km/h" min={0} max={speedMax} step={speedStep} minor={speedStep / 2} {clock} read={() => motion.speed}>
     {t('gauge.speed.top', { speed: whole(spec.topSpeed) })}
   </Gauge>
@@ -222,25 +224,29 @@
     <Gauge id="manifold" label={t('gauge.manifold')} note={t('gauge.manifold.note')} unit="bar" min={-1} max={manifoldMax} step={manifoldStep} minor={manifoldStep / 5} zero={0} mark={boosted ? config.boostBar : null}
       digits={2} signed tickDigits={1} {clock} read={() => readings.manifoldBar}>
       {#if boosted}<span data-testid="gauge-turbine" bind:this={turbineNode}></span>{:else}{t('gauge.manifold.natural')}{/if}
-      {#if hotAir}<span data-testid="gauge-intake-air" bind:this={intakeNode}></span>{/if}
-      {#if twoStep || phased}<span class="line" data-testid="gauge-cam" bind:this={camNode}></span>{/if}
-      {#if solenoid}<span data-testid="gauge-boost-duty" bind:this={dutyNode}></span>{/if}
-      {#if chargeShown}<span data-testid="gauge-charge-air" bind:this={chargeNode}></span>{/if}
+      {#if !brief}
+        {#if hotAir}<span data-testid="gauge-intake-air" bind:this={intakeNode}></span>{/if}
+        {#if twoStep || phased}<span class="line" data-testid="gauge-cam" bind:this={camNode}></span>{/if}
+        {#if solenoid}<span data-testid="gauge-boost-duty" bind:this={dutyNode}></span>{/if}
+        {#if chargeShown}<span data-testid="gauge-charge-air" bind:this={chargeNode}></span>{/if}
+      {/if}
     </Gauge>
+    {#if !brief}
     <Gauge id="collector" label={t('gauge.collector')} note={t('gauge.collector.note')} unit="°C" min={0} max={1000} step={200} minor={100} warm {clock} read={() => readings.collectorC}>
       <span data-testid="gauge-tailpipe" bind:this={tailpipeNode}></span>
     </Gauge>
     <Gauge id="back" label={t('gauge.back')} note={t('gauge.back.note')} unit="bar" min={0} max={backMax} step={backStep} minor={backStep / 2} digits={2} tickDigits={1} {clock} read={() => Math.max(readings.backBar, 0)}>
       {t('gauge.back.sub')}
     </Gauge>
+    {/if}
     <!-- L'eau et l'huile : le réseau thermique, calculé à chaque pas du modèle. Repère : le moteur chaud de référence. -->
     <Gauge id="coolant" label={t('gauge.coolant')} note={t('gauge.coolant.note')} unit="°C" min={0} max={140} step={20} minor={10} zone={{ from: 120, to: 140 }} mark={90} {clock} read={() => readings.coolantC}>
-      <span data-testid="gauge-coolant-sub" bind:this={coolantNode}></span>
+      {#if !brief}<span data-testid="gauge-coolant-sub" bind:this={coolantNode}></span>{/if}
     </Gauge>
     <Gauge id="oil" label={t('gauge.oil')} note={t('gauge.oil.note')} unit="°C" min={0} max={160} step={40} minor={20} zone={{ from: 140, to: 160 }} mark={100} {clock} read={() => readings.oilC}>
-      <span data-testid="gauge-oil-sub" bind:this={oilNode}></span>
+      {#if !brief}<span data-testid="gauge-oil-sub" bind:this={oilNode}></span>{/if}
     </Gauge>
-    {#if filtered}
+    {#if filtered && !brief}
       <Gauge id="dpf" label={t('gauge.dpf')} note={t('gauge.dpf.note')} unit="%" min={0} max={120} step={20} minor={10} {clock} read={() => (running() ? telemetry().dpfLoad * 100 : 0)}>
         <span data-testid="gauge-dpf-state" bind:this={filterNode}></span>
       </Gauge>
@@ -256,7 +262,11 @@
 </div>
 
 <style>
-  .bank { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; }
+  .bank { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 168px), 1fr)); gap: 8px 12px; }
+  @media (max-width: 860px) {
+    .bank { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
+  }
+  .bank.brief { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   /* La distribution variable : sa propre ligne sous la jauge. */
   .line { display: block; }
   .refill { min-height: 24px; margin-left: 6px; padding: 0 8px; border: 0; background: var(--surface-raised); color: var(--text); font-size: var(--type-small); cursor: pointer; }

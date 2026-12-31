@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { choisir } from './aide';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -12,7 +13,7 @@ const shown = async (page: Page, testId: string) => {
 };
 
 async function start(page: Page, hash = '') {
-  await page.goto(`./?test${hash}`);
+  await page.goto(`./?test&page=readings${hash}`);
   await expect(page.getByTestId('start')).toHaveText('Démarrer le moteur');
   await page.getByTestId('start').click();
   await expect(page.getByTestId('start')).toHaveText('Couper le contact');
@@ -20,7 +21,7 @@ async function start(page: Page, hash = '') {
 
 test.describe('la consommation estimée', () => {
   test("avant le contact, tout est à zéro et l'étiquette dit que c'est une estimation", async ({ page }) => {
-    await page.goto('./?test');
+    await page.goto('./?test&page=readings');
     await expect(page.getByTestId('start')).toHaveText('Démarrer le moteur');
     await expect(page.getByTestId('conso')).toContainText('estimation');
     await expect(page.getByTestId('conso')).toContainText('Huile');
@@ -83,8 +84,7 @@ test.describe('la consommation estimée', () => {
     await expect.poll(() => telemetry(page).then((t) => t.fuelTripL), { timeout: 10_000 }).toBeGreaterThan(0.002);
     await page.keyboard.up('Space');
     const before = await telemetry(page).then((t) => t.fuelTripL);
-    await page.getByTestId('open-share').click();
-    await page.getByTestId('preset').selectOption('v8_cross_plane');
+    await choisir(page, 'v8_cross_plane');
     // Le nouveau moteur brûle aussitôt : le total repart de zéro, sans rester à zéro.
     await expect.poll(() => telemetry(page).then((t) => t.fuelTripL), { timeout: 3_000 }).toBeLessThan(before / 2);
   });
@@ -107,11 +107,11 @@ test.describe('la consommation estimée', () => {
   });
 
   test("en anglais comme en français : les libellés suivent, et les nombres aussi", async ({ page }) => {
-    await page.goto('./?test&lang=en');
+    await page.goto('./?test&page=readings&lang=en');
     await expect(page.getByTestId('conso')).toContainText('estimate');
     await expect(page.getByTestId('conso')).toContainText('Oil');
     await expect(page.getByTestId('conso-reset')).toHaveText('Reset trip');
-    await page.goto('./?test&lang=fr');
+    await page.goto('./?test&page=readings&lang=fr');
     await expect(page.getByTestId('conso')).toContainText('estimation');
     await expect(page.getByTestId('conso')).toContainText('Huile');
     await expect(page.getByTestId('conso-reset')).toHaveText('Remettre à zéro');

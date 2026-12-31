@@ -7,10 +7,12 @@
     id: string;
     title: string;
     open: boolean;
+    /** Une galerie a besoin de place : tout l'écran, sauf le poste de conduite. */
+    wide?: boolean;
     onclose: () => void;
     children: Snippet;
   }
-  let { id, title, open, onclose, children }: Props = $props();
+  let { id, title, open, wide = false, onclose, children }: Props = $props();
 
   const uid = $props.id();
   let box: HTMLDialogElement;
@@ -27,7 +29,7 @@
   });
 </script>
 
-<dialog id="panel-{id}" class="panel" tabindex="-1" aria-labelledby={uid} data-testid="panel-{id}" bind:this={box} use:heated>
+<dialog id="panel-{id}" class="panel" class:wide tabindex="-1" aria-labelledby={uid} data-testid="panel-{id}" bind:this={box} use:heated>
   <header>
     <h2 id={uid}>{title}</h2>
     <button type="button" class="close" aria-label={t('panel.close', { title })} onclick={onclose} data-testid="panel-{id}-close">✕</button>
@@ -56,6 +58,7 @@
     color: var(--text);
     box-shadow: 0 0 0 8px var(--bg), 0 20px 48px rgb(0 0 0 / 0.7);
   }
+  .panel.wide { left: calc(var(--cockpit-w) + 20px); width: auto; }
   .panel[open] { display: flex; }
   .panel:focus { outline: none; }
   header { flex: none; display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 8px 4px 16px; }
@@ -72,5 +75,7 @@
       min-height: 280px;
       box-shadow: 0 -16px 36px rgb(0 0 0 / 0.65);
     }
+    /* Une liste à parcourir : elle prend la hauteur, pas la largeur. */
+    .panel.wide { left: 0; height: calc(100dvh - var(--dock-h, 0px) - 72px); }
   }
 </style>

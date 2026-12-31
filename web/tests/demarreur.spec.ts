@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { ouvrir } from './aide';
+import { choisir, ouvrir } from './aide';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -19,8 +19,7 @@ async function open(page: Page, changes: Record<string, unknown> = {}, preset = 
   await page.goto('./?test');
   await expect(page.getByTestId('start')).toHaveText('Démarrer le moteur');
   if (preset) {
-    await ouvrir(page, 'share');
-    await page.getByTestId('preset').selectOption(preset);
+    await choisir(page, preset);
   }
   // Le réglage voulu passe par le lien de partage, comme un lien qu'on aurait reçu.
   const hash = await page.evaluate((next) => {
@@ -28,7 +27,7 @@ async function open(page: Page, changes: Record<string, unknown> = {}, preset = 
     return encodeConfig({ ...config(), ...next });
   }, changes);
   await page.goto('about:blank');
-  await page.goto(`./?test#m=${hash}`);
+  await page.goto(`./?test&page=readings#m=${hash}`);
   await expect(page.getByTestId('start')).toHaveText('Démarrer le moteur');
   return errors;
 }

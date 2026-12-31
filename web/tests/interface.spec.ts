@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { ouvrir, voir } from './aide';
+import { choisir, mesures, ouvrir, voir } from './aide';
 import type { EngineConfig } from '../src/lib/config';
 import { CELL_INLET, CELL_OPEN, CELL_WALL, FluidField } from '../src/lib/fluidField';
 import { GasFlow } from '../src/lib/fluid';
@@ -486,7 +486,11 @@ test('hors écran, plus aucun calcul', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 500 });
   await start(page);
   await page.waitForTimeout(500);
-  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  // Le tableau de bord tient presque sur un écran : une marge en bas donne de quoi faire sortir toutes les vues.
+  await page.evaluate(() => {
+    document.body.style.paddingBottom = '1500px';
+    window.scrollTo(0, document.documentElement.scrollHeight);
+  });
   await page.waitForTimeout(400);
   const a = await rf(page);
   await page.waitForTimeout(600);
@@ -522,18 +526,18 @@ test('une détonation chauffe la fin de ligne, et une flamme sort', async ({ pag
     const cell = net.lineFirst + net.lineCount - 8;
     const before = net.temp[cell];
     gas.pop(130);
-    r.motion.flame = 1;
+    r.motion.flames.burst(130);
     let after = 0;
     let flame = 0;
     for (let i = 0; i < 12; i++) {
       await new Promise((resolve) => requestAnimationFrame(resolve));
       after = Math.max(after, net.temp[cell]);
-      if (gas.plume.flame) for (const value of gas.plume.flame) flame = Math.max(flame, value);
+      flame = Math.max(flame, r.motion.flames.alive);
     }
     return { before, after, flame };
   });
   expect(result.after).toBeGreaterThan(result.before + 50);
-  expect(result.flame).toBeGreaterThan(0.2);
+  expect(result.flame).toBeGreaterThan(10);
 });
 
 test('l\'embrayage à mi-course glisse, chauffe, et le disque suit sa propre vitesse', async ({ page }) => {
@@ -596,6 +600,7 @@ test('l\'horloge de l\'embrayage suit celle des pistons', async ({ page }) => {
 
 test('graphiques fermés : aucun dessin ; ouverts : courbes, survol, gel et valeurs', async ({ page }) => {
   await start(page);
+  await mesures(page);
   await page.waitForTimeout(600);
   // Fermé : pas de nœud, pas de dessin, mais l'historique se remplit sans rien coûter.
   await expect(page.getByTestId('charts-body')).toHaveCount(0);
@@ -639,6 +644,7 @@ test('graphiques fermés : aucun dessin ; ouverts : courbes, survol, gel et vale
 
 test('le spectrogramme défile et se lit, seulement quand on le demande', async ({ page }) => {
   await start(page);
+  await mesures(page);
   await page.getByTestId('charts-toggle').click();
   await expect(page.getByTestId('chart-spectrogram')).toHaveCount(0);
   await page.getByTestId('charts-spectrogram').check();
@@ -656,6 +662,7 @@ test('le spectrogramme défile et se lit, seulement quand on le demande', async 
 
 test('la réponse de la ligne vient du moteur et ne suit pas le régime', async ({ page }) => {
   await start(page);
+  await mesures(page);
   await page.getByTestId('charts-toggle').click();
   await page.getByTestId('charts-line').check();
   const chart = page.getByTestId('chart-line');
@@ -677,6 +684,7 @@ test('la réponse de la ligne vient du moteur et ne suit pas le régime', async 
 
 test('le niveau en dB(A) n\'apparaît que si la simulation le donne', async ({ page }) => {
   await start(page);
+  await mesures(page);
   await page.getByTestId('charts-toggle').click();
   await page.waitForTimeout(300);
   const { level } = await rf(page);
@@ -740,8 +748,7 @@ test('les animations passent au temps réel, et le choix reste', async ({ page }
 
 test('une voiture électrique n\'a ni gaz ni embrayage, et rien ne casse', async ({ page }) => {
   const errors = await open(page);
-  await ouvrir(page, 'share');
-  await page.getByTestId('preset').selectOption('electric');
+  await choisir(page, 'electric');
   await page.getByTestId('start').click();
   await expect(page.getByTestId('start')).toHaveText('Couper le contact');
   await page.waitForTimeout(500);
@@ -785,6 +792,7 @@ test('thème clair : les vues reprennent les couleurs du thème, sans erreur', a
   const before = await textPixels();
   await page.addStyleTag({ content: ':root{color-scheme:light;--bg:#f4f4f1;--surface:#fcfcfb;--surface-raised:#eeeeea;--line:#e1e0d9;--line-strong:#c3c2b7;--text:#16181c;--text-dim:#5a5d63;--accent:#c95a12;--on-accent:#fff;--danger:#c63a38;--cool:#2a78d6;--metal:#6a7482;}' });
   await expect.poll(textPixels).toBeGreaterThan(before + 100);
+  await mesures(page);
   await page.getByTestId('charts-toggle').click();
   await page.getByTestId('charts-spectrogram').check();
   await page.getByTestId('chart-rpm').scrollIntoViewIfNeeded();
@@ -796,12 +804,14 @@ test('thème clair : les vues reprennent les couleurs du thème, sans erreur', a
 test('sur téléphone, rien ne déborde, panneau ouvert compris', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 740 });
   await start(page);
+  await mesures(page);
   await page.getByTestId('charts-toggle').click();
   await page.getByTestId('charts-spectrogram').check();
   await page.getByTestId('charts-line').check();
   await page.waitForTimeout(400);
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(overflow).toBeLessThanOrEqual(0);
+  await page.getByTestId('page-dashboard').click();
   for (const [id, name] of [['exhaust-view', 'gas'], ['clutch-view', 'clutch']] as const) {
     await voir(page, name);
     await page.getByTestId(id).scrollIntoViewIfNeeded();

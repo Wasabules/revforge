@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { ouvrir, voir } from './aide';
+import { mesures, ouvrir, voir } from './aide';
 import type { EngineConfig } from '../src/lib/config';
 import { engineLayout } from '../src/lib/engineLayout';
 import { GasNetwork } from '../src/lib/fluidGas';
@@ -105,6 +105,7 @@ test.describe('l\'air de charge, sur la page', () => {
 
   test('la bouteille de protoxyde : sa jauge, son régime, elle se vide pied au plancher et se remplit', async ({ page }) => {
     const errors = await open(page, `${NATURAL}~~nos=75`);
+    await mesures(page);
     await expect(page.getByTestId('gauge-nitrous')).toBeVisible();
     await expect(page.getByTestId('gauge-charge-air')).toBeAttached();
     await ouvrir(page, 'engine');

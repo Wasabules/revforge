@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
-import { ouvrir, voir } from './aide';
+import { choisir, mesures, ouvrir, voir } from './aide';
 import { en } from '../src/lib/locales/en';
 import { fr, frPresets } from '../src/lib/locales/fr';
 
@@ -9,7 +9,7 @@ import { fr, frPresets } from '../src/lib/locales/fr';
 // Un visiteur neuf dont le navigateur est en français : c'est lui que le choix de l'anglais par défaut concerne.
 test.use({ storageState: { cookies: [], origins: [] }, locale: 'fr-FR' });
 
-const PRESETS: { id: string; name: string; description: string }[] = JSON.parse(readFileSync(new URL('../../presets/presets.json', import.meta.url), 'utf-8'));
+const PRESETS: { id: string; name: string; description: string; inspiredBy: string }[] = JSON.parse(readFileSync(new URL('../../presets/presets.json', import.meta.url), 'utf-8'));
 
 // ── Ce qui trahit du français : accents, élisions, ponctuation espacée, virgule décimale, unités, mots courants ──
 const FRENCH_WORDS = [
@@ -141,7 +141,7 @@ test("le sélecteur change le texte, l'attribut lang, les nombres et les canvas,
   await expect(summary).toContainText('cm³ par cylindre');
   // Le séparateur de milliers français : une espace fine insécable.
   await expect(page.getByTestId('box-table').locator('caption')).toContainText('7\u202f200 tr/min');
-  await expect(page.getByTestId('preset').locator('option', { hasText: 'Compacte 2.0 turbo' })).toHaveCount(1);
+  await expect(page.getByTestId('preset-hot_hatch_turbo')).toContainText('Compacte 2.0 turbo');
   const french = await freshDrawing(page);
   expect(french).toContain('Silencieux');
   expect(french).not.toContain('Muffler');
@@ -268,7 +268,9 @@ test("toute la page en anglais : plus aucun français, panneaux ouverts et régl
 
   await scan();
 
-  // Les graphiques : tout ouvert, tout coché, valeurs comprises.
+  // La page des mesures, graphiques compris : tout ouvert, tout coché, valeurs comprises.
+  await mesures(page);
+  await scan();
   await page.getByTestId('charts-toggle').click();
   for (const box of await page.getByTestId('charts-body').locator('.filters input').all()) await box.check();
   await scan();
@@ -341,11 +343,10 @@ test("toute la page en anglais : plus aucun français, panneaux ouverts et régl
 
   // Chaque préréglage : turbo, diesel, électrique, avec leurs textes propres ; puis un moteur modifié.
   for (const preset of PRESETS) {
-    await ouvrir(page, 'share');
-    await page.getByTestId('preset').selectOption(preset.id);
+    await choisir(page, preset.id);
     await scan();
   }
-  await page.getByTestId('preset').selectOption('v8_cross_plane');
+  await choisir(page, 'v8_cross_plane');
   await ouvrir(page, 'engine');
   await press(en['aspiration.turbo']);
   await press(en['fuel.diesel']);
@@ -361,10 +362,14 @@ test("toute la page en anglais : plus aucun français, panneaux ouverts et régl
 test('un préréglage se choisit en anglais, et la physique ne dépend pas de la langue', async ({ page }) => {
   const errors = await open(page);
   await ouvrir(page, 'share');
-  const select = page.getByTestId('preset');
-  expect(await select.locator('option').allTextContents()).toEqual(PRESETS.map((preset) => preset.name));
-  await select.selectOption({ label: 'Cross-plane V8' });
-  await expect(select).toHaveValue('v8_cross_plane');
+  const chosen = page.getByTestId('preset');
+  // Une carte par préréglage, à son nom, avec la voiture connue dont il s'inspire.
+  for (const preset of PRESETS) {
+    await expect(page.getByTestId(`preset-${preset.id}`)).toContainText(preset.name);
+    await expect(page.getByTestId(`preset-${preset.id}`)).toContainText(`Inspired by: ${preset.inspiredBy}`);
+  }
+  await page.getByTestId('presets').getByRole('button', { name: 'Cross-plane V8' }).click();
+  await expect(chosen).toHaveAttribute('data-preset', 'v8_cross_plane');
   await expect(page.locator('.preset small')).toHaveText('Big, deep, rough.');
   await expect(page.getByTestId('summary')).toContainText('8 cylinders');
   const hp = await page.getByTestId('spec-hp').textContent();
@@ -372,10 +377,10 @@ test('un préréglage se choisit en anglais, et la physique ne dépend pas de la
 
   await ouvrir(page, 'display');
   await page.getByTestId('lang-fr').click();
-  await expect(select.locator('option:checked')).toHaveText(frPresets.v8_cross_plane.name);
+  await expect(chosen).toHaveText(frPresets.v8_cross_plane.name);
   await expect(page.locator('.preset small')).toHaveText(frPresets.v8_cross_plane.description);
   await expect(page.getByTestId('spec-hp')).toHaveText(hp!.replace('hp', 'ch'));
-  await expect(select).toHaveValue('v8_cross_plane');
+  await expect(chosen).toHaveAttribute('data-preset', 'v8_cross_plane');
   expect(errors).toEqual([]);
 });
 
@@ -394,8 +399,8 @@ test('le lien de partage ne porte pas la langue', async ({ page, context }) => {
     });
   });
   const errors = await open(page, '&lang=en');
+  await choisir(page, 'hot_hatch_turbo');
   await ouvrir(page, 'share');
-  await page.getByTestId('preset').selectOption('hot_hatch_turbo');
   await page.getByTestId('share').click();
   await expect(page.locator('p[role="status"]')).toHaveText(en['notice.copied']);
   const copied: string = await page.evaluate(() => (window as any).__copied[0]);
@@ -413,7 +418,7 @@ test('le lien de partage ne porte pas la langue', async ({ page, context }) => {
   const other = await context.newPage();
   await other.goto(copied);
   await expect(other.getByTestId('start')).toHaveText('Start the engine');
-  await expect(other.getByTestId('preset')).toHaveValue('hot_hatch_turbo');
+  await expect(other.getByTestId('preset')).toHaveAttribute('data-preset', 'hot_hatch_turbo');
 
   // Créé en français, il ne change pas d'une lettre, et chacun le lit dans sa langue.
   await ouvrir(other, 'display');
@@ -426,13 +431,14 @@ test('le lien de partage ne porte pas la langue', async ({ page, context }) => {
   await other.goto('about:blank');
   await other.goto(copied);
   await expect(other.getByTestId('start')).toHaveText('Démarrer le moteur');
-  await expect(other.getByTestId('preset')).toHaveValue('hot_hatch_turbo');
+  await expect(other.getByTestId('preset')).toHaveAttribute('data-preset', 'hot_hatch_turbo');
   expect(errors).toEqual([]);
 });
 
 test('le tableau des graphiques suit la langue', async ({ page }) => {
   await open(page);
   await startEngine(page);
+  await mesures(page);
   await page.getByTestId('charts-toggle').click();
   await page.getByTestId('charts-body').locator('details summary').first().click();
   const firstCell = page.getByTestId('charts-table').locator('tbody tr td').first();
@@ -459,13 +465,16 @@ test('le fichier WAV exporté se nomme dans la langue choisie', async ({ page })
 test('à la largeur d\'un téléphone, le texte anglais ne déborde pas', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 780 });
   const errors = await open(page);
+  await mesures(page);
   await page.getByTestId('charts-toggle').click();
   for (const box of await page.getByTestId('charts-body').locator('.filters input').all()) await box.check();
   await ouvrir(page, 'display');
   await expect(page.getByTestId('lang-fr')).toBeVisible();
   const overflow = await page.evaluate(() => {
     const limit = document.documentElement.clientWidth;
-    const wide = [...document.querySelectorAll('button, legend, label, h1, h2, h3, p, dd, dt')].filter((element) => element.getBoundingClientRect().right > limit + 1);
+    const wide = [...document.querySelectorAll('button, legend, label, h1, h2, h3, p, dd, dt')]
+      // Le sommaire des mesures défile de côté, exprès.
+      .filter((element) => !element.closest('[data-testid="readings-toc"]') && element.getBoundingClientRect().right > limit + 1);
     return { page: document.documentElement.scrollWidth - limit, wide: wide.map((element) => element.textContent!.trim().slice(0, 50)) };
   });
   expect(overflow.page).toBeLessThanOrEqual(0);

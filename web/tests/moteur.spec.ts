@@ -1035,6 +1035,8 @@ test.describe('la vue', () => {
     await page.keyboard.press('0');
     expect(await angle()).toEqual(home);
     // La molette reste à la page.
+    // Le tableau de bord tient presque sur un écran : une marge en bas laisse de quoi défiler.
+    await page.evaluate(() => { document.body.style.paddingBottom = '1500px'; });
     const before = await page.evaluate(() => window.scrollY);
     await page.mouse.move(box!.x + 20, box!.y + 20);
     await page.mouse.wheel(0, 200);

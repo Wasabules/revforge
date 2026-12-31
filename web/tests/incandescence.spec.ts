@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
-import { ouvrir } from './aide';
+import { choisir, mesures, ouvrir } from './aide';
 import { digitColumns } from '../src/lib/digits';
 import { GasFlow } from '../src/lib/fluid';
 import { GasPainter } from '../src/lib/fluidRender';
@@ -274,9 +274,7 @@ test.describe('le thème dans la page', () => {
 
   test('une voiture électrique n\'a pas de chaleur à montrer : une couleur froide et fixe', async ({ page }) => {
     await open(page);
-    await ouvrir(page, 'share');
-    await page.getByTestId('preset').selectOption('electric');
-    await page.getByTestId('panel-share-close').click();
+    await choisir(page, 'electric');
     await expect.poll(() => barHeat(page)).toBe(NO_EXHAUST.fill);
     // Un moteur électrique ne tourne pas au ralenti.
     await startEngine(page, -1);
@@ -285,8 +283,7 @@ test.describe('le thème dans la page', () => {
     expect(await barHeat(page)).toBe(NO_EXHAUST.fill);
     await page.keyboard.up('Space');
     // Retour à un moteur thermique : l'échelle reprend.
-    await page.getByTestId('open-share').click();
-    await page.getByTestId('preset').selectOption('four_cyl_sport');
+    await choisir(page, 'four_cyl_sport');
     await expect.poll(() => barHeat(page)).not.toBe(NO_EXHAUST.fill);
   });
 
@@ -325,8 +322,8 @@ test.describe('le thème dans la page', () => {
     // Une bande juste à gauche de la plaque, là où seul le contour peut dessiner.
     const strip = { x: box.x - 4, y: box.y + box.height / 2 - 10, width: 3, height: 20 };
     const before = await page.screenshot({ clip: strip });
-    // Au clavier depuis le haut de la page : la première plaque est le premier arrêt.
-    await page.keyboard.press('Tab');
+    // Au clavier depuis le haut de la page : la première plaque vient juste après les liens des pages et du dépôt.
+    for (let i = 0; i < 4 && !(await plate.evaluate((node) => node === document.activeElement)); i++) await page.keyboard.press('Tab');
     await expect(plate).toBeFocused();
     expect(await plate.evaluate((node) => node.matches(':focus-visible'))).toBe(true);
     const style = await plate.evaluate((node) => {
@@ -354,13 +351,14 @@ test.describe('le thème dans la page', () => {
     await noBorder('voiture', page.locator('section.stage'));
     await noBorder('vues', page.locator('section.views'));
     await noBorder('jauges', page.locator('aside.rail section').first());
-    await noBorder('analyse', page.locator('.analysis section').first());
     await noBorder('volet', page.getByTestId('panel-engine'));
     await noBorder('plaque', page.getByTestId('open-engine'));
     await noBorder('démarrage', page.getByTestId('start'));
     await noBorder('pédale', page.getByRole('button', { name: 'Accélérateur' }));
     await noBorder('choix', page.getByTestId('panel-engine').locator('fieldset button').first());
     await noBorder('onglet', page.getByTestId('view-engine'));
+    await mesures(page);
+    await noBorder('mesures', page.getByTestId('readings-page').locator('section').first());
     await noBorder('graphiques', page.getByTestId('charts-toggle').locator('xpath=..'));
     // Et le ton distingue bien le fond, la carte et la commande.
     const background = (locator: ReturnType<Page['locator']>) => locator.evaluate((node) => getComputedStyle(node).backgroundColor);
