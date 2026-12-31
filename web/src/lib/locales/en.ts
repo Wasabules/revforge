@@ -787,6 +787,8 @@ export const en = {
   'view.clutch': 'Clutch',
   'view.gearbox': 'Gearbox',
   'view.gas': 'Gas path',
+  'view.fetching': 'Loading the view…',
+  'view.missing': 'View not found: check the connection, then choose it again.',
   'section.instruments': 'Instruments',
   'section.dynamics': 'Drivetrain and dynamics',
   'section.trends': 'Trends',

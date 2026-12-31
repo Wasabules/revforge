@@ -786,6 +786,8 @@ export const fr: Record<MessageKey, string> = {
   'view.clutch': 'Embrayage',
   'view.gearbox': 'Boîte',
   'view.gas': 'Gaz',
+  'view.fetching': 'Chargement de la vue…',
+  'view.missing': 'Vue introuvable : vérifie la connexion, puis choisis-la de nouveau.',
   'section.instruments': 'Instruments',
   'section.dynamics': 'Transmission et dynamique',
   'section.trends': 'Tendances',
