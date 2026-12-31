@@ -35,6 +35,36 @@ struct SlipperyGround final : FlatGround {
     }
 };
 
+/** Une vraie route : un dévers, et des bosses de quelques millimètres qui la creusent plus d'un côté que de l'autre. */
+struct RoughRoad final : Terrain {
+    double bank, wave, phase;
+    RoughRoad(double crossfall, double share, double start) : bank(crossfall), wave(share), phase(start) {}
+    double height(double x, double y) const {
+        return bank * y + 0.5 * wave * (0.004 * std::sin(1.7 * x + phase) + 0.004 * std::sin(0.55 * x + 1.1 * y + 2.0 * phase) + 0.06 * std::sin(0.2 * y) * std::sin(0.31 * x + phase));
+    }
+    GroundContact probe(const Vec3& origin, const Vec3& direction, double reach) const override {
+        constexpr double kStep = 0.01;
+        GroundContact c;
+        double x = origin.x, y = origin.y;
+        for (int i = 0; i < 2; ++i) {
+            const double z = height(x, y), gx = (height(x + kStep, y) - z) / kStep, gy = (height(x, y + kStep) - z) / kStep;
+            const double l = std::sqrt(1.0 + gx * gx + gy * gy);
+            const Vec3 normal{-gx / l, -gy / l, 1.0 / l};
+            const double towards = dot(normal, direction);
+            if (towards >= -1e-9) return {};
+            const double t = dot(normal, Vec3{x, y, z} - origin) / towards;
+            if (t < 0.0 || t > reach) return {};
+            c.hit = true;
+            c.distanceM = t;
+            c.point = origin + direction * t;
+            c.normal = normal;
+            x = c.point.x;
+            y = c.point.y;
+        }
+        return c;
+    }
+};
+
 struct Ride {
     Powertrain powertrain;
     Vehicle bike;
@@ -191,6 +221,60 @@ TEST_CASE("moto : pleins gaz, elle cabre. L'aide retient la roue avant ; sans el
     loop.bike.setRiderShift(1.0);
     for (int i = 0; i < 480 && !loop.bike.rider().fallen; ++i) loop.step(0.0, 1.0, 0.0);
     CHECK(loop.bike.rider().fallen);
+}
+
+TEST_CASE("moto : en roue arrière, il s'équilibre au guidon et du buste, sur une route bosselée et en dévers, et repose la roue quand il coupe") {
+    // Une moto dont la roue avant ne touche plus tombe en un quart de seconde si rien ne la retient. Ce qui la tient : le gyroscope de cette roue, si
+    // elle tourne assez (il la laisse se lancer avant de la lever haut), et son poids.
+    int seed = 0;
+    for (const char* id : {"bike_four", "bike_crossplane", "bike_supercharged"}) {
+        for (const double kmh : {0.0, 35.0, 70.0}) {
+            for (const double cut : {2.4, 3.3, 9.0}) {
+                ++seed;
+                Vehicle bike(findPreset(id)->powertrain());
+                const RoughRoad road(0.012 * (seed % 5 - 2), 0.5 + 0.25 * (seed % 3), seed);
+                const double hz = seed % 2 == 0 ? 60.0 : 120.0;
+                RigidHost host(bike, road, hz);
+                RigidState s;
+                s.position = {0.0, 0.0, bike.rideHeightM()};
+                s.velocity = {kmh / 3.6, 0.0, 0.0};
+                host.place(s);
+                bike.model().crank();
+                const double start = kmh > 0.0 ? 1.0 : 2.5;
+                double lean = 0.0, highest = 0.0;
+                for (int i = 0; i < static_cast<int>((start + 6.0) * hz) && !bike.rider().fallen; ++i) {
+                    const double t = i / hz - start;
+                    bike.setRiderShift(t > 0.0 ? 1.0 : 0.0);
+                    VehicleControls c;
+                    c.throttle = t > 0.0 ? (t < cut ? 1.0 : 0.0) : kmh > 0.0 ? 0.12 : 0.0;
+                    host.step(c);
+                    if (t > 0.5) lean = std::max(lean, std::fabs(bike.rider().lean));
+                    highest = std::max(highest, bike.rider().pitch);
+                }
+                CAPTURE(std::string(id));
+                CAPTURE(kmh);
+                CAPTURE(cut);
+                CAPTURE(hz);
+                CHECK_FALSE(bike.rider().fallen);
+                CHECK(lean * kDegrees < 15.0);
+                // Lancée sur un rapport long, elle n'a plus le couple de se lever haut.
+                if (cut > 5.0 && kmh < 50.0) CHECK(highest * kDegrees > 14.0);
+            }
+        }
+    }
+}
+
+TEST_CASE("moto : en marche arrière, elle recule au pas et reste debout, gaz ouverts en grand") {
+    Ride r("bike_four", 0.0);
+    r.bike.model().setSelector(Selector::Reverse);
+    double fastest = 0.0;
+    for (int i = 0; i < 960; ++i) {
+        r.step(0.0, i > 120 ? 1.0 : 0.0, 0.0);
+        fastest = std::min(fastest, r.speed());
+    }
+    CHECK_FALSE(r.bike.rider().fallen);
+    CHECK(fastest < -0.5);
+    CHECK(fastest > -3.0);
 }
 
 TEST_CASE("moto : freinée à fond, elle s'arrête droite ; sans les aides, l'arrière se lève et passe par-dessus") {

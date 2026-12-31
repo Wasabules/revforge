@@ -1164,10 +1164,10 @@ double DrivingModel::riderForceN() const {
     return riderForceN_ >= 0.0 ? riderForceN_ : kMargin * wheelieLimitN(powertrain_.car);
 }
 
-double DrivingModel::wheelieCrankNm() const { return riderForceN() * radius_ / (ratio(std::max(gear_, 1)) * efficiency_); }
+double DrivingModel::wheelieCrankNm() const { return riderForceN() * radius_ / (std::fabs(ratio(gear_ == 0 ? 1 : gear_)) * efficiency_); }
 
 double DrivingModel::riderThrottle(double throttle, double rpmNow) const {
-    if (!meshed_ || gear_ <= 0) return throttle;
+    if (!meshed_ || gear_ == 0) return throttle;
     // Le plus fort couple du moteur, à cette pédale, ne lèverait pas la roue : rien à calculer. `clutchCapacity_` vaut 1,6 fois ce couple.
     const double softness = driving::pedalSoftness(rpmNow, redline_);
     const double opened = throttle * (1.0 + softness) / (throttle + softness);
@@ -1175,7 +1175,7 @@ double DrivingModel::riderThrottle(double throttle, double rpmNow) const {
     // Ce que le moteur donne en plus de sa propre accélération : le reste irait lever la roue avant.
     const double friction = frictionTorqueNm(powertrain_, rpmNow);
     const double full = fullLoadTorqueNm(powertrain_, rpmNow, boost_) + friction;
-    const double g = ratio(gear_);
+    const double g = std::fabs(ratio(gear_));
     // Tant que l'embrayage patine, le moteur ne suit pas la roue : rien à lui garder.
     const double held = riderForceN_ >= 0.0 ? riderForceN_ : wheelieLimitN(powertrain_.car);
     const double spin = locked_ ? inertia_ * held / static_cast<double>(powertrain_.car.massKg) / radius_ * g : 0.0;
