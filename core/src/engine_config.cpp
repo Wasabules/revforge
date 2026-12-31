@@ -434,11 +434,15 @@ float EngineConfig::strokeMm() const {
     return cylinderCc() / (static_cast<float>(km::kPi) / 4.0f * boreCm * boreCm) * 10.0f;
 }
 
+float EngineConfig::idleSpeedRpm() const {
+    if (idleRpm > 0) return km::coerceIn(static_cast<float>(idleRpm), static_cast<float>(kIdleLeastRpm), static_cast<float>(kIdleMostRpm));
+    return km::coerceAtLeast(900.0f - 0.25f * cylinderCc(), 600.0f) + (burnsDiesel() ? 80.0f : 0.0f);
+}
+
 EngineProfile EngineConfig::toProfile() const {
     const bool isDiesel = burnsDiesel();
     const float cc = cylinderCc();
-    const float idle = idleRpm > 0 ? km::coerceIn(static_cast<float>(idleRpm), static_cast<float>(kIdleLeastRpm), static_cast<float>(kIdleMostRpm))
-                                   : km::coerceAtLeast(900.0f - 0.25f * cc, 600.0f) + (isDiesel ? 80.0f : 0.0f);
+    const float idle = idleSpeedRpm();
     const float redline = static_cast<float>(redlineRpm);
     const ExhaustSpec& spec = exhaustSpec(exhaust);
 
@@ -588,7 +592,7 @@ EngineProfile electricProfile() {
     EngineProfile p;
     p.cylinders = 2;  // virtuel
     p.firingCount = 0;
-    p.idleRpm = 200.0f;
+    p.idleRpm = kElectricIdleRpm;
     p.redlineRpm = 12000.0f;
     p.revMultiplier = fullRangeMultiplier(p.idleRpm, p.redlineRpm);
     p.electric = true;

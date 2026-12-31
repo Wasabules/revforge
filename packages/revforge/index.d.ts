@@ -15,8 +15,8 @@ export declare const WHEEL_LINK: Readonly<{ tyre: 0; torque: 1 }>;
 export declare const SELECTOR: Readonly<{ drive: 0; neutral: 1; reverse: 2 }>;
 export declare const GROUND: Readonly<{ asphalt: 0; rumbleStrip: 1; kerb: 2; grass: 3; gravel: 4; gravelTrap: 5; smoothFloor: 6 }>;
 export declare const GROUNDS: readonly ['asphalt', 'rumbleStrip', 'kerb', 'grass', 'gravel', 'gravelTrap', 'smoothFloor'];
-export declare const BODY: Readonly<{ car: -1; city: 0; compact: 1; coupe: 2; supercar: 3; van: 4; retro: 5 }>;
-export declare const TYRE: Readonly<{ body: -1; touring: 0; summer: 1; sport: 2; semislick: 3; drag: 4 }>;
+export declare const BODY: Readonly<{ car: -1; city: 0; compact: 1; coupe: 2; supercar: 3; van: 4; retro: 5; motorcycle: 6; formula: 7 }>;
+export declare const TYRE: Readonly<{ body: -1; touring: 0; summer: 1; sport: 2; semislick: 3; drag: 4; slick: 5 }>;
 export declare const AID: Readonly<{ abs: 0x1; traction: 0x2; stability: 0x4; all: 0x7 }>;
 export declare const ABI_VERSION: 4;
 

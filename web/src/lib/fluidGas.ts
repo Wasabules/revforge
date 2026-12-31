@@ -13,7 +13,7 @@
  * il ne le remplace pas et n'agit jamais sur le son. Les turbos sont ceux du C++ : un, ou deux (`twin_turbo.cpp`), chacun
  * avec sa turbine au bout de sa rangée et son chemin d'air jusqu'au plénum.
  */
-import { architectureOf, oddFire, type Architecture } from './architecture';
+import { architectureOf, crossInline, oddFire, type Architecture } from './architecture';
 import { ambientAirOf } from './atmosphere';
 import { carburetorOf } from './carburetor';
 import type { EngineConfig, Exhaust, Layout } from './config';
@@ -134,7 +134,7 @@ export function expansionSections(config: EngineConfig, baseArea: number): LineS
 }
 
 /** Longueur de ligne de chaque carrosserie : recopie de `BodySpec::exhaustScale`. */
-const LINE_SCALE: Record<EngineConfig['body'], number> = { city: 0.85, compact: 1, coupe: 1.1, supercar: 0.45, van: 1.25, retro: 0.98 };
+const LINE_SCALE: Record<EngineConfig['body'], number> = { city: 0.85, compact: 1, coupe: 1.1, supercar: 0.45, van: 1.25, retro: 0.98, motorcycle: 0.3, formula: 0.3 };
 
 /** Un tronçon placé sur la ligne. */
 export interface PlacedSection extends LineSection {
@@ -744,7 +744,7 @@ export class GasNetwork {
     // Une seule culasse (en ligne, VR) se coupe en avant et arrière, comme en C++ ; deux culasses gardent la leur.
     this.frontRear = this.twin && this.banks === 2 && (architecture ? architecture.heads === 1 : config.layout === 'inline');
     // Un VR, un W, plus de douze cylindres : leurs collecteurs suivent leur architecture (`applyArchitecture`).
-    const own = architecture && (config.layout === 'vr' || config.layout === 'w' || count > 12 || oddFire(config)) ? architecture : null;
+    const own = architecture && (config.layout === 'vr' || config.layout === 'w' || count > 12 || oddFire(config) || crossInline(config)) ? architecture : null;
     // L'air du jour : le tube s'ouvre sur lui, l'admission l'avale, la soupape du turbo tient sa pression au-dessus de lui.
     const air = ambientAirOf(config);
     this.pAtm = air.pressurePa;

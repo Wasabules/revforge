@@ -25,8 +25,8 @@
   import Spectrum from './components/Spectrum.svelte';
   import Tachometer from './components/Tachometer.svelte';
   import Trends from './components/Trends.svelte';
-  import { oddFire } from './lib/architecture';
-  import { AIR_FILTERS, BODIES, BOX_KINDS, CUSTOM_ID, DRIVES, EXHAUSTS, HEADERS, PRESETS, ROUTINGS, decodeConfig, encodeConfig, findPreset, strokeMm, type EngineConfig, type ShiftModeId, ANTI_LAGS, CAMSHAFTS, SUPERCHARGER_KINDS, FUEL_SYSTEMS, TYRES, isRotary } from './lib/config';
+  import { crossInline, oddFire } from './lib/architecture';
+  import { AIR_FILTERS, BODIES, BOX_KINDS, CUSTOM_ID, DRIVES, EXHAUSTS, HEADERS, PRESETS, ROUTINGS, decodeConfig, encodeConfig, findPreset, strokeMm, type EngineConfig, type ShiftModeId, ANTI_LAGS, CAMSHAFTS, SUPERCHARGER_KINDS, FUEL_SYSTEMS, TYRES, isOpenBody, isRotary, usesTwinTurbo } from './lib/config';
   import { BOOST_CONTROLS, DIESEL_INJECTIONS, FUEL_GRADES, INTERCOOLERS, REV_LIMITERS, TRACTION_CONTROLS, TUNING_FIELDS, TURBO_LAYOUTS, VALVE_TIMINGS, tuningArgs } from './lib/config';
   import { SITE_START_TEMP, START_TEMPS } from './lib/config';
   import { OIL_GRADES, hasMuffler, launchRpmFor } from './lib/config';
@@ -545,17 +545,20 @@
         // Le socle moteur : architecture et cycle, combustion, distribution, alimentation, suralimentation, calculateur.
         part(!rotary && c.cycle !== 'four_stroke' && t('summary.twoStroke')),
         part(oddFire(c) && t('summary.sharedPins')),
+        part(crossInline(c) && t('summary.crossPins')),
+        part(c.flywheelPercent !== 100 && t('summary.flywheel', { percent: c.flywheelPercent })),
         part(c.compressionRatio !== 0 && t('summary.compression', { ratio: decimal(c.compressionRatio) })),
         part(!diesel && c.fuelGrade !== 'ron95' && label(FUEL_GRADES, c.fuelGrade)),
         part(valves && c.camDurationDeg !== 0 && t('summary.camDuration', { deg: c.camDurationDeg })),
         part(valves && c.camLiftMm !== 0 && t('summary.camLift', { mm: decimal(c.camLiftMm) })),
         part(valves && c.lobeSeparationDeg !== 0 && t('summary.lsa', { deg: c.lobeSeparationDeg })),
         part(valves && c.valveTiming !== 'fixed' && label(VALVE_TIMINGS, c.valveTiming)),
-        part(valves && c.valveSprings !== 'stock' && t('summary.stiffSprings')),
+        part(valves && c.valveSprings !== 'stock' && t(c.valveSprings === 'pneumatic' ? 'summary.pneumaticSprings' : 'summary.stiffSprings')),
         part(diesel && c.dieselInjection !== 'mechanical' && label(DIESEL_INJECTIONS, c.dieselInjection)),
         part(!rotary && c.egr && t('summary.egr')),
         part((diesel || c.fuelSystem === 'direct') && c.particulateFilter && t('summary.dpf')),
         part(turbo && c.turboLayout !== 'single' && label(TURBO_LAYOUTS, c.turboLayout)),
+        part(turbo && !usesTwinTurbo(c) && c.electricTurboKw !== 0 && t('summary.electricTurbo', { kw: c.electricTurboKw })),
         part(turbo && c.twinScroll && t('summary.twinScroll')),
         part(turbo && c.variableGeometry && t('summary.vgt')),
         part(turbo && !c.variableGeometry && c.openWastegate && t('summary.openWastegate')),
@@ -565,6 +568,7 @@
         part(!diesel && c.nitrousKw !== 0 && t('summary.nitrous', { kw: c.nitrousKw })),
         part(!diesel && c.ignitionOffsetDeg !== 0 && t('summary.advance', { deg: c.ignitionOffsetDeg > 0 ? `+${c.ignitionOffsetDeg}` : c.ignitionOffsetDeg })),
         part(!diesel && c.fullLoadLambda !== 0 && t('summary.lambda', { lambda: fixed(c.fullLoadLambda, 2) })),
+        part(c.idleRpm !== 0 && t('summary.idle', { rpm: c.idleRpm })),
         part(c.revLimiter !== 'stock' && t('summary.limiter', { kind: label(REV_LIMITERS, c.revLimiter) })),
         part(c.launchRpm !== 0 && t('summary.launch', { rpm: c.launchRpm })),
         part(c.flatShift && t('summary.flatShift')),
@@ -574,7 +578,7 @@
       gearbox: spec.gears === 1 ? t('spec.gears.one') : t('summary.gearbox', { gears: t('spec.gears.many', { gears: spec.gears }), kind: label(BOX_KINDS, c.boxKind) }),
       // Les conditions, rangées dans le volet de la voiture : l'air, l'altitude, le moteur au démarrage.
       car: [
-        t('summary.car', { body: label(BODIES, c.body), mass: c.massKg, drive: label(DRIVES, c.drive) }),
+        isOpenBody(c) ? t('summary.openCar', { body: label(BODIES, c.body), mass: c.massKg }) : t('summary.car', { body: label(BODIES, c.body), mass: c.massKg, drive: label(DRIVES, c.drive) }),
         part(c.tyre !== 'touring' && t('summary.tyre', { tyre: label(TYRES, c.tyre) })),
         part(c.ambientC !== 20 && t('summary.ambient', { c: c.ambientC })),
         part(c.altitudeM !== 0 && t('summary.altitude', { m: whole(c.altitudeM) })),
@@ -582,7 +586,7 @@
         part(!c.electric && c.startTemp !== SITE_START_TEMP && t('summary.startTemp', { state: label(START_TEMPS, c.startTemp) })),
         part(!c.electric && c.oilGrade !== '5w30' && t('summary.oil', { oil: label(OIL_GRADES, c.oilGrade) })),
       ].join(''),
-      listener: [typeof listener === 'number' ? t(POSITION_LABEL[listener]) : t('listener.free'), roadNoise.wind ? '' : t('listener.noWind'), roadNoise.tyres ? '' : t('listener.noTyres')].filter(Boolean).join(' · '),
+      listener: [typeof listener === 'number' ? t(isOpenBody(c) && listener === Listener.Cabin ? 'listener.pos.rider' : isOpenBody(c) && listener === Listener.EngineBay ? 'listener.pos.engine' : POSITION_LABEL[listener]) : t('listener.free'), roadNoise.wind ? '' : t('listener.noWind'), roadNoise.tyres ? '' : t('listener.noTyres')].filter(Boolean).join(' · '),
       share: preset?.name ?? t('builder.custom'),
       display: animated ? t('summary.display', { lang: t('display.languageName'), speed: t(`speed.${speed}` as MessageKey) }) : t('summary.displayOff', { lang: t('display.languageName') }),
     };

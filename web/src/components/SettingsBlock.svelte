@@ -3,7 +3,7 @@
   import SettingsSection from './SettingsSection.svelte';
   import Slider from './Slider.svelte';
   import { CYLINDERS, ENGINE_CYCLES, LAYOUTS, LIMITS, ON_OFF, ROTOR_COUNTS, coherentConfig, isRotary, layoutForCylinders, strokeMm, type EngineConfig, isTwoStroke } from '../lib/config';
-  import { oddFire } from '../lib/architecture';
+  import { crossInline, oddFire } from '../lib/architecture';
   import { TWO_STROKE_MAX_CYLINDERS } from '../lib/twoStroke';
   import { fixed, t } from '../lib/i18n.svelte';
   import { PISTON_SPEED_LIMIT, moveStroke, pistonSpeed, strokeOutside, strokeRange, strokeShape, strokeThumb, type StrokeAnchor } from '../lib/stroke';
@@ -62,6 +62,12 @@
       <p class="help">{t('builder.sharedPins.help')}</p>
     </div>
   {/if}
+  {#if crossInline({ ...config, crossPins: true })}
+    <div data-testid="cross-pins">
+      <Choices label={t('builder.crossPins')} options={ON_OFF} value={config.crossPins ? 'on' : 'off'} onchange={(value) => onapply({ crossPins: value === 'on' })} />
+      <p class="help">{t('builder.crossPins.help')}</p>
+    </div>
+  {/if}
   <Slider label={t('builder.displacement')} value={shown.displacementCc} {...LIMITS.displacementCc} format={(value) => `${value} ${t('unit.cc')}`}
     oninput={(displacementCc) => onlive({ displacementCc })} onchange={(displacementCc) => onapply({ displacementCc })} />
   {#if rotary}
@@ -85,6 +91,11 @@
   {/if}
   <Slider label={t('builder.redline')} value={config.redlineRpm} {...LIMITS.redlineRpm} format={(value) => `${value} ${t('unit.rpm')}`}
     oninput={(redlineRpm) => onlive({ redlineRpm })} onchange={(redlineRpm) => onapply({ redlineRpm })} />
+  <div data-testid="flywheel-mass">
+    <Slider label={t('builder.flywheel')} value={shown.flywheelPercent} {...LIMITS.flywheelPercent} format={(percent) => t('builder.flywheel.value', { percent })}
+      oninput={(flywheelPercent) => onlive({ flywheelPercent })} onchange={(flywheelPercent) => onapply({ flywheelPercent })} />
+    <p class="help">{t('builder.flywheel.help')}</p>
+  </div>
   <!-- Un rotatif a son propre cycle : ni deux ni quatre temps à choisir. -->
   {#if !rotary}
     <div data-testid="cycle">

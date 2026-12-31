@@ -143,7 +143,7 @@ else()
   target_link_libraries(revforge-render PRIVATE revforge_core)
 
   enable_testing()
-  add_executable(revforge_tests tests/main.cpp tests/engine_sound_test.cpp tests/engine_config_test.cpp tests/driving_model_test.cpp tests/powertrain_test.cpp tests/gearbox_test.cpp tests/acoustics_test.cpp tests/starter_test.cpp tests/shift_modes_test.cpp tests/turbo_test.cpp tests/consumption_test.cpp tests/retro_body_test.cpp tests/air_filter_test.cpp tests/turbo_pipe_test.cpp tests/anti_lag_test.cpp tests/valvetrain_test.cpp tests/supercharger_test.cpp tests/carburetor_test.cpp tests/rotary_test.cpp tests/jonctions_test.cpp tests/architecture_test.cpp tests/atmosphere_test.cpp tests/thermal_test.cpp tests/combustion_test.cpp tests/ecu_test.cpp tests/injection_test.cpp tests/cam_test.cpp tests/valve_float_test.cpp tests/boost_control_test.cpp tests/twin_turbo_test.cpp tests/charge_air_test.cpp tests/two_stroke_test.cpp tests/tyre_test.cpp tests/cold_start_test.cpp tests/depart_test.cpp tests/demarreur_test.cpp tests/roues_test.cpp tests/chassis_sound_test.cpp tests/preset_reader_test.cpp tests/library_test.cpp tests/tmeasy_test.cpp tests/vehicule_test.cpp tests/conduite_test.cpp tests/tyre_sound_test.cpp tests/boite_roues_test.cpp tests/souffle_test.cpp tests/surge_sound_test.cpp tests/open_gate_test.cpp tests/exhaust_gas_test.cpp)
+  add_executable(revforge_tests tests/main.cpp tests/engine_sound_test.cpp tests/engine_config_test.cpp tests/driving_model_test.cpp tests/powertrain_test.cpp tests/gearbox_test.cpp tests/acoustics_test.cpp tests/starter_test.cpp tests/shift_modes_test.cpp tests/turbo_test.cpp tests/consumption_test.cpp tests/retro_body_test.cpp tests/air_filter_test.cpp tests/turbo_pipe_test.cpp tests/anti_lag_test.cpp tests/valvetrain_test.cpp tests/supercharger_test.cpp tests/carburetor_test.cpp tests/rotary_test.cpp tests/jonctions_test.cpp tests/architecture_test.cpp tests/atmosphere_test.cpp tests/thermal_test.cpp tests/combustion_test.cpp tests/ecu_test.cpp tests/injection_test.cpp tests/cam_test.cpp tests/valve_float_test.cpp tests/boost_control_test.cpp tests/twin_turbo_test.cpp tests/charge_air_test.cpp tests/two_stroke_test.cpp tests/tyre_test.cpp tests/cold_start_test.cpp tests/depart_test.cpp tests/demarreur_test.cpp tests/roues_test.cpp tests/chassis_sound_test.cpp tests/preset_reader_test.cpp tests/library_test.cpp tests/tmeasy_test.cpp tests/vehicule_test.cpp tests/conduite_test.cpp tests/tyre_sound_test.cpp tests/boite_roues_test.cpp tests/souffle_test.cpp tests/surge_sound_test.cpp tests/open_gate_test.cpp tests/exhaust_gas_test.cpp tests/moto_test.cpp)
   target_include_directories(revforge_tests PRIVATE tests/vendor core/src)
   target_link_libraries(revforge_tests PRIVATE revforge_core)
   target_compile_definitions(revforge_tests PRIVATE REVFORGE_PRESETS_JSON="${CMAKE_CURRENT_SOURCE_DIR}/presets/presets.json")
@@ -495,6 +495,16 @@ else()
   golden(lap_two_stroke_expansion 1df94257 --preset two_stroke_triple --exhaust expansion --scenario lap --seconds 20)
   # Un bicylindre comme la Trabant, sans modèle de conduite : la charge déduite du régime, et ses ratés.
   golden(steady_two_stroke_twin 941e217b --cylinders 2 --cc 595 --bore 72 --redline 4500 --cycle two_stroke --carb single --scenario steady --rpm 900 --seconds 3)
+  # Les motos et les monoplaces : manetons croisés, équipage léger, ralenti à soi, turbo à moteur électrique, rappel pneumatique,
+  # appui des ailerons, roue avant qui se lève, carrosserie ouverte. Nouvelles, sans rien changer aux autres.
+  golden(lap_bike_four e8103d59 --preset bike_four --scenario lap --seconds 20)
+  golden(steady_cross_pins 22ed33e0 --preset bike_four --cross-pins 1 --scenario steady --rpm 5000 --seconds 2)
+  golden(idle_bike_crossplane 2906d6fa --preset bike_crossplane --scenario idle --seconds 6)
+  golden(lap_bike_crossplane b380fc57 --preset bike_crossplane --scenario lap --seconds 20)
+  golden(launch_bike_supercharged cdb431ac --preset bike_supercharged --scenario launch --seconds 12)
+  golden(lap_formula_v6 b24a5da5 --preset formula_v6 --scenario lap --seconds 20)
+  golden(lap_formula_v10 b1d72388 --preset formula_v10 --scenario lap --seconds 20)
+  golden(steady_formula_v10 9572213e --preset formula_v10 --scenario steady --rpm 17000 --seconds 2)
   # Les roues d'un hôte (driving_wheels.cpp, driveline.cpp) : la caisse à une dimension à 60 Hz, quatre roues, leurs différentiels.
   # La traction et son différentiel libre ; l'intégrale de 16 cylindres, son central Torsen. Nouvelles, sans rien changer aux autres.
   # Les sons du châssis (chassis_sound.cpp, tyre_sound.cpp), sur leur banc (chassis_bench.cpp).

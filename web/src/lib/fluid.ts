@@ -6,7 +6,7 @@
  * une demi-seconde.
  * Rien n'alloue d'une image à l'autre, sauf quand le moteur change.
  */
-import { oddFire } from './architecture';
+import { crossInline, oddFire } from './architecture';
 import { camKey } from './cam';
 import type { EngineConfig } from './config';
 import { CELL_INLET, CELL_OPEN, CELL_WALL, FluidField } from './fluidField';
@@ -134,7 +134,7 @@ class Lfsr {
 
 /** Ce qui impose de reconstruire le réseau : les réglages qui changent ses pièces, et l'air du jour dans lequel il s'ouvre. */
 export const gasKey = (config: EngineConfig): string =>
-  `${config.cylinders}|${config.layout}|${oddFire(config)}|${config.displacementCc}|${config.boreMm}|${config.exhaust}|${config.mufflerPercent}|${config.aspiration}|${config.fuel}|${config.body}|${config.boostBar}|${config.turboRelease}|${config.turboSize}|${config.redlineRpm}|${config.turboPipeMm}|${config.camshaft}|${config.fuelSystem}|${config.airFilter}|${config.placement}|${config.superchargerKind}|${config.antiLag}|${config.cycle}|${config.intercooler}|${config.turboLayout}|${config.ambientC}|${config.altitudeM}|${config.compressionRatio}|${config.headers}|${camKey(config)}`;
+  `${config.cylinders}|${config.layout}|${oddFire(config)}|${crossInline(config)}|${config.displacementCc}|${config.boreMm}|${config.exhaust}|${config.mufflerPercent}|${config.aspiration}|${config.fuel}|${config.body}|${config.boostBar}|${config.turboRelease}|${config.turboSize}|${config.redlineRpm}|${config.turboPipeMm}|${config.camshaft}|${config.fuelSystem}|${config.airFilter}|${config.placement}|${config.superchargerKind}|${config.antiLag}|${config.cycle}|${config.intercooler}|${config.turboLayout}|${config.ambientC}|${config.altitudeM}|${config.compressionRatio}|${config.headers}|${camKey(config)}`;
 
 export class GasFlow {
   readonly net = new GasNetwork();

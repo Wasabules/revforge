@@ -21,6 +21,7 @@ const CHANGED: Record<string, string | number | boolean> = {
   revLimiter: 'ignition_cut', launchRpm: 4800, flatShift: true, tractionControl: 'sport', dieselInjection: 'common_rail', egr: true, particulateFilter: true,
   camDurationDeg: 286, camLiftMm: 12.4, lobeSeparationDeg: 106, valveTiming: 'two_step', valveSprings: 'stiff', turboLayout: 'twin_sequential',
   variableGeometry: true, boostControl: 'electronic', intercooler: 'none', waterInjection: true, nitrousKw: 110, cycle: 'two_stroke', oilGrade: 'sae30', openWastegate: true, sharedPins: true, headers: 'cast', twinScroll: true, mufflerPercent: 145,
+  crossPins: true, idleRpm: 1850, flywheelPercent: 35, electricTurboKw: 45,
 };
 
 async function open(page: Page, hash = BASE) {

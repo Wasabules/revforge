@@ -1490,6 +1490,11 @@ int main(int argc, char** argv) {
     } else if (scenario == "host") {
         hostDrive(sound, model, output, rate, powertrain, hostHz, hostBrakeS);
     } else if (scenario == "skidpad" || scenario == "step-steer" || scenario == "brake" || scenario == "slalom") {
+        // Une moto ne tient pas sur quatre roues de voiture, et la suspension d'une monoplace n'est pas dans la brique : la refuser vaut mieux que l'inventer.
+        if (bodySpec(powertrain.car.body).open.open) {
+            std::fprintf(stderr, "The vehicle brick has no chassis for this body: choose another --body\n");
+            return 2;
+        }
         vehicleTrial.test = scenario;
         vehicleTrial.hostHz = hostHz;
         vehicleTrial.kmh = kmhGiven ? kmh : 0.0;

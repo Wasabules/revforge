@@ -22,7 +22,7 @@ const LAYOUT = { inline: 0, v: 1, cross_plane: 2, boxer: 3, rotary: 4, vr: 5, w:
 const EXHAUST = { stock: 0, sport: 1, straight: 2, no_muffler: 3, no_resonator: 4, quiet: 5, expansion: 6, short: 7, valved: 8 };
 const CAMSHAFT = { dohc: 0, sohc: 1, ohv: 2 };
 const FUEL_SYSTEM = { injection: 0, single: 1, multi: 2, direct: 3 };
-const BODY = { city: 0, compact: 1, coupe: 2, supercar: 3, van: 4, retro: 5 };
+const BODY = { city: 0, compact: 1, coupe: 2, supercar: 3, van: 4, retro: 5, motorcycle: 6, formula: 7 };
 const DRIVE = { front: 0, rear: 1, all: 2 };
 const PLACEMENT = { front: 0, mid: 1, rear: 2 };
 const INSULATION = { stripped: 0, light: 1, standard: 2, comfort: 3, luxury: 4 };
@@ -45,13 +45,13 @@ const LIMITER = { stock: 0, soft: 1, ignition_cut: 2 };
 const TRACTION = { off: 0, sport: 1, full: 2 };
 const DIESEL_INJECTION = { mechanical: 0, common_rail: 1 };
 const VVT = { fixed: 0, phased: 1, two_step: 2, phased_two_step: 3 };
-const SPRINGS = { stock: 0, stiff: 1 };
+const SPRINGS = { stock: 0, stiff: 1, pneumatic: 2 };
 const TURBO_LAYOUT = { single: 0, twin_parallel: 1, twin_sequential: 2, twincharger: 3 };
 const BOOST_CONTROL = { spring: 0, electronic: 1, by_gear: 2 };
 const INTERCOOLER = { air: 0, water: 1, none: 2 };
 const CYCLE = { four_stroke: 0, two_stroke: 1 };
 const HEADERS = { stock: 0, equal: 1, long: 2, cast: 3, cast_center: 4 };
-const TYRE = { touring: 0, summer: 1, sport: 2, semislick: 3, drag: 4 };
+const TYRE = { touring: 0, summer: 1, sport: 2, semislick: 3, drag: 4, slick: 5 };
 const OIL = { '5w30': 0, '0w20': 1, '10w40': 2, '15w40': 3, '20w50': 4, sae30: 5 };
 /** Les arguments de `rf_set_tuning`, dans son ordre, à leur défaut : le moteur d'aujourd'hui. */
 const TUNING = {
@@ -59,7 +59,7 @@ const TUNING = {
   launchRpm: 0, flatShift: 0, tractionControl: 0, dieselInjection: 0, egr: 0, particulateFilter: 0, camDurationDeg: 0, camLiftMm: 0,
   lobeSeparationDeg: 0, valveTiming: 0, valveSprings: 0, turboLayout: 0, variableGeometry: 0, boostControl: 0, intercooler: 0,
   waterInjection: 0, nitrousKw: 0, cycle: 0, oilGrade: 0, openWastegate: 0, sharedPins: 0, headers: 0, twinScroll: 0,
-  mufflerPercent: 100,
+  mufflerPercent: 100, crossPins: 0, idleRpm: 0, flywheelPercent: 100, electricTurboKw: 0,
 };
 // Les noms et l'ordre de `TUNING` sont ceux de la signature de `rf_set_tuning` : un écart décalerait tous les réglages qui suivent.
 {
@@ -1107,5 +1107,31 @@ for (const [cylinders, headers] of [[6, 'equal'], [10, 'long']]) {
   rf.rf_set_mode(3);
   check(`V${cylinders} à manetons communs, clapets ouverts`, render(rf, 15, 128), native('--cylinders', String(cylinders), '--layout', 'v', '--cc', String(cylinders * 500), '--bore', '88', '--redline', '8000', '--exhaust', 'valved', '--routing', 'dual',
     '--shared-pins', '1', '--headers', headers, '--body', 'supercar', '--mass', '1500', '--rim', '20', '--drive', 'rear', '--placement', 'mid', '--insulation', 'light', '--tyre', 'semislick', '--scenario', 'lap', '--seconds', '15'));
+}
+// Les motos et les monoplaces : leurs réglages sont ceux du fichier des préréglages, posés ici par l'interface C comme le site les pose.
+{
+  const file = JSON.parse(readFileSync(new URL('../presets/presets.json', import.meta.url), 'utf-8'));
+  const CODES = { fuelGrade: GRADE, valveSprings: SPRINGS, tractionControl: TRACTION, intercooler: INTERCOOLER };
+  const ASPIRATION = { natural: 0, turbo: 1, supercharger: 2 };
+  const CHARGER = { roots: 0, screw: 1, centrifugal: 2 };
+  const FILTER = { stock: 0, panel: 1, cone: 2, stacks: 3 };
+  const presetOf = (id) => {
+    const p = (file.presets ?? file).find((item) => item.id === id);
+    const rf = load();
+    rf.rf_set_car(BODY[p.body], p.massKg, p.rimInch, DRIVE[p.drive], PLACEMENT[p.placement], INSULATION[p.insulation], TYRE[p.tyre]);
+    p.boxRatios.split(',').forEach((ratio, i) => rf.rf_set_gear_ratio(i + 1, Number(ratio)));
+    rf.rf_set_gearbox(BOX[p.boxKind], p.boxGears, FAMILY[p.boxFamily], p.boxFinal, TEETH[p.boxTeeth ?? 'helical'], 0, 0, 0, 0);
+    tune(rf, Object.fromEntries(Object.entries(p).filter(([key]) => key in TUNING).map(([key, value]) => [key, CODES[key]?.[value] ?? Number(value)])));
+    rf.rf_set_config(p.cylinders, LAYOUT[p.layout], p.displacementCc, p.boreMm, p.redlineRpm, EXHAUST[p.exhaust], ASPIRATION[p.aspiration ?? 'natural'], 0, 0, 0, 0,
+      p.boostBar ?? 1, ROUTING[p.routing ?? 'single'], TURBO[p.turboSize ?? 'medium'], CHARGER[p.superchargerKind ?? 'roots'], 0, 400, 0, FILTER[p.airFilter ?? 'stock'], FUEL_SYSTEM[p.fuelSystem ?? 'injection']);
+    rf.rf_set_mode(3);
+    return rf;
+  };
+  for (const id of ['bike_four', 'bike_crossplane', 'bike_supercharged', 'formula_v6', 'formula_v10']) {
+    check(`${id}, tour`, render(presetOf(id), 15, 128), native('--preset', id, '--scenario', 'lap', '--seconds', '15'));
+    const rf = presetOf(id);
+    driveLikeNative(rf, 15);
+    checkFigures(`${id}, consommation`, rf, nativeFigures('--preset', id, '--scenario', 'lap', '--seconds', '15'));
+  }
 }
 process.exit(failed ? 1 : 0);

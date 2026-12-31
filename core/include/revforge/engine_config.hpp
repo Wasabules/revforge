@@ -19,6 +19,8 @@ inline constexpr int kMufflerMostPercent = 200;
 inline constexpr int kFlywheelLeastPercent = 15;
 inline constexpr int kFlywheelMostPercent = 200;
 /** Le ralenti le plus bas et le plus haut qu'on puisse demander (tr/min) ; 0 laisse celui d'origine. */
+/** Le « ralenti » du moteur électrique : le régime où le son commence. */
+inline constexpr float kElectricIdleRpm = 200.0f;
 inline constexpr int kIdleLeastRpm = 500;
 inline constexpr int kIdleMostRpm = 5000;
 
@@ -557,6 +559,8 @@ struct EngineConfig {
     float strokeMm() const;
     EngineProfile toProfile() const;
     /** L'inertie de ce qui tourne avec le vilebrequin, en part de celle d'origine. */
+    /** Le ralenti de ce moteur, choisi ou tiré de sa cylindrée (tr/min) : `EngineProfile::idleRpm`, sans calculer tout le profil. */
+    float idleSpeedRpm() const;
     double flywheelShare() const { return (flywheelPercent < kFlywheelLeastPercent ? kFlywheelLeastPercent : (flywheelPercent > kFlywheelMostPercent ? kFlywheelMostPercent : flywheelPercent)) / 100.0; }
     /** Le volume du silencieux, en part de celui de sa ligne. */
     float mufflerSize() const { return static_cast<float>(mufflerPercent < kMufflerLeastPercent ? kMufflerLeastPercent : (mufflerPercent > kMufflerMostPercent ? kMufflerMostPercent : mufflerPercent)) / 100.0f; }

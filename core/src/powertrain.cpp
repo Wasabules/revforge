@@ -774,7 +774,7 @@ double engineInertia(const Powertrain& p) {
     return p.engine.valvetrain() == Camshaft::Sohc ? inertia + sohcInertiaDelta(p.engine) : inertia;
 }
 
-double idleRpmOf(const Powertrain& p) { return static_cast<double>(p.profile().idleRpm); }
+double idleRpmOf(const Powertrain& p) { return static_cast<double>(p.electric ? kElectricIdleRpm : p.engine.idleSpeedRpm()); }
 
 ExhaustState exhaustStateOf(const Powertrain& p, double rpm, double fill, double boost) {
     ExhaustState out;

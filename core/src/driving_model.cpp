@@ -60,6 +60,8 @@ constexpr double kCaughtOverCrank = 1.5;
 constexpr double kCaughtMinRpm = 150.0;
 // Sous ce régime, en prise, la combustion ne suit plus : le moteur cale.
 constexpr double kStallShare = 0.68;
+/** Sous cette part du ralenti, l'anticalage : l'embrayage piloté d'une boîte automatique s'ouvre en entier, et les gaz s'ouvrent davantage. */
+constexpr double kAntiStallShare = 0.7;
 // Le cône a fini sous cet écart : le baladeur peut passer.
 constexpr double kSyncToleranceRad = 3.0;
 // Sans débrayer, le cône abandonne vite : il ne peut pas freiner tout le moteur. Le baladeur force alors sur les dents.
@@ -158,6 +160,8 @@ void DrivingModel::setPowertrain(const Powertrain& given) {
     if (!sameBox) repairGearbox();
     radius_ = wheelRadiusM(powertrain.car);
     tyreGrip_ = kTyreGrip * tyreGradeGrip(powertrain.car.tyre);
+    twoWheels_ = bodySpec(powertrain.car.body).open.twoWheels;
+    launchKmh_ = 25.0;
     idle_ = idleRpmOf(powertrain);
     redline_ = redlineRpmOf(powertrain);
     inertia_ = engineInertia(powertrain);
@@ -169,14 +173,19 @@ void DrivingModel::setPowertrain(const Powertrain& given) {
     configureThermal(powertrain, sized, peak.peakPowerRpm, peak.peakPowerKw);
     peakTorqueRpm_ = peak.peakTorqueRpm;
     shiftMap_ = buildShiftMap(sized, gearing_);
+    // Un moteur de course part à 7000 ou 8000 tr/min sur une première longue : l'embrayage patine jusqu'à ce qu'elle les rattrape. À 25 km/h, serré d'un
+    // coup, il viderait le moteur dans la roue. Jusqu'à 9500 tr/min de zone rouge, la limite d'origine.
+    if (!powertrain.electric && redline_ > 9500.0) launchKmh_ = std::max(launchKmh_, 3.6 * radius_ * toOmega(0.8 * peakTorqueRpm_) / ratio(1));
     // L'embrayage est une pièce : un autre échangeur, l'eau ou le protoxyde ne le changent pas, ni l'air du jour.
     clutchCapacity_ = 1.6 * (chargeAirActive(powertrain) ? powerSummary(chargeAirStock(sized)).peakTorqueNm : peak.peakTorqueNm);
     // Le robot change d'autant plus vite que la voiture est sportive ; sur une boîte à crabots, c'est le barillet qui décide.
     shiftPace_ = bodySpec(powertrain.car.body).shiftSeconds;
     const double litres = static_cast<double>(powertrain.engine.displacementCc) / 1000.0;
-    // Le convertisseur est dimensionné pour caler vers 45 % du régime maximal à pleine charge.
-    const double stallOmega = toOmega(0.4 * redline_);
-    converterK_ = stallOmega / std::sqrt(std::max(fullLoadTorqueNm(sized, 0.4 * redline_, 1.0), 1.0));
+    // Le convertisseur est dimensionné pour caler vers 45 % du régime maximal à pleine charge, et loin au-dessus du ralenti : calé plus bas, il prendrait
+    // à un moteur de course, au ralenti, plus de couple que celui-ci n'en a.
+    const double stallRpm = std::max(0.4 * redline_, 2.0 * idle_);
+    const double stallOmega = toOmega(stallRpm);
+    converterK_ = stallOmega / std::sqrt(std::max(fullLoadTorqueNm(sized, stallRpm, 1.0), 1.0));
     // Couple de chaque explosion : gaz et compression, un cylindre à la fois, une fois les autres retranchés.
     const double firings = static_cast<double>(powertrain.engine.firingsPerTwoTurns());
     const double overlap = firings <= 4.0 ? 1.0 : (firings <= 5.0 ? 0.8 : (firings <= 6.0 ? 0.55 : (firings <= 8.0 ? 0.35 : (firings <= 10.0 ? 0.25 : 0.15))));
@@ -1149,6 +1158,30 @@ double DrivingModel::upshiftRpm() const {
     return revforge::upshiftPoint(shiftMap_, ShiftMode::Normal, gear_, throttle_);
 }
 
+double DrivingModel::wheelieCrankNm() const {
+    // La force qui met tout le poids sur la roue arrière, ramenée au vilebrequin. Le pilote garde un vingtième de marge.
+    constexpr double kMargin = 0.95;
+    return kMargin * wheelieLimitN(powertrain_.car) * radius_ / (ratio(std::max(gear_, 1)) * efficiency_);
+}
+
+double DrivingModel::riderThrottle(double throttle, double rpmNow) const {
+    if (!meshed_ || gear_ <= 0) return throttle;
+    // Le plus fort couple du moteur, à cette pédale, ne lèverait pas la roue : rien à calculer. `clutchCapacity_` vaut 1,6 fois ce couple.
+    const double softness = driving::pedalSoftness(rpmNow, redline_);
+    const double opened = throttle * (1.0 + softness) / (throttle + softness);
+    if (opened * 0.8 * clutchCapacity_ <= wheelieCrankNm()) return throttle;
+    // Ce que le moteur donne en plus de sa propre accélération : le reste irait lever la roue avant.
+    const double friction = frictionTorqueNm(powertrain_, rpmNow);
+    const double full = fullLoadTorqueNm(powertrain_, rpmNow, boost_) + friction;
+    const double g = ratio(gear_);
+    // Tant que l'embrayage patine, le moteur ne suit pas la roue : rien à lui garder.
+    const double spin = locked_ ? inertia_ * wheelieLimitN(powertrain_.car) / static_cast<double>(powertrain_.car.massKg) / radius_ * g : 0.0;
+    const double share = (wheelieCrankNm() + spin + friction) / std::max(full, 1.0);
+    if (share >= 1.0) return throttle;
+    // La pédale qui ouvre juste assez : l'inverse de `opened` dans `updateEngine`.
+    return std::min(throttle, share * softness / (1.0 + softness - share));
+}
+
 void DrivingModel::updateClutch(bool wantsToMove) {
     if (powertrain_.electric) {
         clutch_ = 1.0;
@@ -1190,7 +1223,7 @@ void DrivingModel::updateClutch(bool wantsToMove) {
             if (wanted > clutch_) rate = biteRate(rate);
         }
     } else if (step_ == ShiftStep::None && meshed_ && gear_ != 0 && !locked_) {
-        if (gear_ == 1 && speedKmh() < 25.0) {
+        if (gear_ == 1 && speedKmh() < launchKmh_) {
             // Démarrage : l'embrayage patine autour d'un régime qui suit l'accélérateur.
             // Le launch control tient le moteur au régime choisi : l'embrayage patine autour de lui.
             const double launch = launchHold_ ? launchRpm_ : idle_ + (std::max(peakTorqueRpm_ * 0.8, idle_ * 1.6) - idle_) * throttle_;
@@ -1210,6 +1243,8 @@ void DrivingModel::updateClutch(bool wantsToMove) {
                 const double settle = inertia_ * std::max(omega_ - toOmega(launch), 0.0) / kLaunchSettleS;
                 wanted = std::min(wanted, std::max(announced + settle, 0.0) / clutchCapacity_);
             }
+            // Sur un deux-roues, le volant ne se vide pas dans une roue qui cabre : l'embrayage non plus ne passe pas la limite.
+            if (twoWheels_) wanted = std::min(wanted, wheelieCrankNm() / clutchCapacity_);
             rate = 2.5;
         } else if (gear_ < 0 && speedKmh() < 15.0) {
             // Marche arrière : même démarrage, plus doux.
@@ -1238,6 +1273,9 @@ void DrivingModel::updateClutch(bool wantsToMove) {
             if (kind == GearboxKind::Sequential) wanted = 1.0;
         }
     }
+    // L'anticalage tient l'embrayage ouvert (`guardStall`) : resserré d'un rien à chaque pas, il gardait les disques collés, et un
+    // V10 de course freiné à fond suivait ses roues jusqu'à caler.
+    if (!manual_ && meshed_ && gear_ != 0 && !cut_ && !crankingNow() && toRpm(omega_) < kAntiStallShare * idle_) wanted = 0.0;
     clutch_ = approach(clutch_, std::min(wanted, 1.0 - clutchPedal_), rate * kStep);
     if (clutch_ <= 0.01) locked_ = false;
 }
@@ -1573,6 +1611,7 @@ ManifoldCharge DrivingModel::manifoldCharge() const {
 
 void DrivingModel::updateEngine(double throttle, bool off) {
     const double rpmNow = toRpm(omega_);
+    if (twoWheels_ && throttle > 0.0) throttle = riderThrottle(throttle, rpmNow);
     burnt_.burning = false;
     // La post-injection d'une régénération ne vaut que pour ce pas : le démarreur et le calage n'en ont pas.
     if (dpfEngine_) burnt_.extraFuelGps = 0.0;
@@ -1816,7 +1855,9 @@ void DrivingModel::updateEngine(double throttle, bool off) {
     // dit la fin de la mise en température (`coldIdleRise`, 70 °C).
     // Un diesel n'a pas de papillon à entrouvrir : son régulateur injecte ce qu'il faut. À 0,45, un freinage à fond qui l'entraînait à 450 tr/min avant
     // que l'embrayage ne s'ouvre pouvait le laisser caler.
-    const double idleAuthority = catching_ || coldIdleRise_ > 0.0 || powertrain_.engine.burnsDiesel() ? 0.8 : 0.45;
+    // Loin sous le ralenti, l'anticalage ouvre autant : un moteur de course, dont le couple s'effondre en bas, n'en remontait pas.
+    const bool falling = rpmNow < kAntiStallShare * idle_;
+    const double idleAuthority = catching_ || falling || coldIdleRise_ > 0.0 || powertrain_.engine.burnsDiesel() ? 0.8 : 0.45;
     const double idleOpen = off ? 0.0 : clamp(balance * (1.0 + (idleTarget - rpmNow) / 60.0), 0.0, idleAuthority);
 
     const double softness = driving::pedalSoftness(rpmNow, redline_);
@@ -2282,7 +2323,8 @@ void DrivingModel::guardStall() {
         } else {
             // L'embrayage piloté d'une boîte automatique s'ouvre avant que le moteur ne cale.
             locked_ = false;
-            clutch_ = std::min(clutch_, 0.15);
+            // Plus bas encore, il ne mord plus du tout : un moteur de course ne tire rien sous son ralenti, et le peu qu'on lui prendrait l'éteindrait.
+            clutch_ = std::min(clutch_, toRpm(omega_) < kAntiStallShare * idle_ ? 0.0 : 0.15);
         }
     }
     // Un moteur qui s'éteint le dit, quelle que soit la boîte : sans cela, plus rien ne propose de le relancer.
@@ -2309,8 +2351,8 @@ void DrivingModel::integrate(double brakePedal) {
     // Des ailerons appuient avec la vitesse, sans peser : zéro sur une voiture de route.
     const double downforce = downforceN(powertrain_, speedMs_);
     if (downforce > 0.0) drivenLoad += downforce * (car.drive == Drive::All ? 1.0 : (car.drive == Drive::Front ? frontShare : 1.0 - frontShare));
-    // Un deux-roues cabre avant que son pneu ne lâche : le pilote dose alors comme il doserait un patinage, à la même limite.
-    if (body.open.twoWheels) drivenLoad = std::min(drivenLoad, wheelieLimitN(car) / tyreGrip_);
+    // Un deux-roues porte au plus son poids sur la roue arrière : au-delà, il cabrerait, et c'est son pilote qui dose (`wheelieCrankNm`).
+    if (body.open.twoWheels) drivenLoad = std::min(drivenLoad, mass * kGravity + downforce);
     // Le pneu (tyre.hpp) : sa force à ce glissement, avec son sommet, et sa raideur. À basse vitesse, elle se compte en dizaines
     // de kN par m/s : la roue l'intègre implicitement (linéarisée à ce pas), sans quoi elle oscillerait d'un pas à l'autre.
     const TyreContact tyre = tyreContact(tyreGrip_ * std::max(drivenLoad, 0.0), wheelSpeedMs(), speedMs_);
@@ -2429,7 +2471,7 @@ double DrivingModel::stepEcu(double throttle, double rpmNow, bool off) {
 bool DrivingModel::robotLaunching() const {
     // La branche du démarrage de `updateClutch` : première, sous 25 km/h, l'embrayage patine encore.
     return !powertrain_.electric && gearing_.box.kind != GearboxKind::Converter && step_ == ShiftStep::None && meshed_ && gear_ == 1 && !locked_ &&
-           speedKmh() < 25.0;
+           speedKmh() < launchKmh_;
 }
 
 double DrivingModel::slipPlantGain() const {

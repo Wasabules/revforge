@@ -18,7 +18,7 @@ import { carburetorOf, type CarbGeometry } from './carburetor';
 import type { EngineConfig, SuperchargerKind } from './config';
 import { TURBO_SCALE } from './exhaustLines';
 import { EVC, EVO, ignitionAdvance, IVC, IVO } from './fluidGas';
-import { architectureOf, oddFire, type Architecture } from './architecture';
+import { architectureOf, crossInline, oddFire, type Architecture } from './architecture';
 import { EXHAUST_WIDTH, INLET_WIDTH, isTwoStroke, ROD_OVER_STROKE, TRANSFER_WIDTH, twoStrokePorts, type TwoStrokePorts } from './twoStroke';
 import { valveSizes } from './valves';
 import { camKey, camShift } from './cam';
@@ -415,7 +415,7 @@ export function layoutKey(config: EngineConfig): string {
   const filter = config.airFilter === 'stacks' ? `stacks${config.redlineRpm}` : config.airFilter ?? 'stock';
   // Sur un deux-temps, la hauteur des lumières suit aussi le régime maximal.
   const cycle = isTwoStroke(config) ? `two_stroke${config.redlineRpm}` : 'four_stroke';
-  return `${config.cylinders}|${config.layout}|${oddFire(config)}|${config.displacementCc}|${config.boreMm}|${config.fuel}|${config.aspiration}|${config.turboSize}|${config.turboRelease}|${config.boxFlywheel}|${filter}|${config.turboPipeMm}|${config.camshaft ?? 'dohc'}|${config.superchargerKind}|${carburetorOf(config)?.kind ?? ''}|${carburetorOf(config) ? config.redlineRpm : ''}|${config.intercooler ?? 'air_to_air'}${twinCharged(config) ? `|${config.turboLayout}|${config.variableGeometry ? 'vgt' : ''}` : ''}|${camKey(config)}|${cycle}`;
+  return `${config.cylinders}|${config.layout}|${oddFire(config)}|${crossInline(config)}|${config.displacementCc}|${config.boreMm}|${config.fuel}|${config.aspiration}|${config.turboSize}|${config.turboRelease}|${config.boxFlywheel}|${filter}|${config.turboPipeMm}|${config.camshaft ?? 'dohc'}|${config.superchargerKind}|${carburetorOf(config)?.kind ?? ''}|${carburetorOf(config) ? config.redlineRpm : ''}|${config.intercooler ?? 'air_to_air'}${twinCharged(config) ? `|${config.turboLayout}|${config.variableGeometry ? 'vgt' : ''}` : ''}|${camKey(config)}|${cycle}`;
 }
 
 /**

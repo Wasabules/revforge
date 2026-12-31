@@ -26,9 +26,9 @@ export const SELECTOR = Object.freeze({ drive: 0, neutral: 1, reverse: 2 });
 export const GROUND = Object.freeze({ asphalt: 0, rumbleStrip: 1, kerb: 2, grass: 3, gravel: 4, gravelTrap: 5, smoothFloor: 6 });
 export const GROUNDS = Object.freeze(['asphalt', 'rumbleStrip', 'kerb', 'grass', 'gravel', 'gravelTrap', 'smoothFloor']);
 /** Les carrosseries ; `car` : celle de la voiture. */
-export const BODY = Object.freeze({ car: -1, city: 0, compact: 1, coupe: 2, supercar: 3, van: 4, retro: 5 });
+export const BODY = Object.freeze({ car: -1, city: 0, compact: 1, coupe: 2, supercar: 3, van: 4, retro: 5, motorcycle: 6, formula: 7 });
 /** Les pneus ; `body` : ceux du fichier JSON, sinon de la carrosserie. */
-export const TYRE = Object.freeze({ body: -1, touring: 0, summer: 1, sport: 2, semislick: 3, drag: 4 });
+export const TYRE = Object.freeze({ body: -1, touring: 0, summer: 1, sport: 2, semislick: 3, drag: 4, slick: 5 });
 /** Les aides du véhicule (`RevforgeVehicle.aids`), et ce qu'elles font (`output().aidsActive`). */
 export const AID = Object.freeze({ abs: 0x1, traction: 0x2, stability: 0x4, all: 0x7 });
 export const ABI_VERSION = 4;

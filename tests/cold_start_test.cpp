@@ -62,6 +62,8 @@ TEST_CASE("démarrage à froid : chaque préréglage démarre par -20 °C, tient
     for (std::size_t k = 0; k < count; ++k) {
         const Powertrain p = all[k].powertrain();
         if (p.electric || p.engine.oilGrade == OilGrade::Sae30) continue;
+        // Une Formule 1 ne démarre pas froide : on fait circuler de l'eau à 80 °C dans son bloc avant de la lancer. Elle n'est essayée qu'à 20 °C (plus bas).
+        if (p.car.body == Body::Formula) continue;
         // Le méthanol ne s'évapore presque pas à froid : un moteur qui en brûle ne prend pas sous 0 °C. Celui-ci démarre à 20 °C (essai suivant).
         if (p.engine.fuelGrade == FuelGrade::Methanol) continue;
         for (const bool starter : {true, false}) {
@@ -86,12 +88,23 @@ TEST_CASE("démarrage à froid : le moteur au méthanol démarre après une nuit
     CHECK(coldRun(p, -20.0, true).kmh == 0.0);
 }
 
+TEST_CASE("démarrage à froid : une Formule 1 démarre après une nuit à 20 °C, tient son ralenti et part") {
+    for (const char* id : {"formula_v6", "formula_v10"}) {
+        CAPTURE(std::string(id));
+        const Powertrain p = findPreset(id)->powertrain();
+        const ColdRun mild = coldRun(p, 20.0, true);
+        CHECK_FALSE(mild.stalled);
+        CHECK(mild.idleLowRpm > 0.9 * idleRpmOf(p));
+        CHECK(mild.kmh > 5.0);
+    }
+}
+
 TEST_CASE("démarrage à froid : par -30 °C aussi, moteur posé au ralenti") {
     std::size_t count = 0;
     const Preset* all = presets(count);
     for (std::size_t k = 0; k < count; ++k) {
         const Powertrain p = all[k].powertrain();
-        if (p.electric || p.engine.oilGrade == OilGrade::Sae30) continue;
+        if (p.electric || p.engine.oilGrade == OilGrade::Sae30 || p.car.body == Body::Formula) continue;
         CAPTURE(std::string(all[k].id));
         const ColdRun run = coldRun(p, -30.0, false);
         CHECK_FALSE(run.stalled);

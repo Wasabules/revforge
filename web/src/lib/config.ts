@@ -12,7 +12,7 @@ export type Layout = 'inline' | 'v' | 'cross_plane' | 'boxer' | 'rotary' | 'vr' 
 export type Exhaust = 'stock' | 'sport' | 'straight' | 'no_muffler' | 'no_resonator' | 'quiet' | 'expansion' | 'short' | 'valved';
 export type Routing = 'single' | 'dual' | 'h' | 'x';
 export type Placement = 'front' | 'mid' | 'rear';
-export type Tyre = 'touring' | 'summer' | 'sport' | 'semislick' | 'drag';
+export type Tyre = 'touring' | 'summer' | 'sport' | 'semislick' | 'drag' | 'slick';
 export type Insulation = 'stripped' | 'light' | 'standard' | 'comfort' | 'luxury';
 export type Aspiration = 'natural' | 'turbo' | 'supercharger';
 export type Fuel = 'petrol' | 'diesel';
@@ -32,7 +32,7 @@ export type RevLimiter = 'stock' | 'soft' | 'ignition_cut';
 export type TractionControl = 'off' | 'sport' | 'full';
 export type DieselInjection = 'mechanical' | 'common_rail';
 export type ValveTiming = 'fixed' | 'phased' | 'two_step' | 'phased_two_step';
-export type ValveSprings = 'stock' | 'stiff';
+export type ValveSprings = 'stock' | 'stiff' | 'pneumatic';
 export type TurboLayout = 'single' | 'twin_parallel' | 'twin_sequential' | 'twincharger';
 export type BoostControl = 'spring' | 'electronic' | 'by_gear';
 export type Intercooler = 'air_to_air' | 'air_to_water' | 'none';
@@ -40,7 +40,7 @@ export type EngineCycle = 'four_stroke' | 'two_stroke';
 /** Le collecteur d'échappement. */
 export type Headers = 'stock' | 'equal' | 'long' | 'cast' | 'cast_center';
 export type OilGrade = '5w30' | '0w20' | '10w40' | '15w40' | '20w50' | 'sae30';
-export type Body = 'city' | 'compact' | 'coupe' | 'supercar' | 'van' | 'retro';
+export type Body = 'city' | 'compact' | 'coupe' | 'supercar' | 'van' | 'retro' | 'motorcycle' | 'formula';
 export type Drive = 'front' | 'rear' | 'all';
 export type BoxKind = 'synchro' | 'dog' | 'sequential' | 'dual_clutch' | 'converter';
 export type BoxFamily = 'matched' | 'short' | 'close' | 'long' | 'custom';
@@ -123,6 +123,14 @@ export interface EngineConfig {
   twinScroll: boolean;
   /** Le volume du silencieux arrière (%), face à celui de cette ligne ; sans effet sur une ligne qui n'en a pas. */
   mufflerPercent: number;
+  /** Un deux ou un quatre cylindres en ligne à manetons croisés, à 90° (`crossInline`) : des allumages inégaux. */
+  crossPins: boolean;
+  /** Le ralenti (tr/min) ; 0 : celui de la cylindrée. */
+  idleRpm: number;
+  /** Ce qui tourne avec le vilebrequin (%), face à un moteur de voiture de cette cylindrée. */
+  flywheelPercent: number;
+  /** Le moteur électrique sur l'arbre d'un turbo simple (kW) ; 0 : sans. */
+  electricTurboKw: number;
   electric: boolean;
   body: Body;
   massKg: number;
@@ -198,6 +206,7 @@ export const TYRES: { value: Tyre; label: string; help: string }[] = [
   { value: 'sport', get label() { return t('tyre.sport'); }, get help() { return t('tyre.sport.help'); } },
   { value: 'semislick', get label() { return t('tyre.semislick'); }, get help() { return t('tyre.semislick.help'); } },
   { value: 'drag', get label() { return t('tyre.drag'); }, get help() { return t('tyre.drag.help'); } },
+  { value: 'slick', get label() { return t('tyre.slick'); }, get help() { return t('tyre.slick.help'); } },
 ];
 
 export const INSULATIONS: { value: Insulation; label: string; help: string }[] = [
@@ -303,6 +312,7 @@ export const VALVE_TIMINGS: { value: ValveTiming; label: string; help: string }[
 export const VALVE_SPRINGS: { value: ValveSprings; label: string; help: string }[] = [
   { value: 'stock', get label() { return t('valveSprings.stock'); }, get help() { return t('valveSprings.stock.help'); } },
   { value: 'stiff', get label() { return t('valveSprings.stiff'); }, get help() { return t('valveSprings.stiff.help'); } },
+  { value: 'pneumatic', get label() { return t('valveSprings.pneumatic'); }, get help() { return t('valveSprings.pneumatic.help'); } },
 ];
 export const TURBO_LAYOUTS: { value: TurboLayout; label: string; help: string }[] = [
   { value: 'single', get label() { return t('turboLayout.single'); }, get help() { return t('turboLayout.single.help'); } },
@@ -347,14 +357,19 @@ export const ON_OFF: { value: 'off' | 'on'; label: string }[] = [
   { value: 'on', get label() { return t('toggle.on'); } },
 ];
 /** Choisir une carrosserie règle aussi une masse, des jantes et une transmission plausibles, et parfois une isolation. */
-export const BODIES: { value: Body; label: string; massKg: number; rimInch: number; drive: Drive; placement: Placement; insulation?: Insulation }[] = [
+export const BODIES: { value: Body; label: string; massKg: number; rimInch: number; drive: Drive; placement: Placement; insulation?: Insulation; tyre?: Tyre; open?: boolean }[] = [
   { value: 'city', get label() { return t('body.city'); }, massKg: 1100, rimInch: 15, drive: 'front', placement: 'front' },
   { value: 'compact', get label() { return t('body.compact'); }, massKg: 1350, rimInch: 18, drive: 'front', placement: 'front' },
   { value: 'coupe', get label() { return t('body.coupe'); }, massKg: 1600, rimInch: 19, drive: 'rear', placement: 'front' },
   { value: 'supercar', get label() { return t('body.supercar'); }, massKg: 1500, rimInch: 20, drive: 'all', placement: 'mid' },
   { value: 'van', get label() { return t('body.van'); }, massKg: 1950, rimInch: 16, drive: 'front', placement: 'front' },
   { value: 'retro', get label() { return t('body.retro'); }, massKg: 1100, rimInch: 14, drive: 'rear', placement: 'front', insulation: 'light' },
+  // À ciel ouvert (`OpenBody` en C++) : ni habitacle ni capot, et une seule place pour le moteur. La masse de la moto compte son pilote.
+  { value: 'motorcycle', get label() { return t('body.motorcycle'); }, massKg: 275, rimInch: 17, drive: 'rear', placement: 'mid', insulation: 'light', tyre: 'sport', open: true },
+  { value: 'formula', get label() { return t('body.formula'); }, massKg: 800, rimInch: 18, drive: 'rear', placement: 'mid', insulation: 'light', tyre: 'slick', open: true },
 ];
+/** Une moto ou une monoplace : la tête est dehors, l'isolation et la place du moteur ne se choisissent pas. */
+export const isOpenBody = (c: Pick<EngineConfig, 'body'>): boolean => BODIES.find((item) => item.value === c.body)?.open === true;
 export const DRIVES: { value: Drive; label: string }[] = [
   { value: 'front', get label() { return t('drive.front'); } },
   { value: 'rear', get label() { return t('drive.rear'); } },
@@ -430,10 +445,12 @@ export const LIMITS = {
   boreMm: { min: 60, max: 110, step: 1 },
   /** La plage complète : `strokeRange` la resserre pour que la cylindrée reste dans ses limites. */
   strokeMm: STROKE_LIMITS,
-  redlineRpm: { min: 3000, max: 12000, step: 100 },
+  /** Jusqu'à 20 000 : un V10 de Formule 1 des années 2000 en prenait 19 000. */
+  redlineRpm: { min: 3000, max: 20000, step: 100 },
   boostBar: { min: 0.3, max: 3.5, step: 0.1 },
   turboPipeMm: { min: 150, max: 3000, step: 50 },
-  massKg: { min: 700, max: 3000, step: 25 },
+  /** Depuis 150 kg : une petite moto et son pilote. */
+  massKg: { min: 150, max: 3000, step: 25 },
   rimInch: { min: 14, max: 22, step: 1 },
   boxGears: { min: 2, max: 8, step: 1 },
   boxRatio: { min: 0.4, max: 6, step: 0.01 },
@@ -447,9 +464,13 @@ export const LIMITS = {
   compressionRatio: { min: 4, max: 24, step: 0.1 },
   ignitionOffsetDeg: { min: -10, max: 10, step: 1 },
   fullLoadLambda: { min: 0.7, max: 1.1, step: 0.01 },
-  launchRpm: { min: 2000, max: 7000, step: 100 },
+  launchRpm: { min: 2000, max: 12000, step: 100 },
   /** `kMufflerLeastPercent` et `kMufflerMostPercent` en C++. */
   mufflerPercent: { min: 30, max: 200, step: 5 },
+  /** `kIdleLeastRpm`, `kIdleMostRpm`, `kFlywheelLeastPercent` et `kFlywheelMostPercent` en C++. */
+  idleRpm: { min: 500, max: 5000, step: 50 },
+  flywheelPercent: { min: 15, max: 200, step: 5 },
+  electricTurboKw: { min: 0, max: 100, step: 5 },
   camDurationDeg: { min: 180, max: 320, step: 2 },
   camLiftMm: { min: 5, max: 16, step: 0.1 },
   lobeSeparationDeg: { min: 100, max: 120, step: 1 },
@@ -514,6 +535,10 @@ const DEFAULTS: EngineConfig = {
   headers: 'stock',
   twinScroll: false,
   mufflerPercent: 100,
+  crossPins: false,
+  idleRpm: 0,
+  flywheelPercent: 100,
+  electricTurboKw: 0,
   electric: false,
   body: 'city',
   massKg: 1100,
@@ -579,7 +604,9 @@ const nearest = (list: number[], value: number) => list.reduce((best, item) => (
  * croisé, ni VR, ni W, et au plus 6 cylindres (`coherentTwoStroke` en C++). Tout ce qui change d'architecture ou lit un lien passe
  * par ici. La disposition choisie reste quand elle existe, le nombre de cylindres va au plus proche qui existe.
  */
-export function coherentConfig(c: EngineConfig): EngineConfig {
+export function coherentConfig(given: EngineConfig): EngineConfig {
+  // Le moteur d'une moto ou d'une monoplace a une seule place, et la roue avant n'y est pas motrice (`placementOf` en C++).
+  const c = isOpenBody(given) && (given.placement !== 'mid' || given.drive !== 'rear') ? { ...given, placement: 'mid' as const, drive: 'rear' as const } : given;
   if (c.electric) return c;
   const engine = coherentEngine(c);
   // Deux turbos, un twincharger ou des aubes : l'anti-lag et le tube déporté ne sont modélisés que sur un turbo simple (C++ : `antiLagEngine_`).
@@ -645,7 +672,7 @@ export function configArgs(c: EngineConfig): number[] {
 
 // ── Les réglages du socle moteur : une seule table pour `rf_set_tuning` et le lien de partage ──
 
-type TuningKey = 'ambientC' | 'altitudeM' | 'startTemp' | 'compressionRatio' | 'fuelGrade' | 'ignitionOffsetDeg' | 'fullLoadLambda' | 'revLimiter' | 'launchRpm' | 'flatShift' | 'tractionControl' | 'dieselInjection' | 'egr' | 'particulateFilter' | 'camDurationDeg' | 'camLiftMm' | 'lobeSeparationDeg' | 'valveTiming' | 'valveSprings' | 'turboLayout' | 'variableGeometry' | 'boostControl' | 'intercooler' | 'waterInjection' | 'nitrousKw' | 'cycle' | 'oilGrade' | 'openWastegate' | 'sharedPins' | 'headers' | 'twinScroll' | 'mufflerPercent';
+type TuningKey = 'ambientC' | 'altitudeM' | 'startTemp' | 'compressionRatio' | 'fuelGrade' | 'ignitionOffsetDeg' | 'fullLoadLambda' | 'revLimiter' | 'launchRpm' | 'flatShift' | 'tractionControl' | 'dieselInjection' | 'egr' | 'particulateFilter' | 'camDurationDeg' | 'camLiftMm' | 'lobeSeparationDeg' | 'valveTiming' | 'valveSprings' | 'turboLayout' | 'variableGeometry' | 'boostControl' | 'intercooler' | 'waterInjection' | 'nitrousKw' | 'cycle' | 'oilGrade' | 'openWastegate' | 'sharedPins' | 'headers' | 'twinScroll' | 'mufflerPercent' | 'crossPins' | 'idleRpm' | 'flywheelPercent' | 'electricTurboKw';
 interface TuningField {
   key: TuningKey;
   /** Son nom dans le lien de partage. Ne change jamais : les liens déjà partagés en dépendent. */
@@ -692,6 +719,10 @@ export const TUNING_FIELDS: readonly TuningField[] = [
   { key: 'headers', code: 'hdr', list: HEADERS },
   { key: 'twinScroll', code: 'scroll' },
   { key: 'mufflerPercent', code: 'muf', limits: LIMITS.mufflerPercent },
+  { key: 'crossPins', code: 'cross' },
+  { key: 'idleRpm', code: 'idle', limits: LIMITS.idleRpm, zero: true },
+  { key: 'flywheelPercent', code: 'fly', limits: LIMITS.flywheelPercent },
+  { key: 'electricTurboKw', code: 'eturbo', limits: LIMITS.electricTurboKw },
 ];
 
 /** Arguments de rf_set_tuning, dans l'ordre du C : à envoyer juste avant rf_set_config ou rf_set_electric, qui les appliquent. */

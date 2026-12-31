@@ -420,6 +420,9 @@ private:
     void engageGear();
     void abandonShift();
     void trackOverload(double torque);
+    /** Un deux-roues : le couple au vilebrequin qui le ferait cabrer sur ce rapport (Nm), et la poignée que son pilote ouvre pour rester dessous. */
+    double wheelieCrankNm() const;
+    double riderThrottle(double throttle, double rpmNow) const;
     void updateClutch(bool wantsToMove);
     void updateEngine(double pedal, bool off);
     double stepEcu(double throttle, double rpmNow, bool off);
@@ -487,6 +490,8 @@ private:
     Gearing gearing_;
     double radius_ = 0.28;
     double tyreGrip_ = 1.0;        // μ au sommet de ses pneus, sur le sec
+    double launchKmh_ = 25.0;      // jusqu'où l'embrayage patine au départ, en première
+    bool twoWheels_ = false;       // une moto : son pilote dose pour ne pas cabrer
     double idle_ = 850.0;
     double redline_ = 6200.0;
     double inertia_ = 0.15;
