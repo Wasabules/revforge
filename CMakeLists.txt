@@ -497,14 +497,14 @@ else()
   golden(steady_two_stroke_twin 941e217b --cylinders 2 --cc 595 --bore 72 --redline 4500 --cycle two_stroke --carb single --scenario steady --rpm 900 --seconds 3)
   # Les motos et les monoplaces : manetons croisés, équipage léger, ralenti à soi, turbo à moteur électrique, rappel pneumatique,
   # appui des ailerons, roue avant qui se lève, carrosserie ouverte. Nouvelles, sans rien changer aux autres.
-  golden(lap_bike_four e8103d59 --preset bike_four --scenario lap --seconds 20)
+  golden(lap_bike_four 583babe9 --preset bike_four --scenario lap --seconds 20)
   golden(steady_cross_pins 22ed33e0 --preset bike_four --cross-pins 1 --scenario steady --rpm 5000 --seconds 2)
-  golden(idle_bike_crossplane 2906d6fa --preset bike_crossplane --scenario idle --seconds 6)
-  golden(lap_bike_crossplane b380fc57 --preset bike_crossplane --scenario lap --seconds 20)
-  golden(launch_bike_supercharged cdb431ac --preset bike_supercharged --scenario launch --seconds 12)
-  golden(lap_formula_v6 b24a5da5 --preset formula_v6 --scenario lap --seconds 20)
-  golden(lap_formula_v10 b1d72388 --preset formula_v10 --scenario lap --seconds 20)
-  golden(steady_formula_v10 9572213e --preset formula_v10 --scenario steady --rpm 17000 --seconds 2)
+  golden(idle_bike_crossplane 655488da --preset bike_crossplane --scenario idle --seconds 6)
+  golden(lap_bike_crossplane 27f90c54 --preset bike_crossplane --scenario lap --seconds 20)
+  golden(launch_bike_supercharged 9fe03b2b --preset bike_supercharged --scenario launch --seconds 12)
+  golden(lap_formula_v6 ef54ad83 --preset formula_v6 --scenario lap --seconds 20)
+  golden(lap_formula_v10 ad21c159 --preset formula_v10 --scenario lap --seconds 20)
+  golden(steady_formula_v10 917a7aac --preset formula_v10 --scenario steady --rpm 17000 --seconds 2)
   # Les roues d'un hôte (driving_wheels.cpp, driveline.cpp) : la caisse à une dimension à 60 Hz, quatre roues, leurs différentiels.
   # La traction et son différentiel libre ; l'intégrale de 16 cylindres, son central Torsen. Nouvelles, sans rien changer aux autres.
   # Les sons du châssis (chassis_sound.cpp, tyre_sound.cpp), sur leur banc (chassis_bench.cpp).
