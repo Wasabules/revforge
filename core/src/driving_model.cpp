@@ -846,7 +846,7 @@ void DrivingModel::chooseGear() {
     const Drive drive = powertrain_.car.drive;
     const double frontShare = frontShareOf(powertrain_.car);
     const double drivenShare = drive == Drive::All ? 1.0 : (drive == Drive::Front ? frontShare : 1.0 - frontShare);
-    view.tractionN = tyreGrip_ * drivenShare * static_cast<double>(powertrain_.car.massKg) * kGravity;
+    view.tractionN = tyreGrip_ * drivenShare * (static_cast<double>(powertrain_.car.massKg) * kGravity + downforceN(powertrain_, speedMs_));
     view.resistanceN = roadLoadN(powertrain_, speedMs_) + roadExtraN();
     view.coupled = locked_ || converter;
     view.braking = brake_ > 0.02;
@@ -2306,6 +2306,11 @@ void DrivingModel::integrate(double brakePedal) {
     double drivenLoad = mass * kGravity;
     if (car.drive == Drive::Front) drivenLoad = frontLoad;
     else if (car.drive == Drive::Rear) drivenLoad = rearLoad;
+    // Des ailerons appuient avec la vitesse, sans peser : zéro sur une voiture de route.
+    const double downforce = downforceN(powertrain_, speedMs_);
+    if (downforce > 0.0) drivenLoad += downforce * (car.drive == Drive::All ? 1.0 : (car.drive == Drive::Front ? frontShare : 1.0 - frontShare));
+    // Un deux-roues cabre avant que son pneu ne lâche : le pilote dose alors comme il doserait un patinage, à la même limite.
+    if (body.open.twoWheels) drivenLoad = std::min(drivenLoad, wheelieLimitN(car) / tyreGrip_);
     // Le pneu (tyre.hpp) : sa force à ce glissement, avec son sommet, et sa raideur. À basse vitesse, elle se compte en dizaines
     // de kN par m/s : la roue l'intègre implicitement (linéarisée à ce pas), sans quoi elle oscillerait d'un pas à l'autre.
     const TyreContact tyre = tyreContact(tyreGrip_ * std::max(drivenLoad, 0.0), wheelSpeedMs(), speedMs_);
@@ -2334,7 +2339,7 @@ void DrivingModel::integrate(double brakePedal) {
 
     // La force que la roue a reçue, à sa vitesse de fin de pas : la caisse reçoit la même, et rien ne se perd entre les deux.
     tyreUsed_ = tyre.forceN + tyre.perWheelMs * radius_ * (wheelOmega_ - wheelBefore);
-    const double stopping = brakePedal * tyreGrip_ * totalMass * kGravity;
+    const double stopping = brakePedal * tyreGrip_ * (totalMass * kGravity + downforce);
     // À l'arrêt, freins serrés, la pente ne fait pas partir la voiture. Elle ne recule jamais : la vitesse reste positive (voir docs/modele.md).
     const double extra = speedMs_ <= 0.0 && brakePedal > 0.02 ? std::max(roadExtraN(), 0.0) : roadExtraN();
     const double force = tyreUsed_ - roadLoadN(powertrain_, speedMs_) - extra - (speedMs_ > 0.0 ? stopping : 0.0);

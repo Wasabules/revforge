@@ -11,7 +11,11 @@
 
 namespace revforge {
 
-enum class Body { City, Compact, Coupe, Supercar, Van, Retro };
+/**
+ * `Motorcycle` et `Formula` sont à ciel ouvert (`BodySpec::open`) : la tête est dehors, le moteur n'a pas de capot. L'ordre compte : la position est la
+ * valeur envoyée par le site.
+ */
+enum class Body { City, Compact, Coupe, Supercar, Van, Retro, Motorcycle, Formula };
 enum class Drive { Front, Rear, All };
 /**
  * Ce qui relie les deux sorties d'un différentiel, en plus de ses satellites : rien (libre), tout (bloqué), des disques serrés
@@ -40,6 +44,24 @@ struct CarConfig {
     bool operator==(const CarConfig&) const = default;
 };
 
+/**
+ * Un engin à ciel ouvert, une moto ou une monoplace : ni habitacle ni capot. Le pilote entend l'air libre, le moteur rayonne à nu, et chaque chose a sa
+ * place, depuis l'essieu arrière (m, vers l'avant) : elles ne se déduisent pas d'une carrosserie de voiture. Rien de tout cela sur une voiture fermée.
+ */
+struct OpenBody {
+    bool open = false;
+    bool twoWheels = false;
+    float engineXM = 0.6f;
+    float engineZM = 0.5f;
+    float seatXM = 1.0f;     // la tête du pilote
+    float seatZM = 1.0f;
+    float outletXM = 0.0f;   // la sortie d'échappement ; sa hauteur est `BodySpec::outletHeightM`
+    float outletYM = 0.0f;
+    float intakeXM = 1.0f;   // la prise d'air
+    float intakeZM = 0.8f;
+    float coverM = 0.6f;     // le dessus de ce qui fait écran au son
+};
+
 /** Ce qui découle de la carrosserie. */
 struct BodySpec {
     double dragArea;      // Cx × surface frontale, m²
@@ -56,6 +78,11 @@ struct BodySpec {
     float rearAxleM;      // essieu arrière, depuis l'arrière de la voiture
     float outletHeightM;  // hauteur de la sortie d'échappement
     EnginePlacement naturalPlacement;
+    // Ce que l'air appuie sur les roues (−Cz × surface frontale, m²) : zéro sur une voiture de route, dans ce modèle.
+    double downforceArea = 0.0;
+    // Un flanc de pneu plus haut que celui d'une voiture (m) : une monoplace.
+    double sidewallM = 0.0;
+    OpenBody open{};
 };
 
 const BodySpec& bodySpec(Body body);
@@ -159,6 +186,13 @@ struct Gearing {
 
 /** Rayon de roulement selon la jante (m). */
 double wheelRadiusM(const CarConfig& car);
+/** Ce que l'air appuie sur les roues à cette vitesse (N) : zéro sans `BodySpec::downforceArea`. */
+double downforceN(const Powertrain& p, double speedMs);
+/**
+ * Ce qu'une roue arrière peut porter au plus, en force de traction (N) : au-delà, un deux-roues cabre. Le poids est alors tout entier sur la roue arrière, et
+ * la force passe au-dessus du sol à la hauteur du centre de gravité : F = m·g·(part avant)·empattement/hauteur. Infini sur quatre roues.
+ */
+double wheelieLimitN(const CarConfig& car);
 /**
  * La boîte montée sur cette voiture. Sans pont choisi, il l'est pour que le dernier rapport atteigne la puissance
  * maximale à la vitesse de pointe ; avec un pont et des rapports choisis, rien ne dépend plus du moteur.

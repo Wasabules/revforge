@@ -29,7 +29,7 @@ REV_LIMITER = {"stock": "Stock", "soft": "Soft", "ignition_cut": "IgnitionCut"}
 TRACTION = {"off": "Off", "sport": "Sport", "full": "Full"}
 DIESEL_INJECTION = {"mechanical": "Mechanical", "common_rail": "CommonRail"}
 VALVE_TIMING = {"fixed": "Fixed", "phased": "Phased", "two_step": "TwoStep", "phased_two_step": "PhasedTwoStep"}
-VALVE_SPRINGS = {"stock": "Stock", "stiff": "Stiff"}
+VALVE_SPRINGS = {"stock": "Stock", "stiff": "Stiff", "pneumatic": "Pneumatic"}
 TURBO_LAYOUT = {"single": "Single", "twin_parallel": "TwinParallel", "twin_sequential": "TwinSequential", "twincharger": "Twincharger"}
 BOOST_CONTROL = {"spring": "Spring", "electronic": "Electronic", "by_gear": "ByGear"}
 INTERCOOLER = {"air_to_air": "AirToAir", "air_to_water": "AirToWater", "none": "None"}
@@ -38,10 +38,10 @@ CYCLE = {"four_stroke": "FourStroke", "two_stroke": "TwoStroke"}
 OIL_GRADE = {"5w30": "Sae5W30", "0w20": "Sae0W20", "10w40": "Sae10W40", "15w40": "Sae15W40", "20w50": "Sae20W50", "sae30": "Sae30"}
 # Le collecteur d'échappement : mêmes valeurs que HEADERS de web/src/lib/config.ts.
 HEADERS = {"stock": "Stock", "equal": "Equal", "long": "Long", "cast": "Cast", "cast_center": "CastCenter"}
-BODY = {"city": "City", "compact": "Compact", "coupe": "Coupe", "supercar": "Supercar", "van": "Van", "retro": "Retro"}
+BODY = {"city": "City", "compact": "Compact", "coupe": "Coupe", "supercar": "Supercar", "van": "Van", "retro": "Retro", "motorcycle": "Motorcycle", "formula": "Formula"}
 DRIVE = {"front": "Front", "rear": "Rear", "all": "All"}
 # Les différentiels, que lisent seulement les roues d'un hôte : mêmes noms que --front-diff, --rear-diff et --center-diff de la CLI.
-TYRE = {"touring": "Touring", "summer": "Summer", "sport": "Sport", "semislick": "SemiSlick", "drag": "Drag"}
+TYRE = {"touring": "Touring", "summer": "Summer", "sport": "Sport", "semislick": "SemiSlick", "drag": "Drag", "slick": "Slick"}
 DIFFERENTIAL = {"open": "Open", "locked": "Locked", "clutch": "ClutchPack", "torsen": "Torsen", "viscous": "Viscous"}
 GEARBOX = {"synchro": "Synchro", "dog": "Dog", "sequential": "Sequential", "dual_clutch": "DualClutch", "converter": "Converter", "reducer": "Reducer"}
 TEETH = {"helical": "Helical", "spur": "Spur"}
@@ -75,7 +75,7 @@ def tuning(p):
         f"BoostControl::{BOOST_CONTROL[p.get('boostControl', 'spring')]}, Intercooler::{INTERCOOLER[p.get('intercooler', 'air_to_air')]}, "
         f"{flag(p.get('waterInjection', False))}, {int(p.get('nitrousKw', 0))}, EngineCycle::{CYCLE[p.get('cycle', 'four_stroke')]}, "
         f"OilGrade::{OIL_GRADE[p.get('oilGrade', '5w30')]}, {flag(p.get('openWastegate', False))}, {flag(p.get('sharedPins', False))}, Headers::{HEADERS[p.get('headers', 'stock')]}, {flag(p.get('twinScroll', False))}, "
-        f"{int(p.get('mufflerPercent', 100))}"
+        f"{int(p.get('mufflerPercent', 100))}, {flag(p.get('crossPins', False))}, {int(p.get('idleRpm', 0))}, {int(p.get('flywheelPercent', 100))}, {int(p.get('electricTurboKw', 0))}"
     )
 
 

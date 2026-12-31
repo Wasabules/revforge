@@ -15,6 +15,12 @@ inline constexpr int kMaxTwoStrokeCylinders = 6;
 /** Les bornes d'`EngineConfig::mufflerPercent` (`LIMITS.mufflerPercent` sur le site). */
 inline constexpr int kMufflerLeastPercent = 30;
 inline constexpr int kMufflerMostPercent = 200;
+/** Celles de `flywheelPercent` : d'une moto de course à un volant de moteur agricole. */
+inline constexpr int kFlywheelLeastPercent = 15;
+inline constexpr int kFlywheelMostPercent = 200;
+/** Le ralenti le plus bas et le plus haut qu'on puisse demander (tr/min) ; 0 laisse celui d'origine. */
+inline constexpr int kIdleLeastRpm = 500;
+inline constexpr int kIdleMostRpm = 5000;
 
 /**
  * `Rotary` : moteur à pistons rotatifs (Wankel). `cylinders` y compte les rotors, et `displacementCc` une chambre par rotor.
@@ -70,8 +76,11 @@ enum class TractionControl { Off, Sport, Full };
 enum class DieselInjection { Mechanical, CommonRail };
 /** Le calage variable : fixe, déphaseur d'admission, deux profils, ou les deux. */
 enum class ValveTiming { Fixed, Phased, TwoStep, PhasedTwoStep };
-/** Les ressorts de soupape : d'origine, ou plus raides. */
-enum class ValveSprings { Stock, Stiff };
+/**
+ * Ce qui rappelle les soupapes : des ressorts d'origine ou plus raides, ou de l'azote sous pression, sans fil d'acier à faire bouger ni à faire vibrer.
+ * L'ordre compte : la position est la valeur envoyée par le site.
+ */
+enum class ValveSprings { Stock, Stiff, Pneumatic };
 /** Les turbos : un seul, deux en parallèle, deux en séquence, ou un compresseur et un turbo en série. */
 enum class TurboLayout { Single, TwinParallel, TwinSequential, Twincharger };
 /** La régulation de pression : wastegate à ressort, électrovanne pilotée, ou cible selon le rapport. */
@@ -527,6 +536,17 @@ struct EngineConfig {
      * effet sur une ligne qui n'en a pas, ni sur une chambre de détente.
      */
     int mufflerPercent = 100;
+    /**
+     * Architecture : un deux ou un quatre cylindres en ligne à manetons croisés, à 90° les uns des autres au lieu d'être face à face. Les masses se
+     * compensent mieux, et les allumages sont inégaux : 270, 180, 90 et 180° sur un quatre cylindres, 270 et 450° sur un deux (voir `crossInline`).
+     */
+    bool crossPins = false;
+    /** Calculateur : le ralenti (tr/min, 0 : celui que donne la cylindrée). Un moteur de course, aux cames longues et au volant léger, ne tient pas en dessous. */
+    int idleRpm = 0;
+    /** Architecture : ce qui tourne avec le vilebrequin (volant, embrayage), en % de l'inertie d'un moteur de voiture de cette cylindrée. */
+    int flywheelPercent = 100;
+    /** Suralimentation : un moteur électrique sur l'arbre d'un turbo simple (kW, 0 : sans). Il lance l'arbre, et le tient lancé pied levé. */
+    int electricTurboKw = 0;
     /** Où ranger les calculs coûteux de ce moteur (memo.hpp) : au propriétaire de la configuration. Hors de l'égalité. */
     MemoLink memo;
 
@@ -536,6 +556,8 @@ struct EngineConfig {
     /** Déduite de la cylindrée d'un cylindre et de son alésage. */
     float strokeMm() const;
     EngineProfile toProfile() const;
+    /** L'inertie de ce qui tourne avec le vilebrequin, en part de celle d'origine. */
+    double flywheelShare() const { return (flywheelPercent < kFlywheelLeastPercent ? kFlywheelLeastPercent : (flywheelPercent > kFlywheelMostPercent ? kFlywheelMostPercent : flywheelPercent)) / 100.0; }
     /** Le volume du silencieux, en part de celui de sa ligne. */
     float mufflerSize() const { return static_cast<float>(mufflerPercent < kMufflerLeastPercent ? kMufflerLeastPercent : (mufflerPercent > kMufflerMostPercent ? kMufflerMostPercent : mufflerPercent)) / 100.0f; }
 

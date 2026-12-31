@@ -72,6 +72,9 @@ constexpr double kSpringMargin = 1.25;
 constexpr double kOpenToSeat = 2.5;
 // Des ressorts raides : 30 % de force en plus, posés comme à pleine levée (24 à 50 % sur les ressorts de préparation courants).
 constexpr double kStiffShare = 1.3;
+// Le rappel pneumatique : un petit vérin d'azote à la place du ressort. Sa masse mobile tombe à un joint et un piston léger, un cinquième de celle du
+// ressort et de sa coupelle (supposé), et il n'a pas de spires à faire vibrer. La même marge, donc une force qui suit la masse, et moins de frottement sur la came.
+constexpr double kPneumaticMoving = 0.2;
 // Le rebond sur le siège : coefficient de restitution supposé, acier sur siège rapporté (de 0,3 à 0,6).
 constexpr double kRestitution = 0.5;
 
@@ -201,8 +204,18 @@ ValveSpring stockValveSpring(const ValvetrainParts& parts, const CamLobe& stock,
     return spring;
 }
 
+/** Les pièces de ce moteur : celles de sa distribution, allégées d'un ressort et d'une coupelle d'acier si le rappel est pneumatique. */
+ValvetrainParts valvetrainPartsOf(const EngineConfig& e) {
+    ValvetrainParts p = valvetrainParts(e.valvetrain(), static_cast<double>(e.boreMm), static_cast<double>(e.strokeMm()));
+    if (e.valveSprings != ValveSprings::Pneumatic) return p;
+    const double steel = p.effectiveKg;
+    p.effectiveKg -= (1.0 - kPneumaticMoving) * (p.retainerKg + kSpringMoving * p.springKg);
+    p.naturalHz *= std::sqrt(steel / p.effectiveKg);
+    return p;
+}
+
 ValveSpring valveSpringOf(const EngineConfig& e) {
-    const ValvetrainParts parts = valvetrainParts(e.valvetrain(), static_cast<double>(e.boreMm), static_cast<double>(e.strokeMm()));
+    const ValvetrainParts parts = valvetrainPartsOf(e);
     ValveSpring spring = stockValveSpring(parts, stockCamLobe(static_cast<double>(e.boreMm)), static_cast<double>(e.redlineRpm));
     if (e.valveSprings == ValveSprings::Stiff) {
         spring.preloadN *= kStiffShare;
@@ -219,7 +232,7 @@ double valveFloatRpm(const ValvetrainParts& parts, const CamLobe& cam, const Val
 
 double valveFloatRpm(const EngineConfig& e) {
     if (!hasValves(e)) return 0.0;
-    const ValvetrainParts parts = valvetrainParts(e.valvetrain(), static_cast<double>(e.boreMm), static_cast<double>(e.strokeMm()));
+    const ValvetrainParts parts = valvetrainPartsOf(e);
     return valveFloatRpm(parts, camLobeOf(e), valveSpringOf(e));
 }
 
@@ -228,7 +241,7 @@ ValvetrainProfile valvetrainProfileOf(const EngineConfig& e) {
     if (!hasValves(e)) return v;
     const double bore = static_cast<double>(e.boreMm);
     const double stroke = static_cast<double>(e.strokeMm());
-    const ValvetrainParts parts = valvetrainParts(e.valvetrain(), bore, stroke);
+    const ValvetrainParts parts = valvetrainPartsOf(e);
     const CamLobe cam = camLobeOf(e);
     const ValveSpring spring = valveSpringOf(e);
     v.floatRpm = valveFloatRpm(parts, cam, spring);
@@ -329,7 +342,12 @@ double ohvFrictionDeltaBar(const EngineConfig& e, double rpm) {
 }
 
 double springFrictionDeltaBar(const EngineConfig& e, double rpm) {
-    if (!hasValves(e) || e.valveSprings != ValveSprings::Stiff) return 0.0;
+    if (!hasValves(e) || e.valveSprings == ValveSprings::Stock) return 0.0;
+    if (e.valveSprings == ValveSprings::Pneumatic) {
+        // La force du rappel suit la masse qu'il ramène, et le frottement de la came suit cette force : négatif, c'est un gain.
+        const ValvetrainParts steel = valvetrainParts(e.valvetrain(), static_cast<double>(e.boreMm), static_cast<double>(e.strokeMm()));
+        return (valvetrainPartsOf(e).effectiveKg / steel.effectiveKg - 1.0) * followerFrictionBar(e, rpm);
+    }
     return (kStiffShare - 1.0) * followerFrictionBar(e, rpm);
 }
 

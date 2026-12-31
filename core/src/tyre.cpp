@@ -29,6 +29,8 @@ double tyreGradeGrip(TyreGrade grade) {
         case TyreGrade::SemiSlick: return 1.30;
         // Un pneu de dragster homologué pour la route, sur un enrobé ordinaire : supposé. Voir « Le pneu » dans docs/modele.md.
         case TyreGrade::Drag: return 1.70;
+        // Un slick de circuit, en température : de 1,5 à 1,8 au sommet sur une monoplace (ordre de grandeur, supposé).
+        case TyreGrade::Slick: return 1.60;
         case TyreGrade::Touring: break;
     }
     return 1.0;

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 #include "exhaust_line.hpp"
 #include "memo_access.hpp"
@@ -70,6 +71,20 @@ double liters(const EngineConfig& e) { return e.sweptCcPerTwoTurns() / 1000.0; }
 double bmepToNm(const EngineConfig& e, double bar) { return bar * 1e5 * liters(e) * 1e-3 / (4.0 * kPi); }
 
 /** Un moteur qui tourne haut est plus poussé : soupapes, calage, admission. */
+/**
+ * Le régime que voient les frottements (milliers de tr/min). Leur loi est calée sur des moteurs de route, où course et régime vont ensemble. Au-delà de
+ * 9500 tr/min, un moteur n'y arrive qu'avec une course courte, et ce sont les segments, la jupe et la tête de bielle qui frottent : la vitesse du piston
+ * compte, plus le régime. On passe de l'un à l'autre entre 9500 et 12000 tr/min de zone rouge, face à la course de 86 mm d'un deux litres carré.
+ */
+double frictionKrpm(const EngineConfig& e, double rpm) {
+    constexpr double kRoadRedline = 9500.0, kRaceRedline = 12000.0, kRoadStrokeMm = 86.0;
+    const double k = rpm / 1000.0;
+    const double redline = static_cast<double>(e.redlineRpm);
+    if (redline <= kRoadRedline || isRotary(e)) return k;
+    const double race = std::min((redline - kRoadRedline) / (kRaceRedline - kRoadRedline), 1.0);
+    return k * (1.0 + race * (clamp(static_cast<double>(e.strokeMm()) / kRoadStrokeMm, 0.3, 1.0) - 1.0));
+}
+
 double naturalBmep(const EngineConfig& e) {
     if (e.burnsDiesel()) return kBmepDieselNa;
     const double pushed = clamp(11.0 + 1.1 * (static_cast<double>(e.redlineRpm) - 6200.0) / 1000.0, 10.5, 14.5);
@@ -87,7 +102,7 @@ double carburetorBrakeShare(const EngineConfig& e, double rpm, double shape) {
     constexpr double kAtmosphereBar = 1e5;
     // La perte, en part de l'atmosphère du jour, d'où part l'air.
     const double drop = carburetorDropPa(carb, liters(e) * 1e-3, rpm, kCarburetorVolumetric * shape) / (kAtmosphereBar * ambientAirOf(e).pressureRatio);
-    const double k = rpm / 1000.0;
+    const double k = frictionKrpm(e, rpm);
     const double friction = (0.9 + 0.12 * k + 0.03 * k * k) * (isRotary(e) ? kRotaryFrictionShare : 1.0);
     const double brake = naturalBmep(e) * shape;
     return std::max(((brake + friction) * (1.0 - drop) - friction - drop) / brake, 0.3);
@@ -99,7 +114,7 @@ double carburetorBrakeShare(const EngineConfig& e, double rpm, double shape) {
  */
 double camBrakeShare(const EngineConfig& e, double rpm, double shape) {
     const double ratio = camTorqueRatio(e, rpm);
-    const double k = rpm / 1000.0;
+    const double k = frictionKrpm(e, rpm);
     const double friction = (0.9 + 0.12 * k + 0.03 * k * k + (e.burnsDiesel() ? 0.3 : 0.0)) * (isRotary(e) ? kRotaryFrictionShare : 1.0);
     const double brake = naturalBmep(e) * shape;
     return std::max(((brake + friction) * ratio - friction) / brake, 0.1);
@@ -196,19 +211,29 @@ const BodySpec& bodySpec(Body body) {
     static const BodySpec van{1.35, 3.2, 0.85, 0.55, 1.25f, 0.45, 5, 4.9f, 1.9f, 1.95f, 1.0f, 0.38f, EnginePlacement::Front};
     // Un coupé trois volumes des années 80 : Cx de 0,40 sur 1,85 m². Voir « La carrosserie des années 80 » dans docs/modele.md.
     static const BodySpec retro{0.74, 2.5, 0.52, 0.53, 0.98f, 0.36, 5, 4.25f, 1.65f, 1.36f, 0.95f, 0.3f, EnginePlacement::Front};
+    // Une sportive d'un litre, pilote couché : Cx·S de 0,33 m², la moitié du poids sur chaque roue pilote compris. Voir « La moto » dans docs/modele.md.
+    static const BodySpec motorcycle{0.33, 1.42, 0.62, 0.50, 0.3f, 0.08, 6, 2.07f, 0.72f, 1.14f, 0.32f, 0.42f, EnginePlacement::Mid, 0.0, 0.015,
+                                     {true, true, 0.72f, 0.5f, 0.78f, 1.25f, -0.06f, -0.22f, 1.45f, 0.85f, 0.8f}};
+    // Une monoplace : ses ailerons freinent plus que tout le reste, et appuient trois fois plus. Voir « La monoplace » dans docs/modele.md.
+    static const BodySpec formula{1.25, 3.6, 0.30, 0.455, 0.3f, 0.04, 8, 5.5f, 2.0f, 0.95f, 0.95f, 0.5f, EnginePlacement::Mid, 4.0, 0.045,
+                                  {true, false, 0.95f, 0.35f, 2.05f, 0.82f, -0.4f, 0.0f, 1.65f, 0.95f, 0.62f}};
     switch (body) {
         case Body::Compact: return compact;
         case Body::Coupe: return coupe;
         case Body::Supercar: return supercar;
         case Body::Van: return van;
         case Body::Retro: return retro;
+        case Body::Motorcycle: return motorcycle;
+        case Body::Formula: return formula;
         case Body::City: break;
     }
     return city;
 }
 
 EnginePlacement placementOf(const CarConfig& car) {
-    return car.placement == EnginePlacement::Natural ? bodySpec(car.body).naturalPlacement : car.placement;
+    // Le moteur d'une moto ou d'une monoplace a une seule place : c'est autour de lui qu'on construit le reste.
+    const BodySpec& body = bodySpec(car.body);
+    return car.placement == EnginePlacement::Natural || body.open.open ? body.naturalPlacement : car.placement;
 }
 
 namespace {
@@ -277,6 +302,14 @@ CarAcoustics carAcousticsOf(const CarConfig& car, const EngineProfile& profile) 
     a.seat = {seatX, 0.37f, body.heightM - 0.22f};
     a.cabinFrontM = placement == EnginePlacement::Mid ? 0.95f : 0.85f;
     a.cabinBackM = placement == EnginePlacement::Mid ? 0.25f : 0.95f;
+    const OpenBody& open = body.open;
+    if (open.open) {
+        // À ciel ouvert : pas d'habitacle (`openAir`), et un écran moins haut que l'engin, dont le pilote ou l'arceau dépassent.
+        a.engine = {rearAxle + open.engineXM, 0.0f, open.engineZM};
+        a.seat = {rearAxle + open.seatXM, 0.0f, open.seatZM};
+        a.cabinFrontM = a.cabinBackM = 0.0f;
+        a.heightM = open.coverM;
+    }
 
     // Sur de vrais passages, le peigne de sol ne dépasse pas 3 dB : une voiture n'est pas un point, et l'air bouge.
     constexpr float kGroundCoherence = 0.25f;
@@ -305,6 +338,25 @@ CarAcoustics carAcousticsOf(const CarConfig& car, const EngineProfile& profile) 
     } else {
         place(Source::ExhaustA, {outletX, tailY, body.outletHeightM}, outletExtent);
         place(Source::ExhaustB, {outletX, profile.routing == ExhaustRouting::Single ? tailY : -tailY, body.outletHeightM}, outletExtent);
+    }
+
+    if (open.open) {
+        // La sortie, la prise d'air et le moteur nu là où l'engin les a. La boîte est dans le carter du moteur, ou juste derrière lui.
+        const float x = rearAxle + open.outletXM - 0.61f * a.outletRadiusM;
+        const bool apart = profile.routing != ExhaustRouting::Single;
+        const float y = apart ? std::max(std::abs(open.outletYM), 0.12f) : open.outletYM;
+        place(Source::ExhaustA, {x, apart ? -y : y, body.outletHeightM}, outletExtent);
+        place(Source::ExhaustB, {x, y, body.outletHeightM}, outletExtent);
+        place(Source::Intake, {rearAxle + open.intakeXM, 0.0f, open.intakeZM}, 0.06f);
+        place(Source::Bay, a.engine, 0.2f);
+        if (airFilterSpec(profile.airFilter).underBonnet) a.sources[static_cast<std::size_t>(Source::Intake)] = a.sources[static_cast<std::size_t>(Source::Bay)];
+        place(Source::Underfloor, {rearAxle + 0.6f * open.engineXM, 0.0f, 0.7f * open.engineZM}, 0.2f);
+        place(Source::Road, {0.0f, 0.0f, 0.12f}, static_cast<float>(body.wheelbaseM) / 2.0f);
+        const float track = open.twoWheels ? 0.0f : (body.widthM - 0.35f) / 2.0f;
+        for (int wheel = 0; wheel < kWheelSources; ++wheel) {
+            place(wheelSource(wheel), {wheel < 2 ? frontAxle : rearAxle, wheel % 2 == 0 ? track : -track, kWheelSourceHeightM}, kWheelSourceExtentM);
+        }
+        return a;
     }
 
     // L'admission : derrière la calandre sur un moteur avant, une prise d'air sur le flanc au centre, le capot arrière au fond.
@@ -693,12 +745,12 @@ double torqueCurveNm(const Powertrain& p, double rpm) {
 double frictionTorqueNm(const Powertrain& p, double rpm) {
     // Fer et ventilation d'un moteur électrique, de l'ordre du kilowatt à 5000 tr/min : le reste est dans le rendement.
     if (p.electric) return 0.6 + rpm * 0.00035;
-    const double k = rpm / 1000.0;
+    const double k = frictionKrpm(p.engine, rpm);
     double bar = 0.9 + 0.12 * k + 0.03 * k * k + (p.engine.burnsDiesel() ? 0.3 : 0.0);
     if (p.engine.valvetrain() == Camshaft::Sohc) bar += sohcFrictionDeltaBar(static_cast<double>(p.engine.strokeMm()), rpm);
     // Les culbuteurs chargent la came plus fort, et des ressorts raides aussi : voir « Les culbuteurs et l'affolement ».
     if (p.engine.valvetrain() == Camshaft::Ohv) bar += ohvFrictionDeltaBar(p.engine, rpm);
-    if (p.engine.valveSprings == ValveSprings::Stiff) bar += springFrictionDeltaBar(p.engine, rpm);
+    if (p.engine.valveSprings != ValveSprings::Stock) bar += springFrictionDeltaBar(p.engine, rpm);
     return bmepToNm(p.engine, isRotary(p.engine) ? bar * kRotaryFrictionShare : (p.engine.twoStroke() ? bar * kTwoStrokeFrictionShare : bar));
 }
 
@@ -716,7 +768,8 @@ double engineInertia(const Powertrain& p) {
     if (p.electric) return 0.05;
     const double light = clamp(6500.0 / static_cast<double>(p.engine.redlineRpm), 0.6, 1.2);
     // Un deux-temps allume deux fois plus souvent, de moitié moins fort : il lui faut le volant de sa cylindrée, pas de son volume balayé.
-    const double inertia = (0.03 + 0.055 * (p.engine.twoStroke() ? static_cast<double>(p.engine.displacementCc) / 1000.0 : liters(p.engine))) * light;
+    double inertia = (0.03 + 0.055 * (p.engine.twoStroke() ? static_cast<double>(p.engine.displacementCc) / 1000.0 : liters(p.engine))) * light;
+    if (p.engine.flywheelPercent != 100) inertia *= p.engine.flywheelShare();
     if (p.engine.valvetrain() == Camshaft::Ohv) return inertia + ohvInertiaDelta(p.engine);
     return p.engine.valvetrain() == Camshaft::Sohc ? inertia + sohcInertiaDelta(p.engine) : inertia;
 }
@@ -791,7 +844,20 @@ PowerSummary powerSummary(const Powertrain& given) {
 
 double wheelRadiusM(const CarConfig& car) {
     const double rim = static_cast<double>(car.rimInch);
-    return rim * 0.0127 + 0.095 - 0.002 * (rim - 14.0);
+    const double radius = rim * 0.0127 + 0.095 - 0.002 * (rim - 14.0);
+    const double sidewall = bodySpec(car.body).sidewallM;
+    return sidewall > 0.0 ? radius + sidewall : radius;
+}
+
+double downforceN(const Powertrain& p, double speedMs) {
+    const double area = bodySpec(p.car.body).downforceArea;
+    return area > 0.0 ? 0.5 * kAirDensity * airDensityRatioOf(p.engine) * area * speedMs * speedMs : 0.0;
+}
+
+double wheelieLimitN(const CarConfig& car) {
+    const BodySpec& body = bodySpec(car.body);
+    if (!body.open.twoWheels) return std::numeric_limits<double>::infinity();
+    return static_cast<double>(car.massKg) * kGravity * body.frontShare * body.wheelbaseM / body.cgHeightM;
 }
 
 double roadLoadN(const Powertrain& p, double speedMs) {

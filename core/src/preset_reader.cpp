@@ -207,7 +207,7 @@ constexpr Choice<RevLimiter> kRevLimiters[] = {{"stock", RevLimiter::Stock}, {"s
 constexpr Choice<TractionControl> kTractions[] = {{"off", TractionControl::Off}, {"sport", TractionControl::Sport}, {"full", TractionControl::Full}};
 constexpr Choice<DieselInjection> kDieselInjections[] = {{"mechanical", DieselInjection::Mechanical}, {"common_rail", DieselInjection::CommonRail}};
 constexpr Choice<ValveTiming> kValveTimings[] = {{"fixed", ValveTiming::Fixed}, {"phased", ValveTiming::Phased}, {"two_step", ValveTiming::TwoStep}, {"phased_two_step", ValveTiming::PhasedTwoStep}};
-constexpr Choice<ValveSprings> kValveSprings[] = {{"stock", ValveSprings::Stock}, {"stiff", ValveSprings::Stiff}};
+constexpr Choice<ValveSprings> kValveSprings[] = {{"stock", ValveSprings::Stock}, {"stiff", ValveSprings::Stiff}, {"pneumatic", ValveSprings::Pneumatic}};
 constexpr Choice<TurboLayout> kTurboLayouts[] = {{"single", TurboLayout::Single}, {"twin_parallel", TurboLayout::TwinParallel}, {"twin_sequential", TurboLayout::TwinSequential},
                                                  {"twincharger", TurboLayout::Twincharger}};
 constexpr Choice<BoostControl> kBoostControls[] = {{"spring", BoostControl::Spring}, {"electronic", BoostControl::Electronic}, {"by_gear", BoostControl::ByGear}};
@@ -216,10 +216,10 @@ constexpr Choice<EngineCycle> kCycles[] = {{"four_stroke", EngineCycle::FourStro
 constexpr Choice<OilGrade> kOilGrades[] = {{"5w30", OilGrade::Sae5W30},   {"0w20", OilGrade::Sae0W20},   {"10w40", OilGrade::Sae10W40},
                                            {"15w40", OilGrade::Sae15W40}, {"20w50", OilGrade::Sae20W50}, {"sae30", OilGrade::Sae30}};
 constexpr Choice<Headers> kHeaders[] = {{"stock", Headers::Stock}, {"equal", Headers::Equal}, {"long", Headers::Long}, {"cast", Headers::Cast}, {"cast_center", Headers::CastCenter}};
-constexpr Choice<Body> kBodies[] = {{"city", Body::City}, {"compact", Body::Compact}, {"coupe", Body::Coupe}, {"supercar", Body::Supercar}, {"van", Body::Van}, {"retro", Body::Retro}};
+constexpr Choice<Body> kBodies[] = {{"city", Body::City}, {"compact", Body::Compact}, {"coupe", Body::Coupe}, {"supercar", Body::Supercar}, {"van", Body::Van}, {"retro", Body::Retro}, {"motorcycle", Body::Motorcycle}, {"formula", Body::Formula}};
 constexpr Choice<Drive> kDrives[] = {{"front", Drive::Front}, {"rear", Drive::Rear}, {"all", Drive::All}};
 // Les pneus de la brique véhicule : mêmes noms que --tyre de la CLI.
-constexpr Choice<TyreGrade> kTyres[] = {{"touring", TyreGrade::Touring}, {"summer", TyreGrade::Summer}, {"sport", TyreGrade::Sport}, {"semislick", TyreGrade::SemiSlick}, {"drag", TyreGrade::Drag}};
+constexpr Choice<TyreGrade> kTyres[] = {{"touring", TyreGrade::Touring}, {"summer", TyreGrade::Summer}, {"sport", TyreGrade::Sport}, {"semislick", TyreGrade::SemiSlick}, {"drag", TyreGrade::Drag}, {"slick", TyreGrade::Slick}};
 constexpr Choice<Differential> kDifferentials[] = {{"open", Differential::Open},   {"locked", Differential::Locked}, {"clutch", Differential::ClutchPack},
                                                  {"torsen", Differential::Torsen}, {"viscous", Differential::Viscous}};
 constexpr Choice<GearboxKind> kGearboxes[] = {{"synchro", GearboxKind::Synchro},        {"dog", GearboxKind::Dog},         {"sequential", GearboxKind::Sequential},
@@ -287,6 +287,10 @@ EngineConfig scriptEngineDefaults() {
     e.headers = Headers::Stock;
     e.twinScroll = false;
     e.mufflerPercent = 100;
+    e.crossPins = false;
+    e.idleRpm = 0;
+    e.flywheelPercent = 100;
+    e.electricTurboKw = 0;
     return e;
 }
 
@@ -873,6 +877,10 @@ private:
         if (k == "headers") return readEnum(e.headers, kHeaders);
         if (k == "twinScroll") return readBool(e.twinScroll);
         if (k == "mufflerPercent") return readInt(e.mufflerPercent, kMufflerLeastPercent, kMufflerMostPercent);
+        if (k == "crossPins") return readBool(e.crossPins);
+        if (k == "idleRpm") return readInt(e.idleRpm, 0, kIdleMostRpm);
+        if (k == "flywheelPercent") return readInt(e.flywheelPercent, kFlywheelLeastPercent, kFlywheelMostPercent);
+        if (k == "electricTurboKw") return readInt(e.electricTurboKw, 0, kMax);
         if (k == "electric") return readBool(car.powertrain.electric);
         // La voiture : obligatoire en entier.
         if (k == "body") return required(kBody) && readEnum(c.body, kBodies);

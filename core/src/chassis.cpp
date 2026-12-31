@@ -175,6 +175,9 @@ ChassisChoice chassisChoiceOf(Body body) {
             c.liftRear = 0.08;
             c.rearSuspension = Suspension::MultiLink;
             break;
+        // Une moto et une monoplace n'ont pas de châssis ici : la bibliothèque les refuse, et la CLI aussi. Celui d'une supercar, pour qui l'appellerait.
+        case Body::Motorcycle:
+        case Body::Formula:
         case Body::Supercar:
             c.tyreShape = TyreShape::LowProfile;
             c.trackM = 1.70;

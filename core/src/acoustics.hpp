@@ -79,6 +79,9 @@ struct CabinSpec {
 };
 const CabinSpec& cabinSpec(Insulation insulation);
 
+/** Une moto, une monoplace : sans habitacle, la tête est à l'air libre et le moteur rayonne à nu, sans capot à soulever (voir `OpenBody`). */
+inline bool openAir(const CarAcoustics& car) { return car.cabinBackM + car.cabinFrontM <= 0.0f; }
+
 // ── Filtres ──
 
 /** Filtre du premier ordre : une étagère de gain 1 aux basses fréquences, `gainHigh` au-dessus de `poleHz`. Passe tout droit si le pôle dépasse Nyquist. */

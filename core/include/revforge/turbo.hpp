@@ -52,6 +52,7 @@ struct TurboSpec {
     EcuExhaust ecu;                 // la carte du calculateur, si elle s'écarte de l'origine : avance et richesse
     double turbineEtaShare = 1.0;   // rendement de la turbine, en part du nominal : moins d'1 aubes d'une géométrie variable fermées (twin_turbo.cpp)
     double pulseGain = 0.0;         // ce que deux entrées ajoutent à la puissance de la turbine, tant que les bouffées y arrivent entières
+    double electricW = 0.0;         // le moteur électrique sur l'arbre (W) : 0 sans (`EngineConfig::electricTurboKw`)
     ChargeCoolerSpec cooler;        // l'échangeur : air-air d'origine, sauf réglage (charge_air.cpp)
 };
 
@@ -74,6 +75,7 @@ struct TurboState {
     double turbineInK = 293.0;
     double turbinePowerW = 0.0;
     double compressorPowerW = 0.0;
+    double electricPowerW = 0.0;  // ce que le moteur électrique de l'arbre fournit
 };
 
 /** Ce que le son doit savoir du turbo : la vitesse réelle de l'arbre et les débits. */

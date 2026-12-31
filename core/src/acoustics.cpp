@@ -667,7 +667,7 @@ void SoundField::updateGeometry(int controlSamples, bool snap, bool cut) {
     const float halfWidth = car_.widthM * 0.5f - 0.05f;
     const float beyond = km::max(km::max(km::max(x1 - head_.x, head_.x - x2), km::abs(head_.y) - halfWidth), km::max(0.35f - head_.z, head_.z - (car_.heightM - 0.03f)));
     const float t = km::coerceIn((0.05f - beyond) / 0.15f, 0.0f, 1.0f);
-    const float wantedInside = t * t * (3.0f - 2.0f * t);
+    const float wantedInside = openAir(car_) ? 0.0f : t * t * (3.0f - 2.0f * t);
     // On ne traverse pas une portière en un instant : le passage prend au moins ce temps, même à toute vitesse.
     // Un saut de caméra traverse la caisse le temps de son fondu, pas plus.
     const float insideGlide = cut || fadeLeft_ > 0 ? kCutFadeS / 3.0f : kInsideGlideS;
@@ -681,7 +681,7 @@ void SoundField::updateGeometry(int controlSamples, bool snap, bool cut) {
     float open = km::coerceIn((1.05f - toEngine) / 0.45f, 0.0f, 1.0f);
     // La position toute prête est au-dessus du moteur, capot levé. La caméra d'un jeu, elle, roule capot fermé : posée dessus, elle est dehors.
     if (posed_) open = km::min(open, km::coerceIn((car_.engine.z + kBonnetM - head_.z) / 0.1f, 0.0f, 1.0f));
-    bayOpen_ = open * open * (3.0f - 2.0f * open);
+    bayOpen_ = openAir(car_) ? 1.0f : open * open * (3.0f - 2.0f * open);
 
     // La tête regarde la voiture, ou la route depuis son siège. Un jeu peut aussi donner l'axe de ses oreilles (`setPose`).
     if (facesCar_ && !earGiven_) {
@@ -1156,6 +1156,11 @@ void CabinPath::design(int group, const CarAcoustics& car) {
 }
 
 void CabinPath::setCar(const CarAcoustics& car) {
+    // Pas de parois, donc rien à calculer : la tête n'y entre jamais.
+    if (openAir(car)) {
+        reset();
+        return;
+    }
     for (int group = 0; group < kGroups; ++group) design(group, car);
     const CabinSpec& spec = cabinSpec(car.insulation);
     // Les modes de la caisse : c/2L dans chaque direction, plus francs quand rien n'absorbe.

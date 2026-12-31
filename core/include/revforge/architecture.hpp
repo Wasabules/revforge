@@ -62,7 +62,13 @@ Architecture architectureOf(Layout layout, int cylinders);
  */
 bool oddFire(const EngineConfig& e);
 
-/** Vrai si ce moteur passe par `architectureOf` pour son son : VR, W, manetons communs, et plus de 12 cylindres. Les autres gardent le calcul d'origine. */
+/**
+ * Un deux ou un quatre cylindres en ligne à manetons croisés (`crossPins`) : à 90° l'un de l'autre. Le quatre cylindres allume 1-3-2-4 à 270, 180, 90
+ * et 180° d'intervalle, comme les motos de course à calage croisé ; le deux cylindres à 270 et 450°, comme un V2 à 90°.
+ */
+bool crossInline(const EngineConfig& e);
+
+/** Vrai si ce moteur passe par `architectureOf` pour son son : VR, W, manetons communs ou croisés, et plus de 12 cylindres. Les autres gardent le calcul d'origine. */
 bool ownArchitecture(const EngineConfig& e);
 
 /**

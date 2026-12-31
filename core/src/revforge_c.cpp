@@ -101,10 +101,11 @@ static_assert(REVFORGE_GROUNDS == kGrounds && REVFORGE_GROUND_ASPHALT == static_
               REVFORGE_GROUND_GRAVEL_TRAP == static_cast<int>(Ground::GravelTrap) && REVFORGE_GROUND_SMOOTH_FLOOR == static_cast<int>(Ground::SmoothFloor));
 static_assert(REVFORGE_BODY_CITY == static_cast<int>(Body::City) && REVFORGE_BODY_COMPACT == static_cast<int>(Body::Compact) &&
               REVFORGE_BODY_COUPE == static_cast<int>(Body::Coupe) && REVFORGE_BODY_SUPERCAR == static_cast<int>(Body::Supercar) &&
-              REVFORGE_BODY_VAN == static_cast<int>(Body::Van) && REVFORGE_BODY_RETRO == static_cast<int>(Body::Retro));
+              REVFORGE_BODY_VAN == static_cast<int>(Body::Van) && REVFORGE_BODY_RETRO == static_cast<int>(Body::Retro) &&
+              REVFORGE_BODY_MOTORCYCLE == static_cast<int>(Body::Motorcycle) && REVFORGE_BODY_FORMULA == static_cast<int>(Body::Formula));
 static_assert(REVFORGE_TYRE_TOURING == static_cast<int>(TyreGrade::Touring) && REVFORGE_TYRE_SUMMER == static_cast<int>(TyreGrade::Summer) &&
               REVFORGE_TYRE_SPORT == static_cast<int>(TyreGrade::Sport) && REVFORGE_TYRE_SEMISLICK == static_cast<int>(TyreGrade::SemiSlick) &&
-              REVFORGE_TYRE_DRAG == static_cast<int>(TyreGrade::Drag));
+              REVFORGE_TYRE_DRAG == static_cast<int>(TyreGrade::Drag) && REVFORGE_TYRE_SLICK == static_cast<int>(TyreGrade::Slick));
 
 static_assert(std::is_trivially_copyable_v<SoundFrame>, "un état passe en octets");
 static_assert(std::is_trivially_copyable_v<SoundSetup>, "une configuration passe en octets");
@@ -1093,9 +1094,19 @@ void revforge_car_set_selector(revforge_car* car, int32_t selector) {
 
 // ── Le véhicule (étape 3) ──
 
+/** La brique véhicule a quatre roues suspendues et une caisse : une moto et une monoplace n'y sont pas décrites. Leur moteur va sur une autre carrosserie. */
+static bool vehicleBody(const Powertrain& powertrain, int32_t body) {
+    return !bodySpec(body == REVFORGE_BODY_CAR ? powertrain.car.body : static_cast<Body>(body)).open.open;
+}
+constexpr const char* kNoChassis = "a motorcycle or a formula car has no vehicle model: choose another body for its engine";
+
 static revforge_vehicle* createVehicle(const Powertrain& powertrain, const CarFile::Vehicle& file, int32_t body, int32_t tyre, revforge_error* error) {
-    if (body < REVFORGE_BODY_CAR || body > REVFORGE_BODY_RETRO || tyre < REVFORGE_TYRE_BODY || tyre > REVFORGE_TYRE_DRAG) {
+    if (body < REVFORGE_BODY_CAR || body > REVFORGE_BODY_FORMULA || tyre < REVFORGE_TYRE_BODY || tyre > REVFORGE_TYRE_SLICK) {
         fail(error, REVFORGE_ERROR_ARGUMENT, "body or tyre out of range");
+        return nullptr;
+    }
+    if (!vehicleBody(powertrain, body)) {
+        fail(error, REVFORGE_ERROR_ARGUMENT, kNoChassis);
         return nullptr;
     }
     revforge_vehicle* vehicle = new (std::nothrow) revforge_vehicle();
@@ -1129,7 +1140,7 @@ revforge_vehicle* revforge_vehicle_create_json(const char* json, size_t length, 
 int32_t revforge_vehicle_configure(revforge_vehicle* vehicle, const char* preset_id, int32_t body, int32_t tyre, revforge_error* error) {
     clearError(error);
     if (vehicle == nullptr) return fail(error, REVFORGE_ERROR_ARGUMENT, "no vehicle");
-    if (body < REVFORGE_BODY_CAR || body > REVFORGE_BODY_RETRO || tyre < REVFORGE_TYRE_BODY || tyre > REVFORGE_TYRE_DRAG) {
+    if (body < REVFORGE_BODY_CAR || body > REVFORGE_BODY_FORMULA || tyre < REVFORGE_TYRE_BODY || tyre > REVFORGE_TYRE_SLICK) {
         return fail(error, REVFORGE_ERROR_ARGUMENT, "body or tyre out of range");
     }
     return guarded(error, static_cast<int32_t>(REVFORGE_ERROR_MEMORY), [&]() -> int32_t {
@@ -1138,6 +1149,7 @@ int32_t revforge_vehicle_configure(revforge_vehicle* vehicle, const char* preset
             const int32_t status = powertrainOfPreset(preset_id, powertrain, error);
             if (status != REVFORGE_OK) return status;
         }
+        if (!vehicleBody(powertrain, body)) return fail(error, REVFORGE_ERROR_ARGUMENT, kNoChassis);
         vehicle->rebuild(powertrain, CarFile::Vehicle{}, body, tyre);
         return REVFORGE_OK;
     });
@@ -1146,13 +1158,14 @@ int32_t revforge_vehicle_configure(revforge_vehicle* vehicle, const char* preset
 int32_t revforge_vehicle_configure_json(revforge_vehicle* vehicle, const char* json, size_t length, int32_t body, int32_t tyre, revforge_error* error) {
     clearError(error);
     if (vehicle == nullptr) return fail(error, REVFORGE_ERROR_ARGUMENT, "no vehicle");
-    if (body < REVFORGE_BODY_CAR || body > REVFORGE_BODY_RETRO || tyre < REVFORGE_TYRE_BODY || tyre > REVFORGE_TYRE_DRAG) {
+    if (body < REVFORGE_BODY_CAR || body > REVFORGE_BODY_FORMULA || tyre < REVFORGE_TYRE_BODY || tyre > REVFORGE_TYRE_SLICK) {
         return fail(error, REVFORGE_ERROR_ARGUMENT, "body or tyre out of range");
     }
     return guarded(error, static_cast<int32_t>(REVFORGE_ERROR_MEMORY), [&]() -> int32_t {
         CarFile file;
         const int32_t status = carFileOfJson(json, length, file, error);
         if (status != REVFORGE_OK) return status;
+        if (!vehicleBody(file.powertrain, body)) return fail(error, REVFORGE_ERROR_ARGUMENT, kNoChassis);
         vehicle->rebuild(file.powertrain, file.vehicle, body, tyre);
         return REVFORGE_OK;
     });

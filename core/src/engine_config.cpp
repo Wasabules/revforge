@@ -437,7 +437,8 @@ float EngineConfig::strokeMm() const {
 EngineProfile EngineConfig::toProfile() const {
     const bool isDiesel = burnsDiesel();
     const float cc = cylinderCc();
-    const float idle = km::coerceAtLeast(900.0f - 0.25f * cc, 600.0f) + (isDiesel ? 80.0f : 0.0f);
+    const float idle = idleRpm > 0 ? km::coerceIn(static_cast<float>(idleRpm), static_cast<float>(kIdleLeastRpm), static_cast<float>(kIdleMostRpm))
+                                   : km::coerceAtLeast(900.0f - 0.25f * cc, 600.0f) + (isDiesel ? 80.0f : 0.0f);
     const float redline = static_cast<float>(redlineRpm);
     const ExhaustSpec& spec = exhaustSpec(exhaust);
 

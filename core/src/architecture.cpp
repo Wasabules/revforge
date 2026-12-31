@@ -101,14 +101,29 @@ bool oddFire(const EngineConfig& e) {
     return e.sharedPins && e.layout == Layout::V && !e.twoStroke() && (e.cylinders == 2 || e.cylinders == 6 || e.cylinders == 10);
 }
 
+bool crossInline(const EngineConfig& e) {
+    return e.crossPins && e.layout == Layout::Inline && !e.twoStroke() && (e.cylinders == 2 || e.cylinders == 4);
+}
+
 bool ownArchitecture(const EngineConfig& e) {
     if (e.layout == Layout::Rotary) return false;
-    return e.layout == Layout::Vr || e.layout == Layout::W || e.cylinders > 12 || oddFire(e);
+    return e.layout == Layout::Vr || e.layout == Layout::W || e.cylinders > 12 || oddFire(e) || crossInline(e);
 }
 
 Architecture architectureOf(const EngineConfig& e) {
     if (e.layout == Layout::Rotary) return Architecture{};
     Architecture a = architectureOf(e.layout, e.cylinders);
+    if (crossInline(e)) {
+        // Les manetons à 90° : 1 et 2 d'un côté, 4 et 3 en face. Chaque cylindre allume quand le sien passe en haut, une fois sur deux.
+        constexpr std::array<int, 4> order{1, 3, 2, 4};
+        constexpr std::array<double, 4> at{0.0, 270.0, 450.0, 540.0};
+        for (int s = 0; s < a.cylinders; ++s) {
+            const std::size_t i = static_cast<std::size_t>(s);
+            a.order[i] = a.cylinders == 2 ? s + 1 : order[i];
+            a.firingDeg[i] = at[i];
+        }
+        return a;
+    }
     if (!oddFire(e)) return a;
     // La gauche garde son ordre ; chaque cylindre de droite allume 90° après son voisin de maneton, un tour plus tard encore sur un V2.
     const std::array<int, kMaxCylinders> even = a.order;
