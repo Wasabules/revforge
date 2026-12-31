@@ -354,6 +354,38 @@ TEST_CASE("moto et monoplace : gaz lâchés en première, la roue garde le moteu
     }
 }
 
+TEST_CASE("moto : gaz rendus, puis le poids en arrière et gaz en grand, un coup d'embrayage la cabre d'aussi bas que 27 km/h") {
+    // Le moteur retenu par la roue tourne bas : sans ce geste, il fallait deux à trois secondes, et une moto ne levait plus du tout.
+    for (const char* id : {"bike_four", "bike_crossplane", "bike_supercharged"}) {
+        for (const double wait : {0.9, 2.0}) {
+            Vehicle v(findPreset(id)->powertrain());
+            FlatGround ground;
+            RigidState s;
+            s.position = {0.0, 0.0, v.rideHeightM()};
+            v.place(s);
+            v.model().crank();
+            double released = -1.0, asked = -1.0, up = -1.0, from = 0.0;
+            for (int i = 0; i < 2000 && (asked < 0.0 || i * 0.01 < asked + 3.0); ++i) {
+                const double t = i * 0.01, kmh = 3.6 * v.state().velocity.x;
+                if (t > 2.0 && released < 0.0 && kmh > 45.0) released = t;
+                if (released > 0.0 && asked < 0.0 && t > released + wait) {
+                    asked = t;
+                    from = kmh;
+                }
+                VehicleControls c;
+                c.throttle = t > 2.0 && (released < 0.0 || asked > 0.0) ? 1.0 : 0.0;
+                v.setRiderShift(asked > 0.0 ? 1.0 : 0.0);
+                v.stepAlone(0.01, c, ground);
+                if (asked > 0.0 && up < 0.0 && v.rider().pitch * 57.3 > 20.0) up = t - asked;
+            }
+            INFO(std::string(id), " : reprise à ", from, " km/h, 20° en ", up, " s");
+            CHECK(up > 0.0);
+            CHECK(up < 1.6);
+            CHECK_FALSE(v.rider().fallen);
+        }
+    }
+}
+
 TEST_CASE("moto : gaz en grand, la roue avant légère, elle se couche quand on le demande") {
     // Sans le poids qu'il laisse à la roue avant pour tourner (`kTurnInLoad`), elle rase la route : 1,0 s en moyenne, et un virage manqué en sortie d'épingle.
     double sum = 0.0;

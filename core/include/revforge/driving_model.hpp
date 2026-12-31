@@ -466,6 +466,8 @@ private:
     double inputDrag() const;
     double upshiftRpm() const;
     double rpmInGear(int gear) const;
+    /** Un deux-roues : le pilote, poids en arrière et gaz en grand, moteur bas, donne un coup d'embrayage. */
+    bool clutchKick();
     double ratio(int gear) const;
     double compressionLoadNm() const;
     /** Le lancement : le démarreur tourne, synchronisation comprise, ou le moteur froid n'a pas encore pris. */
@@ -507,6 +509,7 @@ private:
     double slipperClutch_ = 0.0;  // ce que lâche l'embrayage à glissement d'une moto (0 à 1)
     double riderForceN_ = -1.0;    // sa limite à la roue arrière (N) ; négative : celle du cabrage à plat
     bool eager_ = false;           // une moto : son pilote se tire en arrière pour la cabrer, et veut le rapport qui pousse le plus
+    bool kicked_ = false;          // un deux-roues : ce coup d'embrayage est donné
     bool twoWheels_ = false;       // une moto : son pilote dose pour ne pas cabrer
     double idle_ = 850.0;
     double redline_ = 6200.0;

@@ -64,6 +64,8 @@ constexpr double kStallShare = 0.68;
 constexpr double kAntiStallShare = 0.7;
 /** Jusqu'où l'embrayage patine au départ, en première (km/h) ; plus loin sur un moteur de course. */
 constexpr double kLaunchKmh = 25.0;
+/** Le pilote d'une moto qui veut lever la roue avant, moteur trop bas : le temps d'ouvrir l'embrayage (s). */
+constexpr double kClutchKickS = 0.06;
 /** L'embrayage à glissement ouvert, le calculateur entrouvre les papillons pour tenir le moteur au régime de la roue : l'écart (tr/min) qui double l'air. */
 constexpr double kHoldRevsRpm = 500.0;
 // Le cône a fini sous cet écart : le baladeur peut passer.
@@ -1196,6 +1198,15 @@ double DrivingModel::riderThrottle(double throttle, double rpmNow) const {
     return std::min(throttle, std::max(share, 0.0) * softness / (1.0 + softness - share));
 }
 
+bool DrivingModel::clutchKick() {
+    // Un seul par demande : il se réarme quand le pilote revient en avant ou rend les gaz.
+    if (!eager_ || throttle_ < 0.5) kicked_ = false;
+    if (!twoWheels_ || !eager_ || kicked_ || throttle_ < 0.8 || gear_ != 1 || !meshed_ || step_ != ShiftStep::None || speedKmh() >= launchKmh_) return false;
+    if (locked_ && toRpm(omega_) < 0.8 * std::max(peakTorqueRpm_ * 0.8, idle_ * 1.6)) return true;
+    kicked_ = true;
+    return false;
+}
+
 void DrivingModel::updateClutch(bool wantsToMove) {
     if (powertrain_.electric) {
         clutch_ = 1.0;
@@ -1236,6 +1247,10 @@ void DrivingModel::updateClutch(bool wantsToMove) {
             wanted = std::min(downshifting_ && wanted > 0.0 ? 1.0 : wanted, biteShare());
             if (wanted > clutch_) rate = biteRate(rate);
         }
+    } else if (clutchKick()) {
+        // Le coup d'embrayage : il ouvre d'un coup, le moteur monte à son régime de départ, et l'embrayage patine ensuite comme au départ.
+        wanted = 0.0;
+        rate = 1.0 / kClutchKickS;
     } else if (step_ == ShiftStep::None && meshed_ && gear_ != 0 && !locked_) {
         // Au-delà de 25 km/h, pied levé, ce n'est plus un départ si la roue mène le moteur : elle le retient, au lieu de le laisser débrayé au ralenti.
         const bool launching = gear_ == 1 && speedKmh() < launchKmh_ && (speedKmh() < kLaunchKmh || throttle_ > 0.05 || omega_ > inputOmega_);

@@ -2740,7 +2740,7 @@ Rien n'est écrit pour cabrer : quand la poussée passe au-dessus du centre de g
 
 Au-delà de 68° sur le côté, de 80° en arrière ou de 62° en avant, ou sur un choc qui change sa vitesse de 5 m/s en un pas, il est par terre (`REVFORGE_RIDER_FALLEN`) : le pilote lâche tout, jusqu'à ce que l'hôte la repose par `revforge_vehicle_place`.
 
-Un joueur au clavier appuie à fond et lâche d'un coup. La poignée et le levier de frein ont donc la lenteur d'une main, d'autant plus qu'elle est penchée ; penchée, le frein ne prend que ce que l'adhérence laisse ; et la roue arrière garde un peu de sa charge au freinage, sauf s'il a le poids en avant. Gaz lâchés, si le frein moteur ferait glisser la roue arrière, l'embrayage à glissement lâche un peu, et le calculateur garde le moteur au régime de la roue. Sans cela, elle tombait toutes les 22 s sous des touches prises au hasard.
+Un joueur au clavier appuie à fond et lâche d'un coup. La poignée et le levier de frein ont donc la lenteur d'une main, d'autant plus qu'elle est penchée ; penchée, le frein ne prend que ce que l'adhérence laisse ; et la roue arrière garde un peu de sa charge au freinage, sauf s'il a le poids en avant. Gaz lâchés, si le frein moteur ferait glisser la roue arrière, l'embrayage à glissement lâche un peu, et le calculateur garde le moteur au régime de la roue. Poids en arrière et gaz en grand, moteur trop bas, il donne un coup d'embrayage : la roue avant est à 20° en une seconde environ, même à 27 km/h. Sans cela, elle tombait toutes les 22 s sous des touches prises au hasard.
 
 ### Ce qu'on mesure
 
