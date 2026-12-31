@@ -14,7 +14,8 @@ enum class GearboxKind {
     Sequential,  // à crabots et barillet : un rapport à la fois, coupure d'allumage à la montée
     DualClutch,  // deux embrayages : le rapport suivant est déjà engagé, le couple passe de l'un à l'autre
     Converter,   // automatique : convertisseur de couple et embrayages sous charge
-    Reducer,     // voiture électrique : un seul rapport, deux étages
+    Cvt,         // à variation continue : un convertisseur, puis une courroie poussante entre deux poulies qui s'ouvrent et se ferment (cvt.hpp)
+    Reducer,     // voiture électrique : un seul rapport, deux étages. En dernier : le site ne le choisit pas
 };
 
 enum class ToothForm { Helical, Spur };
@@ -68,6 +69,25 @@ struct LooseGear {
 
 inline constexpr int kLooseGears = 4;
 
+/**
+ * Le variateur d'une CVT : deux poulies à flasques coniques, une courroie d'acier de longueur fixe. Rien n'y est propre à une voiture : la boîte
+ * mesurée par l'agence américaine de l'environnement (docs/modele.md, « La CVT »), agrandie ou réduite selon le couple à passer.
+ */
+struct CvtSpec {
+    bool fitted = false;
+    int steps = 0;             // rapports simulés, en modes sport, piste, palettes et en manuelle
+    double low = 0.0;          // rapport du variateur le plus court (vitesse primaire / secondaire)
+    double high = 0.0;         // le plus long
+    double scale = 1.0;        // ce que cette boîte passe, face à celle qui a été mesurée
+    double centerMm = 0.0;     // entraxe des poulies
+    double beltMm = 0.0;       // longueur de la courroie
+    double elementMm = 0.0;    // épaisseur d'un élément
+    int elements = 0;          // combien elle en a
+    double secondaryInertia = 0.0;  // poulie secondaire et ce qu'elle entraîne, à sa vitesse (kg·m²)
+
+    bool operator==(const CvtSpec&) const = default;
+};
+
 /** La boîte telle qu'elle a été construite : tout ce qui découle des réglages. */
 struct GearboxSpec {
     GearboxKind kind = GearboxKind::Synchro;
@@ -97,6 +117,7 @@ struct GearboxSpec {
     double meshEfficiency = 1.0;             // rendement sous charge, jusqu'aux roues
     int dogTeeth = 0;                        // dents de la couronne d'engagement
     std::array<LooseGear, kLooseGears> loose{};
+    CvtSpec cvt;                             // `Cvt` seulement
 
     bool operator==(const GearboxSpec&) const = default;
 
@@ -125,6 +146,10 @@ struct GearboxDrive {
     float pedal = 0.0f;          // butée d'embrayage appuyée, 0 à 1
     double impacts = 0.0;        // énergie cumulée des chocs : engagement, crabots, reprise du jeu (J)
     double selectorClicks = 0.0; // nombre cumulé de mouvements du baladeur, pour l'étouffer selon la force
+    float variatorRatio = 0.0f;  // CVT : le rapport du variateur à cet instant (0 : pas de variateur)
+    float beltMs = 0.0f;         // CVT : vitesse de la courroie (m/s)
+    float beltSlipMs = 0.0f;     // CVT : ce qu'elle glisse sur les poulies (m/s)
+    float clampBar = 0.0f;       // CVT : pression qui serre la courroie (bar)
 };
 
 /** Ce que le moteur et la voiture imposent à une boîte : rien de tout cela n'est fixé par elle. */

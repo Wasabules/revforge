@@ -136,6 +136,11 @@ export interface Telemetry {
   boxLoose1: number;
   boxLoose2: number;
   boxLoose3: number;
+  /** Une CVT : le rapport de ses poulies (0 sur une autre boîte), le rapport simulé (0 en D), le serrage (bar), la glissade de la courroie (m/s). */
+  cvtRatio: number;
+  cvtStep: number;
+  cvtClampBar: number;
+  cvtSlipMs: number;
   /** Consommation estimée : débit instantané (L/h), et L/100 km en roulant (0 à l'arrêt : la valeur n'a pas de sens). */
   fuelLph: number;
   fuelLper100km: number;
@@ -251,7 +256,7 @@ export interface RestingState {
 }
 
 export const IDLE_TELEMETRY: Telemetry = {
-  rpm: 0, speed: 0, gear: 0, throttle: 0, load: 0, boost: 0, turbine: 0, turboRelease: 0, turboRpm: 0, turboCharge: 0, turboPlenum: 0, turboOutlet: 0, turboInlet: 0, turboExhaust: 0, turboWastegate: 0, turboBlowoff: 0, turboFlow: 0, turboOutC: 20, turboCoolC: 20, intakeAirC: 20, turboGasC: 20, antiLag: 0, antiLagHeatKw: 0, antiLagAirFlow: 0, antiLagLostNm: 0, boostTargetBar: 0, boostChargeBar: 0, boostDuty: -1, chargerRpm: 0, chargerKw: 0, chargerSpill: 0, torque: 0, power: 0, clutch: 0, clutchInputRpm: 0, clutchSlipKw: 0, clutchTorque: 0, wheelRpm: 0, slip: 0, pops: 0, cut: 0, shifting: 0, cranking: 0, stalled: 0, lugging: 0, legKind: 0, legTarget: 0, gradePct: 0, underpowered: 0, levelDbA: 0, listenerX: 0, listenerY: 0, listenerZ: 0, peak: 0, outputRpm: 0, meshed: 0, shiftStep: 0, grinding: 0, overload: 0, boxWear: 0, boxBroken: 0, boxPending: 0, boxConeSlip: 0, boxRattle: 0, boxLoose0: 0, boxLoose1: 0, boxLoose2: 0, boxLoose3: 0, fuelLph: 0, fuelLper100km: 0, fuelTripL: 0, fuelAvgLper100km: 0, tripKm: 0, co2GPerKm: 0, oilGph: 0, oilTripMl: 0, oilMlPer1000km: 0, energyKwhPer100km: 0, energyAvgKwhPer100km: 0, energyTripKwh: 0,
+  rpm: 0, speed: 0, gear: 0, throttle: 0, load: 0, boost: 0, turbine: 0, turboRelease: 0, turboRpm: 0, turboCharge: 0, turboPlenum: 0, turboOutlet: 0, turboInlet: 0, turboExhaust: 0, turboWastegate: 0, turboBlowoff: 0, turboFlow: 0, turboOutC: 20, turboCoolC: 20, intakeAirC: 20, turboGasC: 20, antiLag: 0, antiLagHeatKw: 0, antiLagAirFlow: 0, antiLagLostNm: 0, boostTargetBar: 0, boostChargeBar: 0, boostDuty: -1, chargerRpm: 0, chargerKw: 0, chargerSpill: 0, torque: 0, power: 0, clutch: 0, clutchInputRpm: 0, clutchSlipKw: 0, clutchTorque: 0, wheelRpm: 0, slip: 0, pops: 0, cut: 0, shifting: 0, cranking: 0, stalled: 0, lugging: 0, legKind: 0, legTarget: 0, gradePct: 0, underpowered: 0, levelDbA: 0, listenerX: 0, listenerY: 0, listenerZ: 0, peak: 0, outputRpm: 0, meshed: 0, shiftStep: 0, grinding: 0, overload: 0, boxWear: 0, boxBroken: 0, boxPending: 0, boxConeSlip: 0, boxRattle: 0, boxLoose0: 0, boxLoose1: 0, boxLoose2: 0, boxLoose3: 0, cvtRatio: 0, cvtStep: 0, cvtClampBar: 0, cvtSlipMs: 0, fuelLph: 0, fuelLper100km: 0, fuelTripL: 0, fuelAvgLper100km: 0, tripKm: 0, co2GPerKm: 0, oilGph: 0, oilTripMl: 0, oilMlPer1000km: 0, energyKwhPer100km: 0, energyAvgKwhPer100km: 0, energyTripKwh: 0,
   coolantC: 20, oilC: 20, metalC: 20, thermostat: 0, fan: 0, oilViscosity: 0, coldFrictionNm: 0, coldIdleRpm: 0, coldEnrichment: 0, warmFrictionNm: 0,
   sparkAdvance: 0, knockLimit: 0, knockRetard: 0, knockShare: 0,
   ecuAdvance: 0, ecuLambda: 0, ecuFired: 1, ecuLimiter: 0, ecuLaunch: 0, ecuFlat: 0, ecuTraction: 0,
@@ -311,9 +316,28 @@ export interface BoxSpec {
   coneRadiusMm: number;
   /** Marche arrière, en denture droite : pignon, intermédiaire, roue. */
   reverseTeeth: [number, number, number];
+  /** Le variateur d'une CVT, `null` sur une autre boîte. */
+  cvt: CvtBox | null;
 }
 
-export const EMPTY_BOX: BoxSpec = { kind: 0, gears: [], finalDrive: 0, finalPinion: 0, finalRing: 0, inputDriver: 0, inputDriven: 0, reverseOverall: 0, limit: 0, moduleMm: 0, helix: 0, center: 0, inertia: 0, efficiency: 0, threeShafts: false, hypoid: false, faceMm: 0, dogTeeth: 0, coneRadiusMm: 0, reverseTeeth: [0, 0, 0] };
+/** Un variateur : ses rapports extrêmes, et ses cotes (mm). */
+export interface CvtBox {
+  low: number;
+  high: number;
+  centerMm: number;
+  beltMm: number;
+  elementMm: number;
+  elements: number;
+}
+
+/** Ce qu'affiche le levier : N, R, le rapport engagé, et D sur une CVT tant qu'elle ne simule pas de rapports. */
+export function gearLabel(t: Pick<Telemetry, 'gear' | 'cvtRatio' | 'cvtStep'>): string {
+  if (t.gear === 0) return 'N';
+  if (t.gear < 0) return 'R';
+  return t.cvtRatio > 0 && t.cvtStep === 0 ? 'D' : String(t.gear);
+}
+
+export const EMPTY_BOX: BoxSpec = { kind: 0, gears: [], finalDrive: 0, finalPinion: 0, finalRing: 0, inputDriver: 0, inputDriven: 0, reverseOverall: 0, limit: 0, moduleMm: 0, helix: 0, center: 0, inertia: 0, efficiency: 0, threeShafts: false, hypoid: false, faceMm: 0, dogTeeth: 0, coneRadiusMm: 0, reverseTeeth: [0, 0, 0], cvt: null };
 
 /** Fiche technique, calculée par le moteur C++ pour ce réglage. */
 export interface Spec {
@@ -576,6 +600,12 @@ interface RfExports {
   rf_box_dog_teeth(): number;
   rf_box_cone_radius(): number;
   rf_box_reverse_teeth(which: number): number;
+  rf_cvt_ratio(): number;
+  rf_cvt_step(): number;
+  rf_cvt_clamp_bar(): number;
+  rf_cvt_slip_ms(): number;
+  rf_cvt_spec(which: number): number;
+  rf_cvt_radius(which: number, ratio: number): number;
   rf_wheel_radius(): number;
   rf_clutch_input_rpm(): number;
   rf_clutch_slip_kw(): number;
@@ -974,6 +1004,9 @@ export class Engine {
       dogTeeth: rf.rf_box_dog_teeth(),
       coneRadiusMm: rf.rf_box_cone_radius(),
       reverseTeeth: [rf.rf_box_reverse_teeth(0), rf.rf_box_reverse_teeth(1), rf.rf_box_reverse_teeth(2)],
+      cvt: rf.rf_cvt_spec(0) > 0
+        ? { low: rf.rf_cvt_spec(0), high: rf.rf_cvt_spec(1), centerMm: rf.rf_cvt_spec(2), beltMm: rf.rf_cvt_spec(3), elementMm: rf.rf_cvt_spec(4), elements: rf.rf_cvt_spec(5) }
+        : null,
     };
   }
 

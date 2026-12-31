@@ -18,7 +18,7 @@ namespace {
 
 constexpr double kMs = 0.001;
 constexpr ShiftMode kAutoModes[] = {ShiftMode::Eco, ShiftMode::Normal, ShiftMode::Sport, ShiftMode::Track};
-constexpr GearboxKind kBoxes[] = {GearboxKind::Synchro, GearboxKind::Dog, GearboxKind::Sequential, GearboxKind::DualClutch, GearboxKind::Converter};
+constexpr GearboxKind kBoxes[] = {GearboxKind::Synchro, GearboxKind::Dog, GearboxKind::Sequential, GearboxKind::DualClutch, GearboxKind::Converter, GearboxKind::Cvt};
 // Des moteurs de toutes sortes : un petit, un turbo, un qui tourne haut, un diesel au rupteur bas, un gros V.
 const char* const kEngines[] = {"city_14", "hot_hatch_turbo", "inline_six", "diesel_four", "v10_open"};
 
@@ -442,6 +442,8 @@ TEST_CASE("le 0 à 100 en sport n'est jamais plus lent qu'en éco, sur tous les 
     for (std::size_t i = 0; i < count; ++i) {
         if (all[i].powertrain().electric) continue;
         for (GearboxKind kind : kBoxes) {
+            // Une CVT donne le plus sans rapports : ceux qu'elle simule en sport n'y ajoutent rien (cvt_test.cpp).
+            if (kind == GearboxKind::Cvt) continue;
             INFO(std::string(all[i].id) << " boîte " << static_cast<int>(kind));
             Powertrain p = withBox(all[i].id, kind);
             // Près d'un cheval par kilo, la seconde pousse déjà autant que les pneus tiennent : rester en première ne rapporte rien, et le passage qui en

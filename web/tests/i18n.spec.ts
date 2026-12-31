@@ -320,7 +320,7 @@ test("toute la page en anglais : plus aucun français, panneaux ouverts et régl
 
   // La boîte : chaque type, chaque famille, chaque réglage imposé.
   await ouvrir(page, 'gearbox');
-  for (const key of ['dog', 'sequential', 'dual_clutch', 'converter', 'synchro'] as const) {
+  for (const key of ['dog', 'sequential', 'dual_clutch', 'converter', 'cvt', 'synchro'] as const) {
     await press(en[`boxKind.${key}`]);
     await scan();
   }

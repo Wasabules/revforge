@@ -58,7 +58,7 @@ extern "C" {
  * `revforge_car_sound_setup`) change d'une façon qu'un programme compilé avant ne supporte pas. Une structure qui commence par
  * `size` grandit sans changer l'ABI : la bibliothèque n'écrit et ne lit que ce que l'appelant déclare.
  */
-#define REVFORGE_ABI_VERSION 4
+#define REVFORGE_ABI_VERSION 5
 
 /** `REVFORGE_VERSION` de la bibliothèque chargée : (majeur << 16) | (mineur << 8) | correctif. */
 REVFORGE_API uint32_t revforge_version(void);

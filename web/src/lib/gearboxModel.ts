@@ -12,8 +12,8 @@ import type { MessageKey } from './i18n.svelte';
 import type { RaceBox } from './raceBox';
 import type { RaceClutchLayout } from './raceClutch';
 
-export type BoxForm = 'synchro' | 'dog' | 'sequential' | 'dual_clutch' | 'converter' | 'reducer';
-const FORMS: BoxForm[] = ['synchro', 'dog', 'sequential', 'dual_clutch', 'converter', 'reducer'];
+export type BoxForm = 'synchro' | 'dog' | 'sequential' | 'dual_clutch' | 'converter' | 'cvt' | 'reducer';
+const FORMS: BoxForm[] = ['synchro', 'dog', 'sequential', 'dual_clutch', 'converter', 'cvt', 'reducer'];
 
 export type BodyRole = 'input' | 'inputOuter' | 'lay' | 'output' | 'outputLay' | 'prop' | 'loose' | 'idler' | 'ring' | 'planet' | 'annulus' | 'sleeve' | 'flywheel' | 'flywheelSecondary' | 'pump' | 'crank' | 'diff';
 

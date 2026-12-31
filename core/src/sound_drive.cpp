@@ -78,6 +78,10 @@ GearboxDrive mixGearbox(const GearboxDrive& a, const GearboxDrive& b, float t) {
     out.grind = mix(a.grind, b.grind, t);
     out.clutchSlip = mix(a.clutchSlip, b.clutchSlip, t);
     out.pedal = mix(a.pedal, b.pedal, t);
+    out.variatorRatio = mix(a.variatorRatio, b.variatorRatio, t);
+    out.beltMs = mix(a.beltMs, b.beltMs, t);
+    out.beltSlipMs = mix(a.beltSlipMs, b.beltSlipMs, t);
+    out.clampBar = mix(a.clampBar, b.clampBar, t);
     return out;
 }
 

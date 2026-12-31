@@ -8,6 +8,7 @@
 #include "revforge/c_bridge.hpp"
 #include "revforge/carburetor.hpp"
 #include "revforge/combustion.hpp"
+#include "revforge/cvt.hpp"
 #include "revforge/driving_model.hpp"
 #include "revforge/engine_sound.hpp"
 #include "revforge/injection.hpp"
@@ -351,6 +352,35 @@ int rf_box_pending() { return g_model->pendingGear(); }
 float rf_box_cone_slip() { return static_cast<float>(g_model->coneSlip()); }
 float rf_box_rattle() { return g_sound->gearboxStrike(); }
 float rf_box_loose(int index) { return g_sound->gearboxLoose(index); }
+
+// ── La CVT : voir « La CVT » dans docs/modele.md. Des zéros sur une autre boîte ──
+
+/** Le rapport du variateur, poulie primaire sur secondaire ; le rapport simulé (0 : la boîte est en D) ; le serrage ; la glissade de la courroie. */
+float rf_cvt_ratio() { return static_cast<float>(g_model->variatorRatio()); }
+int rf_cvt_step() { return g_model->simulatedGear(); }
+float rf_cvt_clamp_bar() { return g_model->gearboxDrive().clampBar; }
+float rf_cvt_slip_ms() { return static_cast<float>(g_model->beltSlipMs()); }
+/** La fiche : 0 rapport le plus court, 1 le plus long, 2 entraxe (mm), 3 longueur de la courroie (mm), 4 épaisseur d'un élément (mm), 5 nombre d'éléments. */
+float rf_cvt_spec(int which) {
+    const CvtSpec& cvt = g_model->box().cvt;
+    if (!cvt.fitted) return 0.0f;
+    switch (which) {
+        case 0: return static_cast<float>(cvt.low);
+        case 1: return static_cast<float>(cvt.high);
+        case 2: return static_cast<float>(cvt.centerMm);
+        case 3: return static_cast<float>(cvt.beltMm);
+        case 4: return static_cast<float>(cvt.elementMm);
+        case 5: return static_cast<float>(cvt.elements);
+        default: return 0.0f;
+    }
+}
+/** Le rayon où court la courroie à ce rapport (mm) : 0 la poulie primaire, 1 la secondaire. */
+float rf_cvt_radius(int which, float ratio) {
+    const CvtSpec& cvt = g_model->box().cvt;
+    if (!cvt.fitted || ratio <= 0.0f) return 0.0f;
+    const CvtRadii radii = cvtRadii(cvt, static_cast<double>(ratio));
+    return static_cast<float>((which == 0 ? radii.primary : radii.secondary) * 1000.0);
+}
 
 // ── Consommation estimée : voir docs/modele.md ──
 

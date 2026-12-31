@@ -18,7 +18,7 @@ export declare const GROUNDS: readonly ['asphalt', 'rumbleStrip', 'kerb', 'grass
 export declare const BODY: Readonly<{ car: -1; city: 0; compact: 1; coupe: 2; supercar: 3; van: 4; retro: 5; motorcycle: 6; formula: 7 }>;
 export declare const TYRE: Readonly<{ body: -1; touring: 0; summer: 1; sport: 2; semislick: 3; drag: 4; slick: 5 }>;
 export declare const AID: Readonly<{ abs: 0x1; traction: 0x2; stability: 0x4; all: 0x7 }>;
-export declare const ABI_VERSION: 4;
+export declare const ABI_VERSION: 5;
 
 export type DriverName = keyof typeof DRIVER;
 export type ShiftModeName = keyof typeof SHIFT_MODE;

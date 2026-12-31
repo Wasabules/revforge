@@ -767,7 +767,7 @@ what it accepts, it wears according to Miner's rule, with the sixth power of tor
 takes longer across a large gap. Dog gearboxes: no cone, the dogs drop in as long as the speed difference allows, and the impact is
 worth ½J·Δω². Sequential: barrel, under 100 ms, ignition cut on upshifts, and on downshifts while the dogs come out, pedal to the floor; the clutch stays closed and slips under
 the impact. Dual-clutch: the next gear is already engaged, torque passes from one disc to the other with no gap. Automatic: torque
-converter, which multiplies by two at launch, then locks up. Electric: a two-stage reducer.
+converter, which multiplies by two at launch, then locks up. CVT: two pulleys and a steel belt, with no gears ("The CVT"). Electric: a two-stage reducer.
 
 **A shift has stages:** declutching, leaving the gear (impossible under load, the teeth are pressed together), travel, synchronization,
 engagement, re-engaging the clutch. With assist, the lever works the clutch. With the pedal, shifting without declutching grinds on a
@@ -812,6 +812,67 @@ idle has been found: its shape comes from the literature (one burst per firing, 
 at the firing rate. The sound does not follow oil temperature or wear, and automatic gearboxes have no planetary gearset: their lines are those
 of a parallel-shaft gearbox. **The measurements say that the structure is that of real gearbox noise, not that it sounds right: the ear decides,
 **
+
+### The CVT
+
+Two pulleys whose sheaves move apart, and between them a steel belt that pushes: a few hundred elements threaded on two sets of rings. One
+pulley opens and the belt sinks into it, the other closes and the belt climbs: the ratio slides from 2.65 to 0.38 without ever cutting the torque. Ahead of
+it, the automatic's torque converter; behind it, a reduction pair and the final drive (`GearboxKind::Cvt`, `cvt.hpp`).
+
+**Geometry decides.** The belt length is fixed: at ratio i, its two radii follow from it (`cvtRadii`), and with them the belt speed, the position of
+the sheaves and the torque rating. The primary pulley is at its smallest at the lowest ratio: that is where, at launch, it passes the least torque. The
+reference box is a Jatco CVT8; another size follows from the torque rating (lengths scale with its cube root, like the other gearboxes).
+
+**Its losses are measured.** The EPA bench data (2019, tested by FEV) give this box's efficiency, pressure and pump, at 85 °C. The clamping
+pressure follows T/R above a floor (`cvtClampBar`, 1 bar of standard deviation over 294 points); the pump costs according to pressure and rpm; the rings and
+the elements, which do not run at the same speed on two different radii, rub, and more so the harder they are clamped. Together they match the lost
+torque to within 1.3 Nm (standard deviation) on the points kept by the test. That is what sets it apart from a geared box: at ratio 0.4 and 2000 rpm, the measured
+box already takes 10 Nm to pass 25 (60% efficiency), and less than twice that to pass 150 (88%).
+
+**The control unit** looks, for the power the pedal asks for, for the rpm that burns the least (`cvtLineOf`, derived from the same balance as the fuel
+meter, with no per-car table), with a floor near 1150 rpm (EPA). Hence the rubber-band effect: flat out, the engine climbs to its power peak and stays there
+while the car accelerates; at steady speed, it barely turns, throttle wide open. The throttle is electronic: the pedal asks for a share of what the
+car can give at that speed, not for an opening. Normal keeps 20% in reserve, Eco none. In **Sport**, **Track**, with the **paddles** and in manual, it
+imitates gears (seven, adjustable from 2 to 10), which the variator reaches without cutting the torque.
+
+**The ratio does not change instantly.** The pump has to fill the pulley that closes, and the belt only changes radius while turning: a tip-in
+first raises the rpm, then pushes, and the control unit limits what the engine's inertia takes back from the wheels. An emergency stop leaves no time to come
+back to the lowest ratio.
+
+**Its limits.** Beyond the torque rating, the belt slips on the primary pulley, heats up, scuffs, then breaks. The stock box is sized for its engine and
+never slips; a box chosen too weak does.
+
+**Its noise** (`VariatorSound`): each element settles as it enters a pulley, then leaves. The line sits at the belt speed divided by the thickness of one
+element: 2.7 kHz at 4 m/s, with the 1.5 mm of a recent belt. The first ones, at 2.2 mm, rang at 2.27 kHz at 5 m/s (SAE 2004-40-0032), which is
+what the same division gives. It slides with speed, with no shift step. Added to it are the pump ripple, the rubbing noise of a slipping belt, and the
+gears of the reduction pair and the final drive.
+
+Measured with `--scenario wltc --fuel 1` and `--scenario cruise --kmh 100` (`--gearbox cvt`, `converter`, `synchro`):
+
+| Engine | Gearbox | WLTC (L/100 km) | Steady 100 km/h (L/100 km) | Rpm at 100 km/h | 0 to 100 km/h |
+|---|---|---|---|---|---|
+| `city_14` | CVT | 5.55 | 4.61 | 1935 | 12.0 s |
+| | automatic | 6.71 | 6.33 | 3310 | 13.4 s |
+| | synchromesh | 6.76 | 6.12 | 3258 | 13.5 s |
+| `hot_hatch_na` | CVT | 6.47 | 5.29 | 1614 | 7.7 s |
+| | automatic | 8.84 | 7.67 | 3062 | 8.7 s |
+| | synchromesh | 9.06 | 7.43 | 3013 | 9.0 s |
+| `inline_six` | CVT | 8.69 | 6.34 | 1428 | 6.1 s |
+| | automatic | 12.33 | 9.33 | 2674 | 6.9 s |
+| | synchromesh | 13.07 | 9.04 | 2628 | 6.9 s |
+
+**Read this with care**: a good part of this gap comes from the other gearboxes, which the simulator gears short (their top gear lands near top speed), and
+not from the CVT alone. A recent eight- or nine-speed automatic has a spread close to its own, and the gap would be much smaller there.
+
+**Assumed, for lack of a source**: the center distance (171 mm) and the smallest radius (32.5 mm), the piston areas, the share of the pump flow that moves the
+pulleys, the shares of inertia the control unit allows itself, the energy that destroys a belt, the inertia of the input pulley, and, in the sound, the share
+of the step that remains at the passing frequency, the defects of the elements, the pump ripple and the roughness of slipping. The losses are those of a warm
+box: they do not follow the oil temperature. **No isolated recording was used: the ear decides.**
+
+Sources: [EPA, "2013 Nissan Jatco CVT8 Transmission - Test Data Package"](https://19january2021snapshot.epa.gov/sites/static/files/2019-07/2013-nissan-jatco-cvt8-transmission-test-data-package-dated-07-15-19.zip);
+[SAE 2016-01-1141](https://19january2021snapshot.epa.gov/sites/static/files/2016-10/documents/2016-01-1141-model-mid-size-car-w-cvt-using-alpha.pdf) (the rpm floor);
+[Honda R&D 31-2](https://global.honda/en/technical-review/PDF/031-2/31-2_74e.pdf) (the 11° angle);
+[SAE 2004-40-0032](https://saemobilus.sae.org/content/2004-40-0032) (the passing frequency).
 
 ## The automatic's shift modes
 

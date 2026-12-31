@@ -244,6 +244,7 @@ void DrivingModel::setWheelOmegas(const std::array<double, kWheels>& omega) {
     }
     carMs_ = 0.25 * sum;
     syncWheelFrame();
+    if (cvtBox_) settleVariator();
     // Ce qui tient aux roues les suit. Resté à son ancienne vitesse, il rendait son élan aux roues au sous-pas suivant : un à-coup de
     // transmission, et des pneus qui glissaient de plusieurs mètres par seconde, pour une voiture qu'on a seulement remise en place.
     if (powertrain_.electric) {
@@ -335,7 +336,7 @@ void DrivingModel::wheelSubstep(const WheelControls& controls, const std::array<
     // Un mur, une marche, une autre voiture les arrêtent aussi, sans frein, et tirent le moteur vers le calage plus vite que le robot
     // n'ouvre : il le voit tomber, et ouvre d'un coup, au régime où le moteur calerait le temps d'ouvrir.
     const bool braking = brake_ > 0.02 || controls.handbrake > 0.02;
-    const bool piloted = !manual_ && !powertrain_.electric && gearing_.box.kind != GearboxKind::Converter && meshed_ && gear_ != 0;
+    const bool piloted = !manual_ && !powertrain_.electric && !converterBox() && meshed_ && gear_ != 0;
     engineRate_ += ((omega_ - omegaSeen_) / kStep - engineRate_) * (kStep / (kDragFilterS + kStep));
     omegaSeen_ = omega_;
     // Un moteur léger que son propre rupteur coupe tombe aussi vite, sans que rien ne le tire : ce n'est pas un calage.
@@ -344,7 +345,7 @@ void DrivingModel::wheelSubstep(const WheelControls& controls, const std::array<
     wheelsHeld_ = piloted && (dragged || (braking && toRpm(std::fabs(wheelOmega_ * ratio(gear_))) < idle_ * 0.8));
     updateClutch(pedal > 0.02);
     // Un pontage s'ouvre d'un coup quand les freins retiennent les roues bien sous la voiture : resté fermé, il calait le moteur.
-    if (braking && gearing_.box.kind == GearboxKind::Converter && meshed_ && gear_ != 0) {
+    if (braking && converterBox() && meshed_ && gear_ != 0) {
         const double turbine = toRpm(wheelOmega_ * ratio(gear_));
         if (turbine < idle_ || turbine < rpmInGear(gear_) * kBridgeHoldShare) {
             clutch_ = 0.0;
@@ -419,7 +420,9 @@ void DrivingModel::integrateWheels(double handbrake, const std::array<WheelInput
     driveline_.prepare(reaction, stiffness, limits, brakes, kStep);
     if (powertrain_.electric) {
         electricWheels();
-    } else if (gearing_.box.kind == GearboxKind::Converter) {
+    } else if (cvtBox_) {
+        cvtWheels();
+    } else if (converterBox()) {
         converterWheels();
     } else if (meshed_ && gear_ != 0) {
         drivenWheels();
@@ -490,14 +493,14 @@ double DrivingModel::revMatchPedal() const {
     const double softness = driving::pedalSoftness(rpmNow, redline_);
     const double pedal = clamp(opened * softness / (1.0 + softness - opened), 0.0, 1.0);
     // Un convertisseur pousse déjà pendant que le moteur monte : le pied garde la main s'il demande plus.
-    return gearing_.box.kind == GearboxKind::Converter ? std::max(pedal, foot_) : pedal;
+    return converterBox() ? std::max(pedal, foot_) : pedal;
 }
 
 bool DrivingModel::mayBite() const {
     if (!matching_) return true;
     const double target = matchOmega();
     const double gap = omega_ - target;
-    if (gearing_.box.kind == GearboxKind::Converter && gap > 0.0) return true;
+    if (converterBox() && gap > 0.0) return true;
     return std::fabs(gap) <= toOmega(kMatchedRpm) || target < toOmega(idle_) || stepHeld_ > kMatchGiveUpS;
 }
 

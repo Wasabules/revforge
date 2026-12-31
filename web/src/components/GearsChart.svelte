@@ -9,9 +9,11 @@
     rpm: number;
     speed: number;
     gear: number;
+    /** Une CVT en D : aucun de ces rapports, mais bien quelque part entre eux. */
+    free?: boolean;
     running: boolean;
   }
-  let { box, redline, rpm, speed, gear, running }: Props = $props();
+  let { box, redline, rpm, speed, gear, free = false, running }: Props = $props();
 
   const WIDTH = 480;
   const HEIGHT = 190;
@@ -58,7 +60,7 @@
           .map((g) => ({ gear: g.gear, rpm: (hover! / g.topKmh) * redline })),
   );
   const tipLeft = $derived(hover !== null && xOf(hover) > WIDTH * 0.62);
-  const liveShown = $derived(running && gear !== 0 && speed > 1);
+  const liveShown = $derived(running && (gear !== 0 || free) && speed > 1);
 </script>
 
 <figure class="chart" data-testid="gears-chart">

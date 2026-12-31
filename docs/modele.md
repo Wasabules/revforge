@@ -760,7 +760,8 @@ en manuelle. Au-delà de ce qu'elle admet, elle s'use selon la règle de Miner, 
 C'est donc plus long sur un grand écart. Crabots : pas de cône, les crabots tombent tant que l'écart le permet, et le choc
 vaut ½J·Δω². Séquentielle : barillet, moins de 100 ms, allumage coupé à la montée, et à la descente le temps que les crabots sortent, pied au plancher ; l'embrayage reste
 fermé et patine sous le choc. Double embrayage : le rapport suivant est déjà engagé, le couple passe d'un disque à l'autre
-sans trou. Automatique : convertisseur de couple, qui multiplie par deux au décollage, puis se ponte. Électrique : un
+sans trou. Automatique : convertisseur de couple, qui multiplie par deux au décollage, puis se ponte. CVT : deux poulies et une
+courroie d'acier, sans rapports (« La CVT »). Électrique : un
 réducteur à deux étages.
 
 **Un passage a des étapes :** débrayage, sortie du rapport (impossible sous charge, les dents sont plaquées), course,
@@ -810,6 +811,68 @@ explosion, au-dessus de 1 kHz), et d'un ralenti de voiture de rallye dont les ai
 son ne suit pas la température de l'huile, ni l'usure, et les boîtes automatiques n'ont pas de train épicycloïdal : leurs
 raies sont celles d'une boîte à arbres parallèles. **Les mesures disent que la structure est celle d'un vrai bruit de boîte, pas que
 cela sonne juste : l'oreille tranche.**
+
+### La CVT
+
+Deux poulies dont les joues s'écartent, et entre elles une courroie d'acier qui pousse : quelques centaines d'éléments enfilés sur deux jeux d'anneaux.
+L'une des poulies s'ouvre, la courroie y descend, l'autre se ferme et la courroie y monte : le rapport glisse de 2,65 à 0,38 sans jamais couper
+le couple. Devant, le convertisseur de couple de l'automatique ; derrière, un réducteur et le pont (`GearboxKind::Cvt`, `cvt.hpp`).
+
+**La géométrie décide.** La longueur de la courroie est fixe : au rapport i, ses deux rayons s'en déduisent (`cvtRadii`), et la vitesse de la courroie,
+la place des joues et le couple admissible avec eux. La poulie primaire est la plus petite au rapport le plus court : c'est là, au départ, qu'elle passe
+le moins de couple. La boîte de référence est une Jatco CVT8 ; une autre taille s'en déduit par le couple admissible (les longueurs au cube, comme les
+autres boîtes).
+
+**Ses pertes sont mesurées.** Le banc de l'EPA (2019, essais de FEV) donne le rendement, la pression et la pompe de cette boîte, à 85 °C. Le serrage
+suit T/R au-dessus d'un plancher (`cvtClampBar`, 1 bar d'écart type sur 294 points) ; la pompe se paie selon la pression et le régime ; les anneaux
+et les éléments, qui ne vont pas à la même vitesse sur deux rayons différents, frottent d'autant plus qu'on les serre. Le tout retrouve les
+couples perdus à 1,3 Nm près (écart type) sur les points gardés par le test. C'est ce qui la distingue d'une boîte à pignons : au rapport 0,4 et à 2000 tr/min, la
+boîte mesurée prend déjà 10 Nm pour en passer 25 (60 % de rendement), et pas même le double pour en passer 150 (88 %).
+
+**Le calculateur** cherche, pour la puissance que demande le pied, le régime qui brûle le moins (`cvtLineOf`, tirée du même bilan que le compteur de
+consommation, sans table par voiture), avec un plancher vers 1150 tr/min (EPA). D'où l'effet élastique : pied au plancher, le moteur monte à son régime de
+puissance et y reste pendant que la voiture accélère ; à vitesse tenue, il tourne à peine, papillon très ouvert. L'accélérateur est électronique :
+la pédale demande une part de ce que la voiture peut donner à cette vitesse, pas une ouverture. Normal garde 20 % de réserve, Éco aucune. En **Sport**,
+en **Piste**, aux **palettes** et en manuelle, il imite des rapports (sept, réglable de 2 à 10), que le variateur rejoint sans couper le couple.
+
+**Le rapport ne change pas instantanément.** La pompe doit remplir la poulie qui se ferme, et la courroie ne change de rayon qu'en tournant : une
+reprise monte d'abord en régime, puis pousse, et le calculateur borne ce que l'inertie du moteur reprend aux roues. Un arrêt d'urgence ne laisse pas le
+temps de revenir au rapport court.
+
+**Ses limites.** Au-delà du couple admissible, la courroie glisse sur la poulie primaire, chauffe, se raye, puis casse. La boîte d'origine est dimensionnée
+pour son moteur et ne glisse jamais ; une boîte choisie trop faible, si.
+
+**Son bruit** (`VariatorSound`) : chaque élément se cale en entrant dans une poulie, puis s'en va. La raie est à la vitesse de la courroie divisée par
+l'épaisseur d'un élément : 2,7 kHz à 4 m/s, avec les 1,5 mm d'une courroie récente. Les premières, de 2,2 mm, sonnaient à 2,27 kHz à 5 m/s
+(SAE 2004-40-0032), ce que donne la même division. Elle glisse avec la vitesse, sans marche de passage. S'y ajoutent l'ondulation de la pompe,
+le bruit de frottement d'une courroie qui glisse, et les pignons du réducteur et du pont.
+
+Mesuré par `--scenario wltc --fuel 1`, `--scenario cruise --kmh 100` (`--gearbox cvt`, `converter`, `synchro`) :
+
+| Moteur | Boîte | WLTC (l/100 km) | 100 km/h tenus (l/100 km) | Régime à 100 km/h | 0 à 100 km/h |
+|---|---|---|---|---|---|
+| `city_14` | CVT | 5,55 | 4,61 | 1935 | 12,0 s |
+| | automatique | 6,71 | 6,33 | 3310 | 13,4 s |
+| | synchros | 6,76 | 6,12 | 3258 | 13,5 s |
+| `hot_hatch_na` | CVT | 6,47 | 5,29 | 1614 | 7,7 s |
+| | automatique | 8,84 | 7,67 | 3062 | 8,7 s |
+| | synchros | 9,06 | 7,43 | 3013 | 9,0 s |
+| `inline_six` | CVT | 8,69 | 6,34 | 1428 | 6,1 s |
+| | automatique | 12,33 | 9,33 | 2674 | 6,9 s |
+| | synchros | 13,07 | 9,04 | 2628 | 6,9 s |
+
+**À lire avec prudence** : une bonne part de cet écart vient des autres boîtes, que le simulateur étage court (leur dernier rapport tombe près de la vitesse de
+pointe), et non de la CVT seule. Une automatique récente à huit ou neuf rapports a une ouverture proche de la sienne, et l'écart y serait bien plus petit.
+
+**Supposé, faute de source** : l'entraxe (171 mm) et le plus petit rayon (32,5 mm), les surfaces des pistons, la part du débit de la pompe qui bouge les
+poulies, les parts d'inertie que s'autorise le calculateur, l'énergie qui détruit une courroie, l'inertie de la poulie d'entrée, et, dans le son, la part de
+l'échelon qui reste à la fréquence de passage, les défauts des éléments, l'ondulation de la pompe et la rugosité du glissement. Les pertes sont celles d'une
+boîte chaude : elles ne suivent pas la température de l'huile. **Aucun enregistrement isolé n'a servi : l'oreille tranche.**
+
+Sources : [EPA, « 2013 Nissan Jatco CVT8 Transmission - Test Data Package »](https://19january2021snapshot.epa.gov/sites/static/files/2019-07/2013-nissan-jatco-cvt8-transmission-test-data-package-dated-07-15-19.zip) ;
+[SAE 2016-01-1141](https://19january2021snapshot.epa.gov/sites/static/files/2016-10/documents/2016-01-1141-model-mid-size-car-w-cvt-using-alpha.pdf) (le plancher de régime) ;
+[Honda R&D 31-2](https://global.honda/en/technical-review/PDF/031-2/31-2_74e.pdf) (l'angle de 11°) ;
+[SAE 2004-40-0032](https://saemobilus.sae.org/content/2004-40-0032) (la fréquence de passage).
 
 ## Les modes de la boîte automatique
 

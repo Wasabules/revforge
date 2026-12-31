@@ -67,7 +67,7 @@
   let raceScene: RaceClutchScene | null = null;
 
   /** Les cotes ne changent qu'avec le moteur, jamais à chaque image. */
-  const hasClutch = $derived(!config.electric && config.boxKind !== 'converter');
+  const hasClutch = $derived(!config.electric && config.boxKind !== 'converter' && config.boxKind !== 'cvt');
   const sized = $derived(clutchDimensions({ peakTorque, cylinders: firingsPerCycle(config), displacementCc: sweptCc(config), boxFlywheel: config.boxFlywheel, boxKind: config.boxKind }));
   /**
    * Une moto et une monoplace n'ont pas l'embrayage d'une voiture : un multidisque, humide ou tout carbone, à la taille du
@@ -430,7 +430,7 @@
   );
   const label = $derived(
     config.electric ? t('clutch.aria.electric') :
-      config.boxKind === 'converter' ? t('clutch.aria.converter') :
+      !hasClutch ? t('clutch.aria.converter') :
       t('clutch.aria', { state: stateText, rpm: number(telemetry.rpm), input: number(telemetry.clutchInputRpm), torque: number(telemetry.clutchTorque) }),
   );
   const isDual = $derived(config.boxKind === 'dual_clutch');

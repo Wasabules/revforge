@@ -10,7 +10,8 @@
     /** Le régime et la vitesse, lissés par l'horloge commune. */
     rpm: () => number;
     speed: () => number;
-    gear: () => number;
+    /** Ce qu'affiche le levier : N, R, D, ou le rapport. */
+    gear: () => string;
     redline: number;
     idle: number;
     running: boolean;
@@ -44,14 +45,14 @@
       sample(now);
       clock.run(now);
     }, false);
-    let lastGear = NaN;
+    let lastGear = '';
     let lastSpeed = NaN;
     const road = clock.add((text) => {
       if (!text) return;
       const g = gear();
       if (gearNode && g !== lastGear) {
         lastGear = g;
-        gearNode.textContent = g === 0 ? 'N' : g < 0 ? 'R' : String(g);
+        gearNode.textContent = g;
       }
       const s = Math.round(speed());
       if (speedNode && s !== lastSpeed) {
@@ -68,7 +69,7 @@
   // Rouvrir la zone route : ce nœud est neuf, il attend sa première écriture.
   $effect(() => {
     if (!showRoad) return;
-    if (gearNode) gearNode.textContent = gear() === 0 ? 'N' : gear() < 0 ? 'R' : String(gear());
+    if (gearNode) gearNode.textContent = gear();
     if (speedNode) writeSpeed(speedNode, Math.round(speed()));
   });
 </script>

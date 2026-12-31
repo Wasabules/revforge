@@ -606,7 +606,7 @@ TEST_CASE("toutes les boîtes font rouler tous les moteurs, sans erreur") {
     std::size_t count = 0;
     const Preset* all = presets(count);
     for (std::size_t i = 0; i < count; ++i) {
-        for (GearboxKind kind : {GearboxKind::Synchro, GearboxKind::Dog, GearboxKind::Sequential, GearboxKind::DualClutch, GearboxKind::Converter}) {
+        for (GearboxKind kind : {GearboxKind::Synchro, GearboxKind::Dog, GearboxKind::Sequential, GearboxKind::DualClutch, GearboxKind::Converter, GearboxKind::Cvt}) {
             INFO(std::string(all[i].id) << " " << static_cast<int>(kind));
             Powertrain p = all[i].powertrain();
             p.gearbox.kind = kind;

@@ -99,7 +99,7 @@ void usage() {
         "          --front-diff|--rear-diff|--center-diff open|locked|clutch|torsen|viscous --center-split FRONT_SHARE (0.5)\n"
         "          (the differentials: read only by the wheels of a host, --scenario host)\n"
         "          --tyre touring|summer|sport|semislick|drag|slick  how much of the engine the road lets through (touring); also over a --preset\n"
-        "Gearbox:  --gearbox synchro|dog|sequential|dual_clutch|converter --gears N --family matched|short|close|long\n"
+        "Gearbox:  --gearbox synchro|dog|sequential|dual_clutch|converter|cvt --gears N --family matched|short|close|long\n"
         "          --ratios 3.2,2.0,1.4,1.1,0.9 --final X --teeth helical|spur --helix DEG --module MM --limit NM\n"
         "          --flywheel single|dual_mass\n"
         "Listener: --listener outside|front|side|far|pipe|mic|cabin|bay  or  --at X,Y,Z (m: x forward, y left, z up)\n"
@@ -211,7 +211,8 @@ void traceHeader() {
     std::fputs("t,rpm,throttle,gear,boost,shaft_rpm,t3_c,turbine_kw,compressor_kw,air_g_s,heat_kw,fuel_g_s,torque_nm,lost_nm,antilag,kmh,flow_kg_s,blowoff,wastegate,charge_bar,exhaust_bar,trip_l,pops,advance_deg,knock_limit_deg,knock_retard_deg,knock_share,knocks,"
                "ecu_advance_deg,lambda,fired,limiter,launch,flat,traction,slip_ms,target_abs_bar,charge_abs_bar,duty,"
                "shaft2_rpm,exhaust2_bar,stage,vane,vane2,clutch,charger_nm,interstage_bar,flap,"
-               "charge_c,water_loop_c,water_g_s,nitrous_g_s,bottle_bar,bottle_kg\n", g_trace);
+               "charge_c,water_loop_c,water_g_s,nitrous_g_s,bottle_bar,bottle_kg,"
+               "input_rpm,variator,clamp_bar,belt_slip_ms\n", g_trace);
 }
 
 void traceLine(const DrivingModel& model, const EngineSound& sound, double t) {
@@ -236,9 +237,12 @@ void traceLine(const DrivingModel& model, const EngineSound& sound, double t) {
     // L'air de charge : la charge au collecteur, la boucle d'eau, l'eau et le protoxyde injectés, la bouteille (pression relative).
     const ChargeAir& charge = model.chargeAir();
     const bool charged = model.chargeAirEngine();
-    std::fprintf(g_trace, "%.2f,%.2f,%.3f,%.3f,%.3f,%.4f\n", model.manifoldCharge().temperatureK - 273.15, charge.waterLoopK() - 273.15,
+    std::fprintf(g_trace, "%.2f,%.2f,%.3f,%.3f,%.3f,%.4f,", model.manifoldCharge().temperatureK - 273.15, charge.waterLoopK() - 273.15,
                  charged ? charge.waterGps() : 0.0, charged ? charge.nitrousKgS() * 1000.0 : 0.0,
                  charged ? (charge.bottle().pressurePa - 101325.0) / 1e5 : 0.0, charged ? charge.bottle().massKg : 0.0);
+    // La CVT : l'arbre d'entrée de la boîte, le rapport du variateur (0 sans lui), ce qui serre la courroie et ce qu'elle glisse.
+    const GearboxDrive box = model.gearboxDrive();
+    std::fprintf(g_trace, "%.1f,%.4f,%.2f,%.3f\n", model.inputRpm(), model.variatorRatio(), static_cast<double>(box.clampBar), model.beltSlipMs());
 }
 
 /** `--thermal` : les températures et ce que le moteur froid change, pour mesurer la mise en température sans rien écouter. */
@@ -1252,7 +1256,7 @@ int main(int argc, char** argv) {
         else if (arg == "--tcs") vehicleTrial.aids.tractionBrakes = value != "off";
         else if (arg == "--steer-deg") vehicleTrial.steerDeg = std::atof(value.c_str());
         else if (arg == "--host") vehicleTrial.host = value != "off";
-        else if (arg == "--gearbox") { box.kind = pick<GearboxKind>(value, {{"synchro", GearboxKind::Synchro}, {"dog", GearboxKind::Dog}, {"sequential", GearboxKind::Sequential}, {"dual_clutch", GearboxKind::DualClutch}, {"converter", GearboxKind::Converter}}); customBox = true; }
+        else if (arg == "--gearbox") { box.kind = pick<GearboxKind>(value, {{"synchro", GearboxKind::Synchro}, {"dog", GearboxKind::Dog}, {"sequential", GearboxKind::Sequential}, {"dual_clutch", GearboxKind::DualClutch}, {"converter", GearboxKind::Converter}, {"cvt", GearboxKind::Cvt}}); customBox = true; }
         else if (arg == "--gears") { box.gears = std::atoi(value.c_str()); customBox = true; }
         else if (arg == "--family") { box.family = pick<GearFamily>(value, {{"matched", GearFamily::Matched}, {"short", GearFamily::Short}, {"close", GearFamily::Close}, {"long", GearFamily::Long}}); customBox = true; }
         else if (arg == "--ratios") {

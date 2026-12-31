@@ -43,7 +43,7 @@ DRIVE = {"front": "Front", "rear": "Rear", "all": "All"}
 # Les différentiels, que lisent seulement les roues d'un hôte : mêmes noms que --front-diff, --rear-diff et --center-diff de la CLI.
 TYRE = {"touring": "Touring", "summer": "Summer", "sport": "Sport", "semislick": "SemiSlick", "drag": "Drag", "slick": "Slick"}
 DIFFERENTIAL = {"open": "Open", "locked": "Locked", "clutch": "ClutchPack", "torsen": "Torsen", "viscous": "Viscous"}
-GEARBOX = {"synchro": "Synchro", "dog": "Dog", "sequential": "Sequential", "dual_clutch": "DualClutch", "converter": "Converter", "reducer": "Reducer"}
+GEARBOX = {"synchro": "Synchro", "dog": "Dog", "sequential": "Sequential", "dual_clutch": "DualClutch", "converter": "Converter", "cvt": "Cvt", "reducer": "Reducer"}
 TEETH = {"helical": "Helical", "spur": "Spur"}
 FAMILY = {"matched": "Matched", "short": "Short", "close": "Close", "long": "Long", "custom": "Custom"}
 FLYWHEEL = {"single": "Single", "dual_mass": "DualMass"}

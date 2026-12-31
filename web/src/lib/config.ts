@@ -42,7 +42,7 @@ export type Headers = 'stock' | 'equal' | 'long' | 'cast' | 'cast_center';
 export type OilGrade = '5w30' | '0w20' | '10w40' | '15w40' | '20w50' | 'sae30';
 export type Body = 'city' | 'compact' | 'coupe' | 'supercar' | 'van' | 'retro' | 'motorcycle' | 'formula';
 export type Drive = 'front' | 'rear' | 'all';
-export type BoxKind = 'synchro' | 'dog' | 'sequential' | 'dual_clutch' | 'converter';
+export type BoxKind = 'synchro' | 'dog' | 'sequential' | 'dual_clutch' | 'converter' | 'cvt';
 export type BoxFamily = 'matched' | 'short' | 'close' | 'long' | 'custom';
 export type BoxTeeth = 'helical' | 'spur';
 export type BoxFlywheel = 'single' | 'dual_mass';
@@ -384,6 +384,7 @@ export const BOX_KINDS: { value: BoxKind; label: string; help: string }[] = [
   { value: 'sequential', get label() { return t('boxKind.sequential'); }, get help() { return t('boxKind.sequential.help'); } },
   { value: 'dual_clutch', get label() { return t('boxKind.dual_clutch'); }, get help() { return t('boxKind.dual_clutch.help'); } },
   { value: 'converter', get label() { return t('boxKind.converter'); }, get help() { return t('boxKind.converter.help'); } },
+  { value: 'cvt', get label() { return t('boxKind.cvt'); }, get help() { return t('boxKind.cvt.help'); } },
 ];
 export const BOX_FAMILIES: { value: BoxFamily; label: string; help: string }[] = [
   { value: 'matched', get label() { return t('boxFamily.matched'); }, get help() { return t('boxFamily.matched.help'); } },
@@ -434,6 +435,8 @@ export const BOX_MODELS: { id: string; label: string; note: string; settings: Pa
     settings: { boxKind: 'dual_clutch', boxGears: 7, boxFamily: 'custom', boxRatios: '3.75,2.38,1.72,1.34,1.11,0.96,0.84', boxFinal: 3.97, boxTeeth: 'helical', boxHelix: 0, boxModule: 0, boxLimit: 650, boxFlywheel: 'dual_mass' } },
   { id: 'zf_8', get label() { return t('boxModel.zf_8'); }, get note() { return t('boxModel.zf_8.note'); },
     settings: { boxKind: 'converter', boxGears: 8, boxFamily: 'custom', boxRatios: '4.71,3.14,2.11,1.67,1.29,1,0.84,0.67', boxFinal: 3.15, boxTeeth: 'helical', boxHelix: 0, boxModule: 0, boxLimit: 800, boxFlywheel: 'dual_mass' } },
+  { id: 'jatco_cvt8', get label() { return t('boxModel.jatco_cvt8'); }, get note() { return t('boxModel.jatco_cvt8.note'); },
+    settings: { boxKind: 'cvt', boxGears: 7, boxFamily: 'custom', boxRatios: '2.65,0.379', boxFinal: 4.83, boxTeeth: 'helical', boxHelix: 0, boxModule: 0, boxLimit: 550, boxFlywheel: 'single' } },
   { id: 'quaife_vag', get label() { return t('boxModel.quaife_vag'); }, get note() { return t('boxModel.quaife_vag.note'); },
     settings: { boxKind: 'sequential', boxGears: 5, boxFamily: 'custom', boxRatios: '2.538,1.611,1.263,1,0.87', boxFinal: 3.526, boxTeeth: 'spur', boxHelix: 0, boxModule: 0, boxLimit: 450, boxFlywheel: 'single' } },
   { id: 'hewland_ftr', get label() { return t('boxModel.hewland_ftr'); }, get note() { return t('boxModel.hewland_ftr.note'); },
@@ -457,6 +460,9 @@ export const LIMITS = {
   boxGears: { min: 2, max: 8, step: 1 },
   boxRatio: { min: 0.4, max: 6, step: 0.01 },
   boxFinal: { min: 1.5, max: 7, step: 0.01 },
+  /** Les rapports extrêmes d'une CVT, ceux qu'accepte `fitVariator` (gearbox.cpp). */
+  cvtLow: { min: 1, max: 3.2, step: 0.01 },
+  cvtHigh: { min: 0.31, max: 1, step: 0.01 },
   boxHelix: { min: 5, max: 40, step: 1 },
   boxModule: { min: 1.25, max: 5, step: 0.05 },
   boxLimit: { min: 100, max: 1200, step: 10 },

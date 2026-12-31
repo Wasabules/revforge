@@ -31,7 +31,7 @@ const ROUTING = { single: 0, dual: 1, h: 2, x: 3 };
 // Même ordre que `TurboSize` en C++.
 const TURBO = { small: 0, medium: 1, large: 2 };
 const LISTENER = { outside: 0, cabin: 1, bay: 2, front: 3, side: 4, far: 5, pipe: 6, mic: 7 };
-const BOX = { synchro: 0, dog: 1, sequential: 2, dual_clutch: 3, converter: 4 };
+const BOX = { synchro: 0, dog: 1, sequential: 2, dual_clutch: 3, converter: 4, cvt: 5 };
 const FAMILY = { matched: 0, short: 1, close: 2, long: 3, custom: 4 };
 const TEETH = { helical: 0, spur: 1 };
 // Même ordre que `ShiftMode` et `DriveScenario` en C++.
@@ -232,6 +232,16 @@ const TICK_S = 128 / 44100;
   const rf = sixCylinders(BOX.converter, FAMILY.matched, TEETH.helical, 0);
   rf.rf_set_mode(FRESH);
   check('tour, convertisseur', render(rf, 60, 128), native('--preset', 'inline_six', '--scenario', 'lap', '--gearbox', 'converter'));
+}
+// CVT : le rapport qui glisse, la courroie, puis la consommation, que son point de fonctionnement change.
+{
+  const rf = sixCylinders(BOX.cvt, FAMILY.matched, TEETH.helical, 0);
+  rf.rf_set_mode(FRESH);
+  check('tour, CVT', render(rf, 60, 128), native('--preset', 'inline_six', '--scenario', 'lap', '--gearbox', 'cvt'));
+  const again = sixCylinders(BOX.cvt, FAMILY.matched, TEETH.helical, 0);
+  again.rf_set_mode(FRESH);
+  driveLikeNative(again, 60);
+  checkFigures('tour, CVT, consommation', again, nativeFigures('--preset', 'inline_six', '--scenario', 'lap', '--seconds', '60', '--gearbox', 'cvt'));
 }
 // Le claquement au point mort : embrayé, débrayé, embrayé.
 {

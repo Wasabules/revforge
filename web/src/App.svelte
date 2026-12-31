@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import BatteryGauge from './components/BatteryGauge.svelte';
   import CarSettings from './components/CarSettings.svelte';
   import CarStage from './components/CarStage.svelte';
@@ -34,7 +34,7 @@
   import { Readings } from './lib/instruments';
   import { storedRoadNoise, storeRoadNoise, type RoadNoise } from './lib/roadNoise';
   import { Motion, rememberAnimations, rememberSpeed, SPEEDS, systemReducesMotion } from './lib/motion';
-  import { EMPTY_SPEC, Engine, IDLE_TELEMETRY, KW_TO_HP, Listener, Mode, NoAudioOutput, type ModeValue, type Spec, type Telemetry } from './lib/engine';
+  import { EMPTY_SPEC, Engine, gearLabel, IDLE_TELEMETRY, KW_TO_HP, Listener, Mode, NoAudioOutput, type ModeValue, type Spec, type Telemetry } from './lib/engine';
   import { fixed, lang, setLang, t, whole, type MessageKey } from './lib/i18n.svelte';
 
   /** Pendant un glissé, ce qui coûte attend que le curseur reste immobile ce temps-là : la fiche, le son, les pièces de la vue du moteur. */
@@ -474,14 +474,22 @@
   // paquet principal. Un échec (le réseau) se dit à leur place, et se retente au clic suivant.
   let ClutchView = $state.raw<typeof import('./components/ClutchView.svelte').default | null>(null);
   let GearboxView = $state.raw<typeof import('./components/GearboxView.svelte').default | null>(null);
+  let CvtView = $state.raw<typeof import('./components/CvtView.svelte').default | null>(null);
   let missing = $state<Partial<Record<ViewId, boolean>>>({});
   function fetchView(id: ViewId) {
     missing[id] = false;
     const failed = () => (missing[id] = true);
     if (id === 'clutch' && !ClutchView) import('./components/ClutchView.svelte').then((module) => (ClutchView = module.default), failed);
-    if (id === 'gearbox' && !GearboxView) import('./components/GearboxView.svelte').then((module) => (GearboxView = module.default), failed);
+    // Une CVT n'a ni pignons ni baladeurs : sa vue est la sienne, chargée la première fois qu'on en monte une.
+    if (id === 'gearbox' && spec.box.cvt && !CvtView) import('./components/CvtView.svelte').then((module) => (CvtView = module.default), failed);
+    if (id === 'gearbox' && !spec.box.cvt && !GearboxView) import('./components/GearboxView.svelte').then((module) => (GearboxView = module.default), failed);
   }
   fetchView(storedView());
+  // Une CVT montée à la place de pignons, ou l'inverse : l'autre vue arrive.
+  const variator = $derived(spec.box.cvt !== null);
+  $effect(() => {
+    if (mounted.gearbox && (variator ? !CvtView : !GearboxView)) untrack(() => fetchView('gearbox'));
+  });
 
   function chooseView(next: ViewId) {
     fetchView(next);
@@ -589,7 +597,7 @@
         part(c.tractionControl !== 'off' && t('summary.traction', { kind: label(TRACTION_CONTROLS, c.tractionControl) })),
       ].join(''),
       exhaust: c.electric ? t('summary.noExhaust') : t('summary.exhaust', { line: label(EXHAUSTS, c.exhaust), outlets: label(ROUTINGS, c.routing) }) + part(!rotary && c.cycle !== 'two_stroke' && c.headers !== 'stock' && label(HEADERS, c.headers)) + part(hasMuffler(c.exhaust) && c.mufflerPercent !== 100 && t('summary.muffler', { percent: c.mufflerPercent })),
-      gearbox: spec.gears === 1 ? t('spec.gears.one') : t('summary.gearbox', { gears: t('spec.gears.many', { gears: spec.gears }), kind: label(BOX_KINDS, c.boxKind) }),
+      gearbox: spec.gears === 1 ? t('spec.gears.one') : c.boxKind === 'cvt' ? t('summary.cvt') : t('summary.gearbox', { gears: t('spec.gears.many', { gears: spec.gears }), kind: label(BOX_KINDS, c.boxKind) }),
       // Les conditions, rangées dans le volet de la voiture : l'air, l'altitude, le moteur au démarrage.
       car: [
         isOpenBody(c) ? t('summary.openCar', { body: label(BODIES, c.body), mass: c.massKg }) : t('summary.car', { body: label(BODIES, c.body), mass: c.massKg, drive: label(DRIVES, c.drive) }),
@@ -646,7 +654,7 @@
   <main class:with-panel={panel !== null}>
     <section class="card cockpit" aria-label={t('section.cockpit')}>
       <div class="dial">
-        <Tachometer rpm={() => motion.rpm} speed={() => motion.speed} gear={() => telemetry.gear} redline={spec.redline} idle={spec.idle} {running} showRoad={driveMode !== 'neutral'} sample={(now) => sample(now)} />
+        <Tachometer rpm={() => motion.rpm} speed={() => motion.speed} gear={() => gearLabel(telemetry)} redline={spec.redline} idle={spec.idle} {running} showRoad={driveMode !== 'neutral'} sample={(now) => sample(now)} />
       </div>
 
       <div class="live" aria-live="off">
@@ -710,7 +718,7 @@
         {#if manual || paddles}
           <div class="shifter">
             <button type="button" disabled={!running} onclick={() => engine.shift(-1)} data-testid="shift-down" aria-label={t('shift.down.aria')}>{t('shift.down')}</button>
-            <output data-testid="manual-gear">{telemetry.gear === 0 ? 'N' : telemetry.gear < 0 ? 'R' : telemetry.gear}</output>
+            <output data-testid="manual-gear">{gearLabel(telemetry)}</output>
             <button type="button" disabled={!running} onclick={() => engine.shift(1)} data-testid="shift-up" aria-label={t('shift.up.aria')}>{t('shift.up')}</button>
           </div>
         {/if}
@@ -774,7 +782,7 @@
             <div><dt>{t('spec.weightRatio')}</dt><dd>{weightRatio} {t('unit.hpPerTon')}</dd></div>
             <div><dt>{t('spec.zeroTo100')}</dt><dd data-testid="spec-100" aria-busy={Number.isNaN(spec.zeroTo100)}>{Number.isNaN(spec.zeroTo100) ? '…' : spec.zeroTo100 > 0 ? `${decimal(spec.zeroTo100)} s` : '—'}</dd></div>
             <div><dt>{t('spec.topSpeed')}</dt><dd data-testid="spec-top">{Math.round(spec.topSpeed)} km/h</dd></div>
-            <div><dt>{t('common.gearbox')}</dt><dd>{spec.gears === 1 ? t('spec.gears.one') : t('spec.gears.many', { gears: spec.gears })}</dd></div>
+            <div><dt>{t('common.gearbox')}</dt><dd>{spec.gears === 1 ? t('spec.gears.one') : spec.box.cvt ? 'CVT' : t('spec.gears.many', { gears: spec.gears })}</dd></div>
           {/if}
         </dl>
       </section>
@@ -801,7 +809,9 @@
         {/if}
         {#if mounted.gearbox}
           <section class="pane" hidden={view !== 'gearbox'} aria-label={t('section.gearbox.aria')}>
-            {#if GearboxView}
+            {#if spec.box.cvt && CvtView}
+              <CvtView config={shown} telemetry={feed('gearbox')} {motion} slow={speed} box={spec.box} />
+            {:else if GearboxView && !spec.box.cvt}
               <GearboxView config={shown} telemetry={feed('gearbox')} {motion} slow={speed} box={spec.box} starterRing={spec.starter.ring} />
             {:else}
               <p class="fetching" role="status">{t(missing.gearbox ? 'view.missing' : 'view.fetching')}</p>
@@ -861,7 +871,7 @@
     <ExhaustSettings {config} {shown} onapply={apply} onlive={live} />
   </Panel>
   <Panel id="gearbox" title={t('panel.gearbox')} open={panel === 'gearbox'} onclose={closePanel}>
-    <GearboxPanel {config} {shown} {spec} rpm={panel === 'gearbox' ? telemetry.rpm : 0} speed={panel === 'gearbox' ? telemetry.speed : 0} gear={panel === 'gearbox' ? telemetry.gear : 0} {running} onapply={apply} onlive={live} />
+    <GearboxPanel {config} {shown} {spec} rpm={panel === 'gearbox' ? telemetry.rpm : 0} speed={panel === 'gearbox' ? telemetry.speed : 0} gear={panel === 'gearbox' ? telemetry.gear : 0} step={panel === 'gearbox' ? telemetry.cvtStep : 0} {running} onapply={apply} onlive={live} />
   </Panel>
   <Panel id="car" title={t('panel.car')} open={panel === 'car'} onclose={closePanel}>
     <CarSettings {config} {shown} {spec} onapply={apply} onlive={live} />

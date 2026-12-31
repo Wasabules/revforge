@@ -223,7 +223,7 @@ constexpr Choice<TyreGrade> kTyres[] = {{"touring", TyreGrade::Touring}, {"summe
 constexpr Choice<Differential> kDifferentials[] = {{"open", Differential::Open},   {"locked", Differential::Locked}, {"clutch", Differential::ClutchPack},
                                                  {"torsen", Differential::Torsen}, {"viscous", Differential::Viscous}};
 constexpr Choice<GearboxKind> kGearboxes[] = {{"synchro", GearboxKind::Synchro},        {"dog", GearboxKind::Dog},         {"sequential", GearboxKind::Sequential},
-                                              {"dual_clutch", GearboxKind::DualClutch}, {"converter", GearboxKind::Converter}, {"reducer", GearboxKind::Reducer}};
+                                              {"dual_clutch", GearboxKind::DualClutch}, {"converter", GearboxKind::Converter}, {"cvt", GearboxKind::Cvt}, {"reducer", GearboxKind::Reducer}};
 constexpr Choice<ToothForm> kTeeth[] = {{"helical", ToothForm::Helical}, {"spur", ToothForm::Spur}};
 constexpr Choice<GearFamily> kFamilies[] = {{"matched", GearFamily::Matched}, {"short", GearFamily::Short}, {"close", GearFamily::Close}, {"long", GearFamily::Long}, {"custom", GearFamily::Custom}};
 constexpr Choice<Flywheel> kFlywheels[] = {{"single", Flywheel::Single}, {"dual_mass", Flywheel::DualMass}};

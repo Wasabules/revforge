@@ -33,6 +33,7 @@ const baseBox = (over: Partial<BoxSpec>): BoxSpec => ({
   dogTeeth: 36,
   coneRadiusMm: 31.5,
   reverseTeeth: [13, 22, 45],
+  cvt: null,
   ...over,
 });
 
@@ -45,7 +46,7 @@ const LONG6 = baseBox({ threeShafts: true, hypoid: true, finalPinion: 11, finalR
 LONG6.gears[3] = { ...LONG6.gears[3], driver: 1, driven: 1 };
 const LONG_DCT = { ...LONG6, kind: 3 };
 const CONVERTER8 = baseBox({ kind: 4, gears: Array.from({ length: 8 }, (_, i) => gearOf(i + 1, 12 + i * 3, 40 - i * 2)) });
-const REDUCER = baseBox({ kind: 5, helix: 22, inputDriver: 31, inputDriven: 70, finalPinion: 23, finalRing: 85, reverseTeeth: [0, 0, 0], gears: [gearOf(1, 31, 70)] });
+const REDUCER = baseBox({ kind: 6, helix: 22, inputDriver: 31, inputDriven: 70, finalPinion: 23, finalRing: 85, reverseTeeth: [0, 0, 0], gears: [gearOf(1, 31, 70)] });
 
 const ALL: [string, BoxSpec][] = [['synchro 5', SYNCHRO5], ['crabots 6', DOG6], ['séquentielle 6', SEQ6], ['double embrayage 7', DCT7], ['double embrayage 8', DCT8], ['longitudinale 6', LONG6], ['double embrayage longitudinale', LONG_DCT], ['convertisseur 8', CONVERTER8], ['réducteur', REDUCER]];
 
@@ -118,7 +119,7 @@ test.describe('la mécanique, sans navigateur', () => {
         if (pair.direct) continue;
         const a = layout.wheels[pair.driver];
         const b = layout.wheels[pair.driven];
-        if (box.kind !== 5) expect(a.radius + b.radius, `${name}, entraxe ${pair.gear}`).toBeCloseTo(box.center, 6);
+        if (box.kind !== 6) expect(a.radius + b.radius, `${name}, entraxe ${pair.gear}`).toBeCloseTo(box.center, 6);
         // Le pas apparent est le même sur les deux roues, sinon elles ne peuvent pas engrener.
         expect(a.moduleT).toBeCloseTo(b.moduleT, 6);
       }

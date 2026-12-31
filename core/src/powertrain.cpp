@@ -1,5 +1,7 @@
 #include "revforge/powertrain.hpp"
 
+#include "revforge/cvt.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -949,8 +951,12 @@ double testerZeroTo100(const Powertrain& warm, double launch, bool dosing, doubl
     const int steps = bestS > 0.0 ? std::min(40 * 100, static_cast<int>(bestS / kPerformanceStep + 0.5)) : 40 * 100;
     DrivingModel model(warm, warm.engine.memo.memo);
     const ShiftMap map = buildShiftMap(withReferenceAir(warm), model.gearing());
-    model.setManual(true);
-    model.requestShift(1);
+    // Une CVT n'a rien à passer : elle reste en D, et l'essayeur ne garde que son pied.
+    const bool variator = model.box().cvt.fitted;
+    if (!variator) {
+        model.setManual(true);
+        model.requestShift(1);
+    }
     const double peak = tyrePeakSlip();
     double slipFelt[kDelay] = {};
     double speedFelt[kDelay] = {};
@@ -962,7 +968,7 @@ double testerZeroTo100(const Powertrain& warm, double launch, bool dosing, doubl
     for (int i = 0; i < 100 && !model.meshed(); ++i) model.stepPedal(kPerformanceStep, foot, 0.0);
     for (int i = 0; i < steps; ++i) {
         const int gear = model.gear();
-        if (!model.shifting() && gear >= 1 && gear < model.gears() && model.rpm() >= upshiftPoint(map, ShiftMode::Normal, gear, 1.0) && model.wheelSlipRatio() <= peak) model.requestShift(1);
+        if (!variator && !model.shifting() && gear >= 1 && gear < model.gears() && model.rpm() >= upshiftPoint(map, ShiftMode::Normal, gear, 1.0) && model.wheelSlipRatio() <= peak) model.requestShift(1);
         model.stepPedal(kPerformanceStep, foot, 0.0);
         if (model.speedKmh() >= 100.0) return static_cast<double>(i) * kPerformanceStep;
         // Ce qu'il sent maintenant s'est passé il y a τ : le patinage (m/s), face à ce que le pneu tient à son sommet.
@@ -1040,6 +1046,27 @@ double topSpeedKmh(const Powertrain& given) {
     const Gearing gearing = gearingOf(p);
     const double radius = wheelRadiusM(p.car);
     const double redline = redlineRpmOf(p);
+    if (gearing.box.cvt.fitted) {
+        // Un variateur prend, à chaque vitesse, le rapport qu'il lui faut : on cherche, régime par régime, si l'un d'eux suffit.
+        const CvtSpec& v = gearing.box.cvt;
+        for (double kmh = 20.0; kmh <= 500.0; kmh += 0.5) {
+            const double speed = kmh / 3.6;
+            const double secondary = speed / radius * gearing.box.finalDrive;
+            const double needed = roadLoadN(p, speed) * radius / (gearing.box.finalDrive * gearing.box.meshEfficiency);
+            for (int i = 0; i <= 40; ++i) {
+                const double ratio = v.high * (1.0 + (v.low / v.high - 1.0) * i * i / 1600.0);
+                const double omega = secondary * ratio;
+                const double rpm = omega * 60.0 / (2.0 * kPi);
+                if (rpm > redline) break;
+                const double torque = torqueCurveNm(p, rpm);
+                if ((torque - cvtLossNm(v, ratio, torque, omega)) * ratio >= needed) {
+                    top = kmh;
+                    break;
+                }
+            }
+        }
+        return top;
+    }
     for (int gear = 0; gear < gearing.gears; ++gear) {
         const double ratio = gearing.overall[static_cast<std::size_t>(gear)];
         for (double kmh = 20.0; kmh <= 500.0; kmh += 0.5) {

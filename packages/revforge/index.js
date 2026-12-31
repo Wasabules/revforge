@@ -31,7 +31,7 @@ export const BODY = Object.freeze({ car: -1, city: 0, compact: 1, coupe: 2, supe
 export const TYRE = Object.freeze({ body: -1, touring: 0, summer: 1, sport: 2, semislick: 3, drag: 4, slick: 5 });
 /** Les aides du véhicule (`RevforgeVehicle.aids`), et ce qu'elles font (`output().aidsActive`). */
 export const AID = Object.freeze({ abs: 0x1, traction: 0x2, stability: 0x4, all: 0x7 });
-export const ABI_VERSION = 4;
+export const ABI_VERSION = 5;
 
 const STATUS = ['ok', 'argument', 'not_found', 'version', 'state', 'memory'];
 const MAX_FRAMES = 8192;
