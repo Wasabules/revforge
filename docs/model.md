@@ -2712,8 +2712,9 @@ A player on a keyboard presses fully and lets go at once. The throttle and the b
 | 100 to 0 km/h, aids on | 42 m, 0.97 g once the brake is squeezed | 0.80 to 0.86 g on average on the front brake (SAE) |
 | 200 to 0 km/h | 145 m | — |
 | Balance | upright and leaning, 8 to 300 km/h, host at 60 and at 120 steps per second | — |
-| Random keys, 15 simulated hours on flat ground or on a slope | no fall | — |
+| Random keys (throttle, brake, steering), 15 simulated hours on flat ground or on a slope | no fall | — |
 | The same, on a very bumpy road, 10 h | 1 fall | — |
+| Random keys, weight keys included, on flat or bumpy ground, 10 h | 70 falls, one every 8 min | — |
 | Turning fully, throttle wide open, just as the front wheel lifts (1,296 trials from 20 to 100 km/h) | keys: no fall; stick: 2; without steering aid, the full command at once: 8 | — |
 | `formula_v6`, 290 to 0 km/h | 116 m | — |
 | `formula_v10`, 290 to 0 km/h | 101 m | — |

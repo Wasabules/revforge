@@ -2751,8 +2751,9 @@ Un joueur au clavier appuie à fond et lâche d'un coup. La poignée et le levie
 | 100 à 0 km/h, aides en marche | 42 m, 0,97 g une fois le frein serré | 0,80 à 0,86 g en moyenne au frein avant (SAE) |
 | 200 à 0 km/h | 145 m | — |
 | Équilibre | droite et penchée, de 8 à 300 km/h, hôte à 60 et à 120 pas par seconde | — |
-| Clavier au hasard, 15 h simulées sur sol plan ou en pente | aucune chute | — |
+| Clavier au hasard (gaz, frein, direction), 15 h simulées sur sol plan ou en pente | aucune chute | — |
 | Le même, sur une route très bosselée, 10 h | 1 chute | — |
+| Clavier au hasard, touches de poids comprises, sur sol plan ou bosselé, 10 h | 70 chutes, une toutes les 8 min | — |
 | Tourner à fond, gaz en grand, à l'instant où la roue avant se lève (1 296 essais de 20 à 100 km/h) | touches : aucune chute ; stick : 2 ; sans aide de direction, la commande à fond d'un coup : 8 | — |
 | `formula_v6`, 290 à 0 km/h | 116 m | — |
 | `formula_v10`, 290 à 0 km/h | 101 m | — |
