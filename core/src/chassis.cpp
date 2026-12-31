@@ -206,6 +206,37 @@ ChassisChoice chassisChoiceOf(Body body) {
             c.liftFront = 0.0;
             c.liftRear = 0.0;
             break;
+        // Un scooter de 50 cm³ (`motorcycleSpecOf`) : des ressorts courts et plutôt raides, le bloc entier sur le bras oscillant, deux petits tambours qui ne
+        // bloquent pas, et pas d'antiblocage. Des ordres de grandeur supposés, sauf l'empattement, la masse et les pneus (« Le scooter », docs/modele.md).
+        case Body::Scooter:
+            c.trackM = 0.0;
+            c.rideHzFront = 2.2;
+            c.rideHzRear = 2.4;
+            c.damping = 0.45;
+            c.dampingHighShare = 0.5;
+            c.frictionFrontN = 40.0;
+            c.frictionRearN = 40.0;
+            c.antiDive = 0.0;
+            c.antiLift = 0.10;
+            c.antiSquat = 1.0;
+            c.bumpTravelM = 0.045;
+            c.reboundTravelM = 0.030;
+            c.bumpStopEngageM = 0.015;
+            c.unsprungFrontKg = 9.0;
+            c.unsprungRearKg = 27.0;
+            c.tyreVerticalFront = 105000.0;
+            c.tyreVerticalRear = 115000.0;
+            c.tyreLoadFront = c.tyreLoadRear = 850.0;
+            c.inertiaShares = {0.28, 0.38, 0.32};
+            c.grade = TyreGrade::Touring;
+            c.brakeFrontShare = 0.62;
+            c.brakeGrip = 0.70;
+            c.handbrakeNmAtReference = 90.0;
+            c.referenceMassKg = 149.0;
+            c.abs = false;
+            c.liftFront = 0.0;
+            c.liftRear = 0.0;
+            break;
         // Une monoplace : presque pas de débattement, des ressorts qui tiennent plusieurs fois son poids quand les ailerons appuient, des roues
         // légères, un volant court (de mémoire : 4 à 5 Hz de caisse, 25 à 30 mm de débattement ; les masses des roues de 18 pouces publiées par la FIA,
         // 9,5 et 11,5 kg, plus le moyeu et le frein, supposés). La portance est celle de `BodySpec::downforceArea`, 44 % sur l'avant.
@@ -438,6 +469,29 @@ ChassisSpec motorcycleSpecOf(const Powertrain& p, const ChassisChoice& c) {
     s.body = car.body;
     s.moto = MotorcycleSpec{};
     s.moto.fitted = true;
+    if (car.body == Body::Scooter) {
+        // Une chasse de 26,5° et 8 cm au sol, des pneus de 80 mm, un guidon léger et sans amortisseur, un marchepied qui touche à 40°.
+        s.moto.rake = 0.4625;
+        s.moto.forkOffsetM = 0.018;
+        s.moto.crownFrontM = s.moto.crownRearM = 0.040;
+        s.moto.steerInertia = 0.12;
+        s.moto.steerDamping = 2.0;
+        s.moto.maxSteer = 0.70;
+        s.moto.wheelInertiaFront = 0.07;
+        s.moto.wheelInertiaRear = body.wheelInertia;
+        s.moto.clearance = 0.70;
+        // Le pilote est assis droit, les pieds devant lui : il se décale à peine. La moitié du poids d'une sportive et une chasse plus courte demandent
+        // quatre fois moins au guidon : son geste est plus léger d'autant, sans quoi la roue avant répond trop tard et le scooter se couche.
+        s.moto.hangM = 0.05;
+        s.moto.slideM = 0.05;
+        s.moto.leanRate = 4.0;
+        s.moto.maxRollRate = 1.0;
+        s.moto.maxRollAccel = 4.0;
+        s.moto.barMaxNm = 40.0;
+        s.moto.armDamping = 8.0;
+        s.moto.footM = 0.30;
+        s.moto.footMaxN = 900.0;
+    }
     s.massKg = static_cast<double>(car.massKg);
     s.wheelbaseM = body.wheelbaseM;
     s.cgHeightM = body.cgHeightM;

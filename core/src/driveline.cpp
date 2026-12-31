@@ -108,6 +108,8 @@ DrivelineSpec drivelineSpecOf(const Powertrain& p) {
     }
     s.radiusM = wheelRadiusM(car);
     for (int i = 0; i < kWheels; ++i) s.inertia[static_cast<std::size_t>(i)] = drivenWheel(car.drive, i) ? kDrivenWheelInertia : kFreeWheelInertia;
+    // Une carrosserie dont les roues ne sont pas celles d'une voiture : un scooter.
+    if (const double own = bodySpec(car.body).wheelInertia; own > 0.0) s.inertia.fill(0.5 * own);
     // Les freins : leur répartition est celle qui bloque les deux essieux ensemble au sommet du pneu sur le sec, report de charge
     // compris ; en dessous, l'avant se bloque le premier, comme l'exige le règlement ONU n° 13-H (annexe 5 : la courbe d'adhérence
     // utilisée de l'arrière ne passe pas au-dessus de celle de l'avant, de 0,15 à 0,8 g).

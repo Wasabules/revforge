@@ -47,6 +47,23 @@ constexpr double kInletWidth = 0.6;
 constexpr double kGeometricCompression = kTwoStrokeGeometricCompression;
 constexpr double kCrankcaseCompression = 1.35;
 
+// ── La boîte à clapets ──
+// Cinq transferts au lieu de deux, dont un face à l'échappement, là où était la lumière d'admission ; un carter plus serré, que les clapets remplissent
+// quand même (supposés, dans la fourchette de 1,3 à 1,5).
+constexpr double kReedTransferWidth = 1.4;
+constexpr double kReedCrankcaseCompression = 1.5;
+// La section que libèrent les lamelles grandes ouvertes, et celle du carburateur, en part de celle du piston : 18 et 16 mm de diamètre équivalent sur un
+// alésage de 40 (supposés ; les carburateurs de ces moteurs font 12 à 17,5 mm). La colonne est plus courte : 15 cm.
+constexpr double kReedAreaShare = 0.20;
+constexpr double kReedDuctShare = 0.16;
+constexpr double kReedDuctM = 0.15;
+// Une lamelle est plaquée par sa précontrainte jusqu'à 2 kPa de dépression, puis plie : grande ouverte sur sa butée à 9 kPa, et elle y va en 0,4 ms.
+// Fermée, elle fuit un peu : 2 % de sa section, le peu qui coûte à bas régime. Tout cela est supposé.
+constexpr double kReedCrackPa = 2000.0;
+constexpr double kReedFullPa = 9000.0;
+constexpr double kReedLagS = 0.4e-3;
+constexpr double kReedLeak = 0.02;
+
 // ── La chambre de détente : voir docs/modele.md ──
 // Le gaz qui la remplit, brûlé et dilué par ce qui court-circuite : 650 K, soit 501 m/s (supposé ; Jennings compte 1700 ft/s, 518 m/s).
 constexpr double kChamberGasK = 650.0;
@@ -310,6 +327,8 @@ struct CycleState {
     Gas crankcase;
     double phi = 0.0;
     double inletSpeed = 0.0;
+    double reedLift = 0.0;    // part de la levée, et ce qui la pousse (Pa)
+    double reedDropPa = 0.0;
     bool started = false;
 };
 
@@ -330,6 +349,8 @@ struct CycleGeometry {
     double ductArea = 0.0;
     double scavengeDisplacement = kScavengeDisplacement;
     double scavengeShortCircuit = kScavengeShortCircuit;
+    bool reed = false;
+    double reedArea = 0.0;
 };
 
 CycleGeometry geometryOf(const EngineConfig& e, const TwoStrokePorts& ports) {
@@ -349,6 +370,14 @@ CycleGeometry geometryOf(const EngineConfig& e, const TwoStrokePorts& ports) {
     g.exhaustOpenDeg = ports.exhaustOpenDeg;
     // La pipe d'admission a la section de la lumière grande ouverte.
     g.ductArea = g.inletWidth * g.inletTravel * g.stroke;
+    g.scavengeDisplacement = ports.scavengeDisplacement;
+    g.scavengeShortCircuit = ports.scavengeShortCircuit;
+    g.reed = ports.reed;
+    if (g.reed) {
+        const double piston = kPi / 4.0 * bore * bore;
+        g.reedArea = kReedAreaShare * piston;
+        g.ductArea = kReedDuctShare * piston;
+    }
     return g;
 }
 
@@ -441,7 +470,23 @@ Revolution revolution(CycleState& s, const CycleGeometry& g, double rpm) {
         // ── L'admission : une colonne d'air qui a sa propre inertie, et la jupe du piston qui l'ouvre ──
         const double inletOpen = g.inletTravel - xNow;
         double inletDm = 0.0;
-        if (inletOpen > 0.0) {
+        if (g.reed) {
+            // Les lamelles ne connaissent que la dépression : le piston n'y est pour rien, et presque rien ne repart vers le carburateur.
+            const double pull = kAtmosphere - pCase;
+            s.reedLift += (clamp((s.reedDropPa - kReedCrackPa) / (kReedFullPa - kReedCrackPa), 0.0, 1.0) - s.reedLift) * (kStepS / kReedLagS);
+            if (s.reedLift > 1e-3) {
+                const double area = kInletCd * g.reedArea * s.reedLift;
+                const double loss = 0.5 * (g.ductArea / area) * (g.ductArea / area);
+                s.inletSpeed = std::max((s.inletSpeed + kStepS * pull / (kAirDensity * kReedDuctM)) / (1.0 + kStepS * loss * std::fabs(s.inletSpeed) / kReedDuctM), 0.0);
+                // L'air lancé dans la pipe tient les lamelles ouvertes après que le carter a cessé d'aspirer.
+                s.reedDropPa = std::max(pull, loss * kAirDensity * s.inletSpeed * s.inletSpeed);
+                inletDm = kAirDensity * g.ductArea * s.inletSpeed * kStepS;
+            } else {
+                s.inletSpeed = 0.0;
+                s.reedDropPa = pull;
+                if (pull < 0.0) inletDm = -kReedLeak * kInletCd * g.reedArea * orificeFlux(pCase, tCase, kAtmosphere) * kStepS;
+            }
+        } else if (inletOpen > 0.0) {
             const double area = kInletCd * g.inletWidth * inletOpen * g.stroke;
             const double loss = 0.5 * (g.ductArea / area) * (g.ductArea / area);
             s.inletSpeed = (s.inletSpeed + kStepS * (kAtmosphere - pCase) / (kAirDensity * kInletDuctM)) / (1.0 + kStepS * loss * std::fabs(s.inletSpeed) / kInletDuctM);
@@ -595,6 +640,7 @@ struct TableKey {
     int redlineRpm = 0;
     Exhaust exhaust = Exhaust::Stock;
     int mufflerPercent = 100;
+    bool reedValves = false;
     bool operator==(const TableKey&) const = default;
 };
 
@@ -604,7 +650,7 @@ struct Table {
     std::array<TwoStrokeCharge, kTwoStrokePoints> points{};
 };
 
-TableKey keyOf(const EngineConfig& e) { return {e.pistons(), e.displacementCc, e.boreMm, e.redlineRpm, e.exhaust, e.mufflerPercent}; }
+TableKey keyOf(const EngineConfig& e) { return {e.pistons(), e.displacementCc, e.boreMm, e.redlineRpm, e.exhaust, e.mufflerPercent, e.reedValves}; }
 
 /** Quelques moteurs gardés, dans le mémo de la voiture (memo.hpp). */
 struct TwoStrokeMemo {
@@ -673,7 +719,10 @@ TwoStrokePorts twoStrokePortsOf(const EngineConfig& e) {
     p.transferHeight = kTransferHeightTouring + (kTransferHeightRacing - kTransferHeightTouring) * k;
     p.inletTravel = kInletTravelTouring + (kInletTravelRacing - kInletTravelTouring) * k;
     p.exhaustWidth = kExhaustWidth;
-    p.transferWidth = kTransferWidth;
+    p.reed = e.reedValves;
+    p.scavengeDisplacement = p.reed ? kReedScavengeDisplacement : kScavengeDisplacement;
+    p.scavengeShortCircuit = p.reed ? kReedScavengeShortCircuit : kScavengeShortCircuit;
+    p.transferWidth = p.reed ? kReedTransferWidth : kTransferWidth;
     p.inletWidth = kInletWidth;
     p.exhaustOpenDeg = crankAngleForTravel(1.0 - p.exhaustHeight, p.rodOverStroke);
     p.transferOpenDeg = crankAngleForTravel(1.0 - p.transferHeight, p.rodOverStroke);
@@ -682,7 +731,7 @@ TwoStrokePorts twoStrokePortsOf(const EngineConfig& e) {
     p.geometricCompression = e.compressionRatio > 0.0f ? static_cast<double>(compressionRatioOf(e)) : kGeometricCompression;
     // Le cylindre ne comprime qu'une fois la lumière d'échappement fermée.
     p.trappedCompression = 1.0 + (1.0 - p.exhaustHeight) * (p.geometricCompression - 1.0);
-    p.crankcaseCompression = kCrankcaseCompression;
+    p.crankcaseCompression = p.reed ? kReedCrankcaseCompression : kCrankcaseCompression;
     return p;
 }
 
@@ -796,8 +845,10 @@ TwoStrokePartLoad twoStrokePartLoad(const EngineConfig& e, double rpm, double fi
     const double share = clamp(fill, 0.0, 1.0);
     // À charge partielle, la même boucle de balayage, moins de débit : le rapport des deux modèles de Benson et Brandham garde le calcul
     // de pleine charge à pleine charge.
-    const double fullModel = scavengingEfficiency(full.delivery, kScavengeDisplacement, kScavengeShortCircuit);
-    const double partModel = scavengingEfficiency(full.delivery * share, kScavengeDisplacement, kScavengeShortCircuit);
+    const double displacement = e.reedValves ? kReedScavengeDisplacement : kScavengeDisplacement;
+    const double shortCircuit = e.reedValves ? kReedScavengeShortCircuit : kScavengeShortCircuit;
+    const double fullModel = scavengingEfficiency(full.delivery, displacement, shortCircuit);
+    const double partModel = scavengingEfficiency(full.delivery * share, displacement, shortCircuit);
     const double ratio = fullModel > 0.0 ? partModel / fullModel : 0.0;
     out.scavenging = clamp(full.scavenging * ratio, 0.0, 1.0);
     const TwoStrokeFiring firing = twoStrokeFiring(out.scavenging);

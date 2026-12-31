@@ -12,6 +12,7 @@
 #include "revforge/combustion.hpp"
 #include "revforge/consumption.hpp"
 #include "revforge/cvt.hpp"
+#include "revforge/roller_variator.hpp"
 #include "revforge/driveline.hpp"
 #include "revforge/driver_scenarios.hpp"
 #include "revforge/ecu.hpp"
@@ -115,13 +116,16 @@ public:
     int gear() const { return gear_ > 0 && cvtStep_ > 0 ? cvtStep_ : gear_; }
     int gears() const { return gearing_.gears; }
     const GearboxSpec& box() const { return gearing_.box; }
-    // ── La CVT ──
+    // ── La CVT, et le variateur à galets ──
     /** Le rapport du variateur à cet instant (0 : la boîte n'en a pas). */
-    double variatorRatio() const { return cvtBox_ ? cvtRatio_ : 0.0; }
+    double variatorRatio() const { return cvtBox_ || rollerBox_ ? cvtRatio_ : 0.0; }
     /** Le rapport simulé en cours, 0 quand le rapport varie sans marche. */
     int simulatedGear() const { return cvtStep_; }
     /** Ce que la courroie glisse sur les poulies (m/s). */
     double beltSlipMs() const { return beltSlipMs_; }
+    /** Le variateur à galets : la course de ses flasques (m), et la vitesse de la poulie menée (tr/min). */
+    double rollerTravelM() const { return rollerBox_ ? rollerTravelM_ : 0.0; }
+    double secondaryRpm() const;
     const Gearing& gearing() const { return gearing_; }
     /** Le rapport est vraiment en prise : les crabots sont entrés. */
     bool meshed() const { return meshed_; }
@@ -490,6 +494,13 @@ private:
     void cvtShafts(const Solve& solve, const Commit& commit);
     void cvtStep(const TyreContact& tyre, double wheelInertia);
     void cvtWheels();
+    // ── Le variateur à galets (driving_rollers.cpp) ──
+    void settleRollers();
+    void stepRollers();
+    template <class Solve, class Commit>
+    void rollerShafts(const Solve& solve, const Commit& commit);
+    void rollerStep(const TyreContact& tyre, double wheelInertia);
+    void rollerWheels();
     bool coupled() const;
     bool settled() const;
     bool assisted() const { return !manual_ || clutchAssist_; }
@@ -555,6 +566,8 @@ private:
     double shiftPace_ = 0.3;
     bool cvtBox_ = false;
     CvtLine cvtLine_;
+    bool rollerBox_ = false;
+    double wheelInertia_ = 1.6;  // les roues motrices et ce qui tourne avec elles (kg·m²)
     double converterStallRpm_ = 0.0;
     double converterK_ = 10.0;
     double rippleNm_ = 0.0;
@@ -681,6 +694,11 @@ private:
     bool beltSliding_ = false;
     double beltSign_ = 1.0;
     double beltSlipMs_ = 0.0;
+    // Le variateur à galets : la course de ses flasques, la poulie menée, et ce que tire sa courroie.
+    double rollerTravelM_ = 0.0;
+    double secondaryOmega_ = 0.0;
+    double beltTorque_ = 0.0;
+    RollerBelt belt_;
     double cvtBlipNm_ = 0.0;  // ce que le calculateur donne pour monter le moteur au rapport simulé du dessous
     double impacts_ = 0.0;
     double selectorClicks_ = 0.0;

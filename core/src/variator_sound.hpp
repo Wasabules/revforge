@@ -18,6 +18,9 @@ namespace revforge {
  *  - La pompe : l'ondulation de sa pression, à son nombre de palettes.
  *  - Une courroie qui glisse : le frottement de l'acier, haché par les éléments.
  *
+ * Un variateur à galets passe par les mêmes raies : ses crans de caoutchouc remplacent les éléments d'acier, plus longs, plus réguliers, et trop souples
+ * pour cogner ; ce que tirent les brins remplace le serrage, et il n'y a pas de pompe.
+ *
  * Rien n'y suit un rapport : tout suit la courroie et la pompe. Son générateur est à lui.
  */
 class VariatorSound {
@@ -38,6 +41,11 @@ private:
     float dt_;
     bool fitted_ = false;
     CvtSpec spec_;
+    bool rubber_ = false;
+    RollerSpec rollers_;
+    int elements_ = 0;       // éléments d'acier ou crans
+    double pitchMm_ = 1.0;
+    float pitchSpread_ = 0.0f, forceSpread_ = 0.0f;
     dsp::Noise noise_;
     const dsp::SineTable& sine_;
     std::array<float, 256> errors_{};

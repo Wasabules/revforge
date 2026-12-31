@@ -542,6 +542,7 @@ typedef struct revforge_terrain revforge_terrain;
    un tel moteur ne va que sous une moto. */
 #define REVFORGE_BODY_MOTORCYCLE 6
 #define REVFORGE_BODY_FORMULA 7
+#define REVFORGE_BODY_SCOOTER 8
 
 /** Les pneus (λ_μ : 1 ; 1,12 ; 1,18 ; 1,30 ; 1,70 en long seulement) ; `REVFORGE_TYRE_BODY` : ceux du fichier JSON (`tyre`), sinon de la carrosserie. */
 #define REVFORGE_TYRE_BODY (-1)

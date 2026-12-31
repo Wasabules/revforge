@@ -1,6 +1,7 @@
 #include "revforge/gearbox.hpp"
 
 #include "revforge/cvt.hpp"
+#include "revforge/roller_variator.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -288,6 +289,57 @@ void fitVariator(GearboxSpec& spec, const GearboxConfig& config, const GearboxCo
     spec.dogTeeth = 36;
 }
 
+// ── Le variateur à galets ──
+// Celui d'un scooter de 50 cm³ (Yamaha, YV50H) : de 2,493 à 0,789, puis deux étages d'engrenages, 48/13 et 42/13.
+constexpr double kRollerLow = 2.493;
+constexpr double kRollerHigh = 0.789;
+constexpr double kRollerFirstStage = 1.07;
+/** Ce que la courroie est faite pour passer, au rapport le plus court, face au couple du moteur. */
+constexpr double kRollerMargin = 1.3;
+constexpr double kRollerPrimaryInertia = 1.0e-3;
+
+void fitRollers(GearboxSpec& spec, const GearboxConfig& config, const GearboxContext& context, double limitNm, int minTeeth) {
+    double low = kRollerLow;
+    double high = kRollerHigh;
+    if (config.family == GearFamily::Custom) {
+        double first = 0.0, last = 0.0;
+        for (const float ratio : config.ratios) {
+            if (ratio <= 0.0f) continue;
+            if (first == 0.0) first = static_cast<double>(ratio);
+            last = static_cast<double>(ratio);
+        }
+        if (first > last) {
+            low = std::clamp(first, 1.0, 3.2);
+            high = std::clamp(last, 0.5, 1.0);
+        }
+    }
+    spec.form = ToothForm::Helical;
+    spec.roller = designRollers(config, low, high, limitNm / kRollerMargin, context.topTorqueNm, context.topRpm, context.idleRpm);
+    spec.limitNm = limitNm;
+    spec.centerMm = spec.roller.centerMm;
+    // Les deux bouts du variateur, là où les autres boîtes ont leurs rapports. Pas de marche arrière.
+    spec.gears = 2;
+    spec.boxRatio[0] = low;
+    spec.boxRatio[1] = high;
+    spec.reverseRatio = low;
+
+    const double wanted = config.finalDrive > 0.0f ? static_cast<double>(config.finalDrive) : context.topOverall / high * shapeOf(config.family).topFactor;
+    const double helixRad = spec.helixDeg * kPi / 180.0;
+    spec.pairs[0] = choosePair(std::sqrt(wanted) * kRollerFirstStage, 61, minTeeth);
+    contactRatios(spec.pairs[0], spec.moduleMm, helixRad, spec.faceMm);
+    spec.finalPair = chooseFinal(wanted / spec.pairs[0].ratio(), false);
+    contactRatios(spec.finalPair, spec.moduleMm * 1.1, helixRad, spec.faceMm * 1.2);
+    spec.finalDrive = spec.pairs[0].ratio() * spec.finalPair.ratio();
+
+    const double size = spec.roller.size;
+    spec.inputInertia = kRollerPrimaryInertia * size * size * size * size * size;
+    // Embrayage ouvert, les deux étages tournent dans leur bain d'huile.
+    spec.dragNm = 0.03 * size * size * size;
+    spec.dragPerRad = 1e-5;
+    spec.meshEfficiency = drivelineEfficiency(spec.kind, spec.form, context.rearOrAll, context.allWheels);
+    spec.dogTeeth = 36;
+}
+
 }  // namespace
 
 double GearboxSpec::coneTorqueFor(int gear) const { return gear >= 1 && gear <= 2 ? coneTorqueNm * 2.0 : coneTorqueNm; }
@@ -305,6 +357,8 @@ double drivelineEfficiency(GearboxKind kind, ToothForm form, bool rearOrAll, boo
     // Une CVT : la part du couple mesurée au banc, réducteur et pont compris. Le reste de ses pertes dépend du rapport et de la pression (`cvtLossNm`).
     if (kind == GearboxKind::Cvt) efficiency = kCvtProportional / kHelicalMesh;
     // Le moteur électrique est monté sur l'essieu : deux étages cylindriques, pas de couple conique.
+    // Le bloc d'un scooter a ses poulies, ses deux étages et sa roue sur des arbres parallèles : rien de plus à compter.
+    if (kind == GearboxKind::Rollers) return allWheels ? efficiency * kTransferCase : efficiency;
     efficiency *= rearOrAll && kind != GearboxKind::Reducer ? kHypoidMesh : kHelicalMesh;
     if (allWheels) efficiency *= kTransferCase;
     // Le convertisseur ponté et sa pompe de pression prennent leur part.
@@ -318,13 +372,14 @@ GearboxSpec designGearbox(const GearboxConfig& config, const GearboxContext& con
     spec.kind = context.electric ? GearboxKind::Reducer : config.kind;
     spec.form = spec.kind == GearboxKind::Reducer ? ToothForm::Helical : config.form;
     spec.flywheel = config.flywheel;
-    spec.threeShafts = context.rearOrAll && spec.kind != GearboxKind::Reducer;
-    spec.hypoid = context.rearOrAll && spec.kind != GearboxKind::Reducer;
+    const bool rollers = spec.kind == GearboxKind::Rollers;
+    spec.threeShafts = context.rearOrAll && spec.kind != GearboxKind::Reducer && !rollers;
+    spec.hypoid = spec.threeShafts;
 
     // Taille : couple admissible, entraxe, largeur. Le couple varie comme le cube de l'entraxe.
     // Sans couple imposé, une marge au-dessus de ce que l'embrayage peut passer. Un convertisseur double le couple au décollage.
     const bool variator = spec.kind == GearboxKind::Cvt;
-    const double margin = config.kind == GearboxKind::Converter ? 2.4 : (variator ? kCvtMargin : 1.7);
+    const double margin = config.kind == GearboxKind::Converter ? 2.4 : (variator ? kCvtMargin : (rollers ? kRollerMargin : 1.7));
     const double wantedLimit = config.limitNm > 0.0f ? static_cast<double>(config.limitNm) : margin * context.engineTorqueNm;
     const double center = kReferenceCenterMm * cubeRoot(wantedLimit / kReferenceTorqueNm);
     spec.centerMm = center;
@@ -343,6 +398,10 @@ GearboxSpec designGearbox(const GearboxConfig& config, const GearboxContext& con
     const int gears = spec.kind == GearboxKind::Reducer ? 1 : std::clamp(config.gears > 0 ? config.gears : context.defaultGears, 2, kMaxGears);
     spec.gears = gears;
 
+    if (rollers) {
+        fitRollers(spec, config, context, wantedLimit, minTeeth);
+        return spec;
+    }
     if (variator) {
         fitVariator(spec, config, context, wantedLimit, minTeeth);
         return spec;

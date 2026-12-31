@@ -99,8 +99,8 @@ cumulative ones (gear impacts and selector moves) are counted, so none is lost w
 advances in 128-sample steps, the decoupled sound is that of `revforge_car_process`, to the bit.
 
 When the two sides do not share memory (two WebAssembly modules, two processes), the state goes as bytes:
-`revforge_car_sound_frame` → `revforge_sound_push_frame` at each step (704 bytes, the four wheels of the chassis sounds
-included), and `revforge_car_sound_setup` → `revforge_sound_push_setup` whenever `revforge_car_generation` changes (1856 bytes).
+`revforge_car_sound_frame` → `revforge_sound_push_frame` at each step (712 bytes, the four wheels of the chassis sounds
+included), and `revforge_car_sound_setup` → `revforge_sound_push_setup` whenever `revforge_car_generation` changes (2168 bytes).
 A vehicle does the same with `revforge_vehicle_sound_frame` and `revforge_vehicle_sound_setup`. In the browser, the npm package does
 this with plain messages, without `SharedArrayBuffer`, which GitHub Pages cannot enable (no COOP/COEP headers):
 

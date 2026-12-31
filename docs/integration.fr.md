@@ -100,8 +100,8 @@ et mouvements du baladeur de la boîte) est compté, et rien ne se perd quand de
 128 échantillons, le son découplé est celui de `revforge_car_process`, au bit près.
 
 Quand les deux côtés ne partagent pas la mémoire (deux modules WebAssembly, deux processus), l'état passe en octets :
-`revforge_car_sound_frame` → `revforge_sound_push_frame` à chaque pas (704 octets, les quatre roues des sons du châssis
-comprises), et `revforge_car_sound_setup` → `revforge_sound_push_setup` chaque fois que `revforge_car_generation` change (1856
+`revforge_car_sound_frame` → `revforge_sound_push_frame` à chaque pas (712 octets, les quatre roues des sons du châssis
+comprises), et `revforge_car_sound_setup` → `revforge_sound_push_setup` chaque fois que `revforge_car_generation` change (2168
 octets). Un véhicule fait de même par `revforge_vehicle_sound_frame` et `revforge_vehicle_sound_setup`. Dans le navigateur, le paquet
 npm le fait par de simples messages, sans `SharedArrayBuffer`, que GitHub Pages ne peut pas activer (pas d'en-têtes COOP/COEP) :
 

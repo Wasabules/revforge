@@ -299,16 +299,18 @@ void applyTwoStroke(const EngineConfig& e, EngineProfile& p) {
     p.portEvc = static_cast<float>((360.0 - ports.exhaustOpenDeg) / 720.0);
     p.portTo = static_cast<float>(ports.transferOpenDeg / 720.0);
     p.portTc = static_cast<float>((360.0 - ports.transferOpenDeg) / 720.0);
-    p.portIo = static_cast<float>((360.0 - ports.inletOpenBtdcDeg) / 720.0);
-    p.portIc = static_cast<float>((360.0 + ports.inletOpenBtdcDeg) / 720.0);
+    // Des clapets s'ouvrent peu après le point mort bas et se ferment après le point mort haut, tant que l'air lancé les tient (de 140° avant à 70° après,
+    // supposé) ; la jupe du piston, symétriquement.
+    p.portIo = static_cast<float>((360.0 - (ports.reed ? 140.0 : ports.inletOpenBtdcDeg)) / 720.0);
+    p.portIc = static_cast<float>((360.0 + (ports.reed ? 70.0 : ports.inletOpenBtdcDeg)) / 720.0);
     p.rodOverStroke = static_cast<float>(ports.rodOverStroke);
     for (int k = 0; k < kTwoStrokePoints; ++k) {
         const TwoStrokeCharge charge = twoStrokeFullLoad(e, twoStrokeTableRpm(e, k));
         p.delivery[static_cast<std::size_t>(k)] = static_cast<float>(charge.delivery);
         p.purity[static_cast<std::size_t>(k)] = static_cast<float>(charge.scavenging);
     }
-    p.scavengeDisplacement = static_cast<float>(kScavengeDisplacement);
-    p.scavengeShortCircuit = static_cast<float>(kScavengeShortCircuit);
+    p.scavengeDisplacement = static_cast<float>(ports.scavengeDisplacement);
+    p.scavengeShortCircuit = static_cast<float>(ports.scavengeShortCircuit);
     // La bouffée : le volume du cylindre à l'ouverture, face à la section de la lumière, rapportés au cylindre de référence du son.
     const double sweptCc = static_cast<double>(e.displacementCc) / pistons;
     const double strokeCm = static_cast<double>(e.strokeMm()) / 10.0;

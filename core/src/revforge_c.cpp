@@ -103,17 +103,18 @@ static_assert(REVFORGE_GROUNDS == kGrounds && REVFORGE_GROUND_ASPHALT == static_
 static_assert(REVFORGE_BODY_CITY == static_cast<int>(Body::City) && REVFORGE_BODY_COMPACT == static_cast<int>(Body::Compact) &&
               REVFORGE_BODY_COUPE == static_cast<int>(Body::Coupe) && REVFORGE_BODY_SUPERCAR == static_cast<int>(Body::Supercar) &&
               REVFORGE_BODY_VAN == static_cast<int>(Body::Van) && REVFORGE_BODY_RETRO == static_cast<int>(Body::Retro) &&
-              REVFORGE_BODY_MOTORCYCLE == static_cast<int>(Body::Motorcycle) && REVFORGE_BODY_FORMULA == static_cast<int>(Body::Formula));
+              REVFORGE_BODY_MOTORCYCLE == static_cast<int>(Body::Motorcycle) && REVFORGE_BODY_FORMULA == static_cast<int>(Body::Formula) &&
+              REVFORGE_BODY_SCOOTER == static_cast<int>(Body::Scooter));
 static_assert(REVFORGE_TYRE_TOURING == static_cast<int>(TyreGrade::Touring) && REVFORGE_TYRE_SUMMER == static_cast<int>(TyreGrade::Summer) &&
               REVFORGE_TYRE_SPORT == static_cast<int>(TyreGrade::Sport) && REVFORGE_TYRE_SEMISLICK == static_cast<int>(TyreGrade::SemiSlick) &&
               REVFORGE_TYRE_DRAG == static_cast<int>(TyreGrade::Drag) && REVFORGE_TYRE_SLICK == static_cast<int>(TyreGrade::Slick));
 
 static_assert(std::is_trivially_copyable_v<SoundFrame>, "un état passe en octets");
 static_assert(std::is_trivially_copyable_v<SoundSetup>, "une configuration passe en octets");
-// Les octets du mode découplé (704 et 1856 avec leur en-tête, en natif comme en WebAssembly) : un état du son porte aussi les quatre
+// Les octets du mode découplé (712 et 2168 avec leur en-tête, en natif comme en WebAssembly) : un état du son porte aussi les quatre
 // roues des sons du châssis (`SoundDrive::chassis`). Changer `SoundDrive`, `ChassisWheel`, `EngineProfile` ou `GearboxSpec` change ces
 // tailles, donc les octets échangés : incrémenter REVFORGE_ABI_VERSION, puis mettre ces nombres à jour (et docs/integration.md).
-static_assert(sizeof(SoundFrame) == 688 && sizeof(SoundSetup) == 1840, "les octets du mode découplé ont changé : REVFORGE_ABI_VERSION");
+static_assert(sizeof(SoundFrame) == 696 && sizeof(SoundSetup) == 2152, "les octets du mode découplé ont changé : REVFORGE_ABI_VERSION");
 
 /** Une commande d'écoute : une position toute prête, ou une pose de jeu. */
 struct ListenerCommand {

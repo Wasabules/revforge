@@ -71,7 +71,7 @@ void usage() {
         "                       Ignored on a rotary, which has no stroke; --bore and --cam are ignored there too.\n"
         "          Each option below overrides a --preset, as --layout (on the preset's cylinders), --exhaust, --routing,\n"
         "          --supercharger, --antilag, --turbo-pipe, --cam, --filter and --fuel-system do. A number at 0 keeps the engine's own value.\n"
-        "          Architecture: --cycle four_stroke|two_stroke\n"
+        "          Architecture: --cycle four_stroke|two_stroke --reed 0|1 (reed-valve induction, two_stroke)\n"
         "                        --shared-pins 0|1 (a 90-degree V2, V6 or V10 with common crankpins: uneven firing)\n"
         "                        --cross-pins 0|1 (an inline 2 or 4 with crankpins at 90 degrees: uneven firing)\n"
         "                        --flywheel-mass 15..200 (what turns with the crankshaft, in % of a car engine of this size)\n"
@@ -94,14 +94,15 @@ void usage() {
         "          Starting:     --oil 5w30|0w20|10w40|15w40|20w50|sae30 (the preset's oil otherwise)\n"
         "                        --battery PCT (state of charge, 100) --crank-max S (key held at most, 10)\n"
         "                        --attempts N (with --scenario start: retries after 30 s, 1) --crank FILE (CSV every 10 ms)\n"
-        "Car:      --body city|compact|coupe|supercar|van|retro|motorcycle|formula --mass KG --rim INCHES --drive front|rear|all\n"
+        "Car:      --body city|compact|coupe|supercar|van|retro|motorcycle|formula|scooter --mass KG --rim INCHES --drive front|rear|all\n"
         "          --placement front|mid|rear --insulation stripped|light|standard|comfort|luxury --windows open|closed\n"
         "          --front-diff|--rear-diff|--center-diff open|locked|clutch|torsen|viscous --center-split FRONT_SHARE (0.5)\n"
         "          (the differentials: read only by the wheels of a host, --scenario host)\n"
         "          --tyre touring|summer|sport|semislick|drag|slick  how much of the engine the road lets through (touring); also over a --preset\n"
-        "Gearbox:  --gearbox synchro|dog|sequential|dual_clutch|converter|cvt --gears N --family matched|short|close|long\n"
+        "Gearbox:  --gearbox synchro|dog|sequential|dual_clutch|converter|cvt|rollers --gears N --family matched|short|close|long\n"
         "          --ratios 3.2,2.0,1.4,1.1,0.9 --final X --teeth helical|spur --helix DEG --module MM --limit NM\n"
         "          --flywheel single|dual_mass\n"
+        "          rollers (a scooter's roller variator): --roller-mass G (one of the six) --clutch-in RPM --contra-spring PCT\n"
         "Listener: --listener outside|front|side|far|pipe|mic|cabin|bay  or  --at X,Y,Z (m: x forward, y left, z up)\n"
         "          --stereo 1: two ears (otherwise one microphone at the centre of the head)\n"
         "          --wind-noise 0|1, --tyre-noise 0|1: hear the wind and the rolling tyres, or not (1); skidding tyres still squeal\n"
@@ -212,7 +213,7 @@ void traceHeader() {
                "ecu_advance_deg,lambda,fired,limiter,launch,flat,traction,slip_ms,target_abs_bar,charge_abs_bar,duty,"
                "shaft2_rpm,exhaust2_bar,stage,vane,vane2,clutch,charger_nm,interstage_bar,flap,"
                "charge_c,water_loop_c,water_g_s,nitrous_g_s,bottle_bar,bottle_kg,"
-               "input_rpm,variator,clamp_bar,belt_slip_ms\n", g_trace);
+               "input_rpm,variator,clamp_bar,belt_slip_ms,secondary_rpm,belt_pull_n,clutch_slip_kw\n", g_trace);
 }
 
 void traceLine(const DrivingModel& model, const EngineSound& sound, double t) {
@@ -242,7 +243,9 @@ void traceLine(const DrivingModel& model, const EngineSound& sound, double t) {
                  charged ? (charge.bottle().pressurePa - 101325.0) / 1e5 : 0.0, charged ? charge.bottle().massKg : 0.0);
     // La CVT : l'arbre d'entrée de la boîte, le rapport du variateur (0 sans lui), ce qui serre la courroie et ce qu'elle glisse.
     const GearboxDrive box = model.gearboxDrive();
-    std::fprintf(g_trace, "%.1f,%.4f,%.2f,%.3f\n", model.inputRpm(), model.variatorRatio(), static_cast<double>(box.clampBar), model.beltSlipMs());
+    // Le variateur à galets : sa poulie menée, ce que tirent les deux brins, ce que dissipe l'embrayage.
+    std::fprintf(g_trace, "%.1f,%.4f,%.2f,%.3f,%.1f,%.1f,%.4f\n", model.inputRpm(), model.variatorRatio(), static_cast<double>(box.clampBar), model.beltSlipMs(), model.secondaryRpm(),
+                 static_cast<double>(box.beltPullN), model.clutchSlipKw());
 }
 
 /** `--thermal` : les températures et ce que le moteur froid change, pour mesurer la mise en température sans rien écouter. */
@@ -1236,7 +1239,7 @@ int main(int argc, char** argv) {
         else if (arg == "--placement") { car.placement = pick<EnginePlacement>(value, {{"front", EnginePlacement::Front}, {"mid", EnginePlacement::Mid}, {"rear", EnginePlacement::Rear}}); customCar = true; }
         else if (arg == "--insulation") { car.insulation = pick<Insulation>(value, {{"stripped", Insulation::Stripped}, {"light", Insulation::Light}, {"standard", Insulation::Standard}, {"comfort", Insulation::Comfort}, {"luxury", Insulation::Luxury}}); customCar = true; }
         else if (arg == "--windows") { car.windowsOpen = value == "open"; customCar = true; }
-        else if (arg == "--body") { car.body = pick<Body>(value, {{"city", Body::City}, {"compact", Body::Compact}, {"coupe", Body::Coupe}, {"supercar", Body::Supercar}, {"van", Body::Van}, {"retro", Body::Retro}, {"motorcycle", Body::Motorcycle}, {"formula", Body::Formula}}); customCar = true; }
+        else if (arg == "--body") { car.body = pick<Body>(value, {{"city", Body::City}, {"compact", Body::Compact}, {"coupe", Body::Coupe}, {"supercar", Body::Supercar}, {"van", Body::Van}, {"retro", Body::Retro}, {"motorcycle", Body::Motorcycle}, {"formula", Body::Formula}, {"scooter", Body::Scooter}}); customCar = true; }
         else if (arg == "--mass") { car.massKg = std::atoi(value.c_str()); customCar = true; }
         else if (arg == "--rim") { car.rimInch = std::atoi(value.c_str()); customCar = true; }
         else if (arg == "--drive") { car.drive = pick<Drive>(value, {{"front", Drive::Front}, {"rear", Drive::Rear}, {"all", Drive::All}}); customCar = true; }
@@ -1256,7 +1259,7 @@ int main(int argc, char** argv) {
         else if (arg == "--tcs") vehicleTrial.aids.tractionBrakes = value != "off";
         else if (arg == "--steer-deg") vehicleTrial.steerDeg = std::atof(value.c_str());
         else if (arg == "--host") vehicleTrial.host = value != "off";
-        else if (arg == "--gearbox") { box.kind = pick<GearboxKind>(value, {{"synchro", GearboxKind::Synchro}, {"dog", GearboxKind::Dog}, {"sequential", GearboxKind::Sequential}, {"dual_clutch", GearboxKind::DualClutch}, {"converter", GearboxKind::Converter}, {"cvt", GearboxKind::Cvt}}); customBox = true; }
+        else if (arg == "--gearbox") { box.kind = pick<GearboxKind>(value, {{"synchro", GearboxKind::Synchro}, {"dog", GearboxKind::Dog}, {"sequential", GearboxKind::Sequential}, {"dual_clutch", GearboxKind::DualClutch}, {"converter", GearboxKind::Converter}, {"cvt", GearboxKind::Cvt}, {"rollers", GearboxKind::Rollers}}); customBox = true; }
         else if (arg == "--gears") { box.gears = std::atoi(value.c_str()); customBox = true; }
         else if (arg == "--family") { box.family = pick<GearFamily>(value, {{"matched", GearFamily::Matched}, {"short", GearFamily::Short}, {"close", GearFamily::Close}, {"long", GearFamily::Long}}); customBox = true; }
         else if (arg == "--ratios") {
@@ -1275,6 +1278,9 @@ int main(int argc, char** argv) {
         else if (arg == "--teeth") { box.form = pick<ToothForm>(value, {{"helical", ToothForm::Helical}, {"spur", ToothForm::Spur}}); customBox = true; }
         else if (arg == "--helix") { box.helixDeg = static_cast<float>(std::atof(value.c_str())); customBox = true; }
         else if (arg == "--module") { box.moduleMm = static_cast<float>(std::atof(value.c_str())); customBox = true; }
+        else if (arg == "--roller-mass") { box.rollerG = static_cast<float>(std::atof(value.c_str())); customBox = true; }
+        else if (arg == "--clutch-in") { box.clutchInRpm = static_cast<float>(std::atof(value.c_str())); customBox = true; }
+        else if (arg == "--contra-spring") { box.contraSpring = static_cast<float>(std::atof(value.c_str())); customBox = true; }
         else if (arg == "--limit") { box.limitNm = static_cast<float>(std::atof(value.c_str())); customBox = true; }
         else if (arg == "--flywheel") { box.flywheel = pick<Flywheel>(value, {{"single", Flywheel::Single}, {"dual_mass", Flywheel::DualMass}}); customBox = true; }
         else {
@@ -1338,6 +1344,7 @@ int main(int argc, char** argv) {
             else if (arg == "--intercooler") later(&EngineConfig::intercooler, pick<Intercooler>(value, {{"air", Intercooler::AirToAir}, {"water", Intercooler::AirToWater}, {"none", Intercooler::None}}));
             else if (arg == "--water") later(&EngineConfig::waterInjection, value != "0");
             else if (arg == "--nitrous") later(&EngineConfig::nitrousKw, whole(value));
+            else if (arg == "--reed") later(&EngineConfig::reedValves, whole(value) != 0);
             else if (arg == "--cycle") later(&EngineConfig::cycle, pick<EngineCycle>(value, {{"four_stroke", EngineCycle::FourStroke}, {"two_stroke", EngineCycle::TwoStroke}}));
             else if (arg == "--oil") later(&EngineConfig::oilGrade, pick<OilGrade>(value, {{"5w30", OilGrade::Sae5W30}, {"0w20", OilGrade::Sae0W20}, {"10w40", OilGrade::Sae10W40}, {"15w40", OilGrade::Sae15W40}, {"20w50", OilGrade::Sae20W50}, {"sae30", OilGrade::Sae30}}));
             else if (arg == "--fuel") config.fuel = pick<Fuel>(value, {{"petrol", Fuel::Petrol}, {"diesel", Fuel::Diesel}});

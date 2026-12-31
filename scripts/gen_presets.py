@@ -38,12 +38,12 @@ CYCLE = {"four_stroke": "FourStroke", "two_stroke": "TwoStroke"}
 OIL_GRADE = {"5w30": "Sae5W30", "0w20": "Sae0W20", "10w40": "Sae10W40", "15w40": "Sae15W40", "20w50": "Sae20W50", "sae30": "Sae30"}
 # Le collecteur d'échappement : mêmes valeurs que HEADERS de web/src/lib/config.ts.
 HEADERS = {"stock": "Stock", "equal": "Equal", "long": "Long", "cast": "Cast", "cast_center": "CastCenter"}
-BODY = {"city": "City", "compact": "Compact", "coupe": "Coupe", "supercar": "Supercar", "van": "Van", "retro": "Retro", "motorcycle": "Motorcycle", "formula": "Formula"}
+BODY = {"city": "City", "compact": "Compact", "coupe": "Coupe", "supercar": "Supercar", "van": "Van", "retro": "Retro", "motorcycle": "Motorcycle", "formula": "Formula", "scooter": "Scooter"}
 DRIVE = {"front": "Front", "rear": "Rear", "all": "All"}
 # Les différentiels, que lisent seulement les roues d'un hôte : mêmes noms que --front-diff, --rear-diff et --center-diff de la CLI.
 TYRE = {"touring": "Touring", "summer": "Summer", "sport": "Sport", "semislick": "SemiSlick", "drag": "Drag", "slick": "Slick"}
 DIFFERENTIAL = {"open": "Open", "locked": "Locked", "clutch": "ClutchPack", "torsen": "Torsen", "viscous": "Viscous"}
-GEARBOX = {"synchro": "Synchro", "dog": "Dog", "sequential": "Sequential", "dual_clutch": "DualClutch", "converter": "Converter", "cvt": "Cvt", "reducer": "Reducer"}
+GEARBOX = {"synchro": "Synchro", "dog": "Dog", "sequential": "Sequential", "dual_clutch": "DualClutch", "converter": "Converter", "cvt": "Cvt", "rollers": "Rollers", "reducer": "Reducer"}
 TEETH = {"helical": "Helical", "spur": "Spur"}
 FAMILY = {"matched": "Matched", "short": "Short", "close": "Close", "long": "Long", "custom": "Custom"}
 FLYWHEEL = {"single": "Single", "dual_mass": "DualMass"}
@@ -75,7 +75,7 @@ def tuning(p):
         f"BoostControl::{BOOST_CONTROL[p.get('boostControl', 'spring')]}, Intercooler::{INTERCOOLER[p.get('intercooler', 'air_to_air')]}, "
         f"{flag(p.get('waterInjection', False))}, {int(p.get('nitrousKw', 0))}, EngineCycle::{CYCLE[p.get('cycle', 'four_stroke')]}, "
         f"OilGrade::{OIL_GRADE[p.get('oilGrade', '5w30')]}, {flag(p.get('openWastegate', False))}, {flag(p.get('sharedPins', False))}, Headers::{HEADERS[p.get('headers', 'stock')]}, {flag(p.get('twinScroll', False))}, "
-        f"{int(p.get('mufflerPercent', 100))}, {flag(p.get('crossPins', False))}, {int(p.get('idleRpm', 0))}, {int(p.get('flywheelPercent', 100))}, {int(p.get('electricTurboKw', 0))}, {int(p.get('intakeClosingDeg', 0))}"
+        f"{int(p.get('mufflerPercent', 100))}, {flag(p.get('crossPins', False))}, {int(p.get('idleRpm', 0))}, {int(p.get('flywheelPercent', 100))}, {int(p.get('electricTurboKw', 0))}, {int(p.get('intakeClosingDeg', 0))}, {flag(p.get('reedValves', False))}"
     )
 
 
@@ -110,7 +110,8 @@ def main(source, target):
             f"{{GearboxKind::{GEARBOX[p.get('boxKind', 'synchro')]}, {p.get('boxGears', 0)}, "
             f"GearFamily::{FAMILY[p.get('boxFamily', 'matched')]}, {{{ratios}}}, {float(p.get('boxFinal', 0))}f, "
             f"ToothForm::{TEETH[p.get('boxTeeth', 'helical')]}, {float(p.get('boxHelix', 0))}f, {float(p.get('boxModule', 0))}f, "
-            f"{float(p.get('boxLimit', 0))}f, Flywheel::{FLYWHEEL[p.get('boxFlywheel', 'single')]}}}"
+            f"{float(p.get('boxLimit', 0))}f, Flywheel::{FLYWHEEL[p.get('boxFlywheel', 'single')]}, "
+            f"{float(p.get('boxRollerG', 0))}f, {float(p.get('boxClutchIn', 0))}f, {float(p.get('boxContraSpring', 0))}f}}"
         )
         lines.append(f"{{{text(p['id'])}, {text(p['name'])}, {text(p['description'])}, {config}, {electric}, {car}, {gearbox}}},")
     with open(target, "w", encoding="utf-8") as f:

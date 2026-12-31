@@ -557,6 +557,11 @@ struct EngineConfig {
      * comprime alors moins qu'il ne détend : c'est le cycle d'Atkinson, et celui de Miller sur un moteur suralimenté (voir `camProfileOf`).
      */
     int intakeClosingDeg = 0;
+    /**
+     * Deux-temps : une boîte à clapets entre le carburateur et le carter, au lieu d'une lumière que la jupe du piston découvre. Elle s'ouvre dès que le
+     * carter aspire et se referme quand il pousse, et laisse la place à plus de transferts : le moteur d'un scooter (voir « Les clapets »).
+     */
+    bool reedValves = false;
     /** Où ranger les calculs coûteux de ce moteur (memo.hpp) : au propriétaire de la configuration. Hors de l'égalité. */
     MemoLink memo;
 

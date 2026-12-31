@@ -729,5 +729,31 @@
     "boxGears": 7,
     "boxRatios": "3.0,2.3,1.88,1.6,1.39,1.23,1.11",
     "boxFinal": 6.6
+  },
+  {
+    "id": "scooter_50",
+    "name": "Scooter 50 two-stroke",
+    "description": "A 49 cc two-stroke with an expansion chamber, and no gears at all: six rollers, a rubber belt and a centrifugal clutch. The engine settles on one note and the speed follows.",
+    "cylinders": 1,
+    "layout": "inline",
+    "displacementCc": 49,
+    "boreMm": 40,
+    "redlineRpm": 8000,
+    "exhaust": "expansion",
+    "fuelSystem": "multi",
+    "compressionRatio": 7.2,
+    "cycle": "two_stroke",
+    "reedValves": true,
+    "idleRpm": 1700,
+    "body": "scooter",
+    "massKg": 149,
+    "rimInch": 10,
+    "drive": "rear",
+    "placement": "mid",
+    "insulation": "light",
+    "boxKind": "rollers",
+    "boxRatios": "2.493,0.789",
+    "boxFamily": "custom",
+    "boxFinal": 11.93
   }
 ]

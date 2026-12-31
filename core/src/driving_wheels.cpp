@@ -245,10 +245,18 @@ void DrivingModel::setWheelOmegas(const std::array<double, kWheels>& omega) {
     carMs_ = 0.25 * sum;
     syncWheelFrame();
     if (cvtBox_) settleVariator();
+    if (rollerBox_) settleRollers();
     // Ce qui tient aux roues les suit. Resté à son ancienne vitesse, il rendait son élan aux roues au sous-pas suivant : un à-coup de
     // transmission, et des pneus qui glissaient de plusieurs mètres par seconde, pour une voiture qu'on a seulement remise en place.
     if (powertrain_.electric) {
         omega_ = inputOmega_ = std::max(wheelOmega_ * ratio(1), 0.0);
+    } else if (rollerBox_) {
+        // Au-dessus du régime des masselottes, elles tiennent la cloche : le moteur est au régime de la route. En dessous, il tourne libre.
+        inputOmega_ = std::max(wheelOmega_ * ratio(1), 0.0);
+        locked_ = !crankingNow() && omega_ > toOmega(0.5 * idle_) && inputOmega_ / cvtRatio_ > gearing_.box.roller.clutchInOmega && toRpm(inputOmega_) <= redline_;
+        if (locked_) omega_ = inputOmega_;
+        secondaryOmega_ = omega_ / cvtRatio_;
+        twist_ = 0.0;
     } else if (meshed_ && gear_ != 0) {
         inputOmega_ = std::max(wheelOmega_ * ratio(gear_), 0.0);
         twist_ = 0.0;
@@ -336,7 +344,7 @@ void DrivingModel::wheelSubstep(const WheelControls& controls, const std::array<
     // Un mur, une marche, une autre voiture les arrêtent aussi, sans frein, et tirent le moteur vers le calage plus vite que le robot
     // n'ouvre : il le voit tomber, et ouvre d'un coup, au régime où le moteur calerait le temps d'ouvrir.
     const bool braking = brake_ > 0.02 || controls.handbrake > 0.02;
-    const bool piloted = !manual_ && !powertrain_.electric && !converterBox() && meshed_ && gear_ != 0;
+    const bool piloted = !manual_ && !powertrain_.electric && !converterBox() && !rollerBox_ && meshed_ && gear_ != 0;
     engineRate_ += ((omega_ - omegaSeen_) / kStep - engineRate_) * (kStep / (kDragFilterS + kStep));
     omegaSeen_ = omega_;
     // Un moteur léger que son propre rupteur coupe tombe aussi vite, sans que rien ne le tire : ce n'est pas un calage.
@@ -422,6 +430,8 @@ void DrivingModel::integrateWheels(double handbrake, const std::array<WheelInput
         electricWheels();
     } else if (cvtBox_) {
         cvtWheels();
+    } else if (rollerBox_) {
+        rollerWheels();
     } else if (converterBox()) {
         converterWheels();
     } else if (meshed_ && gear_ != 0) {

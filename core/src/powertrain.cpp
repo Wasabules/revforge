@@ -1,6 +1,7 @@
 #include "revforge/powertrain.hpp"
 
 #include "revforge/cvt.hpp"
+#include "revforge/roller_variator.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -220,7 +221,12 @@ const BodySpec& bodySpec(Body body) {
     // Une monoplace : ses ailerons freinent plus que tout le reste, et appuient trois fois plus. Voir « La monoplace » dans docs/modele.md.
     static const BodySpec formula{1.25, 3.6, 0.30, 0.455, 0.3f, 0.04, 8, 5.5f, 2.0f, 0.95f, 0.95f, 0.5f, EnginePlacement::Mid, 4.0, 0.045,
                                   {true, false, 0.95f, 0.35f, 2.05f, 0.82f, -0.4f, 0.0f, 1.65f, 0.95f, 0.62f}};
+    // Un scooter de 50 cm³, pilote assis droit : le moteur sur le bras oscillant, la moitié plus de poids derrière que devant, des pneus 80/90-10 et une
+    // roue de 0,1 kg·m². Voir « Le scooter » dans docs/modele.md.
+    static const BodySpec scooter{0.55, 1.16, 0.60, 0.40, 0.2f, 0.3, 2, 1.64f, 0.65f, 1.03f, 0.27f, 0.30f, EnginePlacement::Mid, 0.0, -0.031,
+                                  {true, true, 0.45f, 0.30f, 0.33f, 1.45f, -0.20f, -0.20f, 0.48f, 0.42f, 0.72f}, 0.1};
     switch (body) {
+        case Body::Scooter: return scooter;
         case Body::Compact: return compact;
         case Body::Coupe: return coupe;
         case Body::Supercar: return supercar;
@@ -771,7 +777,9 @@ double engineInertia(const Powertrain& p) {
     if (p.electric) return 0.05;
     const double light = clamp(6500.0 / static_cast<double>(p.engine.redlineRpm), 0.6, 1.2);
     // Un deux-temps allume deux fois plus souvent, de moitié moins fort : il lui faut le volant de sa cylindrée, pas de son volume balayé.
-    double inertia = (0.03 + 0.055 * (p.engine.twoStroke() ? static_cast<double>(p.engine.displacementCc) / 1000.0 : liters(p.engine))) * light;
+    // La part fixe, volant et vilebrequin d'une voiture, suit la cylindrée sous un demi-litre : un 50 n'a que quelques g·m².
+    const double fixed = 0.03 * std::min(static_cast<double>(p.engine.displacementCc) / 500.0, 1.0);
+    double inertia = (fixed + 0.055 * (p.engine.twoStroke() ? static_cast<double>(p.engine.displacementCc) / 1000.0 : liters(p.engine))) * light;
     if (p.engine.flywheelPercent != 100) inertia *= p.engine.flywheelShare();
     if (p.engine.valvetrain() == Camshaft::Ohv) return inertia + ohvInertiaDelta(p.engine);
     return p.engine.valvetrain() == Camshaft::Sohc ? inertia + sohcInertiaDelta(p.engine) : inertia;
@@ -849,7 +857,7 @@ double wheelRadiusM(const CarConfig& car) {
     const double rim = static_cast<double>(car.rimInch);
     const double radius = rim * 0.0127 + 0.095 - 0.002 * (rim - 14.0);
     const double sidewall = bodySpec(car.body).sidewallM;
-    return sidewall > 0.0 ? radius + sidewall : radius;
+    return sidewall != 0.0 ? radius + sidewall : radius;
 }
 
 double downforceN(const Powertrain& p, double speedMs) {
@@ -870,6 +878,9 @@ double roadLoadN(const Powertrain& p, double speedMs) {
     const double density = kAirDensity * airDensityRatioOf(p.engine);
     return 0.5 * density * body.dragArea * speedMs * speedMs + rolling;
 }
+
+/** Ce que garde la courroie d'un variateur à galets à la vitesse de pointe, pour choisir son pont (supposé ; `rollerLossNm` le calcule ensuite). */
+constexpr double kRollerBeltShare = 0.75;
 
 Gearing gearingOf(const Powertrain& given) {
     const LinkedPowertrain linked(given);
@@ -899,7 +910,8 @@ Gearing gearingOf(const Powertrain& given) {
     const bool allWheels = p.car.drive == Drive::All;
     const GearboxKind kind = p.electric ? GearboxKind::Reducer : p.gearbox.kind;
     const double efficiency = drivelineEfficiency(kind, p.gearbox.form, rearOrAll, allWheels);
-    const double available = peak.peakPowerKw * 1000.0 * efficiency;
+    // Une courroie de caoutchouc prend sa part à pleine charge, que le rendement des engrenages ne compte pas.
+    const double available = peak.peakPowerKw * 1000.0 * efficiency * (kind == GearboxKind::Rollers ? kRollerBeltShare : 1.0);
     // Vitesse où la puissance équilibre la résistance, par dichotomie.
     double low = 5.0, high = 150.0;
     for (int i = 0; i < 40; ++i) {
@@ -910,6 +922,9 @@ Gearing gearingOf(const Powertrain& given) {
     GearboxContext context;
     context.defaultGears = body.gears;
     context.engineTorqueNm = peak.peakTorqueNm;
+    context.topTorqueNm = peak.peakPowerKw * 1000.0 / std::max(peak.peakPowerRpm * 2.0 * kPi / 60.0, 1.0);
+    context.topRpm = peak.peakPowerRpm;
+    context.idleRpm = idleRpmOf(sized);
     context.rearOrAll = rearOrAll;
     context.allWheels = allWheels;
     context.electric = p.electric;
@@ -952,7 +967,7 @@ double testerZeroTo100(const Powertrain& warm, double launch, bool dosing, doubl
     DrivingModel model(warm, warm.engine.memo.memo);
     const ShiftMap map = buildShiftMap(withReferenceAir(warm), model.gearing());
     // Une CVT n'a rien à passer : elle reste en D, et l'essayeur ne garde que son pied.
-    const bool variator = model.box().cvt.fitted;
+    const bool variator = model.box().cvt.fitted || model.box().roller.fitted;
     if (!variator) {
         model.setManual(true);
         model.requestShift(1);
@@ -1064,6 +1079,28 @@ double topSpeedKmh(const Powertrain& given) {
                     break;
                 }
             }
+        }
+        return top;
+    }
+    if (gearing.box.roller.fitted) {
+        // Les galets fixent le rapport : à chaque vitesse, là où ils tiennent la courroie, pied au plancher.
+        const RollerSpec& v = gearing.box.roller;
+        for (double kmh = 10.0; kmh <= 250.0; kmh += 0.5) {
+            const double speed = kmh / 3.6;
+            const double secondary = speed / radius * gearing.box.finalDrive;
+            double low = 0.0, high = v.travelM;
+            double pull = 0.0;
+            for (int i = 0; i < 14; ++i) {
+                const double travel = 0.5 * (low + high);
+                const double ratio = rollerRatioAt(v, travel);
+                const double omega = secondary * ratio;
+                const double rpm = omega * 60.0 / (2.0 * kPi);
+                const double torque = rpm > redline ? 0.0 : torqueCurveNm(p, rpm);
+                const RollerBelt belt = rollerBelt(v, ratio, torque);
+                pull = (torque - rollerLossNm(v, ratio, belt)) * ratio * (1.0 - rollerCreep(belt));
+                (rollerThrustN(v, travel, omega) > belt.thrustN ? low : high) = travel;
+            }
+            if (pull * gearing.box.finalDrive * gearing.box.meshEfficiency / radius >= roadLoadN(p, speed)) top = kmh;
         }
         return top;
     }
