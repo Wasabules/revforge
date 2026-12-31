@@ -186,9 +186,9 @@ else()
   # host60_hot_hatch. La caméra d'un jeu : l'écho du lieu part de la voiture, avec sa distance et son Doppler ;
   # le son de host60_hot_hatch, seul essai à en poser une (e107bdd4 avant), ses états restent.
   library_trial(alone_city_cabin 9b2755c9 27403abd)
-  library_trial(alone_supercar_noaids 23ad5e90 664781b6)
+  library_trial(alone_supercar_noaids 23ad5e90 4fc734e7)
   # Une moto et son pilote, par l'interface C : le cabré du départ, puis couchée sur le vibreur, le gravier et l'herbe.
-  library_trial(alone_bike_wheelie 3e0ccf65 61bde18e)
+  library_trial(alone_bike_wheelie b66ad688 13ee69c1)
   library_trial(host60_hot_hatch 5bb0924a 8357573c)
   # Pneu de TNO : 7f5415df b28e2bb9 -> 3a98b594 33b85ecc. Les roues de l'hôte sont sur le pneu de Revforge (tyre.hpp).
   library_trial(wheels_tyre_city 16b58078 5ec27bf9)
