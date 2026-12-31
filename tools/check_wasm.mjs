@@ -1111,7 +1111,7 @@ for (const [cylinders, headers] of [[6, 'equal'], [10, 'long']]) {
 // Les motos et les monoplaces : leurs réglages sont ceux du fichier des préréglages, posés ici par l'interface C comme le site les pose.
 {
   const file = JSON.parse(readFileSync(new URL('../presets/presets.json', import.meta.url), 'utf-8'));
-  const CODES = { fuelGrade: GRADE, valveSprings: SPRINGS, tractionControl: TRACTION, intercooler: INTERCOOLER };
+  const CODES = { fuelGrade: GRADE, valveSprings: SPRINGS, tractionControl: TRACTION, intercooler: INTERCOOLER, headers: HEADERS };
   const ASPIRATION = { natural: 0, turbo: 1, supercharger: 2 };
   const CHARGER = { roots: 0, screw: 1, centrifugal: 2 };
   const FILTER = { stock: 0, panel: 1, cone: 2, stacks: 3 };

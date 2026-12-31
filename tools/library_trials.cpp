@@ -280,7 +280,7 @@ void wheels(const char* name, const char* preset, int link, double massKg, doubl
             }
         }
         revforge_car_step_wheels(car, &step);
-        out.size = kCarOutputBytes;
+        out.size = sizeof out;
         revforge_car_wheel_torques(car, &out);
         // La caisse de l'hôte : la force rendue, et une traînée simple.
         const double drag = 0.4 * speed * (speed < 0.0 ? -speed : speed);
@@ -290,7 +290,7 @@ void wheels(const char* name, const char* preset, int link, double massKg, doubl
         heard.sound(left, right, frames);
         s.size = sizeof s;
         revforge_car_get_state(car, &s);
-        states.bytes(&out, kCarOutputBytes);
+        states.bytes(&out, sizeof out);
         states.bytes(&s, 116);  // sans les 4 octets d'alignement de la fin
     }
     std::printf("%s %08x %08x v=%.3f rpm=%.0f gear=%d\n", name, heard.value, states.value, speed, s.rpm, s.gear);
