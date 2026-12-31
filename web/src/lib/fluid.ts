@@ -11,6 +11,7 @@ import { camKey } from './cam';
 import type { EngineConfig } from './config';
 import { CELL_INLET, CELL_OPEN, CELL_WALL, FluidField } from './fluidField';
 import { GasNetwork, type GasInputs, type PlacedSection } from './fluidGas';
+import { familyOf } from './machine';
 
 /** Panache : 1,4 m sur 0,9 m derrière la voiture. */
 const PLUME_NX = 84;
@@ -134,7 +135,7 @@ class Lfsr {
 
 /** Ce qui impose de reconstruire le réseau : les réglages qui changent ses pièces, et l'air du jour dans lequel il s'ouvre. */
 export const gasKey = (config: EngineConfig): string =>
-  `${config.cylinders}|${config.layout}|${oddFire(config)}|${crossInline(config)}|${config.displacementCc}|${config.boreMm}|${config.exhaust}|${config.mufflerPercent}|${config.aspiration}|${config.fuel}|${config.body}|${config.boostBar}|${config.turboRelease}|${config.turboSize}|${config.redlineRpm}|${config.turboPipeMm}|${config.camshaft}|${config.fuelSystem}|${config.airFilter}|${config.placement}|${config.superchargerKind}|${config.antiLag}|${config.cycle}|${config.intercooler}|${config.turboLayout}|${config.ambientC}|${config.altitudeM}|${config.compressionRatio}|${config.headers}|${camKey(config)}`;
+  `${config.cylinders}|${config.layout}|${oddFire(config)}|${crossInline(config)}|${config.displacementCc}|${config.boreMm}|${config.exhaust}|${config.mufflerPercent}|${config.aspiration}|${config.fuel}|${config.body}|${config.boostBar}|${config.turboRelease}|${config.turboSize}|${config.redlineRpm}|${config.turboPipeMm}|${config.camshaft}|${config.fuelSystem}|${config.airFilter}|${config.placement}|${config.superchargerKind}|${config.antiLag}|${config.cycle}|${config.intercooler}|${config.turboLayout}|${config.ambientC}|${config.altitudeM}|${config.compressionRatio}|${config.headers}|${familyOf(config) === 'car' ? '' : config.routing}|${camKey(config)}`;
 
 export class GasFlow {
   readonly net = new GasNetwork();
@@ -165,7 +166,7 @@ export class GasFlow {
   private spawnOut = new Float64Array(16);
   private random = new Lfsr();
   /** Conduit d'admission, découpé par le compresseur : première cellule, nombre de cellules. */
-  ducts: { first: number; count: number; id: number }[] = [];
+  ducts: { first: number; count: number; id: number; hot: boolean }[] = [];
 
   // ── Mesures ──
   /** Coût moyen par image, en millisecondes : tout le gaz, puis le réseau, le panache et les volumes. */
@@ -237,11 +238,13 @@ export class GasFlow {
     this.pSection.fill(-1);
     this.ducts = [];
     if (net.compressorCell >= 0) {
-      this.ducts.push({ first: net.intakeFirst, count: net.compressorCell - net.intakeFirst, id: 100 });
-      this.ducts.push({ first: net.compressorCell, count: net.intakeFirst + net.intakeCount - net.compressorCell, id: 101 });
+      this.ducts.push({ first: net.intakeFirst, count: net.compressorCell - net.intakeFirst, id: 100, hot: false });
+      this.ducts.push({ first: net.compressorCell, count: net.intakeFirst + net.intakeCount - net.compressorCell, id: 101, hot: false });
     } else {
-      this.ducts.push({ first: net.intakeFirst, count: net.intakeCount, id: 100 });
+      this.ducts.push({ first: net.intakeFirst, count: net.intakeCount, id: 100, hot: false });
     }
+    // La ligne de la seconde rangée : un conduit de plus, plein de gaz brûlé.
+    if (net.split) this.ducts.push({ first: net.lineFirst + net.lineCount, count: net.lineCount, id: 100 + this.ducts.length, hot: true });
 
     // Panache : sol en bas, arrière de la voiture à gauche, le reste à l'air libre.
     const field = this.plume;
@@ -520,7 +523,7 @@ export class GasFlow {
           const k = this.take();
           pSection[k] = duct.id;
           pAge[k] = 0;
-          pBurnt[k] = 0;
+          pBurnt[k] = duct.hot ? net.y[duct.first] : 0;
           pX[k] = random.next() * Math.min(flowIn * seconds, cell);
           pY[k] = random.next() * 1.5 - 0.75;
         }
@@ -554,6 +557,7 @@ export class GasFlow {
         const position = pX[k] / cell;
         const index = position < 0 ? 0 : position >= duct.count ? duct.count - 1 : position | 0;
         const next = pX[k] + net.u[duct.first + index] * seconds;
+        if (duct.hot) pBurnt[k] += (net.y[duct.first + index] - pBurnt[k]) * 0.1;
         if (next < 0 || next > duct.count * cell) pSection[k] = -1;
         else pX[k] = next;
         continue;

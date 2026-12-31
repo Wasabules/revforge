@@ -414,7 +414,7 @@
       const s = pSection[k];
       if (s < 100) continue;
       const duct = gas.ducts[s - 100];
-      if (!duct) continue;
+      if (!duct || duct.hot) continue;
       const t = (duct.first - net.intakeFirst + pX[k] / cell) / n;
       place(path, airLengths, total, t < 0 ? 0 : t > 1 ? 1 : t);
       ctx.fillRect(spot[0] - 0.8, spot[1] - 0.8, 1.6, 1.6);
