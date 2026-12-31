@@ -40,7 +40,7 @@ constexpr double kRacingSpanRpm = 5000.0;
 constexpr double kRodOverStroke = 2.0;
 // Largeurs en part de l'alésage : une fenêtre d'échappement retient le segment jusqu'à 0,6 à 0,7 de l'alésage ; deux ou trois
 // fenêtres de transfert de part et d'autre ; une admission un peu plus étroite que l'échappement (supposé).
-constexpr double kExhaustWidth = 0.62;
+constexpr double kExhaustWidth = kTwoStrokeExhaustWidth;
 constexpr double kTransferWidth = 0.95;
 constexpr double kInletWidth = 0.6;
 // Taux géométrique d'un deux-temps de tourisme (Saab 96 : 7,3 ; Trabant 601 : 7,8), et du carter (supposé, 1,3 à 1,5 d'ordinaire).
@@ -61,8 +61,7 @@ constexpr double kHeaderShare = 0.27;
 constexpr double kDiffuserShare = 0.38;
 constexpr double kBellyShare = 0.17;
 constexpr double kBaffleShare = 0.36;
-// Le régime visé : celui de la puissance nominale, comme pour le turbo.
-constexpr double kTunedShare = 0.88;
+constexpr double kTunedShare = kTwoStrokeRated;
 // Un quatre-temps (CLI seulement) : la soupape d'échappement reste ouverte 240°, sa section vaut 0,19 de l'alésage (comme à l'écran).
 constexpr double kValveOpenDeg = 240.0;
 constexpr double kValvePulseDeg = 20.0;
@@ -358,14 +357,14 @@ int pipeOf(const EngineConfig& e, LineStretch* out) {
     const int cylinders = e.pistons();
     const double displacement = e.sweptCcPerTwoTurns() * 1e-6;
     const ExpansionChamber chamber = expansionChamberFor(e);
-    if (e.exhaust == Exhaust::Expansion) return lineStretches(e.exhaust, 1.0f, displacement, chamber, 1, out, kMaxStretches);
+    if (e.exhaust == Exhaust::Expansion) return lineStretches(e.exhaust, 1.0f, displacement, chamber, 1, 1.0, out, kMaxStretches);
     const TwoStrokePorts ports = twoStrokePortsOf(e);
     const double bore = static_cast<double>(e.boreMm) / 1000.0;
     const double stroke = static_cast<double>(e.displacementCc) * 1e-6 / cylinders / (kPi / 4.0 * bore * bore);
     const double portDiameter = std::sqrt(4.0 * ports.exhaustWidth * bore * ports.exhaustHeight * stroke / kPi);
     const double runner = kHeaderOverPort * portDiameter;
     out[0] = {kRunnerM, kPi * runner * runner / 4.0, 0.05};
-    const int n = lineStretches(e.exhaust, 1.0f, displacement, chamber, cylinders, out + 1, kMaxStretches - 1);
+    const int n = lineStretches(e.exhaust, 1.0f, displacement, chamber, cylinders, static_cast<double>(e.mufflerSize()), out + 1, kMaxStretches - 1);
     // Chaque cylindre n'a que sa part de la ligne commune : les bouffées des autres passent à d'autres moments.
     for (int i = 1; i <= n; ++i) out[i].areaM2 /= static_cast<double>(cylinders);
     return n + 1;
@@ -595,6 +594,7 @@ struct TableKey {
     int boreMm = 0;
     int redlineRpm = 0;
     Exhaust exhaust = Exhaust::Stock;
+    int mufflerPercent = 100;
     bool operator==(const TableKey&) const = default;
 };
 
@@ -604,7 +604,7 @@ struct Table {
     std::array<TwoStrokeCharge, kTwoStrokePoints> points{};
 };
 
-TableKey keyOf(const EngineConfig& e) { return {e.pistons(), e.displacementCc, e.boreMm, e.redlineRpm, e.exhaust}; }
+TableKey keyOf(const EngineConfig& e) { return {e.pistons(), e.displacementCc, e.boreMm, e.redlineRpm, e.exhaust, e.mufflerPercent}; }
 
 /** Quelques moteurs gardés, dans le mémo de la voiture (memo.hpp). */
 struct TwoStrokeMemo {
@@ -821,9 +821,9 @@ double twoStrokeReleaseShare(const EngineConfig& e) {
     const double gas = air * (1.0 + 1.0 / kStoichiometric);
     const double compressed = gas * kGasR * kChargeK / (1.0 + clearance) * portable::pow(kFourStrokeCompression, kGamma);
     const double hot = kChargeK * portable::pow(kFourStrokeCompression, kGamma - 1.0);
-    const double burnt = compressed * (1.0 + air * kHeatPerKgAir / (gas * kCv * hot));
-    const double reference = burnt * portable::pow(clearance / (clearance + kOpenedShare), kGamma);
-    return twoStrokeFullLoad(e, kTunedShare * static_cast<double>(e.redlineRpm)).openPa / reference;
+    const double reference = compressed * air * kHeatPerKgAir / (gas * kCv * hot) * portable::pow(clearance / (clearance + kOpenedShare), kGamma);
+    // La lumière s'ouvre au volume où elle s'était fermée : sans combustion, la pression y serait celle de la fermeture, l'atmosphère.
+    return (twoStrokeFullLoad(e, kTunedShare * static_cast<double>(e.redlineRpm)).openPa - kAtmosphere) / reference;
 }
 
 double twoStrokeEfficiencyShare(const EngineConfig& e) {

@@ -8,7 +8,7 @@ export const DRIVER = Object.freeze({ off: 0, neutral: 1, pedals: 2, autopilot: 
 export const SHIFT_MODE = Object.freeze({ normal: 0, eco: 1, sport: 2, track: 3, paddles: 4 });
 export const SCENARIO = Object.freeze({ city: 0, stop_and_go: 1, country: 2, motorway: 3, mountain: 4, drag: 5, track: 6, hill_start: 7, towing: 8 });
 export const START = Object.freeze({ warm: 0, cold: 1, half_hour: 2, two_hours: 3 });
-export const LISTENER = Object.freeze({ outside: 0, cabin: 1, bay: 2, front: 3, side: 4, far: 5, pipe: 6 });
+export const LISTENER = Object.freeze({ outside: 0, cabin: 1, bay: 2, front: 3, side: 4, far: 5, pipe: 6, mic: 7 });
 export const SOURCES = Object.freeze(['exhaustA', 'exhaustB', 'intake', 'bay', 'underfloor', 'road', 'wheelFrontLeft', 'wheelFrontRight', 'wheelRearLeft', 'wheelRearRight']);
 export const STATE_FLAGS = Object.freeze({
   running: 0x1, cranking: 0x2, stalled: 0x4, cut: 0x8, shifting: 0x10, electric: 0x20, boxBroken: 0x40, startFailed: 0x80, lugging: 0x100,
@@ -26,10 +26,10 @@ export const GROUNDS = Object.freeze(['asphalt', 'rumbleStrip', 'kerb', 'grass',
 /** Les carrosseries ; `car` : celle de la voiture. */
 export const BODY = Object.freeze({ car: -1, city: 0, compact: 1, coupe: 2, supercar: 3, van: 4, retro: 5 });
 /** Les pneus ; `body` : ceux du fichier JSON, sinon de la carrosserie. */
-export const TYRE = Object.freeze({ body: -1, touring: 0, summer: 1, sport: 2, semislick: 3 });
+export const TYRE = Object.freeze({ body: -1, touring: 0, summer: 1, sport: 2, semislick: 3, drag: 4 });
 /** Les aides du véhicule (`RevforgeVehicle.aids`), et ce qu'elles font (`output().aidsActive`). */
 export const AID = Object.freeze({ abs: 0x1, traction: 0x2, stability: 0x4, all: 0x7 });
-export const ABI_VERSION = 3;
+export const ABI_VERSION = 4;
 
 const STATUS = ['ok', 'argument', 'not_found', 'version', 'state', 'memory'];
 const MAX_FRAMES = 8192;

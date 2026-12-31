@@ -433,6 +433,7 @@ private:
     void freeStep(const TyreContact& tyre, double wheelInertia);
     void converterStep(const TyreContact& tyre, double wheelInertia);
     void converterTorque(double& pump, double& turbine) const;
+    bool coupled() const;
     bool settled() const;
     bool assisted() const { return !manual_ || clutchAssist_; }
     bool dogBox() const { return gearing_.box.kind == GearboxKind::Dog || gearing_.box.kind == GearboxKind::Sequential; }
@@ -478,6 +479,7 @@ private:
     Powertrain powertrain_;
     Gearing gearing_;
     double radius_ = 0.28;
+    double tyreGrip_ = 1.0;        // μ au sommet de ses pneus, sur le sec
     double idle_ = 850.0;
     double redline_ = 6200.0;
     double inertia_ = 0.15;
@@ -520,6 +522,7 @@ private:
     bool antiLagEngine_ = false;
     /** La limite de pression de l'anti-lag : suspendu tant que la pression n'est pas retombée au bas de la bande de la soupape. */
     bool antiLagLimited_ = false;
+    double antiLagNeutralS_ = 0.0;
     AntiLagCommand antiLag_;
     double antiLagLostNm_ = 0.0;
     Supercharger supercharger_;

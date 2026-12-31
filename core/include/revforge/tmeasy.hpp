@@ -1,5 +1,7 @@
 #pragma once
 
+#include "revforge/tyre.hpp"
+
 namespace revforge {
 
 /**
@@ -81,10 +83,6 @@ struct TmeasySpec {
  */
 enum class TyreShape { Tno, HighProfile, LowProfile };
 void setTyreShape(TmeasySpec& spec, TyreShape shape);
-
-/** Le niveau d'adhérence selon le pneu (§ 2) : λ_μ. */
-enum class TyreGrade { Touring, Summer, Sport, SemiSlick };
-double tyreGradeGrip(TyreGrade grade);
 
 /** Les points d'une direction à cette charge (N, absolus) et à cette adhérence λ (revêtement × pneu). */
 struct TmeasyPoints {

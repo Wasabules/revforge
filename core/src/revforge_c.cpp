@@ -101,14 +101,15 @@ static_assert(REVFORGE_BODY_CITY == static_cast<int>(Body::City) && REVFORGE_BOD
               REVFORGE_BODY_COUPE == static_cast<int>(Body::Coupe) && REVFORGE_BODY_SUPERCAR == static_cast<int>(Body::Supercar) &&
               REVFORGE_BODY_VAN == static_cast<int>(Body::Van) && REVFORGE_BODY_RETRO == static_cast<int>(Body::Retro));
 static_assert(REVFORGE_TYRE_TOURING == static_cast<int>(TyreGrade::Touring) && REVFORGE_TYRE_SUMMER == static_cast<int>(TyreGrade::Summer) &&
-              REVFORGE_TYRE_SPORT == static_cast<int>(TyreGrade::Sport) && REVFORGE_TYRE_SEMISLICK == static_cast<int>(TyreGrade::SemiSlick));
+              REVFORGE_TYRE_SPORT == static_cast<int>(TyreGrade::Sport) && REVFORGE_TYRE_SEMISLICK == static_cast<int>(TyreGrade::SemiSlick) &&
+              REVFORGE_TYRE_DRAG == static_cast<int>(TyreGrade::Drag));
 
 static_assert(std::is_trivially_copyable_v<SoundFrame>, "un état passe en octets");
 static_assert(std::is_trivially_copyable_v<SoundSetup>, "une configuration passe en octets");
-// Les octets du mode découplé (680 et 1752 avec leur en-tête, en natif comme en WebAssembly) : un état du son porte aussi les quatre
+// Les octets du mode découplé (688 et 1784 avec leur en-tête, en natif comme en WebAssembly) : un état du son porte aussi les quatre
 // roues des sons du châssis (`SoundDrive::chassis`). Changer `SoundDrive`, `ChassisWheel`, `EngineProfile` ou `GearboxSpec` change ces
 // tailles, donc les octets échangés : incrémenter REVFORGE_ABI_VERSION, puis mettre ces nombres à jour (et docs/integration.md).
-static_assert(sizeof(SoundFrame) == 664 && sizeof(SoundSetup) == 1736, "les octets du mode découplé ont changé : REVFORGE_ABI_VERSION");
+static_assert(sizeof(SoundFrame) == 672 && sizeof(SoundSetup) == 1768, "les octets du mode découplé ont changé : REVFORGE_ABI_VERSION");
 
 /** Une commande d'écoute : une position toute prête, ou une pose de jeu. */
 struct ListenerCommand {
@@ -501,7 +502,7 @@ struct revforge_vehicle {
         powertrain = given;
         if (body >= 0) powertrain.car.body = static_cast<Body>(body);
         powertrain.engine.memo.memo = memo.get();
-        grade = tyre >= 0 ? static_cast<TyreGrade>(tyre) : (file.hasTyre ? file.tyre : chassisChoiceOf(powertrain.car.body).grade);
+        grade = tyre >= 0 ? static_cast<TyreGrade>(tyre) : (file.hasTyre ? file.tyre : powertrain.car.tyre != TyreGrade::Touring ? powertrain.car.tyre : chassisChoiceOf(powertrain.car.body).grade);
         profile = powertrain.profile();
         vehicle = std::make_unique<Vehicle>(powertrain, chassisSpecOf(powertrain, grade), memo.get());
         applyAids();
@@ -929,7 +930,7 @@ void revforge_sound_set_volume(revforge_sound* sound, float volume) {
 }
 
 void revforge_sound_set_listener(revforge_sound* sound, int32_t listener) {
-    if (sound == nullptr || listener < REVFORGE_LISTENER_OUTSIDE || listener > REVFORGE_LISTENER_PIPE) return;
+    if (sound == nullptr || listener < REVFORGE_LISTENER_OUTSIDE || listener > REVFORGE_LISTENER_MIC) return;
     if (sound->car != nullptr) {
         sound->sound->setListener(static_cast<Listener>(listener));
         return;
@@ -1081,7 +1082,7 @@ void revforge_car_set_selector(revforge_car* car, int32_t selector) {
 // ── Le véhicule (étape 3) ──
 
 static revforge_vehicle* createVehicle(const Powertrain& powertrain, const CarFile::Vehicle& file, int32_t body, int32_t tyre, revforge_error* error) {
-    if (body < REVFORGE_BODY_CAR || body > REVFORGE_BODY_RETRO || tyre < REVFORGE_TYRE_BODY || tyre > REVFORGE_TYRE_SEMISLICK) {
+    if (body < REVFORGE_BODY_CAR || body > REVFORGE_BODY_RETRO || tyre < REVFORGE_TYRE_BODY || tyre > REVFORGE_TYRE_DRAG) {
         fail(error, REVFORGE_ERROR_ARGUMENT, "body or tyre out of range");
         return nullptr;
     }
@@ -1116,7 +1117,7 @@ revforge_vehicle* revforge_vehicle_create_json(const char* json, size_t length, 
 int32_t revforge_vehicle_configure(revforge_vehicle* vehicle, const char* preset_id, int32_t body, int32_t tyre, revforge_error* error) {
     clearError(error);
     if (vehicle == nullptr) return fail(error, REVFORGE_ERROR_ARGUMENT, "no vehicle");
-    if (body < REVFORGE_BODY_CAR || body > REVFORGE_BODY_RETRO || tyre < REVFORGE_TYRE_BODY || tyre > REVFORGE_TYRE_SEMISLICK) {
+    if (body < REVFORGE_BODY_CAR || body > REVFORGE_BODY_RETRO || tyre < REVFORGE_TYRE_BODY || tyre > REVFORGE_TYRE_DRAG) {
         return fail(error, REVFORGE_ERROR_ARGUMENT, "body or tyre out of range");
     }
     return guarded(error, static_cast<int32_t>(REVFORGE_ERROR_MEMORY), [&]() -> int32_t {
@@ -1133,7 +1134,7 @@ int32_t revforge_vehicle_configure(revforge_vehicle* vehicle, const char* preset
 int32_t revforge_vehicle_configure_json(revforge_vehicle* vehicle, const char* json, size_t length, int32_t body, int32_t tyre, revforge_error* error) {
     clearError(error);
     if (vehicle == nullptr) return fail(error, REVFORGE_ERROR_ARGUMENT, "no vehicle");
-    if (body < REVFORGE_BODY_CAR || body > REVFORGE_BODY_RETRO || tyre < REVFORGE_TYRE_BODY || tyre > REVFORGE_TYRE_SEMISLICK) {
+    if (body < REVFORGE_BODY_CAR || body > REVFORGE_BODY_RETRO || tyre < REVFORGE_TYRE_BODY || tyre > REVFORGE_TYRE_DRAG) {
         return fail(error, REVFORGE_ERROR_ARGUMENT, "body or tyre out of range");
     }
     return guarded(error, static_cast<int32_t>(REVFORGE_ERROR_MEMORY), [&]() -> int32_t {

@@ -155,10 +155,10 @@ TEST_CASE("au défaut, la combustion garde son chemin d'origine : aucune carte d
         const Powertrain p = all[i].powertrain();
         const std::string id = all[i].id;
         CAPTURE(id);
-        // Intégration : la Cadillac prend son taux publié (5,35, Old Cars Weekly), le six en ligne biturbo le sien (8,5) ; leur combustion n'est plus au
-        // défaut. Eux seuls.
+        // Intégration : la Cadillac prend son taux publié (5,35, Old Cars Weekly), les deux six en ligne fonte les leurs (8,5 et 10) ; leur combustion
+        // n'est plus au défaut. Eux seuls.
         if (p.engine.compressionRatio != 0.0f) {
-            CHECK((id == "v16_cadillac" || id == "iron_six_biturbo"));
+            CHECK((id == "v16_cadillac" || id == "iron_six_biturbo" || id == "iron_six_warhorse"));
             continue;
         }
         CHECK(combustionStock(p.engine));
@@ -524,11 +524,11 @@ TEST_CASE("le diesel : le taux change son rendement, son démarreur et son claqu
     const auto idling = [](const EngineProfile& p) {
         EngineSound sound(test::kRate);
         sound.setProfile(p);
-        sound.setListener(Listener::EngineBay);
         sound.setTargetRpm(p.idleRpm);
         sound.setDrive(0.1f, 0.0f, false, false, 0.0f);
-        test::Samples out(static_cast<std::size_t>(3 * test::kRate));
-        sound.render(out.data(), static_cast<int>(out.size()));
+        // Le bloc seul, en pascals : le gain de sortie, lui, resserre les écarts.
+        test::Samples out;
+        test::addTrack(sound, Source::Bay, out, 3 * test::kRate);
         return test::slice(out, test::kRate, out.size());
     };
     const double louder = dB(band(idling(low.profile()), 500.0, 4000.0) / band(idling(stock.profile()), 500.0, 4000.0));

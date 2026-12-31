@@ -16,6 +16,7 @@ TurboDrive mixTurbo(const TurboDrive& a, const TurboDrive& b, float t) {
     out.wastegate = mix(a.wastegate, b.wastegate, t);
     out.wastegateFlowShare = mix(a.wastegateFlowShare, b.wastegateFlowShare, t);
     out.levelShare = mix(a.levelShare, b.levelShare, t);
+    out.passage = mix(a.passage, b.passage, t);
     // L'anti-lag : qui bascule, entier ; sinon ses débits et sa chaleur suivent.
     if (a.antiLag.active == b.antiLag.active && a.antiLag.kind == b.antiLag.kind) {
         out.antiLag.evoRatio = mix(a.antiLag.evoRatio, b.antiLag.evoRatio, t);

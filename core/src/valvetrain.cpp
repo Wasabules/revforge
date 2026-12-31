@@ -27,6 +27,9 @@ constexpr double kLiftPerBore = 0.12;
 constexpr double kMeanLift = 2.0 / kPi;
 constexpr double kThroatPerHead = 0.636;
 constexpr double kDischarge = 0.7;
+// À l'échappement, une soupape seule fait mieux. Des culasses d'origine au banc, à 28 pouces d'eau, face à cette même section : de 0,91 à 1,03 (Chevrolet
+// LS3 et LT1, Chrysler 5,7 Hemi), contre 0,67 à 0,81 pour deux soupapes au conduit commun (Ford Coyote, Toyota 2JZ). À l'admission, rien ne les sépare.
+constexpr double kSingleExhaustDischarge = 0.95;
 
 // Le gaz à l'ouverture de l'échappement (1250 K). L'air admis, lui, est celui du jour : `intakeSoundMs`, 343 m/s à 20 °C.
 constexpr double kSoundExhaustMs = 691.0;
@@ -42,10 +45,10 @@ constexpr std::array<double, 25> kExhaustLossTable{
 constexpr double kExhaustLossReferenceBar = 12.0;
 
 /** Les orifices en série : la jupe de la levée, puis la gorge du siège. 1/A² = 1/A₁² + 1/A₂². */
-double valveAreaMm2(double headMm, double liftMm) {
+double valveAreaMm2(double headMm, double liftMm, double discharge = kDischarge) {
     const double curtain = kPi * headMm * liftMm * kMeanLift;
     const double throat = kThroatPerHead * headMm * headMm;
-    return kDischarge / std::sqrt(1.0 / (curtain * curtain) + 1.0 / (throat * throat));
+    return discharge / std::sqrt(1.0 / (curtain * curtain) + 1.0 / (throat * throat));
 }
 
 /** Une paire de soupapes dans un quart d'alésage : la tête touche le bord d'un côté, le pont de l'autre. */
@@ -63,8 +66,9 @@ ValveTrainGeometry valveTrainOf(Camshaft camshaft, double boreMm) {
         v.perCylinder = 2;
         v.intakeMm = (boreMm - 2.0 * kEdgeMm - kBridgeTwoValvesMm) / (1.0 + kExhaustShare);
         v.exhaustMm = kExhaustShare * v.intakeMm;
+        v.exhaustDischarge = kSingleExhaustDischarge;
         v.intakeAreaMm2 = valveAreaMm2(v.intakeMm, lift);
-        v.exhaustAreaMm2 = valveAreaMm2(v.exhaustMm, lift);
+        v.exhaustAreaMm2 = valveAreaMm2(v.exhaustMm, lift, v.exhaustDischarge);
     } else {
         v.perCylinder = 4;
         v.intakeMm = quarterValveMm(boreMm, kIntakeReach);
@@ -115,10 +119,6 @@ double sohcBreathingRatio(double boreMm, double strokeMm, double rpm, double int
 
 double sohcTuningRatio(double boreMm) {
     return std::sqrt(valveTrainOf(Camshaft::Sohc, boreMm).intakeAreaMm2 / valveTrainOf(Camshaft::Dohc, boreMm).intakeAreaMm2);
-}
-
-double sohcBlowdownStretch(double boreMm) {
-    return valveTrainOf(Camshaft::Dohc, boreMm).exhaustAreaMm2 / valveTrainOf(Camshaft::Sohc, boreMm).exhaustAreaMm2;
 }
 
 double sohcFrictionDeltaBar(double strokeMm, double rpm) {

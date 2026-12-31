@@ -6,7 +6,7 @@ export const Mode = { Off: 0, Neutral: 1, Drive: 2, Lap: 3, Manual: 4 } as const
 export type ModeValue = (typeof Mode)[keyof typeof Mode];
 
 /** Même ordre que `Listener` en C++. */
-export const Listener = { Outside: 0, Cabin: 1, EngineBay: 2, Front: 3, Side: 4, Far: 5, Pipe: 6 } as const;
+export const Listener = { Outside: 0, Cabin: 1, EngineBay: 2, Front: 3, Side: 4, Far: 5, Pipe: 6, Microphone: 7 } as const;
 export type ListenerValue = (typeof Listener)[keyof typeof Listener];
 
 export const KW_TO_HP = 1.35962;

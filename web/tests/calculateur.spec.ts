@@ -79,6 +79,55 @@ test.describe('le calculateur', () => {
     expect(errors).toEqual([]);
   });
 
+  test('le bouton du launch control fait tout le départ : il passe en conduite, tient le régime, et part au lâcher', async ({ page }) => {
+    // Un moteur sans launch control, au point mort : le bouton lui en monte un.
+    const errors = await open(page, TURBO);
+    await start(page);
+    const block = page.getByTestId('launch-control');
+    const box = (await block.getByRole('button').boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await expect(block).toHaveAttribute('data-launch', 'holding', { timeout: 5000 });
+    await expect.poll(() => telemetry(page).then((t) => t.ecuLaunch), { timeout: 5000 }).toBe(1);
+    await expect.poll(() => telemetry(page).then((t) => t.boost), { timeout: 6000 }).toBeGreaterThan(0.5);
+    const held = await telemetry(page);
+    expect(held.speed).toBeLessThan(1);
+    expect(held.rpm).toBeGreaterThan(3300);
+    expect(held.rpm).toBeLessThan(4300);
+    await page.mouse.up();
+    await expect(block).toHaveAttribute('data-launch', 'gone');
+    await expect.poll(() => telemetry(page).then((t) => t.speed), { timeout: 8000 }).toBeGreaterThan(40);
+
+    // En roulant, la touche L freine d'abord, puis tient de nouveau ; un lâcher et une pédale rendent la main.
+    await page.keyboard.down('KeyL');
+    await expect(block).toHaveAttribute('data-launch', 'stopping');
+    await expect(block).toHaveAttribute('data-launch', 'holding', { timeout: 8000 });
+    await page.keyboard.up('KeyL');
+    await expect(block).toHaveAttribute('data-launch', 'gone');
+    await page.keyboard.down('KeyB');
+    await expect(block).toHaveAttribute('data-launch', 'off');
+    await expect.poll(() => telemetry(page).then((t) => t.throttle), { timeout: 3000 }).toBeLessThan(0.05);
+    await page.keyboard.up('KeyB');
+    expect(errors).toEqual([]);
+  });
+
+  test("en boîte manuelle, le launch control prend la première et rend l'embrayage au lâcher", async ({ page }) => {
+    const errors = await open(page, `${TURBO}~~launch=4500`);
+    await start(page);
+    await page.getByRole('button', { name: 'Conduite', exact: true }).click();
+    await page.getByRole('button', { name: 'Manuelle', exact: true }).click();
+    const block = page.getByTestId('launch-control');
+    await page.keyboard.down('KeyL');
+    await expect(block).toHaveAttribute('data-launch', 'holding', { timeout: 5000 });
+    await expect.poll(() => telemetry(page).then((t) => t.ecuLaunch), { timeout: 5000 }).toBe(1);
+    expect((await telemetry(page)).gear).toBe(1);
+    await page.waitForTimeout(1500);
+    await page.keyboard.up('KeyL');
+    await expect.poll(() => telemetry(page).then((t) => t.speed), { timeout: 6000 }).toBeGreaterThan(20);
+    expect((await telemetry(page)).stalled).toBe(0);
+    expect(errors).toEqual([]);
+  });
+
   test('sa carte se lit dans le volet, calculée : 6° de retard retirent 1,1 % de couple et chauffent le gaz', async ({ page }) => {
     const figures = async (hash: string) => {
       await open(page, hash);

@@ -53,18 +53,6 @@ void setTyreShape(TmeasySpec& spec, TyreShape shape) {
     }
 }
 
-double tyreGradeGrip(TyreGrade grade) {
-    switch (grade) {
-        // Été : rapport des décélérations d'une même voiture selon ses pneus (BMW 330i, sport auto 11/2020 ; Hyundai Kona, ADAC).
-        case TyreGrade::Summer: return 1.12;
-        // Sport et semi-slick : tirés du skidpad de coupés et de supercars (Car and Driver), le freinage les vérifie (§ 7).
-        case TyreGrade::Sport: return 1.18;
-        case TyreGrade::SemiSlick: return 1.30;
-        case TyreGrade::Touring: break;
-    }
-    return 1.0;
-}
-
 TmeasyPoints tmeasyPoints(const TmeasySpec& spec, bool lateral, double loadN, double lambda) {
     const TmeasyCurve* c = lateral ? spec.y : spec.x;
     const double fz = loadN > 0.0 ? loadN : 0.0;

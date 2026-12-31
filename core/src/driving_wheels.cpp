@@ -105,7 +105,7 @@ void DrivingModel::attachWheels(WheelLink link) {
     engineRate_ = 0.0;
     omegaSeen_ = omega_;
     feltResistanceN_ = 0.0;
-    drivenGripN_ = kTyreGrip * static_cast<double>(powertrain_.car.massKg) * kGravity;
+    drivenGripN_ = tyreGrip_ * static_cast<double>(powertrain_.car.massKg) * kGravity;
     wheels_ = true;
 }
 
@@ -399,7 +399,7 @@ void DrivingModel::integrateWheels(double handbrake, const std::array<WheelInput
             // Le pneu du modèle interne (tyre.hpp), roue par roue : sa force à ce glissement, et sa pente, que la roue intègre
             // implicitement. La charge, l'adhérence et la vitesse du contact sont celles de l'hôte. Recalculé à chaque sous-pas,
             // il n'a pas besoin de borne.
-            const double peak = kTyreGrip * std::max(in.surfaceGrip, 0.0) * std::max(in.loadN, 0.0);
+            const double peak = tyreGrip_ * std::max(in.surfaceGrip, 0.0) * std::max(in.loadN, 0.0);
             const TyreContact tyre = tyreContact(peak, driveline_.omega(i) * r, contact_[k]);
             reaction[k] = tyre.forceN * r;
             stiffness[k] = tyre.perWheelMs * r * r;
@@ -444,7 +444,7 @@ void DrivingModel::integrateWheels(double handbrake, const std::array<WheelInput
         leastRatio = std::min(leastRatio, ratioNow);
         error = std::max(error, ahead - tractionTarget_ * std::max(std::fabs(contact_[k]), kTyreLowSpeedMs));
         drivenForce += driveline_.reactionUsedNm(i) / r;
-        grip += limits[k] > 0.0 ? limits[k] / r : kTyreGrip * wheels[k].loadN;
+        grip += limits[k] > 0.0 ? limits[k] / r : tyreGrip_ * wheels[k].loadN;
     }
     drivenGripN_ = grip;
     drivenSlipMs_ = slipMs;

@@ -58,7 +58,7 @@ extern "C" {
  * `revforge_car_sound_setup`) change d'une façon qu'un programme compilé avant ne supporte pas. Une structure qui commence par
  * `size` grandit sans changer l'ABI : la bibliothèque n'écrit et ne lit que ce que l'appelant déclare.
  */
-#define REVFORGE_ABI_VERSION 3
+#define REVFORGE_ABI_VERSION 4
 
 /** `REVFORGE_VERSION` de la bibliothèque chargée : (majeur << 16) | (mineur << 8) | correctif. */
 REVFORGE_API uint32_t revforge_version(void);
@@ -151,6 +151,7 @@ REVFORGE_API const char* revforge_preset_description(int32_t index);
 #define REVFORGE_LISTENER_SIDE 4
 #define REVFORGE_LISTENER_FAR 5
 #define REVFORGE_LISTENER_PIPE 6    /* l'oreille à 8 cm de la sortie */
+#define REVFORGE_LISTENER_MIC 7     /* le micro du contrôle de bruit : à 50 cm de la sortie, à 45° (ISO 5130) */
 
 /** Les sources de la voiture : les pistes sèches de `revforge_sound_render_sources`, dans cet ordre. */
 #define REVFORGE_SOURCE_EXHAUST_A 0  /* sortie d'échappement (la seule, ou la gauche) */
@@ -405,7 +406,7 @@ REVFORGE_API int32_t revforge_sound_source_position(const revforge_sound* sound,
 /** Niveau estimé à l'écoute, pondéré A, constante « fast » : avant le volume. Une estimation, pas une mesure. */
 REVFORGE_API float revforge_sound_level_dba(const revforge_sound* sound);
 /**
- * Le nombre de détonations à l'échappement depuis le début, et la force de la dernière (0 à 1 à peu près ; `force` NULL : pas lue) : de
+ * Le nombre de détonations à l'échappement depuis le début, et la force de la dernière (0 à 1 ; `force` NULL : pas lue) : de
  * quoi faire jaillir une flamme quand le son, lui, détone. Se lit de partout ; mis à jour par chaque
  * rendu (sans rendu, pas de détonation).
  */
@@ -517,12 +518,13 @@ typedef struct revforge_terrain revforge_terrain;
 #define REVFORGE_BODY_VAN 4
 #define REVFORGE_BODY_RETRO 5
 
-/** Les pneus (λ_μ : 1 ; 1,12 ; 1,18 ; 1,30) ; `REVFORGE_TYRE_BODY` : ceux du fichier JSON (`tyre`), sinon de la carrosserie. */
+/** Les pneus (λ_μ : 1 ; 1,12 ; 1,18 ; 1,30 ; 1,70 en long seulement) ; `REVFORGE_TYRE_BODY` : ceux du fichier JSON (`tyre`), sinon de la carrosserie. */
 #define REVFORGE_TYRE_BODY (-1)
 #define REVFORGE_TYRE_TOURING 0
 #define REVFORGE_TYRE_SUMMER 1
 #define REVFORGE_TYRE_SPORT 2
 #define REVFORGE_TYRE_SEMISLICK 3
+#define REVFORGE_TYRE_DRAG 4
 
 /** Les aides, chacune désactivable (`revforge_vehicle_set_aids`), et ce qu'elles font (`revforge_vehicle_output.aids_active`). */
 #define REVFORGE_AID_ABS 0x1u

@@ -618,3 +618,34 @@ TEST_CASE("la décharge chante : le cornet de la soupape ajoute sa note au souff
     CHECK(over > 5.0);
     CHECK(over < 19.0);
 }
+
+// Le jet d'une soupape ou d'un retour par la roue : sa puissance suit ṁ·Δp. Sans cela, le turbo d'un 1,2 L et celui d'un moteur de 2 000 ch
+// soufflaient aussi fort l'un que l'autre, et le pompage du second se perdait derrière son moteur.
+TEST_CASE("la décharge et le pompage suivent la taille du turbo : le 2,0 L garde son niveau, le plus gros souffle 10 dB plus fort") {
+    const auto loudness = [](const char* id) {
+        const TurboSpec spec = turboSpecOf(findPreset(id)->powertrain());
+        const double db = 20.0 * std::log10(releaseLoudness(spec.ratedFlow, spec.targetBar));
+        MESSAGE(id << " : " << spec.ratedFlow << " kg/s à " << spec.targetBar << " bar, " << db << " dB");
+        return db;
+    };
+    CHECK(std::fabs(loudness("hot_hatch_turbo")) < 0.7);
+    CHECK(loudness("three_cyl_turbo") < -1.0);
+    CHECK(loudness("iron_six_warhorse") > 9.0);
+    CHECK(loudness("iron_six_warhorse") < 14.0);
+}
+
+TEST_CASE("sans soupape, le gros turbo pompe au lever de pied : de 10 à 30 retours d'air par seconde, comme sur les enregistrements") {
+    DrivingModel model(findPreset("iron_six_warhorse")->powertrain());
+    for (int i = 0; i < 2500; ++i) model.stepNeutral(0.001, 1.0);
+    int returns = 0;
+    double last = 0.0;
+    for (int i = 0; i < 600; ++i) {
+        model.stepNeutral(0.001, 0.0);
+        const double flow = model.turboState().compressorFlow;
+        if (last >= 0.0 && flow < 0.0) ++returns;
+        last = flow;
+    }
+    MESSAGE("retours par seconde : " << returns / 0.6);
+    CHECK(returns >= 6);
+    CHECK(returns <= 18);
+}

@@ -80,6 +80,11 @@ double downshiftFloor(const ShiftMap& map, ShiftMode mode);
 double shiftHysteresis(const ShiftMap& map, int gear);
 double heldFloor(const ShiftMap& map, ShiftMode mode, int gear, double demand);
 double heldUpshift(const ShiftMap& map, ShiftMode mode, int gear, double demand);
+/**
+ * Mode normal, pied au plancher et moteur au bout de sa plage : on monte sans attendre `gapSec`, qui n'est là que pour ne pas hésiter. Une
+ * voiture qui avale un rapport en moins de 2,5 s tenait sinon le rupteur le reste du temps.
+ */
+bool upshiftDue(const ShiftMap& map, double rpm, double throttle, double sinceShift);
 /** Au freinage, on rétrograde dès que le rapport inférieur laisse le moteur sous ce régime : 0, jamais. */
 double brakingCeiling(const ShiftMap& map, ShiftMode mode, bool descending);
 

@@ -28,7 +28,7 @@ namespace {
 const std::array<bool, 8> kCrossPlaneLeft{true, false, true, true, false, true, false, false};
 const std::array<float, 8> kCrossPlaneCrowded{1.0f, 1.0f, 1.0f, 0.74f, 1.0f, 1.0f, 1.0f, 0.74f};
 const std::array<float, 6> kHeaderSpread{0.0f, 1.0f, -1.0f, 0.5f, -0.5f, 0.8f};
-const std::array<float, 6> kCylinderSpread{1.0f, 0.94f, 1.05f, 0.97f, 1.02f, 0.95f};
+const std::array<float, 6> kCylinderSpread{1.0f, 0.88f, 1.10f, 0.94f, 1.04f, 0.90f};
 
 constexpr float kMinCarRpm = 100.0f;
 constexpr float kSoftCeilingFrom = 0.8f;
@@ -139,8 +139,7 @@ void applyRotary(const EngineConfig& e, EngineProfile& p) {
     const float side = static_cast<float>(cubeRoot(chamberCc * 1000.0 / 0.7854)) / 1000.0f;
     p.boreM = side;
     p.strokeM = side;
-    const RotaryGeometry shape = rotaryGeometry(chamberCc);
-    const double portCm2 = kExhaustPortShare * shape.radiusMm * shape.widthMm * 0.01;
+    const double portCm2 = rotorPortM2(chamberCc * 1e-6) * 1e4;
     const double openCc = chamberCc * (1.0 / (compression - 1.0) + kOpenedShare);
     p.blowdownS = static_cast<float>(kPistonBlowdownS * (openCc / portCm2) / kPistonVolumeOverAreaCm);
     p.starter.compressionRatio = static_cast<float>(compression);
@@ -160,6 +159,60 @@ constexpr float kFarHeadHeaderM = 0.72f;
 constexpr double kRodPerStroke = 1.6;
 constexpr double kPinBelowCrownPerBore = 0.36;
 
+// Des tubes égaux d'un cylindre et d'une rangée à l'autre : la longueur d'un collecteur en ligne, ou de longs tubes de course.
+constexpr float kEqualHeaderM = 0.62f;
+constexpr float kLongHeaderM = 0.85f;
+// L'entraxe de deux cylindres voisins d'une culasse, en alésages : 1,08 à 1,15 sur des moteurs courants. Les deux rangées d'un VR ou d'un banc de W
+// s'imbriquent : 65 mm pour un alésage de 81 sur le VR6 de VW, soit 0,8.
+constexpr float kBorePitch = 1.1f;
+constexpr float kStaggeredPitch = 0.8f;
+constexpr float kShortestHeaderM = 0.08f;
+
+/**
+ * Un autre collecteur que celui de série. Des tubes égaux ne laissent que l'ordre d'allumage. Une fonte longe la culasse : chaque cylindre y entre à sa
+ * place, et le plus loin de la sortie a le plus de chemin ; la longueur moyenne d'une rangée, elle, ne change pas. Rien n'est tiré au hasard : les rangs
+ * qu'elle ajoute viennent de l'ordre d'allumage et de l'entraxe. Un six en ligne à deux turbos a une fonte par turbine.
+ */
+void applyHeaders(const EngineConfig& e, EngineProfile& p, bool splitInline) {
+    const Architecture a = architectureOf(e);
+    const int n = p.firingCount;
+    const bool cast = e.headers == Headers::Cast || e.headers == Headers::CastCenter;
+    if (!cast) {
+        for (int c = 0; c < n; ++c) p.headerM[static_cast<std::size_t>(c)] = e.headers == Headers::Long ? kLongHeaderM : kEqualHeaderM;
+        return;
+    }
+    if (a.cylinders != n) return;
+    std::array<int, kMaxCylinders> group{}, at{};
+    std::array<int, 2> first{kMaxCylinders, kMaxCylinders}, last{-1, -1}, count{0, 0};
+    std::array<float, 2> mean{0.0f, 0.0f}, reach{0.0f, 0.0f};
+    const bool flat = e.layout == Layout::Boxer;
+    for (int c = 0; c < n; ++c) {
+        const std::size_t i = static_cast<std::size_t>(c);
+        const int number = a.order[static_cast<std::size_t>(c == 0 ? 0 : n - c)];
+        group[i] = splitInline ? (number > n / 2 ? 1 : 0) : a.head[static_cast<std::size_t>(number - 1)];
+        at[i] = a.position[static_cast<std::size_t>(number - 1)];
+        const std::size_t g = static_cast<std::size_t>(group[i]);
+        first[g] = std::min(first[g], at[i]);
+        last[g] = std::max(last[g], at[i]);
+        // À plat, les tubes de série vont du simple au double : une fonte a ceux d'un V.
+        mean[g] += flat ? (g == 0 ? kNearHeadHeaderM : kFarHeadHeaderM) : p.headerM[i];
+        ++count[g];
+    }
+    const auto away = [&](std::size_t i) {
+        const std::size_t g = static_cast<std::size_t>(group[i]);
+        const float behind = static_cast<float>(last[g] - at[i]);
+        return e.headers == Headers::Cast ? behind : km::abs(behind - 0.5f * static_cast<float>(last[g] - first[g]));
+    };
+    for (int c = 0; c < n; ++c) reach[static_cast<std::size_t>(group[static_cast<std::size_t>(c)])] += away(static_cast<std::size_t>(c));
+    // À plat, le rang compte les deux culasses : un cylindre de la même en avance de deux.
+    const float pitch = (a.rowAngleDeg > 0.0 ? kStaggeredPitch : kBorePitch) * (flat ? 0.5f : 1.0f) * p.boreM;
+    for (int c = 0; c < n; ++c) {
+        const std::size_t i = static_cast<std::size_t>(c), g = static_cast<std::size_t>(group[i]);
+        const float share = static_cast<float>(count[g]);
+        p.headerM[i] = km::max(kShortestHeaderM, mean[g] / share + (away(i) - reach[g] / share) * pitch);
+    }
+}
+
 /**
  * Ce que le son tire de l'architecture : l'instant de chaque allumage, la culasse où il souffle, la longueur de son conduit.
  * L'indice suit la convention d'origine : l'indice c allume au rang N − c de l'ordre (le temps à rebours), d'où des instants
@@ -168,6 +221,9 @@ constexpr double kPinBelowCrownPerBore = 0.36;
 void applyArchitecture(const EngineConfig& e, EngineProfile& p) {
     const Architecture a = architectureOf(e);
     const int n = a.cylinders;
+    // Manetons communs : la rangée la plus proche de la jonction est celle qui allume 90° après l'autre. Calé sur un vrai V10 à 90° ; à l'inverse, ses
+    // rangs s'éloignent de l'enregistrement de 2 dB.
+    const int near = oddFire(e) ? 1 : 0;
     p.cylinders = n;
     p.firingCount = n;
     // La rangée loin de l'échappement a un conduit plus long dans la culasse : l'écart des deux rangées au plan de joint.
@@ -185,8 +241,8 @@ void applyArchitecture(const EngineConfig& e, EngineProfile& p) {
         const float spread = kCylinderSpread[at % kCylinderSpread.size()];
         const float headerSpread = kHeaderSpread[at % kHeaderSpread.size()];
         // Une culasse : comme en ligne. Deux : comme en V, la seconde respire un peu moins bien et a son collecteur plus loin.
-        p.firingGain[at] = a.heads == 2 ? spread * (head == 0 ? 1.0f : 0.96f) : spread;
-        p.headerM[at] = a.heads == 2 ? (head == 0 ? kNearHeadHeaderM : kFarHeadHeaderM) + 0.04f * headerSpread : kOneHeadHeaderM + 0.05f * headerSpread;
+        p.firingGain[at] = a.heads == 2 ? spread * (head == near ? 1.0f : 0.96f) : spread;
+        p.headerM[at] = a.heads == 2 ? (head == near ? kNearHeadHeaderM : kFarHeadHeaderM) + 0.04f * headerSpread : kOneHeadHeaderM + 0.05f * headerSpread;
         if (a.rowAngleDeg > 0.0) {
             // L'échappement sort du côté opposé à l'admission : à droite d'une culasse seule, à l'extérieur d'un W.
             const int exhaustSide = a.heads == 2 ? (head == 0 ? -1 : 1) : 1;
@@ -274,6 +330,11 @@ RotaryGeometry rotaryGeometry(double chamberCc) {
     return g;
 }
 
+double rotorPortM2(double chamberM3) {
+    const RotaryGeometry shape = rotaryGeometry(chamberM3 * 1e6);
+    return kExhaustPortShare * shape.radiusMm * shape.widthMm * 1e-6;
+}
+
 float rotaryCompressionRatio(Aspiration aspiration) {
     return static_cast<float>(compressionOf(aspiration, kRotaryCompressionNatural, kRotaryCompressionBoosted));
 }
@@ -315,9 +376,15 @@ const ExhaustSpec& exhaustSpec(Exhaust exhaust) {
     // La chambre de détente : un long tube (collecteur, cônes et pointe, de l'ordre de 2 m) qui résonne grave, une pointe étroite et
     // un petit silencieux garni, entre la ligne sport et la directe pour le souffle de sortie (supposé, comme les autres lignes).
     static const ExhaustSpec expansion{2.2f, 1.0f, 1.2f, 1800.0f, 0.045f, 0.3f, 2.5f};
+    // La sortie courte : la ligne directe, dans un tube d'un mètre.
+    static const ExhaustSpec shortPipe{1.0f, 1.3f, 1.5f, 2400.0f, 0.045f, 0.15f, 3.0f};
+    // Clapets ouverts : entre la ligne sport et la directe, à mi-chemin (supposé).
+    static const ExhaustSpec valved{2.0f, 1.1f, 1.25f, 2000.0f, 0.042f, 0.25f, 2.5f};
     switch (exhaust) {
         case Exhaust::Sport: return sport;
         case Exhaust::Straight: return straight;
+        case Exhaust::Short: return shortPipe;
+        case Exhaust::Valved: return valved;
         case Exhaust::Expansion: return expansion;
         case Exhaust::MufflerDelete: return noMuffler;
         case Exhaust::ResonatorDelete: return noResonator;
@@ -386,10 +453,12 @@ EngineProfile EngineConfig::toProfile() const {
     // Un moteur en ligne à deux turbos, en parallèle ou en séquence : la moitié avant et la moitié arrière ont chacune leur turbine.
     const bool splitInline = layout == Layout::Inline && cylinders >= 4 && aspiration == Aspiration::Turbo && (turboLayout == TurboLayout::TwinParallel || turboLayout == TurboLayout::TwinSequential);
     const Architecture groups = splitInline ? architectureOf(Layout::Inline, count) : Architecture{};
+    // Les tubes de série d'un moteur à plat, l'un court et l'autre long : les bouffées arrivent par paires. Un autre collecteur les remet à leur place.
+    const bool unevenBoxer = layout == Layout::Boxer && headers == Headers::Stock;
     for (int i = 0; i < count; ++i) {
         const float even = static_cast<float>(i) / static_cast<float>(cylinders);
         // Temps d'allumage
-        if (layout == Layout::Boxer && cylinders % 2 == 0) {
+        if (unevenBoxer && cylinders % 2 == 0) {
             // Collecteur à longueurs inégales : les impulsions arrivent par paires.
             p.firing[i] = even + (i % 2 == 1 ? 0.14f / static_cast<float>(cylinders) : 0.0f);
         } else {
@@ -400,7 +469,7 @@ EngineProfile EngineConfig::toProfile() const {
         switch (layout) {
             case Layout::Inline: p.firingGain[i] = spread; break;
             case Layout::V: p.firingGain[i] = spread * (i % 2 == 0 ? 1.0f : 0.96f); break;
-            case Layout::Boxer: p.firingGain[i] = spread * (i % 2 == 0 ? 1.0f : 0.76f); break;
+            case Layout::Boxer: p.firingGain[i] = spread * (i % 2 == 0 ? 1.0f : (unevenBoxer ? 0.76f : 0.96f)); break;
             // Deux explosions de suite sur une même rangée : le « glouglou ».
             case Layout::CrossPlane: p.firingGain[i] = spread * kCrossPlaneCrowded[i % kCrossPlaneCrowded.size()]; break;
             case Layout::Vr:
@@ -434,6 +503,7 @@ EngineProfile EngineConfig::toProfile() const {
     p.boreM = static_cast<float>(boreMm) / 1000.0f;
     p.strokeM = strokeMm() / 1000.0f;
     p.exhaust = exhaust;
+    p.mufflerSize = mufflerSize();
     p.diesel = isDiesel;
     p.turbo = aspiration == Aspiration::Turbo;
     p.supercharged = aspiration == Aspiration::Supercharger;
@@ -451,6 +521,10 @@ EngineProfile EngineConfig::toProfile() const {
     // Le tube résonne selon sa longueur ; un gros cylindre pousse plus d'air, plus grave.
     p.popBodyHz = 520.0f / (2.0f * spec.pipeM) * km::pow(km::coerceIn(500.0f / cc, 0.3f, 2.5f), 0.2f);
     p.turboRelease = turboRelease;
+    // Des aubes règlent la pression sans wastegate : il n'y a rien à mettre à l'air libre.
+    p.openWastegate = openWastegate && p.turbo && !variableGeometry;
+    p.turbines = p.turbo && (turboLayout == TurboLayout::TwinParallel || turboLayout == TurboLayout::TwinSequential) ? 2 : 1;
+    p.turbineEntries = p.turbo && twinScroll ? 2 : 1;
     p.boostBar = boostBar;
     p.airFilter = airFilter;
     if (airFilter == AirFilter::Stacks) {
@@ -498,6 +572,7 @@ EngineProfile EngineConfig::toProfile() const {
     else if (twoStroke()) applyTwoStroke(*this, p);
     // Un VR, un W, ou plus de douze cylindres : l'ordre d'allumage réel, ses intervalles et ses culasses (quatre temps seulement).
     else if (ownArchitecture(*this)) applyArchitecture(*this, p);
+    if (headers != Headers::Stock && layout != Layout::Rotary && !twoStroke()) applyHeaders(*this, p, splitInline);
     // La chambre de détente, accordée sur ce moteur : sur un quatre-temps (CLI seulement), sur l'ouverture de sa soupape.
     if (exhaust == Exhaust::Expansion) p.chamber = expansionChamberFor(*this);
     // Après le rotatif : les explosions inégales d'une pipe commune se posent sur les siennes.

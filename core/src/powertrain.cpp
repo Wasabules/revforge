@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "exhaust_line.hpp"
 #include "memo_access.hpp"
 #include "revforge/air_filter.hpp"
 #include "revforge/atmosphere.hpp"
@@ -153,10 +154,12 @@ double breathing(const EngineConfig& e, double rpm) {
     switch (e.exhaust) {
         case Exhaust::Stock: shape *= 0.96 - 0.04 * fraction; break;
         case Exhaust::Sport: break;
+        case Exhaust::Short:
         case Exhaust::Straight: shape *= 1.0 + 0.04 * fraction - 0.08 * (1.0 - fraction) * (1.0 - fraction); break;
         // Une chambre sur un quatre-temps (la CLI seule le permet) : les soupapes ferment le cylindre avant que l'onde de retour n'y
         // repousse quoi que ce soit. Reste un tube libre jusqu'à la pointe et un silencieux garni : la respiration d'une ligne sport.
         case Exhaust::Expansion: break;
+        case Exhaust::Valved:
         case Exhaust::MufflerDelete: shape *= 1.0 + 0.02 * fraction - 0.04 * (1.0 - fraction) * (1.0 - fraction); break;
         case Exhaust::ResonatorDelete: shape *= 0.97 - 0.03 * fraction; break;
         case Exhaust::Quiet: shape *= 0.95 - 0.05 * fraction; break;
@@ -280,18 +283,29 @@ CarAcoustics carAcousticsOf(const CarConfig& car, const EngineProfile& profile) 
     const auto place = [&a](Source source, Point3 at, float extent) {
         a.sources[static_cast<std::size_t>(source)] = SourcePlace{at, extent, kGroundCoherence};
     };
+    // Une sortie courte, moteur à l'avant : sur le flanc, derrière la roue avant, tournée vers l'arrière de 37° (0,6 et 0,8). Seule, à droite.
+    // Un moteur central ou arrière est déjà près de la queue : la sienne y reste.
+    const bool sideExit = profile.exhaust == Exhaust::Short && placement == EnginePlacement::Front;
     // Une sortie unique est décalée d'un côté ; deux sorties s'écartent.
     const float tailY = profile.routing == ExhaustRouting::Single ? -0.35f : 0.4f * body.widthM / 2.0f + 0.2f;
-    // Rayon de sortie : le tube suit la cylindrée (voir ExhaustLine).
-    const double litres = static_cast<double>(profile.boreM * profile.boreM * profile.strokeM) * 0.7854 * profile.cylinders * 1000.0;
-    const double diameter = std::clamp(0.05 * std::sqrt(std::max(litres, 0.1) / 2.0), 0.032, 0.09);
-    a.outletRadiusM = static_cast<float>(diameter / 2.0);
+    // Rayon de sortie : le tube suit le débit du régime nominal (voir ExhaustLine).
+    a.outletRadiusM = static_cast<float>(exhaustOutletRadiusM(profile));
     // La pression au plan de sortie est celle d'un monopôle à 0,35 rayon : la source ne diverge jamais. Et le centre
     // acoustique est à 0,61 rayon en aval de la bouche : c'est la correction de bout.
     const float outletExtent = 0.35f * a.outletRadiusM;
     const float outletX = rearEnd - 0.03f - 0.61f * a.outletRadiusM;
-    place(Source::ExhaustA, {outletX, tailY, body.outletHeightM}, outletExtent);
-    place(Source::ExhaustB, {outletX, profile.routing == ExhaustRouting::Single ? tailY : -tailY, body.outletHeightM}, outletExtent);
+    if (sideExit) {
+        constexpr float kBehindFrontAxleM = 0.72f, kSideExitHeightM = 0.22f;
+        for (int i = 0; i < 2; ++i) {
+            const float side = profile.routing == ExhaustRouting::Single || i == 1 ? -1.0f : 1.0f;
+            a.outletAxis[static_cast<std::size_t>(i)] = {-0.6f, 0.8f * side, 0.0f};
+            place(i == 0 ? Source::ExhaustA : Source::ExhaustB,
+                  {frontAxle - kBehindFrontAxleM, side * (body.widthM / 2.0f + 0.02f + 0.61f * a.outletRadiusM), kSideExitHeightM}, outletExtent);
+        }
+    } else {
+        place(Source::ExhaustA, {outletX, tailY, body.outletHeightM}, outletExtent);
+        place(Source::ExhaustB, {outletX, profile.routing == ExhaustRouting::Single ? tailY : -tailY, body.outletHeightM}, outletExtent);
+    }
 
     // L'admission : derrière la calandre sur un moteur avant, une prise d'air sur le flanc au centre, le capot arrière au fond.
     if (placement == EnginePlacement::Front) place(Source::Intake, {-rearEnd + 0.02f, 0.3f, 0.65f}, 0.06f);

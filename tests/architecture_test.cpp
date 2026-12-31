@@ -119,6 +119,55 @@ TEST_CASE("un VR et un W qui n'existent pas se construisent en V, et plus de dou
     CHECK(ownArchitecture(engine(Layout::Vr, 6)));
 }
 
+TEST_CASE("des manetons communs à 90° : un V2, un V6 et un V10 allument à intervalles inégaux, un V8 reste régulier") {
+    for (const auto& [n, first, second] : {std::tuple{2, 450.0, 270.0}, std::tuple{6, 90.0, 150.0}, std::tuple{10, 90.0, 54.0}}) {
+        INFO(n);
+        EngineConfig e = engine(Layout::V, n);
+        CHECK_FALSE(ownArchitecture(e));
+        e.sharedPins = true;
+        CHECK(oddFire(e));
+        CHECK(ownArchitecture(e));
+        const Architecture a = architectureOf(e);
+        CHECK(a.uneven());
+        std::set<int> numbers;
+        for (int s = 0; s < n; ++s) {
+            CHECK(a.intervalAfterDeg(s) == doctest::Approx(s % 2 == 0 ? first : second));
+            numbers.insert(a.order[static_cast<std::size_t>(s)]);
+        }
+        CHECK(numbers.size() == static_cast<std::size_t>(n));
+        // Deux cylindres qui se suivent, un de chaque rangée, sont bien sur le même maneton.
+        for (int s = 0; s < n; s += 2) {
+            const int left = a.order[static_cast<std::size_t>(s)], right = a.order[static_cast<std::size_t>(s + 1)];
+            CHECK(a.head[static_cast<std::size_t>(left - 1)] == 0);
+            CHECK(a.head[static_cast<std::size_t>(right - 1)] == 1);
+            const double apart = std::fabs(pinDeg(a, left, 80.0, 130.0) - pinDeg(a, right, 80.0, 130.0));
+            CHECK(std::min(apart, 360.0 - apart) < 1e-6);
+        }
+    }
+    // Ailleurs, le réglage ne change rien.
+    for (const auto& [layout, n] : {std::pair{Layout::V, 8}, std::pair{Layout::CrossPlane, 8}, std::pair{Layout::V, 12}, std::pair{Layout::Inline, 6}, std::pair{Layout::Boxer, 6}}) {
+        EngineConfig e = engine(layout, n);
+        const EngineProfile stock = e.toProfile();
+        e.sharedPins = true;
+        CHECK_FALSE(oddFire(e));
+        CHECK(e.toProfile() == stock);
+    }
+}
+
+TEST_CASE("un V10 à manetons communs fait entendre le rang 2,5, la moitié de sa cadence d'allumage") {
+    // Deux explosions à 54°, puis 90° d'attente : c'est ce qui fait gronder les V10 à 90°, là où un V10 régulier chante au rang 5.
+    EngineConfig e = engine(Layout::V, 10, 8300, 103);
+    e.exhaust = Exhaust::Straight;
+    e.routing = ExhaustRouting::XPipe;
+    const float rpm = 3000.0f;
+    const auto growl = [&](bool shared) {
+        e.sharedPins = shared;
+        const Samples x = steady(e.toProfile(), rpm, 2.5f);
+        return orderPower(x, rpm, 2.5) / orderPower(x, rpm, 5.0);
+    };
+    CHECK(growl(true) > 2.0 * growl(false));
+}
+
 TEST_CASE("le profil du son suit l'architecture : instants, culasses et lignes") {
     // VR6 : une seule culasse, donc une seule ligne quelle que soit la sortie, et un allumage tous les 120°.
     EngineConfig vr6 = engine(Layout::Vr, 6, 2792, 81);

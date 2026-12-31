@@ -31,6 +31,13 @@ inline constexpr double kTyreSlipRange = 1.0;
 /** Sous cette vitesse, le glissement se rapporte à elle : à l'arrêt, ωr − v n'a plus de vitesse à diviser (VXLOW, 1 m/s). */
 inline constexpr double kTyreLowSpeedMs = 1.0;
 
+/**
+ * Le niveau d'adhérence selon le pneu (`CarConfig::tyre`, et la brique véhicule) : λ_μ, qui multiplie le sommet, et la force à chaque
+ * glissement avec lui. `Touring`, exactement 1, est le pneu ci-dessus.
+ */
+enum class TyreGrade { Touring, Summer, Sport, SemiSlick, Drag };
+double tyreGradeGrip(TyreGrade grade);
+
 /** B, tiré des précédents : K / (C · μ). */
 double tyreStiffnessFactor();
 /** La part du sommet que donne ce glissement, de −1 à 1 (impaire ; constante au-delà de `kTyreSlipRange`). */

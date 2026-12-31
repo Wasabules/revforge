@@ -2,7 +2,7 @@
   import Choices from './Choices.svelte';
   import SettingsConditions from './SettingsConditions.svelte';
   import Slider from './Slider.svelte';
-  import { BODIES, DRIVES, INSULATIONS, LIMITS, PLACEMENTS, type Body, type EngineConfig } from '../lib/config';
+  import { BODIES, DRIVES, INSULATIONS, LIMITS, PLACEMENTS, TYRES, type Body, type EngineConfig } from '../lib/config';
   import type { Spec } from '../lib/engine';
   import { fixed, t } from '../lib/i18n.svelte';
 
@@ -37,6 +37,10 @@
   oninput={(massKg) => onlive({ massKg })} onchange={(massKg) => onapply({ massKg })} />
 <Slider label={t('builder.rims')} value={config.rimInch} {...LIMITS.rimInch} format={(value) => `${value} ${t('unit.inches')}`}
   oninput={(rimInch) => onlive({ rimInch })} onchange={(rimInch) => onapply({ rimInch })} />
+<div data-testid="tyre">
+  <Choices label={t('builder.tyre')} options={TYRES} value={config.tyre} onchange={(tyre) => onapply({ tyre })} />
+  <p class="help">{TYRES.find((item) => item.value === config.tyre)?.help}</p>
+</div>
 {#if spec.starter.kw > 0}
   <p class="help" data-testid="starter">{t('builder.starter', { type: t(spec.starter.direct ? 'builder.starter.direct' : 'builder.starter.reduction'), kw: fixed(spec.starter.kw, 1), pinion: spec.starter.pinion, ring: spec.starter.ring, teeth: spec.starter.helix > 0 ? t('builder.starter.helix', { angle: Math.round(spec.starter.helix) }) : t('builder.starter.straight') })}</p>
 {/if}

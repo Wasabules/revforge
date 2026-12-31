@@ -3,10 +3,11 @@ import { expect, test, type Page } from '@playwright/test';
 import { ouvrir, voir } from './aide';
 import type { EngineConfig } from '../src/lib/config';
 import { chainCircles, chainPath, DEG, engineLayout, EnginePose, engineState, firingAllowed, glowWanted, layoutKey, lobeNoseDeg, lobeRadius, pistonDistance, rockerAngle, sparkThetaDeg, starterTeeth, valveLift, type PoseClock, type PoseTelemetry } from '../src/lib/engineLayout';
+import { EXHAUST_LINES, exhaustPipeM } from '../src/lib/exhaustLines';
 import { gasKey } from '../src/lib/fluid';
 import { EVC, EVO, GasNetwork, ignitionAdvance, IVC, IVO, type GasInputs } from '../src/lib/fluidGas';
 import { firingOrder } from '../src/lib/motion';
-import { sohcSectionShare, VALVE_BRIDGE_FOUR_MM, VALVE_BRIDGE_TWO_MM, VALVE_DISCHARGE, VALVE_EDGE_MM, VALVE_EXHAUST_REACH, VALVE_EXHAUST_SHARE, VALVE_INTAKE_REACH, VALVE_LIFT_PER_BORE, VALVE_THROAT_PER_HEAD, valveSizes } from '../src/lib/valves';
+import { sohcSectionShare, VALVE_BRIDGE_FOUR_MM, VALVE_BRIDGE_TWO_MM, VALVE_DISCHARGE, VALVE_EDGE_MM, VALVE_EXHAUST_REACH, VALVE_EXHAUST_SHARE, VALVE_INTAKE_REACH, VALVE_LIFT_PER_BORE, VALVE_SINGLE_EXHAUST_DISCHARGE, VALVE_THROAT_PER_HEAD, valveSizes } from '../src/lib/valves';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -285,6 +286,27 @@ test.describe('mécanique', () => {
     }
   });
 
+  test('la ligne à l\'écran a les tubes du C++, et leur diamètre suit la pleine charge', () => {
+    const source = readFileSync(new URL('../../core/src/exhaust_line.cpp', import.meta.url), 'utf-8');
+    const names = { stock: 'kStock', sport: 'kSport', straight: 'kStraight', short: 'kShort', valved: 'kValved', no_muffler: 'kNoMuffler', no_resonator: 'kNoResonator', quiet: 'kQuiet' } as const;
+    for (const [exhaust, name] of Object.entries(names)) {
+      const table = new RegExp(`std::array<Section, \\d+> ${name}\\{\\{\\n([\\s\\S]*?)\\n\\}\\};`).exec(source)![1];
+      // Les tubes qui suivent la longueur de la voiture, dans l'ordre du gaz : longueur et section.
+      const tubes = [...table.matchAll(/\{([\d.]+), ([\d.]+), kWall, 0\.0, true\}/g)].map((m) => [Number(m[1]), Number(m[2])]);
+      const drawn = EXHAUST_LINES[exhaust as keyof typeof names].slice(1).filter((item) => item.part === 'pipe' && item.length > 0.55).map((item) => [item.length, item.area]);
+      if (exhaust === 'short') expect(drawn).toEqual([[0.6, 1.3]]);
+      else expect(drawn, exhaust).toEqual(tubes);
+    }
+    const law = /double exhaustPipeM\([\s\S]*?\n\}/.exec(source)![0];
+    expect(law).toContain('1.0 + 0.75 * std::max');
+    expect(law).toContain('0.05 * std::sqrt(displacement / 0.002 * charge * static_cast<double>(p.redlineRpm) / 6500.0)');
+    expect(law).toContain('constexpr double kRoomy = 0.075;');
+    expect(law).toContain('portable::pow(asked / kRoomy, 0.75) : asked, 0.032, 0.14)');
+    expect(exhaustPipeM(make({ redlineRpm: 6500 }))).toBeCloseTo(0.05, 6);
+    expect(exhaustPipeM(make({ redlineRpm: 6500, aspiration: 'turbo', boostBar: 1 }))).toBeCloseTo(0.05 * Math.sqrt(1.75), 6);
+    expect(gasKey(make({ aspiration: 'turbo', boostBar: 1 }))).not.toBe(gasKey(make({ aspiration: 'turbo', boostBar: 2 })));
+  });
+
   test('les soupapes d\'un simple arbre sont plus grandes, et moins de section au total : le même calcul que le C++', () => {
     const source = readFileSync(new URL('../../core/src/valvetrain.cpp', import.meta.url), 'utf-8');
     const constant = (name: string) => Number(new RegExp(`constexpr double ${name} = ([\\d.]+);`).exec(source)![1]);
@@ -297,6 +319,7 @@ test.describe('mécanique', () => {
     expect(VALVE_LIFT_PER_BORE).toBe(constant('kLiftPerBore'));
     expect(VALVE_THROAT_PER_HEAD).toBe(constant('kThroatPerHead'));
     expect(VALVE_DISCHARGE).toBe(constant('kDischarge'));
+    expect(VALVE_SINGLE_EXHAUST_DISCHARGE).toBe(constant('kSingleExhaustDischarge'));
     for (const bore of [60, 75, 86, 100, 110]) {
       const two = valveSizes('sohc', bore);
       const four = valveSizes('dohc', bore);
@@ -348,7 +371,8 @@ test.describe('mécanique', () => {
     const twoHigh = run('sohc', 7000);
     const fourHigh = run('dohc', 7000);
     expect(twoHigh.mass).toBeLessThan(fourHigh.mass * 0.98);
-    expect(twoHigh.pressure).toBeGreaterThan(fourHigh.pressure);
+    // À gaz égal, le piston pousse plus fort : une soupape d'échappement passe moins que deux. En valeur brute, les deux se valent, il y a 7 % de gaz de moins à chasser.
+    expect(twoHigh.pressure / twoHigh.mass).toBeGreaterThan((fourHigh.pressure / fourHigh.mass) * 1.02);
     // À bas régime, le gaz a le temps de passer : les deux se remplissent presque autant.
     const twoLow = run('sohc', 1500);
     const fourLow = run('dohc', 1500);

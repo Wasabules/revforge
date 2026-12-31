@@ -126,18 +126,24 @@ TEST_CASE("à 130 km/h, l'habitacle a le spectre de vraies cabines : grave, pas 
     }
 }
 
-// Au-dessus de 2 kHz, la sortie n'est presque que du souffle. Mesuré sur un V6 : 57 dB par décade de régime à pleine charge.
-TEST_CASE("le souffle de l'échappement suit la pente mesurée avec le régime") {
+// Ce qui passe 2 kHz à la sortie, plein gaz : sur dix-neuf vrais échappements, de 6 à 74 dB par décade de régime, 37 en médiane, la moitié entre 25 et 54.
+// Un V6 publié est à 57. Une source qui le ferait partir comme un souffle seul (en U⁶, 60 et plus) siffle à haut régime.
+TEST_CASE("les aigus de l'échappement suivent la pente mesurée avec le régime") {
+    double sum = 0.0;
     for (const char* id : {"hot_hatch_na", "flat_six", "v12"}) {
         const double slow = bandDb(tailpipe(id, 4500.0f), 2000.0, 8000.0), fast = bandDb(tailpipe(id, 7000.0f), 2000.0, 8000.0);
         const double slope = (fast - slow) / std::log10(7000.0 / 4500.0);
         MESSAGE(std::string(id) << " : " << slope << " dB(A) par décade");
-        CHECK(std::fabs(slope - 57.0) < 8.0);
+        CHECK(slope > 6.0);
+        CHECK(slope < 74.0);
+        sum += slope;
     }
+    CHECK(sum / 3.0 > 25.0);
+    CHECK(sum / 3.0 < 54.0);
 }
 
-// De vrais micros d'échappement, plein gaz : tout ce qui passe 2 kHz est de 8 à 21 dB sous le son entier. En moyenne sur ces quatre moteurs, il
-// n'était qu'à 13 dB : sur la voiture, une fois les graves perdus en route, le souffle passait devant.
+// De vrais micros d'échappement, plein gaz près du régime maximal : tout ce qui passe 2 kHz est de 4 à 26 dB sous le son entier, 10,5 en médiane, la moitié
+// entre 8,5 et 11,6 (dix-neuf moteurs).
 TEST_CASE("plein gaz à haut régime, le moteur reste devant son souffle") {
     struct Case {
         const char* id;
@@ -150,17 +156,23 @@ TEST_CASE("plein gaz à haut régime, le moteur reste devant son souffle") {
         MESSAGE(std::string(c.id) << " à " << c.rpm << " tr/min : " << above << " dB au-dessus de 2 kHz");
         sum += above;
     }
-    CHECK(sum / 4.0 < -14.5);
+    // Les vraies voitures de ces quatre genres, une compacte, un V8 croisé, un six à plat et un V12 : -10,7, -7,2, -4,8 et -12,1, soit -8,7 en moyenne.
+    CHECK(sum / 4.0 < -8.0);
     CHECK(sum / 4.0 > -20.0);
 }
 
 // La gigue du gaz défait les raies peu à peu vers les aigus. Tirée à chaque échantillon, elle les changeait aussi en un bruit blanc jusqu'à 16 kHz,
-// que rien ne retient sur un échappement libre : ce qui passe 8 kHz n'était qu'à 22 dB sous le son entier, contre 34.
+// que rien ne retient sur un échappement libre. Sur dix-neuf vrais, ce qui passe 8 kHz est de 14 à 44 dB sous le son entier, 29 en médiane. Contre-épreuve :
+// `kJitterHz` à 20 kHz ramène ces deux moteurs à 22 et 28 dB.
 TEST_CASE("sur un échappement libre, la gigue du gaz ne fait pas de bruit blanc") {
-    const std::vector<double> s = tailpipe("v10_open", 5400.0f);
-    const double top = bandDb(s, 8000.0, 16000.0) - bandDb(s, 100.0, 16000.0);
-    MESSAGE("V10 libre à 5400 tr/min : " << top << " dB au-dessus de 8 kHz");
-    CHECK(top < -25.0);
+    const auto top = [](const char* id) {
+        const std::vector<double> s = tailpipe(id, 5400.0f);
+        return bandDb(s, 8000.0, 16000.0) - bandDb(s, 100.0, 16000.0);
+    };
+    const double open = top("v10_open"), twelve = top("v12");
+    MESSAGE("à 5400 tr/min, au-dessus de 8 kHz : V10 libre " << open << " dB, V12 " << twelve << " dB");
+    CHECK(open < -25.0);
+    CHECK(twelve < -32.0);
 }
 
 // Dix enregistrements pris près du moteur, plein gaz entre 4200 et 6000 tr/min : les raies du cycle dépassent l'entre-deux de 16 dB (médiane) sous 1 kHz,
@@ -250,4 +262,41 @@ TEST_CASE("une pétarade claque, large et par rafales, au lieu de sonner comme u
     CHECK(octave(8000.0) < octave(4000.0) - 3.0);
     CHECK(bangs.close >= 3);
     CHECK(bangs.at.size() < 80u);
+}
+
+// Dix-neuf vrais ralentis pris à l'échappement : l'octave de 2 kHz est de 6 à 28 dB sous le total en dB(A), 19 en médiane, 10,5 pour neuf sur dix ; celle de
+// 4 kHz de 7 à 36 dB, 26,5 en médiane, 14 pour neuf sur dix. Le gaz n'y file qu'à quelques mètres par seconde : son souffle est sourd. Coupé à 5 kHz quelle que
+// soit cette vitesse, il faisait grésiller tous les ralentis, 2 kHz à -9 et 4 kHz à -13 en médiane. Les bornes par voiture sont 1,5 dB
+// au-dessus de la plus claire des neuf. Contre-épreuves : `kTailHz` à 15000, `kRushPipeMs` à 20, `kGasNoiseLeast` à 1 ou `kTailFloorPa` à 0,05 font échouer le test.
+TEST_CASE("au ralenti, le gaz lent souffle grave : l'échappement a la couleur de vrais ralentis") {
+    std::vector<double> twos, fours;
+    for (const char* id : {"city_14", "hot_hatch_na", "flat_six", "v8_cross_plane", "v10_open", "v12", "hot_hatch_turbo", "three_cyl_turbo", "iron_six_biturbo"}) {
+        const EngineProfile p = findPreset(id)->profile();
+        EngineSound core(kFast);
+        core.setProfile(p);
+        core.setVolume(0.7f);
+        core.setTargetRpm(p.idleRpm);
+        // Le ralenti du modèle de conduite : pied levé, et ce que demandent ses frottements.
+        core.setDrive(0.108f, 0.0f, false, false, 0.0f);
+        std::vector<float> out(kFast * 5);
+        std::array<float*, static_cast<std::size_t>(kSources)> lines{};
+        lines[static_cast<std::size_t>(Source::ExhaustA)] = out.data();
+        core.renderSources(lines.data(), static_cast<int>(out.size()));
+        const std::vector<double> spectrum = spectrumOf({out.begin() + kFast, out.end()});
+        const double total = bandDb(spectrum, 30.0, 20000.0);
+        twos.push_back(bandDb(spectrum, 1414.0, 2828.0) - total);
+        fours.push_back(bandDb(spectrum, 2828.0, 5657.0) - total);
+        MESSAGE(std::string(id) << " : 2 kHz à " << twos.back() << " dB, 4 kHz à " << fours.back() << " dB");
+        CHECK(twos.back() < -12.0);
+        CHECK(fours.back() < -15.0);
+    }
+    const auto median = [](std::vector<double> x) {
+        std::sort(x.begin(), x.end());
+        return x[x.size() / 2];
+    };
+    MESSAGE("médianes : " << median(twos) << " et " << median(fours) << " dB, vrais ralentis -19 et -26,5");
+    CHECK(median(twos) < -13.0);
+    CHECK(median(twos) > -25.0);
+    CHECK(median(fours) < -19.0);
+    CHECK(median(fours) > -34.0);
 }

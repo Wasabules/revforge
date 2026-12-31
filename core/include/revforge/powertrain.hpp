@@ -7,6 +7,7 @@
 #include "revforge/injection.hpp"
 #include "revforge/supercharger.hpp"
 #include "revforge/turbo.hpp"
+#include "revforge/tyre.hpp"
 
 namespace revforge {
 
@@ -33,6 +34,8 @@ struct CarConfig {
     Differential rearDiff = Differential::Open;
     Differential centerDiff = Differential::Open;
     float centerFrontShare = 0.5f;
+    // Ses pneus : ce que la route laisse passer du moteur, donc la pression et le bruit qu'il peut faire en bas.
+    TyreGrade tyre = TyreGrade::Touring;
 
     bool operator==(const CarConfig&) const = default;
 };

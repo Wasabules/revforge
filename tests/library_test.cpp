@@ -156,8 +156,8 @@ TEST_CASE("une voiture a l'empreinte qu'elle a dans un processus neuf, quoi qu'a
     // Les empreintes d'un processus neuf, où rien d'autre n'a tourné : un état partagé entre voitures (un mémo global dont la clé
     // oublie un réglage, par exemple) les ferait dépendre de ce qui a tourné avant, ici ou dans les tests précédents. Comme les
     // empreintes `golden_*` : un changement voulu du son les change, et se reprend ici.
-    CHECK(alone("v8_supercharged") == 0x6312b12d930b50e1ull);
-    CHECK(alone("v8_supercharged", 0.45f) == 0x1ce844e1fa002002ull);
+    CHECK(alone("v8_supercharged") == 0xf527973c945b607full);
+    CHECK(alone("v8_supercharged", 0.45f) == 0xce863fc6e22fabf3ull);
 }
 
 TEST_CASE("les mémos ne changent rien : vidés en route, le son reste le même au bit près") {
@@ -411,7 +411,9 @@ TEST_CASE("l'interface C : préréglages, fichiers JSON, erreurs et état versio
     CHECK(state.version == REVFORGE_CAR_STATE_VERSION);
     CHECK(state.rpm > 500.0f);
     CHECK((state.flags & REVFORGE_STATE_RUNNING) != 0);
-    CHECK(state.level_dba > 40.0f);
+    // Une citadine au ralenti, à 7,5 m.
+    CHECK(state.level_dba > 30.0f);
+    CHECK(state.level_dba < 55.0f);
     CHECK(state.time_s == doctest::Approx(300.0 * kBlock / kRate));
     struct Older {
         uint32_t size;
@@ -617,13 +619,19 @@ TEST_CASE("l'écoute d'un jeu : tourner la tête échange les oreilles") {
         scene.pose(-4.0f, -1.5f, 1.2f, way == 0 ? 1.0f : -1.0f, 0.0f, 0.0f);
         const std::size_t from = scene.left.size();
         scene.run(1.0);
-        ratio[way] = energyOf(scene.left, from + kRate / 4, scene.left.size()) / energyOf(scene.right, from + kRate / 4, scene.right.size());
+        // Les aigus seuls : dans les graves, la tête ne fait pas d'ombre, et les deux oreilles entendent pareil.
+        const auto sharp = [](const std::vector<float>& x) {
+            std::vector<float> out(x.size());
+            for (std::size_t i = 1; i < x.size(); ++i) out[i] = x[i] - x[i - 1];
+            return out;
+        };
+        ratio[way] = energyOf(sharp(scene.left), from + kRate / 4, scene.left.size()) / energyOf(sharp(scene.right), from + kRate / 4, scene.right.size());
     }
     CAPTURE(ratio[0]);
     CAPTURE(ratio[1]);
     // Face à la voiture, elle est à gauche ; dos à elle, à droite.
-    CHECK(ratio[0] > 1.0);
-    CHECK(ratio[1] < 1.0);
+    CHECK(ratio[0] > 1.6);
+    CHECK(ratio[1] < 1.0 / 1.6);
 }
 
 TEST_CASE("les pistes sèches : chaque source en pascals à 1 m, avant tout trajet") {

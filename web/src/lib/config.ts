@@ -9,9 +9,10 @@ export { isRotary } from './rotary';
 export { isTwoStroke } from './twoStroke';
 
 export type Layout = 'inline' | 'v' | 'cross_plane' | 'boxer' | 'rotary' | 'vr' | 'w';
-export type Exhaust = 'stock' | 'sport' | 'straight' | 'no_muffler' | 'no_resonator' | 'quiet' | 'expansion';
+export type Exhaust = 'stock' | 'sport' | 'straight' | 'no_muffler' | 'no_resonator' | 'quiet' | 'expansion' | 'short' | 'valved';
 export type Routing = 'single' | 'dual' | 'h' | 'x';
 export type Placement = 'front' | 'mid' | 'rear';
+export type Tyre = 'touring' | 'summer' | 'sport' | 'semislick' | 'drag';
 export type Insulation = 'stripped' | 'light' | 'standard' | 'comfort' | 'luxury';
 export type Aspiration = 'natural' | 'turbo' | 'supercharger';
 export type Fuel = 'petrol' | 'diesel';
@@ -36,6 +37,8 @@ export type TurboLayout = 'single' | 'twin_parallel' | 'twin_sequential' | 'twin
 export type BoostControl = 'spring' | 'electronic' | 'by_gear';
 export type Intercooler = 'air_to_air' | 'air_to_water' | 'none';
 export type EngineCycle = 'four_stroke' | 'two_stroke';
+/** Le collecteur d'échappement. */
+export type Headers = 'stock' | 'equal' | 'long' | 'cast' | 'cast_center';
 export type OilGrade = '5w30' | '0w20' | '10w40' | '15w40' | '20w50' | 'sae30';
 export type Body = 'city' | 'compact' | 'coupe' | 'supercar' | 'van' | 'retro';
 export type Drive = 'front' | 'rear' | 'all';
@@ -110,6 +113,16 @@ export interface EngineConfig {
   cycle: EngineCycle;
   /** L'huile du carter : elle ne change que le moteur froid, au démarreur et pendant la mise en température. */
   oilGrade: OilGrade;
+  /** La wastegate d'un turbo à l'air libre, par son propre tube, au lieu de revenir dans la ligne. */
+  openWastegate: boolean;
+  /** Un V à 90° sur manetons communs : des allumages inégaux (`oddFire`). */
+  sharedPins: boolean;
+  /** Le collecteur : de série, à tubes égaux, longs et égaux, ou une fonte, sortie au bout ou au milieu. */
+  headers: Headers;
+  /** Une turbine à double entrée : chaque moitié reçoit un cylindre sur deux, dans l'ordre d'allumage. */
+  twinScroll: boolean;
+  /** Le volume du silencieux arrière (%), face à celui de cette ligne ; sans effet sur une ligne qui n'en a pas. */
+  mufflerPercent: number;
   electric: boolean;
   body: Body;
   massKg: number;
@@ -135,6 +148,8 @@ export interface EngineConfig {
   placement: Placement;
   /** L'insonorisation de la caisse. */
   insulation: Insulation;
+  /** Ses pneus : ce que la route laisse passer du moteur. */
+  tyre: Tyre;
 }
 
 export interface Preset {
@@ -161,8 +176,10 @@ export const EXHAUSTS: { value: Exhaust; label: string; pops: string }[] = [
   { value: 'no_resonator', get label() { return t('exhaust.no_resonator'); }, get pops() { return t('exhaust.no_resonator.pops'); } },
   { value: 'quiet', get label() { return t('exhaust.quiet'); }, get pops() { return t('exhaust.quiet.pops'); } },
   { value: 'expansion', get label() { return t('exhaust.expansion'); }, get pops() { return t('exhaust.expansion.pops'); } },
+  { value: 'short', get label() { return t('exhaust.short'); }, get pops() { return t('exhaust.short.pops'); } },
+  { value: 'valved', get label() { return t('exhaust.valved'); }, get pops() { return t('exhaust.valved.pops'); } },
 ];
-export { EXHAUST_LINES, type LinePart } from './exhaustLines';
+export { EXHAUST_LINES, hasMuffler, lengthensMuffler, type LinePart } from './exhaustLines';
 export const ROUTINGS: { value: Routing; label: string }[] = [
   { value: 'single', get label() { return t('routing.single'); } },
   { value: 'dual', get label() { return t('routing.dual'); } },
@@ -174,6 +191,15 @@ export const PLACEMENTS: { value: Placement; label: string }[] = [
   { value: 'mid', get label() { return t('placement.mid'); } },
   { value: 'rear', get label() { return t('placement.rear'); } },
 ];
+/** Position = `TyreGrade` en C++. */
+export const TYRES: { value: Tyre; label: string; help: string }[] = [
+  { value: 'touring', get label() { return t('tyre.touring'); }, get help() { return t('tyre.touring.help'); } },
+  { value: 'summer', get label() { return t('tyre.summer'); }, get help() { return t('tyre.summer.help'); } },
+  { value: 'sport', get label() { return t('tyre.sport'); }, get help() { return t('tyre.sport.help'); } },
+  { value: 'semislick', get label() { return t('tyre.semislick'); }, get help() { return t('tyre.semislick.help'); } },
+  { value: 'drag', get label() { return t('tyre.drag'); }, get help() { return t('tyre.drag.help'); } },
+];
+
 export const INSULATIONS: { value: Insulation; label: string; help: string }[] = [
   { value: 'stripped', get label() { return t('insulation.stripped'); }, get help() { return t('insulation.stripped.help'); } },
   { value: 'light', get label() { return t('insulation.light'); }, get help() { return t('insulation.light.help'); } },
@@ -307,6 +333,14 @@ export const OIL_GRADES: { value: OilGrade; label: string; help: string }[] = [
   { value: '20w50', label: '20W-50', get help() { return t('oil.20w50.help'); } },
   { value: 'sae30', label: 'SAE 30', get help() { return t('oil.sae30.help'); } },
 ];
+/** Le collecteur d'échappement : la position est la valeur de `Headers` en C++. */
+export const HEADERS: { value: Headers; label: string; help: string }[] = [
+  { value: 'stock', get label() { return t('headers.stock'); }, get help() { return t('headers.stock.help'); } },
+  { value: 'equal', get label() { return t('headers.equal'); }, get help() { return t('headers.equal.help'); } },
+  { value: 'long', get label() { return t('headers.long'); }, get help() { return t('headers.long.help'); } },
+  { value: 'cast', get label() { return t('headers.cast'); }, get help() { return t('headers.cast.help'); } },
+  { value: 'cast_center', get label() { return t('headers.cast_center'); }, get help() { return t('headers.cast_center.help'); } },
+];
 /** Un réglage tout ou rien, dans une rangée de boutons : `Choices` ne prend pas de booléen. */
 export const ON_OFF: { value: 'off' | 'on'; label: string }[] = [
   { value: 'off', get label() { return t('toggle.off'); } },
@@ -414,11 +448,17 @@ export const LIMITS = {
   ignitionOffsetDeg: { min: -10, max: 10, step: 1 },
   fullLoadLambda: { min: 0.7, max: 1.1, step: 0.01 },
   launchRpm: { min: 2000, max: 7000, step: 100 },
+  /** `kMufflerLeastPercent` et `kMufflerMostPercent` en C++. */
+  mufflerPercent: { min: 30, max: 200, step: 5 },
   camDurationDeg: { min: 180, max: 320, step: 2 },
   camLiftMm: { min: 5, max: 16, step: 0.1 },
   lobeSeparationDeg: { min: 100, max: 120, step: 1 },
   nitrousKw: { min: 0, max: 150, step: 5 },
 };
+
+/** Le régime d'un launch control monté d'un geste : 4000 tr/min, moins sur un moteur qui ne monte pas assez haut pour s'y tenir. */
+export const launchRpmFor = (config: EngineConfig): number =>
+  Math.max(LIMITS.launchRpm.min, Math.min(4000, Math.round((config.redlineRpm * 0.6) / 100) * 100));
 
 const DEFAULTS: EngineConfig = {
   cylinders: 4,
@@ -469,6 +509,11 @@ const DEFAULTS: EngineConfig = {
   nitrousKw: 0,
   cycle: 'four_stroke',
   oilGrade: '5w30',
+  openWastegate: false,
+  sharedPins: false,
+  headers: 'stock',
+  twinScroll: false,
+  mufflerPercent: 100,
   electric: false,
   body: 'city',
   massKg: 1100,
@@ -487,6 +532,7 @@ const DEFAULTS: EngineConfig = {
   routing: 'single',
   placement: 'front',
   insulation: 'standard',
+  tyre: 'touring',
 };
 
 /** L'état au départ du site, une nuit dehors : le résumé ne dit que ce qui en diffère. */
@@ -506,7 +552,7 @@ export const PRESETS: Preset[] = (presetData as Record<string, unknown>[]).map((
 export const CUSTOM_ID = 'custom';
 
 export function sameConfig(a: EngineConfig, b: EngineConfig): boolean {
-  const sameCar = a.body === b.body && a.massKg === b.massKg && a.rimInch === b.rimInch && a.drive === b.drive && a.placement === b.placement && a.insulation === b.insulation;
+  const sameCar = a.body === b.body && a.massKg === b.massKg && a.rimInch === b.rimInch && a.drive === b.drive && a.placement === b.placement && a.insulation === b.insulation && a.tyre === b.tyre;
   if (a.electric || b.electric) return a.electric === b.electric && sameCar;
   return (Object.keys(DEFAULTS) as (keyof EngineConfig)[]).every((key) => a[key] === b[key]);
 }
@@ -599,7 +645,7 @@ export function configArgs(c: EngineConfig): number[] {
 
 // ── Les réglages du socle moteur : une seule table pour `rf_set_tuning` et le lien de partage ──
 
-type TuningKey = 'ambientC' | 'altitudeM' | 'startTemp' | 'compressionRatio' | 'fuelGrade' | 'ignitionOffsetDeg' | 'fullLoadLambda' | 'revLimiter' | 'launchRpm' | 'flatShift' | 'tractionControl' | 'dieselInjection' | 'egr' | 'particulateFilter' | 'camDurationDeg' | 'camLiftMm' | 'lobeSeparationDeg' | 'valveTiming' | 'valveSprings' | 'turboLayout' | 'variableGeometry' | 'boostControl' | 'intercooler' | 'waterInjection' | 'nitrousKw' | 'cycle' | 'oilGrade';
+type TuningKey = 'ambientC' | 'altitudeM' | 'startTemp' | 'compressionRatio' | 'fuelGrade' | 'ignitionOffsetDeg' | 'fullLoadLambda' | 'revLimiter' | 'launchRpm' | 'flatShift' | 'tractionControl' | 'dieselInjection' | 'egr' | 'particulateFilter' | 'camDurationDeg' | 'camLiftMm' | 'lobeSeparationDeg' | 'valveTiming' | 'valveSprings' | 'turboLayout' | 'variableGeometry' | 'boostControl' | 'intercooler' | 'waterInjection' | 'nitrousKw' | 'cycle' | 'oilGrade' | 'openWastegate' | 'sharedPins' | 'headers' | 'twinScroll' | 'mufflerPercent';
 interface TuningField {
   key: TuningKey;
   /** Son nom dans le lien de partage. Ne change jamais : les liens déjà partagés en dépendent. */
@@ -641,6 +687,11 @@ export const TUNING_FIELDS: readonly TuningField[] = [
   { key: 'nitrousKw', code: 'nos', limits: LIMITS.nitrousKw },
   { key: 'cycle', code: 'cycle', list: ENGINE_CYCLES },
   { key: 'oilGrade', code: 'oil', list: OIL_GRADES },
+  { key: 'openWastegate', code: 'dump' },
+  { key: 'sharedPins', code: 'pins' },
+  { key: 'headers', code: 'hdr', list: HEADERS },
+  { key: 'twinScroll', code: 'scroll' },
+  { key: 'mufflerPercent', code: 'muf', limits: LIMITS.mufflerPercent },
 ];
 
 /** Arguments de rf_set_tuning, dans l'ordre du C : à envoyer juste avant rf_set_config ou rf_set_electric, qui les appliquent. */
@@ -655,7 +706,7 @@ export function tuningArgs(c: EngineConfig): number[] {
 
 /** Arguments de rf_set_car, dans l'ordre du C. */
 export function carArgs(c: EngineConfig): number[] {
-  return [index(BODIES, c.body), c.massKg, c.rimInch, index(DRIVES, c.drive), index(PLACEMENTS, c.placement), index(INSULATIONS, c.insulation)];
+  return [index(BODIES, c.body), c.massKg, c.rimInch, index(DRIVES, c.drive), index(PLACEMENTS, c.placement), index(INSULATIONS, c.insulation), index(TYRES, c.tyre)];
 }
 
 /** Arguments de rf_set_gearbox, dans l'ordre du C. */
@@ -684,7 +735,7 @@ const clamp = (value: number, min: number, max: number) => Math.min(max, Math.ma
 
 // Les champs ajoutés suivent après un « _ » : la pression, avant eux, peut contenir un point. Toujours à la fin, pour que les anciens liens restent valides.
 function encodeCar(c: EngineConfig): string {
-  return `${c.body}.${c.massKg}.${c.rimInch}.${c.drive}.${c.boostBar}_${c.placement}_${c.insulation}_${c.routing}_${c.turboSize}_${c.superchargerKind}_${c.antiLag}_${c.turboPipeMm}_${c.camshaft}_${c.airFilter}_${c.fuelSystem}`;
+  return `${c.body}.${c.massKg}.${c.rimInch}.${c.drive}.${c.boostBar}_${c.placement}_${c.insulation}_${c.routing}_${c.turboSize}_${c.superchargerKind}_${c.antiLag}_${c.turboPipeMm}_${c.camshaft}_${c.airFilter}_${c.fuelSystem}${c.tyre === DEFAULTS.tyre ? '' : `_${c.tyre}`}`;
 }
 
 export function encodeConfig(c: EngineConfig): string {
@@ -768,7 +819,7 @@ function decodeCar(text: string | undefined): Partial<EngineConfig> {
   // Les anciens liens n'ont pas de voiture : on garde celle par défaut.
   if (!text) return {};
   // « twin_screw » contient le séparateur : on le met à part le temps de couper. Le format du lien ne change pas.
-  const [main, placement, insulation, routing, turboSize, chargerField, antiLag, turboPipe, camshaft, airFilter, fuelSystem] = text.replace('_twin_screw', '_twin-screw').split('_');
+  const [main, placement, insulation, routing, turboSize, chargerField, antiLag, turboPipe, camshaft, airFilter, fuelSystem, tyre] = text.replace('_twin_screw', '_twin-screw').split('_');
   const superchargerKind = chargerField?.replace('-', '_');
   // La pression peut contenir un point : tout ce qui suit la transmission lui appartient.
   const [body, mass, rim, drive, ...pressure] = main.split('.');
@@ -793,6 +844,7 @@ function decodeCar(text: string | undefined): Partial<EngineConfig> {
     ...(CAMSHAFTS.some((item) => item.value === camshaft) ? { camshaft: camshaft as Camshaft } : {}),
     ...(AIR_FILTERS.some((item) => item.value === airFilter) ? { airFilter: airFilter as AirFilter } : {}),
     ...(FUEL_SYSTEMS.some((item) => item.value === fuelSystem) ? { fuelSystem: fuelSystem as FuelSystem } : {}),
+    ...(TYRES.some((item) => item.value === tyre) ? { tyre: tyre as Tyre } : {}),
   };
 }
 

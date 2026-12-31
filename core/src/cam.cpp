@@ -136,11 +136,11 @@ double psi(double ratio) {
 }
 
 /** Section efficace de `count` soupapes de tête `headM`, levées de `liftM` : la jupe et la gorge en série. */
-double valveArea(double headM, int count, double liftM) {
+double valveArea(double headM, int count, double liftM, double discharge = kDischarge) {
     if (liftM <= 0.0) return 0.0;
     const double curtain = kPi * headM * liftM;
     const double throat = kThroatPerHead * headM * headM;
-    return static_cast<double>(count) * kDischarge / std::sqrt(1.0 / (curtain * curtain) + 1.0 / (throat * throat));
+    return static_cast<double>(count) * discharge / std::sqrt(1.0 / (curtain * curtain) + 1.0 / (throat * throat));
 }
 
 /** Le x où la levée vaut cette part de la levée maximale, entre 0 et 1. */
@@ -158,6 +158,7 @@ struct Geometry {
     double vd = 0.0, vc = 0.0;
     int intakes = 2, exhausts = 2;
     double intakeM = 0.0, exhaustM = 0.0;
+    double exhaustDischarge = kDischarge;
     double runnerArea = 0.0, runnerM = 0.0;
     double headerArea = 0.0;
     double ratedRpm = 6000.0;
@@ -185,6 +186,7 @@ Geometry geometryOf(const EngineConfig& e) {
     g.exhausts = v.perCylinder / 2;
     g.intakeM = v.intakeMm / 1000.0;
     g.exhaustM = v.exhaustMm / 1000.0;
+    g.exhaustDischarge = v.exhaustDischarge;
     g.runnerArea = static_cast<double>(g.intakes) * kThroatPerHead * g.intakeM * g.intakeM;
     g.headerArea = static_cast<double>(g.exhausts) * kThroatPerHead * g.exhaustM * g.exhaustM;
     g.ratedRpm = kRatedShare * static_cast<double>(e.redlineRpm);
@@ -285,7 +287,7 @@ Cycle runCycle(const Geometry& g, const CamProfile& cam, double rpm, double plen
             const double p = m * kGasR * t / v;
             const double at = deg + 0.5 * stepDeg;
             const double ai = valveArea(g.intakeM, g.intakes, liftIn * camLiftShare((at - inCenter) / span) - kLashM);
-            const double ae = valveArea(g.exhaustM, g.exhausts, liftIn * camLiftShare((at - exCenter) / span) - kLashM);
+            const double ae = valveArea(g.exhaustM, g.exhausts, liftIn * camLiftShare((at - exCenter) / span) - kLashM, g.exhaustDischarge);
             const double pr = mr * kGasR * tr / portV;
             const double pe = me * kGasR * te / headerV;
             const double dmi = exchange(ai, pr, tr, portV, p, t, v, dt);
@@ -519,7 +521,7 @@ double meanExhaustArea(const Geometry& g, const CamProfile& cam) {
     double sum = 0.0;
     for (int i = 0; i < 60; ++i) {
         const double deg = cam.evoDeg + static_cast<double>(i) + 0.5;
-        sum += valveArea(g.exhaustM, g.exhausts, cam.liftMm / 1000.0 * camLiftShare((deg - (360.0 - cam.exhaustCenterDeg)) / cam.halfSpanDeg));
+        sum += valveArea(g.exhaustM, g.exhausts, cam.liftMm / 1000.0 * camLiftShare((deg - (360.0 - cam.exhaustCenterDeg)) / cam.halfSpanDeg), g.exhaustDischarge);
     }
     return sum / 60.0;
 }

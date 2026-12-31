@@ -10,6 +10,17 @@ namespace revforge {
 /** Un tronçon de la ligne, pour la réponse : voir exhaust_line.cpp. */
 struct ExhaustSection;
 
+/**
+ * Le diamètre du tube d'une ligne (m), pour `lines` lignes qui se partagent le gaz : 50 mm pour deux litres atmosphériques à 6 500 tr/min, en
+ * racine du débit du régime nominal, suralimentation comprise. Au-delà de 75 mm, la place manque sous la voiture : il grossit moins vite. Un
+ * rotatif et un deux-temps gardent la loi de la cylindrée seule.
+ */
+double exhaustPipeM(const EngineProfile& p, int lines = 1);
+/** Le rayon de chaque bouche (m) : son tube, et ce que cette ligne a de plus large au bout. */
+double exhaustOutletRadiusM(const EngineProfile& p);
+/** La plus longue portion de tube nu de cette ligne (m), sans silencieux ni catalyseur : là où un front d'onde se raidit. */
+double plainRunM(Exhaust exhaust, float scale);
+
 /** Un tronçon de ligne vu par une onde qui la parcourt dans le temps : longueur (m), section (m²), pertes (néper/m, vers 300 Hz). */
 struct LineStretch {
     double lengthM = 0.0;
@@ -19,10 +30,11 @@ struct LineStretch {
 
 /**
  * La même ligne que la réponse de `ExhaustLine::compute`, tronçon par tronçon, de l'entrée à la bouche : pour le cycle du deux-temps,
- * qui suit l'onde dans le temps. Les résonateurs greffés sur le côté n'y sont pas. `chambers` chambres de détente en parallèle.
+ * qui suit l'onde dans le temps. Les résonateurs greffés sur le côté n'y sont pas. `chambers` chambres de détente en parallèle. `mufflerSize` :
+ * voir `ExhaustLine::compute`.
  * Renvoie le nombre de tronçons écrits.
  */
-int lineStretches(Exhaust exhaust, float scale, double displacementM3, const ExpansionChamber& chamber, int chambers, LineStretch* out, int capacity);
+int lineStretches(Exhaust exhaust, float scale, double displacementM3, const ExpansionChamber& chamber, int chambers, double mufflerSize, LineStretch* out, int capacity);
 
 /**
  * La ligne d'échappement vue comme un filtre : calculée depuis sa géométrie, par matrices de transfert
@@ -37,15 +49,18 @@ public:
     explicit ExhaustLine(float sampleRate);
 
     /**
-     * Calcule la réponse de cette ligne, pour cette cylindrée (m³) et cette longueur de voiture : de ce qui entre
+     * Calcule la réponse de cette ligne, pour ce diamètre de tube (m, voir `exhaustPipeM`) et cette longueur de voiture : de ce qui entre
      * (un débit en m³/s) à la dérivée du débit qui sort (m³/s²). La ligne garde ainsi son vrai niveau : une ligne
      * directe laisse tout passer, un silencieux retient 30 dB. La pression à 1 m en découle (rayonnement d'un monopôle).
      */
     /**
      * `filterResistance` : un filtre à particules après le catalyseur, de cette résistance rapportée à ρc/S du tube (voir
-     * `filterLineResistance`). 0 : pas de filtre, et rien ne change.
+     * `filterLineResistance`). 0 : pas de filtre, et rien ne change. `mufflerSize` : le volume du silencieux arrière, en part de celui de
+     * cette ligne ; une ligne qui n'en a pas l'ignore.
      */
-    const std::vector<float>& compute(Exhaust exhaust, float scale, double displacementM3, int cylinders = 4, double filterResistance = 0.0);
+    const std::vector<float>& compute(Exhaust exhaust, float scale, double pipeM, int cylinders = 4, double filterResistance = 0.0, double mufflerSize = 1.0);
+    /** De même, pour la ligne d'une rangée de ce moteur : celle que le son applique, et que le site dessine. */
+    const std::vector<float>& compute(const EngineProfile& p);
     /**
      * La chambre de détente : diffuseur, ventre et cône de retour par marches, puis la pointe, un petit silencieux garni et la sortie.
      * `chambers` chambres en parallèle ne font qu'un tube de `chambers` fois leur section : mêmes longueurs, donc même accord.
@@ -76,6 +91,7 @@ private:
     dsp::Fft fft_;
     std::vector<float> re_, im_, impulse_;
     std::vector<float> outlet_;  // |débit de sortie / débit d'entrée| de la dernière ligne, par case de FFT
+    std::vector<float> roomRe_, roomIm_;  // ce que ses chambres font de l'aigu, de même : elles l'étalent
     float gain_ = 1.0f;
 };
 

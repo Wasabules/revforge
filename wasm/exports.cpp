@@ -99,7 +99,7 @@ void rf_set_tuning(float ambientC, int altitudeM, int startTemp, float compressi
                    float fullLoadLambda, int revLimiter, int launchRpm, int flatShift, int tractionControl, int dieselInjection, int egr,
                    int particulateFilter, int camDurationDeg, float camLiftMm, int lobeSeparationDeg, int valveTiming, int valveSprings,
                    int turboLayout, int variableGeometry, int boostControl, int intercooler, int waterInjection, int nitrousKw, int cycle,
-                   int oilGrade) {
+                   int oilGrade, int openWastegate, int sharedPins, int headers, int twinScroll, int mufflerPercent) {
     EngineConfig& c = g_car->powertrain().engine;
     c.ambientC = ambientC;
     c.altitudeM = altitudeM;
@@ -128,6 +128,11 @@ void rf_set_tuning(float ambientC, int altitudeM, int startTemp, float compressi
     c.nitrousKw = nitrousKw;
     c.cycle = static_cast<EngineCycle>(cycle);
     c.oilGrade = static_cast<OilGrade>(oilGrade);
+    c.openWastegate = openWastegate != 0;
+    c.sharedPins = sharedPins != 0;
+    c.headers = static_cast<Headers>(headers);
+    c.twinScroll = twinScroll != 0;
+    c.mufflerPercent = mufflerPercent;
 }
 
 void rf_set_electric() {
@@ -154,9 +159,10 @@ void rf_set_gear_ratio(int gear, float ratio) {
     if (gear >= 1 && gear <= kMaxGears) g_car->powertrain().gearbox.ratios[static_cast<std::size_t>(gear - 1)] = ratio;
 }
 
-void rf_set_car(int body, int massKg, int rimInch, int drive, int placement, int insulation) {
+void rf_set_car(int body, int massKg, int rimInch, int drive, int placement, int insulation, int tyre) {
     const bool windows = g_car->powertrain().car.windowsOpen;
     g_car->powertrain().car = CarConfig{static_cast<Body>(body), massKg, rimInch, static_cast<Drive>(drive), static_cast<EnginePlacement>(placement), static_cast<Insulation>(insulation), windows};
+    g_car->powertrain().car.tyre = static_cast<TyreGrade>(tyre);
     applyPowertrain();
 }
 
@@ -368,8 +374,7 @@ const float* rf_line_impulse() {
     if (g_car->powertrain().electric) return nullptr;
     static ExhaustLine* line = nullptr;
     if (!line) line = new ExhaustLine(g_sampleRate);
-    const EngineProfile profile = g_car->powertrain().profile();
-    return line->compute(profile.exhaust, profile.exhaustScale, g_car->powertrain().engine.sweptCcPerTwoTurns() * 1e-6, profile.cylinders).data();
+    return line->compute(g_car->powertrain().profile()).data();
 }
 int rf_line_impulse_length() { return ExhaustLine::kImpulseLength; }
 

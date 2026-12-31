@@ -347,14 +347,24 @@ TEST_CASE("le souffle du venturi suit la vitesse de l'air, sans passer devant le
     const EngineProfile injected = fourLitre2().profile();
     const EngineProfile single = fourLitre2(FuelSystem::Carburetor).profile();
     const EngineProfile multi = fourLitre2(FuelSystem::MultiCarb).profile();
-    const auto hiss = [](const EngineProfile& p, float rpm, float load) { return band(drivenSound(p, rpm, load), 1000.0, 4000.0); };
+    // À l'admission, d'où il vient : devant la voiture, l'échappement passe aussi.
+    const auto hiss = [](const EngineProfile& p, float rpm, float load) {
+        EngineSound sound(test::kRate);
+        sound.setProfile(p);
+        sound.setTargetRpm(rpm);
+        sound.setDrive(load, 0.0f, false, false, load);
+        test::Samples out;
+        test::addTrack(sound, Source::Intake, out, 3 * test::kRate);
+        return band(test::slice(out, test::kRate, out.size()), 1000.0, 4000.0);
+    };
     const double injectedHigh = hiss(injected, 6000.0f, 1.0f);
     const double singleHigh = hiss(single, 6000.0f, 1.0f);
     const double multiHigh = hiss(multi, 6000.0f, 1.0f);
-    MESSAGE("1-4 kHz à 6000 tr/min, devant la voiture : unique +" << dB(singleHigh / injectedHigh) << " dB, multiples +" << dB(multiHigh / injectedHigh) << " dB");
+    MESSAGE("1-4 kHz à 6000 tr/min, à l'admission : unique +" << dB(singleHigh / injectedHigh) << " dB, multiples +" << dB(multiHigh / injectedHigh) << " dB");
     CHECK(singleHigh > injectedHigh);
     CHECK(multiHigh > singleHigh);
-    CHECK(dB(multiHigh / injectedHigh) < 12.0);
+    // Sans boîte à air entre les venturis et le dehors, l'admission gagne une vingtaine de décibels au plus.
+    CHECK(dB(multiHigh / injectedHigh) < 20.0);
 
     // « Tout ce qui ne vient pas de l'échappement garde sa place à bas régime », et pas de bruit blanc derrière le moteur.
     for (const EngineProfile* p : {&single, &multi}) {

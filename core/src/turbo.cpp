@@ -1,5 +1,6 @@
 #include "revforge/turbo.hpp"
 
+#include <algorithm>
 #include <cmath>
 
 #include "revforge/air_filter.hpp"
@@ -42,6 +43,9 @@ constexpr double kTurbineEta = 0.68;
 constexpr double kBestSpeedRatio = 0.65;
 // Ce que les bouffées ajoutent à la pression moyenne, à bas régime (supposé) : de l'ordre de ce qu'on mesure dans un collecteur.
 constexpr double kPulsePa = 0.25e5;
+// Deux entrées : chaque bouffée n'a que la moitié du col, et n'en rencontre aucune autre avant la roue. Le gaz calculé pour le son (`ExhaustGas`) en tire
+// de 25 à 45 % de travail en plus à 1 500 tr/min, de 15 à 30 % à 2 500, et plus rien au régime maximal, sur quatre, cinq, six et huit cylindres.
+constexpr double kDividedGain = 0.35;
 constexpr double kExhaustHeatShare = 0.32;
 constexpr double kPetrolHeatValue = 44e6;
 constexpr double kDieselHeatValue = 42.5e6;
@@ -124,6 +128,15 @@ double headCoefficient(double x) {
 double compressorEta(double x) {
     const double off = (x - 2.0) / 1.7;
     return clamp(kCompressorEta * (1.0 - 0.45 * off * off), 0.3, kCompressorEta);
+}
+
+/**
+ * Ce que prend à l'arbre l'air qui revient : la roue le brasse quel que soit son sens, P = σ·|ṁ|·U² (Gravdahl et Egeland, 1999), σ = 0,9 le glissement.
+ * Sans cela, un turbo sans soupape de décharge gardait son élan et pompait sans fin.
+ */
+double reverseFlowPower(double flow, double tipSpeed) {
+    constexpr double kSlip = 0.9;
+    return flow < 0.0 ? -kSlip * flow * tipSpeed * tipSpeed : 0.0;
 }
 
 /** Hauteur isentropique (J/kg) pour ce débit et cette vitesse de bout de pale. Négative : la roue n'est plus qu'une perte. */
@@ -218,8 +231,8 @@ double turbinePower(const TurboSpec& spec, double flow, double inletK, double in
     double y = omega * spec.turbineRadiusM / (jet * kBestSpeedRatio);
     if (y < 0.05) y = 0.05;
     if (y >= 2.0) return 0.0;
-    // `turbineEtaShare` vaut exactement 1 sur une turbine fixe : le produit ne change pas d'un bit.
-    return flow * enthalpy * kTurbineEta * spec.turbineEtaShare * y * (2.0 - y);
+    // `turbineEtaShare` vaut exactement 1 sur une turbine fixe, et `pulseGain` 0 à une seule entrée : le produit ne change pas d'un bit.
+    return flow * enthalpy * kTurbineEta * spec.turbineEtaShare * y * (2.0 - y) * (1.0 + spec.pulseGain * pulsePa / kPulsePa);
 }
 
 double bearingPower(const TurboSpec& spec, double omega) {
@@ -244,6 +257,7 @@ TurboSpec turboSpecFor(const EngineConfig& e, double breathingAtRated) {
     s.targetBar = static_cast<double>(e.boostBar);
     s.redlineRpm = static_cast<double>(e.redlineRpm);
     s.blowOffValve = e.turboRelease == TurboRelease::DumpValve;
+    if (e.twinScroll && e.cylinders > 1) s.pulseGain = kDividedGain;
 
     // Le point nominal : à 88 % du régime maximal, à la pression demandée.
     const double rated = 0.88 * s.redlineRpm;
@@ -288,6 +302,10 @@ TurboSpec turboSpecFor(const EngineConfig& e, double breathingAtRated) {
         case Exhaust::Stock: lineFactor = 1.0; break;
         case Exhaust::Sport: lineFactor = 0.6; break;
         case Exhaust::Straight: lineFactor = 0.25; break;
+        // Un mètre de tube au lieu de quatre (supposé : la moitié de la perte d'une ligne directe est à sa sortie).
+        case Exhaust::Short: lineFactor = 0.15; break;
+        // Un catalyseur métallique, puis un tube que rien ne barre : entre la directe et le sport.
+        case Exhaust::Valved: lineFactor = 0.4; break;
         // La pointe d'une chambre de détente et son silencieux garni retiennent autant qu'un silencieux droit garni : une ligne sport.
         // Seul un quatre-temps l'atteint ici, par la CLI : un deux-temps n'a pas de turbo (`coherentTwoStroke`).
         case Exhaust::Expansion: lineFactor = 0.6; break;
@@ -306,8 +324,9 @@ TurboSpec turboSpecFor(const EngineConfig& e, double breathingAtRated) {
     const double law = std::sqrt(1.0 - pressureDrop * pressureDrop);
     const double nominalK = through * std::sqrt(hotK) / (inPa * law);
     s.turbineK = nominalK * size * size;
+    s.ratedPassageK = nominalK / (s.diesel ? kRatedTurbineShareDiesel : kRatedTurbineShare);
     s.ratedBackPa = inPa > chargePa ? inPa - chargePa : 0.0;
-    s.wastegateK = 2.0 * s.turbineK;
+    s.wastegateK = kWastegateOverTurbine * s.turbineK;
     s.tipLimit = 1.1 * tipSpeed > kTipLimit ? 1.1 * tipSpeed : kTipLimit;
 
     // Le tube jusqu'à la turbine. Déporté plus loin, le compresseur part avec elle : l'air revient d'autant vers le papillon.
@@ -545,6 +564,12 @@ double TurboCharger::boost() const { return (state_.chargePa - spec_.ambientPa) 
 
 double TurboCharger::backPressureNm(double fill) const { return turboBackPressureNm(spec_, state_.chargePa, state_.turbineInPa, state_.engineFlow, fill); }
 
+double releaseLoudness(double ratedFlowKgS, double targetBar) {
+    constexpr double kReferenceFlowKgS = 0.2;
+    constexpr double kReferenceBar = 1.3;
+    return std::sqrt(std::max(ratedFlowKgS * targetBar, 0.0) / (kReferenceFlowKgS * kReferenceBar));
+}
+
 TurboDrive TurboCharger::drive() const {
     TurboDrive d;
     const double rated = spec_.ratedFlow;
@@ -554,11 +579,13 @@ TurboDrive TurboCharger::drive() const {
     // Ce qui s'entend, c'est le débit et la pression qu'il perd : puissance du jet en ṁ·Δp, amplitude en racine de la pression.
     const double gauge = (state_.chargePa - spec_.ambientPa) / (spec_.targetBar * 1e5);
     const double pressure = std::sqrt(gauge > 0.0 ? gauge : 0.0);
-    d.blowOffShare = static_cast<float>(state_.blowOffFlow / rated * pressure);
-    d.backflowShare = static_cast<float>((state_.compressorFlow < 0.0 ? -state_.compressorFlow / rated : 0.0) * pressure);
+    const double loudness = releaseLoudness(rated, spec_.targetBar);
+    d.blowOffShare = static_cast<float>(std::min(state_.blowOffFlow / rated * pressure, kReleaseMostShare) * loudness);
+    d.backflowShare = static_cast<float>(std::min((state_.compressorFlow < 0.0 ? -state_.compressorFlow / rated : 0.0) * pressure, kBackflowMostShare) * loudness);
     d.wastegate = static_cast<float>(state_.wastegate);
     const double passage = spec_.turbineK + spec_.wastegateK * state_.wastegate;
     d.wastegateFlowShare = static_cast<float>(state_.engineFlow / rated * spec_.wastegateK * state_.wastegate / passage);
+    d.passage = static_cast<float>(passage / spec_.ratedPassageK);
     if (antiLagOn_) {
         d.antiLag.active = true;
         d.antiLag.kind = antiLagKind_;
@@ -722,7 +749,7 @@ void TurboCharger::step(double dt, const TurboInput& input) {
     const double pulse = input.burning ? kPulsePa * (spec.diesel ? 0.5 + 0.5 * fill : fill) * (1.0 - clamp(rpm / spec.redlineRpm, 0.0, 1.0)) : 0.0;
     const double pulseHere = spec.pipe.active ? pulse * turboPipePulseShare(spec.pipe, rpm, s.turbineInPa, outPa, s.turbineInK, passage) : pulse;
     const double power = turbinePower(spec, through, s.turbineInK, s.turbineInPa, outPa, s.shaftOmega, pulseHere);
-    const double compressor = (flowNext > 0.0 && headNew > 0.0 ? flowNext * headNew / eta : 0.0) + windagePower(spec, tip);
+    const double compressor = (flowNext > 0.0 && headNew > 0.0 ? flowNext * headNew / eta : reverseFlowPower(flowNext, tip)) + windagePower(spec, tip);
     s.turbinePowerW = power;
     s.compressorPowerW = compressor;
     omegaSquared_ += 2.0 * (power - compressor - bearingPower(spec, s.shaftOmega)) / spec.inertia * dt;
@@ -753,6 +780,7 @@ double turbinePower(const TurboSpec& spec, double flow, double inletK, double in
     return revforge::turbinePower(spec, flow, inletK, inPa, outPa, omega, pulsePa);
 }
 double bearingPower(const TurboSpec& spec, double omega) { return revforge::bearingPower(spec, omega); }
+double reverseFlowPower(double flow, double tipSpeed) { return revforge::reverseFlowPower(flow, tipSpeed); }
 double windagePower(const TurboSpec& spec, double tipSpeed) { return revforge::windagePower(spec, tipSpeed); }
 double tipSpeedFor(const TurboSpec& spec, double inletK, double flow, double head) { return revforge::tipSpeedFor(spec, inletK, flow, head); }
 

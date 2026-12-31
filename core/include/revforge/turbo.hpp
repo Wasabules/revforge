@@ -8,6 +8,9 @@
 
 namespace revforge {
 
+/** Ce que la wastegate laisse passer, grande ouverte, face à la turbine. */
+inline constexpr double kWastegateOverTurbine = 2.0;
+
 /**
  * Le turbocompresseur, tel que le moteur le dimensionne : roues, inertie de l'arbre, turbine, volumes.
  * Tout découle de la cylindrée, du régime maximal, de la pression demandée et de la taille choisie.
@@ -23,6 +26,7 @@ struct TurboSpec {
     double inertia = 2.7e-5;        // arbre et deux roues (kg·m²)
     double turbineK = 2e-5;         // débit de la turbine, loi de l'ellipse (kg·√K/(s·Pa))
     double wastegateK = 2e-5;
+    double ratedPassageK = 4e-5;    // ce qu'il faut à tout le gaz du point nominal, turbine et wastegate ensemble
     double frictionW = 800.0;       // paliers, à `referenceOmega`
     double referenceOmega = 14000.0;  // l'arbre au point nominal (rad/s) : c'est lui, le 1 de `TurboState::shaftShare`
     double ratedFlow = 0.2;         // débit d'air au point nominal (kg/s)
@@ -47,6 +51,7 @@ struct TurboSpec {
     double ambientK = 293.0;
     EcuExhaust ecu;                 // la carte du calculateur, si elle s'écarte de l'origine : avance et richesse
     double turbineEtaShare = 1.0;   // rendement de la turbine, en part du nominal : moins d'1 aubes d'une géométrie variable fermées (twin_turbo.cpp)
+    double pulseGain = 0.0;         // ce que deux entrées ajoutent à la puissance de la turbine, tant que les bouffées y arrivent entières
     ChargeCoolerSpec cooler;        // l'échangeur : air-air d'origine, sauf réglage (charge_air.cpp)
 };
 
@@ -76,12 +81,13 @@ struct TurboDrive {
     float shaftHz = 0.0f;
     float shaftShare = 0.0f;
     float flowShare = 0.0f;       // débit du compresseur, rapporté au débit nominal
-    float blowOffShare = 0.0f;    // force du jet par la soupape : 1 pour tout le débit nominal à la pression demandée
+    float blowOffShare = 0.0f;    // force du jet par la soupape : 1 pour tout le débit nominal d'un 2,0 L à 1,3 bar (`releaseLoudness`)
     float backflowShare = 0.0f;   // de même, pour l'air qui revient par le compresseur
     float wastegate = 0.0f;
     float wastegateFlowShare = 0.0f;  // ce qui contourne la turbine, rapporté au débit nominal
     AntiLagDrive antiLag;
     float levelShare = 1.0f;      // niveau du sifflement d'un turbo parmi deux, plus petit : exactement 1 pour un turbo simple
+    float passage = 1.0f;         // ce que la turbine et sa wastegate laissent passer, rapporté à `TurboSpec::ratedPassageK`
 };
 
 /** Ce qu'il faut savoir du moteur à chaque pas. */
@@ -120,6 +126,15 @@ struct TurboSteady {
     double outK = 293.0;      // sortie du compresseur
     double coolK = 293.0;     // sortie de l'échangeur
 };
+
+/**
+ * L'amplitude du jet d'une soupape ou d'un retour par la roue, face à celle d'un 2,0 L à 1,3 bar : la puissance d'un jet suit ṁ·Δp, son amplitude
+ * la racine. Un turbo de 1 kg/s à 3,5 bar souffle 11 dB plus fort, celui d'un 1,2 L 2 à 3 dB moins.
+ */
+double releaseLoudness(double ratedFlowKgS, double targetBar);
+/** Ce qu'il en reste au plus, avant cette échelle : au-delà, le jet est bloqué. */
+inline constexpr double kReleaseMostShare = 1.5;
+inline constexpr double kBackflowMostShare = 0.6;
 
 /**
  * L'arbre, et l'air autour de lui.

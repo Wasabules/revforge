@@ -409,7 +409,7 @@ EndGasSetup setupAt(const Powertrain& p, const KnockMap::Inputs& in, double rpm,
     s.compressionRatio = static_cast<double>(compressionRatioOf(e));
     s.rodRatio = rotary ? 0.0 : 3.2;
     s.cycleSpeedShare = rotary ? 2.0 / 3.0 : 1.0;
-    // Le rotatif ferme sa lumière 40° d'arbre après le point mort bas : 27° de cycle (voir `kPortIvc` dans engine_sound.cpp).
+    // Le rotatif ferme sa lumière 40° d'arbre après le point mort bas : 27° de cycle (voir `kPortIvc` dans exhaust_gas.hpp).
     s.ivcAbdcDeg = rotary ? 40.0 * 2.0 / 3.0 : in.ivcAbdcDeg;
     // Un deux-temps comprime depuis la fermeture de sa lumière d'échappement : son taux réel (`trappedCompression`) en découle.
     if (e.twoStroke()) s.ivcAbdcDeg = 180.0 - twoStrokePortsOf(e).exhaustOpenDeg;

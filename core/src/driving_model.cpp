@@ -29,6 +29,8 @@ using driving::kStep;
 using driving::toOmega;
 using driving::toRpm;
 constexpr double kGravity = 9.81;
+// Ce que le report de charge peut suivre, sur les pneus de référence : au-delà, un choc, pas une accélération.
+constexpr double kMostAccelMs2 = 12.0;
 // Le pneu, `kTyreGrip` compris : tyre.hpp.
 constexpr double kWheelInertia = 1.6;  // deux roues et le pont
 // La route : un virage coûte une part de la force latérale (dérive des pneus).
@@ -81,6 +83,8 @@ constexpr double kShaftDamping = 60.0;
 constexpr double kAntiLagLiftedPedal = 0.03;
 constexpr double kAntiLagMinShare = 0.27;
 constexpr double kAntiLagHoldShare = 0.95;
+// Au point mort, le temps après lequel le calculateur l'arrête, jusqu'au prochain coup de gaz (supposé : ces calculateurs ont une durée limite réglable).
+constexpr double kAntiLagNeutralS = 1.0;
 // Le capteur de cliquetis : chaque cliquetis détecté retire 1,5° à son cylindre, l'avance revient de 1° par seconde quand il se tait,
 // sans jamais retirer plus de 20° (ordres de grandeur des calculateurs de série, supposés).
 constexpr double kKnockRetardPerEventDeg = 1.5;
@@ -153,6 +157,7 @@ void DrivingModel::setPowertrain(const Powertrain& given) {
     efficiency_ = gearing_.box.meshEfficiency;
     if (!sameBox) repairGearbox();
     radius_ = wheelRadiusM(powertrain.car);
+    tyreGrip_ = kTyreGrip * tyreGradeGrip(powertrain.car.tyre);
     idle_ = idleRpmOf(powertrain);
     redline_ = redlineRpmOf(powertrain);
     inertia_ = engineInertia(powertrain);
@@ -191,7 +196,7 @@ void DrivingModel::setPowertrain(const Powertrain& given) {
     const bool controlled = turboEngine_ && powertrain.engine.boostControl != BoostControl::Spring;
     if (controlled && (!boostControlled_ || boostSpec_.kind != powertrain.engine.boostControl)) boostController_.reset();
     // Un étalonnage, comme la carte de passage : fait dans l'air de référence. La cible absolue, elle, se compare à l'air du jour.
-    boostSpec_ = turboEngine_ ? boostControlSpecFor(sized, gearing_, kTyreGrip) : BoostControlSpec{};
+    boostSpec_ = turboEngine_ ? boostControlSpecFor(sized, gearing_, tyreGrip_) : BoostControlSpec{};
     boostControlled_ = controlled;
     // Deux turbos, un twincharger ou des aubes : un autre modèle tient les arbres (twin_turbo.cpp).
     twinEngine_ = turboEngine_ && usesTwinTurbo(powertrain.engine);
@@ -812,7 +817,8 @@ void DrivingModel::autoGear(bool wantsToMove) {
         // Les autres modes, et le mode normal dès que la route n'est plus plate : il faut alors regarder ce que la route demande. La
         // route d'un hôte, elle, n'est jamais connue d'avance.
         chooseGear();
-    } else if (gear_ >= 1 && gear_ < gearing_.gears && throttle_ > 0.05 && rpmNow > upshiftRpm() && settled() && wheelSlipRatio() <= shiftMap_.peakSlip) {
+    } else if (gear_ >= 1 && gear_ < gearing_.gears && throttle_ > 0.05 && rpmNow > upshiftRpm() && (settled() || (coupled() && upshiftDue(shiftMap_, rpmNow, throttle_, sinceShift_))) &&
+               wheelSlipRatio() <= shiftMap_.peakSlip) {
         // Pied levé, on ne monte pas un rapport : on se prépare à ralentir. Ni tant que les roues patinent (`decideShift`).
         beginShift(gear_ + 1);
     } else if (gear_ > 1 && locked_ && rpmNow < downshiftRpm) {
@@ -840,7 +846,7 @@ void DrivingModel::chooseGear() {
     const Drive drive = powertrain_.car.drive;
     const double frontShare = frontShareOf(powertrain_.car);
     const double drivenShare = drive == Drive::All ? 1.0 : (drive == Drive::Front ? frontShare : 1.0 - frontShare);
-    view.tractionN = kTyreGrip * drivenShare * static_cast<double>(powertrain_.car.massKg) * kGravity;
+    view.tractionN = tyreGrip_ * drivenShare * static_cast<double>(powertrain_.car.massKg) * kGravity;
     view.resistanceN = roadLoadN(powertrain_, speedMs_) + roadExtraN();
     view.coupled = locked_ || converter;
     view.braking = brake_ > 0.02;
@@ -919,11 +925,12 @@ double DrivingModel::roadExtraN() const {
     return force;
 }
 
-bool DrivingModel::settled() const {
+bool DrivingModel::coupled() const {
     // Un convertisseur glisse toujours un peu à fond : il n'a pas à se ponter pour passer le rapport suivant.
-    const bool coupled = locked_ || gearing_.box.kind == GearboxKind::Converter;
-    return coupled && sinceShift_ > shiftTraits(ShiftMode::Normal).gapSec;
+    return locked_ || gearing_.box.kind == GearboxKind::Converter;
 }
+
+bool DrivingModel::settled() const { return coupled() && sinceShift_ > shiftTraits(ShiftMode::Normal).gapSec; }
 
 bool DrivingModel::shiftLiftsPedal() const {
     // Au pied, c'est le conducteur qui décide : il peut donner un coup de gaz au point mort, ou forcer sans lever le pied.
@@ -1438,7 +1445,11 @@ void DrivingModel::updateAntiLag(double throttle, double rpmNow, bool off) {
     const double band = turbo_laws::constants().wastegateBand;
     if (boost_ >= 1.0 - 0.2 * band) antiLagLimited_ = true;
     else if (boost_ < 1.0 - band) antiLagLimited_ = false;
-    antiLag_.active = wanted && !antiLagLimited_;
+    // Au point mort, il n'y a pas de reprise à préparer, ni de voiture pour freiner le moteur : sur un gros turbo, ce qui brûle pied levé y rend autant que
+    // les frottements, et un trois-litres à 3,5 bar restait accroché au-dessus de 5500 tr/min.
+    if (throttle >= kAntiLagLiftedPedal || gear_ != 0) antiLagNeutralS_ = 0.0;
+    antiLag_.active = wanted && !antiLagLimited_ && antiLagNeutralS_ < kAntiLagNeutralS;
+    if (antiLag_.active && gear_ == 0) antiLagNeutralS_ += kStep;
 }
 
 double DrivingModel::stepKnock(double rpmNow) {
@@ -1799,7 +1810,9 @@ void DrivingModel::updateEngine(double throttle, bool off) {
     // démarrage. Limité à 0,45 comme moteur chaud, il ne tenait pas l'huile froide d'un moteur peu comprimé : la Cadillac, à son
     // taux publié de 5,35, calait par 5 °C. Finitions : le réseau agit aussi moteur chaud ; c'est l'eau, que lit le calculateur, qui
     // dit la fin de la mise en température (`coldIdleRise`, 70 °C).
-    const double idleAuthority = catching_ || coldIdleRise_ > 0.0 ? 0.8 : 0.45;
+    // Un diesel n'a pas de papillon à entrouvrir : son régulateur injecte ce qu'il faut. À 0,45, un freinage à fond qui l'entraînait à 450 tr/min avant
+    // que l'embrayage ne s'ouvre pouvait le laisser caler.
+    const double idleAuthority = catching_ || coldIdleRise_ > 0.0 || powertrain_.engine.burnsDiesel() ? 0.8 : 0.45;
     const double idleOpen = off ? 0.0 : clamp(balance * (1.0 + (idleTarget - rpmNow) / 60.0), 0.0, idleAuthority);
 
     const double softness = driving::pedalSoftness(rpmNow, redline_);
@@ -2291,7 +2304,7 @@ void DrivingModel::integrate(double brakePedal) {
     else if (car.drive == Drive::Rear) drivenLoad = rearLoad;
     // Le pneu (tyre.hpp) : sa force à ce glissement, avec son sommet, et sa raideur. À basse vitesse, elle se compte en dizaines
     // de kN par m/s : la roue l'intègre implicitement (linéarisée à ce pas), sans quoi elle oscillerait d'un pas à l'autre.
-    const TyreContact tyre = tyreContact(kTyreGrip * std::max(drivenLoad, 0.0), wheelSpeedMs(), speedMs_);
+    const TyreContact tyre = tyreContact(tyreGrip_ * std::max(drivenLoad, 0.0), wheelSpeedMs(), speedMs_);
     const double wheelBefore = wheelOmega_;
 
     if (powertrain_.electric) {
@@ -2317,11 +2330,11 @@ void DrivingModel::integrate(double brakePedal) {
 
     // La force que la roue a reçue, à sa vitesse de fin de pas : la caisse reçoit la même, et rien ne se perd entre les deux.
     tyreUsed_ = tyre.forceN + tyre.perWheelMs * radius_ * (wheelOmega_ - wheelBefore);
-    const double stopping = brakePedal * kTyreGrip * totalMass * kGravity;
+    const double stopping = brakePedal * tyreGrip_ * totalMass * kGravity;
     // À l'arrêt, freins serrés, la pente ne fait pas partir la voiture. Elle ne recule jamais : la vitesse reste positive (voir docs/modele.md).
     const double extra = speedMs_ <= 0.0 && brakePedal > 0.02 ? std::max(roadExtraN(), 0.0) : roadExtraN();
     const double force = tyreUsed_ - roadLoadN(powertrain_, speedMs_) - extra - (speedMs_ > 0.0 ? stopping : 0.0);
-    acceleration_ = clamp(force / totalMass, -12.0, 12.0);
+    acceleration_ = clamp(force / totalMass, -kMostAccelMs2 * tyreGrip_ / kTyreGrip, kMostAccelMs2 * tyreGrip_ / kTyreGrip);
     speedMs_ = std::max(speedMs_ + force / totalMass * kStep, 0.0);
     // À l'arrêt, freins serrés : les roues ne tournent plus.
     if (speedMs_ <= 0.0 && brakePedal > 0.02 && !meshed_) wheelOmega_ = 0.0;

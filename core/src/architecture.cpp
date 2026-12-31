@@ -97,14 +97,40 @@ Layout builtLayout(Layout layout, int cylinders) {
     return layout;
 }
 
+bool oddFire(const EngineConfig& e) {
+    return e.sharedPins && e.layout == Layout::V && !e.twoStroke() && (e.cylinders == 2 || e.cylinders == 6 || e.cylinders == 10);
+}
+
 bool ownArchitecture(const EngineConfig& e) {
     if (e.layout == Layout::Rotary) return false;
-    return e.layout == Layout::Vr || e.layout == Layout::W || e.cylinders > 12;
+    return e.layout == Layout::Vr || e.layout == Layout::W || e.cylinders > 12 || oddFire(e);
 }
 
 Architecture architectureOf(const EngineConfig& e) {
     if (e.layout == Layout::Rotary) return Architecture{};
-    return architectureOf(e.layout, e.cylinders);
+    Architecture a = architectureOf(e.layout, e.cylinders);
+    if (!oddFire(e)) return a;
+    // La gauche garde son ordre ; chaque cylindre de droite allume 90° après son voisin de maneton, un tour plus tard encore sur un V2.
+    const std::array<int, kMaxCylinders> even = a.order;
+    a.headAngleDeg = 90.0;
+    a.sharedPins = true;
+    int pair = 0;
+    for (int s = 0; s < a.cylinders; ++s) {
+        const int left = even[static_cast<std::size_t>(s)];
+        if (a.head[static_cast<std::size_t>(left - 1)] != 0) continue;
+        int right = left;
+        for (int n = 1; n <= a.cylinders; ++n) {
+            if (a.head[static_cast<std::size_t>(n - 1)] == 1 && a.position[static_cast<std::size_t>(n - 1)] == a.position[static_cast<std::size_t>(left - 1)]) right = n;
+        }
+        const std::size_t at = static_cast<std::size_t>(2 * pair);
+        a.order[at] = left;
+        a.order[at + 1] = right;
+        a.firingDeg[at] = 1440.0 * pair / a.cylinders;
+        a.firingDeg[at + 1] = a.firingDeg[at] + a.headAngleDeg + (a.cylinders == 2 ? 360.0 : 0.0);
+        ++pair;
+    }
+    for (int n = 0; n < a.cylinders; ++n) a.axisDeg[static_cast<std::size_t>(n)] = a.head[static_cast<std::size_t>(n)] == 0 ? -45.0 : 45.0;
+    return a;
 }
 
 Architecture architectureOf(Layout wanted, int count) {

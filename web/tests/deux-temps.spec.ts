@@ -35,18 +35,19 @@ test.describe('la géométrie, sans navigateur', () => {
     expect(twoStrokePorts({ redlineRpm: 4500 }).inletTravel).toBeCloseTo(constant(source, 'kInletTravelTouring'), 9);
     expect(twoStrokePorts({ redlineRpm: 9500 }).inletTravel).toBeCloseTo(constant(source, 'kInletTravelRacing'), 9);
     expect(ROD_OVER_STROKE).toBe(constant(source, 'kRodOverStroke'));
-    expect(EXHAUST_WIDTH).toBe(constant(source, 'kExhaustWidth'));
+    // La largeur de l'échappement et le taux géométrique d'origine sont dans l'en-tête, que lisent aussi le son et la combustion.
+    const header = readFileSync('../core/include/revforge/two_stroke.hpp', 'utf8');
+    expect(EXHAUST_WIDTH).toBe(constant(header, 'kTwoStrokeExhaustWidth'));
     expect(TRANSFER_WIDTH).toBe(constant(source, 'kTransferWidth'));
     expect(INLET_WIDTH).toBe(constant(source, 'kInletWidth'));
-    // Intégration : le taux géométrique d'origine est dans l'en-tête, que lit aussi la combustion (`stockCompressionRatio`).
-    expect(GEOMETRIC_COMPRESSION).toBe(constant(readFileSync('../core/include/revforge/two_stroke.hpp', 'utf8'), 'kTwoStrokeGeometricCompression'));
+    expect(GEOMETRIC_COMPRESSION).toBe(constant(header, 'kTwoStrokeGeometricCompression'));
     expect(CRANKCASE_COMPRESSION).toBe(constant(source, 'kCrankcaseCompression'));
     const line = cpp('exhaust_line.cpp');
     expect(CHAMBER_SILENCER_M).toBe(constant(line, 'kChamberSilencerM'));
     expect(CHAMBER_SILENCER_AREA).toBe(constant(line, 'kChamberSilencerArea'));
     expect(CHAMBER_TAIL_M).toBe(constant(line, 'kChamberTailM'));
     expect(CHAMBER_TAIL_AREA).toBe(constant(line, 'kChamberTailArea'));
-    expect(PREMIX_RATIO).toBe(Number(/kPremixRatio = ([\d.]+)/.exec(readFileSync('../core/include/revforge/two_stroke.hpp', 'utf8'))?.[1]));
+    expect(PREMIX_RATIO).toBe(constant(header, 'kPremixRatio'));
     // Les chiffres que donne le C++ pour le préréglage (sonde `twoStrokePortsOf`, `expansionChamberFor`).
     const ports = twoStrokePorts(BASE);
     expect(ports.exhaustOpen).toBeCloseTo(107.2, 1);

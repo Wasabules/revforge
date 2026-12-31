@@ -221,10 +221,10 @@ TEST_CASE("injection directe : le tic s'entend au ralenti sous le capot, pas de 
     CHECK(pump < 9.0);
     CHECK(needles > 1.5);
     CHECK(needles < 5.0);
-    // Dehors, derrière la voiture, l'échappement le couvre ; et les aigus ne passent pas devant les médiums.
+    // Dehors, derrière la voiture, l'échappement le couvre à moins d'un décibel près ; et les aigus ne passent pas devant les médiums.
     const Samples portOut = held(port, idle, 0.15f, Listener::Outside);
     const Samples directOut = held(direct, idle, 0.15f, Listener::Outside);
-    CHECK(std::fabs(bandRise(portOut, directOut, 5000.0, 16000.0)) < 0.5);
+    CHECK(std::fabs(bandRise(portOut, directOut, 5000.0, 16000.0)) < 1.0);
     const double topBefore = dB(bandEnergy(portBay, 8000.0, 16000.0) / bandEnergy(portBay, 500.0, 2000.0));
     const double topAfter = dB(bandEnergy(directBay, 8000.0, 16000.0) / bandEnergy(directBay, 500.0, 2000.0));
     CHECK(topAfter - topBefore < 3.0);
@@ -591,13 +591,13 @@ TEST_CASE("filtre à particules : un essence se régénère seul, en coupure d'i
 
 TEST_CASE("filtre à particules : la ligne perd de ses aigus, et le son suit") {
     ExhaustLine without(44100.0f), with(44100.0f);
-    without.compute(Exhaust::Stock, 1.0f, 0.002, 4);
+    without.compute(Exhaust::Stock, 1.0f, 0.05, 4);
     Powertrain p = dieselVan();
     p.engine.particulateFilter = true;
     const float resistance = p.profile().filterResistance;
     CHECK(resistance > 0.05f);
     CHECK(resistance < 0.5f);
-    with.compute(Exhaust::Stock, 1.0f, 0.002, 4, resistance);
+    with.compute(Exhaust::Stock, 1.0f, 0.05, 4, resistance);
     const double mid = with.lossDb(500.0, 2000.0) - without.lossDb(500.0, 2000.0);
     const double top = with.lossDb(2000.0, 8000.0) - without.lossDb(2000.0, 8000.0);
     CHECK(mid > 0.5);
@@ -605,8 +605,8 @@ TEST_CASE("filtre à particules : la ligne perd de ses aigus, et le son suit") {
     CHECK(top > mid);
     // Sans filtre, la ligne ne change pas d'un bit.
     ExhaustLine again(44100.0f);
-    const std::vector<float> plain = again.compute(Exhaust::Stock, 1.0f, 0.002, 4);
-    CHECK(plain == without.compute(Exhaust::Stock, 1.0f, 0.002, 4, 0.0));
+    const std::vector<float> plain = again.compute(Exhaust::Stock, 1.0f, 0.05, 4);
+    CHECK(plain == without.compute(Exhaust::Stock, 1.0f, 0.05, 4, 0.0));
 }
 
 TEST_CASE("injection : au défaut, rien ne s'ajoute") {

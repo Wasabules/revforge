@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { BODIES, EXHAUST_LINES, TURBO_SCALE, isRotary, isTwoStroke, type Body, type EngineConfig } from '../lib/config';
+  import { BODIES, EXHAUST_LINES, hasMuffler, lengthensMuffler, TURBO_SCALE, isRotary, isTwoStroke, type Body, type EngineConfig } from '../lib/config';
   import { expansionChamber } from '../lib/twoStroke';
   import { animate, fit, gasColor, heatedPart, mix, pipeColor, readTheme, type Theme } from '../lib/canvas';
   import type { Telemetry } from '../lib/engine';
@@ -753,8 +753,11 @@
       const tail = 0.02;
       const line: [number, number][] = behind
         ? [toCar(Math.max(left, tail + 0.1), engineY + 0.1), toCar(Math.max(left - 0.12, tail + 0.05), floor), toCar(tail, floor + 0.02)]
+        // La sortie courte passe sur le flanc, derrière la roue avant (`carAcousticsOf`).
+        : config.exhaust === 'short'
+        ? [toCar(left, engineY + 0.1), toCar(Math.min(left - 0.1, frontX - 0.5), floor + 0.1), toCar(frontX - 0.72, floor + 0.02)]
         : [toCar(left, engineY + 0.1), toCar(left - 0.1, floor), toCar(rearX + 0.1, floor), toCar(rearX, floor + 0.14), toCar(tail + 0.2, floor + 0.12), toCar(tail, floor + 0.04)];
-      const pipeWidth = Math.max(3, (config.exhaust === 'straight' ? 0.075 : 0.06) * scale);
+      const pipeWidth = Math.max(3, (config.exhaust === 'straight' || config.exhaust === 'short' ? 0.075 : 0.06) * scale);
       tube(ctx, line, pipeWidth, pipeColor(theme, motion.heat));
 
       // Le panache d'abord, derrière la ligne : il sort de la grille de calcul, à l'échelle de la voiture.
@@ -794,8 +797,11 @@
       const quietLine = config.exhaust === 'stock' || config.exhaust === 'quiet';
       if (parts.includes('cat')) box(startX + span * 0.72, Math.min(0.3, span * 0.3), 0.08, t('part.cat'), 'cat');
       if (parts.includes('resonator')) box(startX + span * 0.32, Math.min(0.32, span * 0.3), 0.11, t('part.res'), 'res');
-      if (parts.includes('muffler') && !behind) box(0.28, 0.42, quietLine ? 0.2 : 0.15, t('part.muffler'), 'muffler');
-      if (parts.includes('muffler') && behind) box(0.2, 0.3, 0.14, t('part.muffler'), 'muffler');
+      // Le silencieux, à la taille réglée : plus long ou plus haut, depuis l'arrière de la voiture.
+      const size = hasMuffler(config.exhaust) ? (config.mufflerPercent ?? 100) / 100 : 1;
+      const [longer, taller] = lengthensMuffler(config.exhaust) ? [size, 1] : [1, Math.sqrt(size)];
+      if (parts.includes('muffler') && !behind) box(0.07 + 0.21 * longer, 0.42 * longer, (quietLine ? 0.2 : 0.15) * taller, t('part.muffler'), 'muffler');
+      if (parts.includes('muffler') && behind) box(0.05 + 0.15 * longer, 0.3 * longer, 0.14 * taller, t('part.muffler'), 'muffler');
       // La chambre de détente, à ses vraies dimensions (celle d'un cylindre, les autres derrière elle) : du collecteur, le long du
       // plancher vers l'arrière, diffuseur, ventre et cône de retour, puis la pointe.
       if (config.exhaust === 'expansion') {

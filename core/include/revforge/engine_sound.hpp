@@ -22,7 +22,7 @@ namespace revforge {
  * Positions d'écoute toutes prêtes : chacune est un point autour de la voiture (voir `setListener`).
  * Outside : derrière elle, à 5 m. L'ordre compte : le site envoie la position dans cette liste.
  */
-enum class Listener { Outside, Cabin, EngineBay, Front, Side, Far, Pipe };
+enum class Listener { Outside, Cabin, EngineBay, Front, Side, Far, Pipe, Microphone };
 
 /**
  * Le gain qui mène des pascals à la sortie numérique pour un niveau entendu de `heardDb` dB(A), à volume 1 : celui que le son
