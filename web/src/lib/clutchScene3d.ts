@@ -97,7 +97,7 @@ function orientFaces(positions: readonly number[], normals: readonly number[], i
 const rectPoints = (x0: number, x1: number, r0: number, r1: number) => [x0, r0, x0, r1, x1, r1, x1, r0];
 
 /** Couleurs d'une matière : ce que voit la lumière, et le ton de la coupe. */
-const LOOK: Record<PartMaterial, { base: keyof Stage3D['materials']; color?: number; roughness?: number; metalness?: number; cap: number }> = {
+export const LOOK: Record<PartMaterial, { base: keyof Stage3D['materials']; color?: number; roughness?: number; metalness?: number; cap: number }> = {
   cast: { base: 'forged', color: 0x8b9096, roughness: 0.62, metalness: 0.8, cap: 0x4e5358 },
   steel: { base: 'steel', cap: 0xa6adb4 },
   sheet: { base: 'forged', color: 0x9aa2a9, roughness: 0.45, metalness: 0.75, cap: 0x7f8990 },
@@ -114,7 +114,7 @@ const LOOK: Record<PartMaterial, { base: keyof Stage3D['materials']; color?: num
 };
 
 /** Une pièce vue de l'intérieur par la découpe : une coupe hachurée, sans éclairage. */
-function hatchInterior(material: Material, cap: number, THREE: Three): void {
+export function hatchInterior(material: Material, cap: number, THREE: Three): void {
   material.onBeforeCompile = (shader) => {
     shader.uniforms.capColor = { value: new THREE.Color().setHex(cap, THREE.SRGBColorSpace) };
     shader.fragmentShader = shader.fragmentShader

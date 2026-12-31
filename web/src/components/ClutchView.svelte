@@ -1,12 +1,17 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import type { EngineConfig } from '../lib/config';
-  import { firingsPerCycle, sweptCc } from '../lib/rotary';
+  import { firingsPerCycle, isRotary, sweptCc } from '../lib/rotary';
   import { animate, fit, readTheme, type Theme } from '../lib/canvas';
   import { activeClutch, bearingTouches, clutchDimensions, CLUTCH_SMOKE_C as SMOKE_FROM, emptyFrame, emptyTravel, pedalFromShare, readFrame, travelFromPedal, type ClutchDims } from '../lib/clutchMechanism';
   import { ClutchPainter, type Box, type ClutchLive } from '../lib/clutchDraw2d';
   import { clutchLayout, type ClutchLayout } from '../lib/clutchSection';
   import type { ClutchScene } from '../lib/clutchScene3d';
+  import { engineLayout } from '../lib/engineLayout';
+  import { familyOf, sizingTorqueNm } from '../lib/machine';
+  import { emptyRaceFrame, raceClutchLayout, readRaceFrame, raceLiftFromShare, type RaceClutchLayout } from '../lib/raceClutch';
+  import { drawClutchScale, RaceClutchPainter } from '../lib/raceClutch2d';
+  import type { RaceClutchScene } from '../lib/raceClutch3d';
   import type { Telemetry } from '../lib/engine';
   import { fixed, t, whole as number } from '../lib/i18n.svelte';
   import { CELL_OPEN, CELL_WALL, FluidField } from '../lib/fluidField';
@@ -58,15 +63,30 @@
   let sceneKey = '';
   let destroyed = false;
   let SceneClass: typeof ClutchScene | null = null;
+  let RaceSceneClass: typeof RaceClutchScene | null = null;
+  let raceScene: RaceClutchScene | null = null;
 
   /** Les cotes ne changent qu'avec le moteur, jamais à chaque image. */
   const hasClutch = $derived(!config.electric && config.boxKind !== 'converter');
   const sized = $derived(clutchDimensions({ peakTorque, cylinders: firingsPerCycle(config), displacementCc: sweptCc(config), boxFlywheel: config.boxFlywheel, boxKind: config.boxKind }));
+  /**
+   * Une moto et une monoplace n'ont pas l'embrayage d'une voiture : un multidisque, humide ou tout carbone, à la taille du
+   * couple. Son entraxe avec le vilebrequin est celui de la vue du moteur.
+   */
+  const family = $derived(familyOf(config));
+  const primaryCentre = $derived.by(() => {
+    if (family !== 'motorcycle' || config.electric || isRotary(config)) return 0;
+    const primary = engineLayout(config).race?.primary;
+    return primary ? Math.round((primary[0].radius + primary[1].radius) * 10) / 10 : 0;
+  });
+  const race = $derived<RaceClutchLayout | null>(hasClutch && family !== 'car' && config.boxKind !== 'dual_clutch' ? raceClutchLayout(family, sizingTorqueNm(config), primaryCentre) : null);
   /** Un curseur qu'on fait glisser ne reconstruit rien tant qu'aucune cote n'a vraiment changé. */
-  const dimsKey = $derived(`${sized.discDiameter}|${sized.flywheelThickness}|${sized.shaftR}|${sized.crankBolts}|${sized.coverBolts}|${sized.dampers}|${sized.dualMass}|${sized.kind}`);
+  const dimsKey = $derived(race ? `${race.family}|${race.size.outer}|${race.size.friction}|${race.shaftR.toFixed(1)}|${primaryCentre}` : `${sized.discDiameter}|${sized.flywheelThickness}|${sized.shaftR}|${sized.crankBolts}|${sized.coverBolts}|${sized.dampers}|${sized.dualMass}|${sized.kind}`);
   let dims: ClutchDims | null = null;
   let layout: ClutchLayout | null = null;
   let painter: ClutchPainter | null = null;
+  let racePainter: RaceClutchPainter | null = null;
+  const raceFrame = emptyRaceFrame();
   let currentKey = '';
   const frame = emptyFrame();
   const live: ClutchLive = { heat: 0, slipKw: 0, rpm: 0, inputRpm: 0, frozen: false, transmitting: false };
@@ -75,8 +95,10 @@
   const projected = [0, 0, 0];
 
   function ensureGeometry(): void {
-    if (dimsKey === currentKey && dims && layout && painter) return;
+    if (dimsKey === currentKey && (racePainter || (dims && layout && painter))) return;
     currentKey = dimsKey;
+    racePainter = race ? new RaceClutchPainter(race) : null;
+    if (race) return;
     dims = sized;
     layout = clutchLayout(dims);
     painter = new ClutchPainter(layout);
@@ -105,6 +127,7 @@
       return;
     }
     SceneClass = (await import('../lib/clutchScene3d')).ClutchScene;
+    RaceSceneClass = (await import('../lib/raceClutch3d')).RaceClutchScene;
     if (destroyed) {
       created.dispose();
       return;
@@ -115,11 +138,15 @@
 
   /** Le modèle se reconstruit quand le moteur change, pas à chaque image. */
   function ensureScene(): boolean {
-    if (!stage || !SceneClass || !layout) return false;
-    if (scene && sceneKey === currentKey) return true;
+    if (!stage || !SceneClass || !RaceSceneClass || !(race || layout)) return false;
+    if ((scene || raceScene) && sceneKey === currentKey) return true;
     scene?.dispose();
-    scene = new SceneClass(stage, layout);
-    if (focused) scene.frameBearing();
+    raceScene?.dispose();
+    scene = null;
+    raceScene = null;
+    if (race) raceScene = new RaceSceneClass(stage, race);
+    else scene = new SceneClass(stage, layout!);
+    if (focused) (raceScene ?? scene)!.frameBearing();
     sceneKey = currentKey;
     rendered = false;
     return true;
@@ -134,12 +161,12 @@
 
   function resetView(): void {
     focused = false;
-    scene?.frameWhole();
+    (raceScene ?? scene)?.frameWhole();
   }
 
   function focusBearing(): void {
     focused = true;
-    scene?.frameBearing();
+    (raceScene ?? scene)?.frameBearing();
   }
 
   /** Quand les garnitures brûlent, elles fument : un petit panache chaud qui s'élève de la cloche. */
@@ -242,11 +269,35 @@
       p.drawBearingZoom(ctx, theme, frame, zoomBox);
       p.drawBearingText(ctx, theme, frame, cx, rowY + 2 * loupe + 20, contact);
     }
+    drawClutchScale(ctx, theme, p.scale, 6, sectionBox.h - 4);
     if (compact) p.drawNote(ctx, theme, 2, 12, 'left');
     else p.drawNote(ctx, theme, width - 2, height - 3, 'right');
     drawSmoke(ctx, seconds2d, width * 0.02, 0, width * 0.42, height * 0.7);
   }
   let seconds2d = 0;
+
+  /** L'embrayage d'une moto ou d'une monoplace : la coupe, et la vue de face, dont l'échelle est à côté. */
+  function drawRace2d(ctx: CanvasRenderingContext2D, theme: Theme, width: number, height: number, compact: boolean): void {
+    const p = racePainter!;
+    sectionBox.x = 0;
+    sectionBox.y = 0;
+    sectionBox.w = compact ? width : width * 0.68;
+    sectionBox.h = compact ? height * 0.56 : height - 14;
+    p.drawSection(ctx, theme, raceFrame, live, sectionBox, labels);
+    if (compact) {
+      // Une ligne de noms peut descendre sous la coupe ; l'échelle et la note ferment la vue.
+      const top = sectionBox.h + 16;
+      const row = height - top - 20;
+      p.drawFace(ctx, theme, raceFrame, live, width * 0.5, top + row / 2, row * 0.49);
+      p.drawScale(ctx, theme, 6, height - 4);
+      p.drawNote(ctx, theme, width - 2, height - 4, 'right');
+      return;
+    }
+    const R = Math.min(width * 0.145, height * 0.36);
+    p.drawFace(ctx, theme, raceFrame, live, width * 0.84, height * 0.46, R);
+    p.drawScale(ctx, theme, 6, height - 4);
+    p.drawNote(ctx, theme, width - 2, height - 3, 'right');
+  }
 
   function draw3dOverlay(ctx: CanvasRenderingContext2D, theme: Theme, width: number, height: number, compact: boolean, contact: boolean): void {
     const p = painter!;
@@ -288,7 +339,8 @@
     const idleGear = telemetry.gear < 0 ? 1 : telemetry.gear + 1 <= ratios.length ? telemetry.gear + 1 : telemetry.gear - 1;
     const current = ratios[Math.abs(telemetry.gear) - 1] ?? 1;
     const idleRatio = (ratios[idleGear - 1] ?? current) / current;
-    readFrame(dims!, peakTorque, motion, k, idleRatio, frame);
+    if (race) readRaceFrame(race, motion, raceFrame);
+    else readFrame(dims!, peakTorque, motion, k, idleRatio, frame);
     live.heat = motion.clutchSurface;
     live.slipKw = motion.clutchSlipKw;
     live.rpm = motion.rpm;
@@ -297,21 +349,26 @@
     live.transmitting = motion.clutchShare > 0.05 && Math.abs(motion.clutchTorque) > 3;
     const compact = width < COMPACT_WIDTH;
     if (compact && !labelsChosen && labels) labels = false;
-    const contact = layout!.dct !== null || frame.travel.contact;
+    const contact = race ? raceFrame.contact : layout!.dct !== null || frame.travel.contact;
 
     if (mode === '3d' && stage && !stage.lost && ensureScene()) {
       if (shouldRender(theme, width, height)) {
-        scene!.update(frame, live);
+        if (raceScene) raceScene.update(raceFrame, live);
+        else scene!.update(frame, live);
         stage.setTheme(theme);
         rendered = stage.render();
       }
       if (rendered) {
-        draw3dOverlay(ctx, theme, width, height, compact, contact);
+        if (racePainter) {
+          if (labels) racePainter.drawLabels3d(ctx, theme, raceFrame, stage, projected, width, height);
+          racePainter.drawNote(ctx, theme, 2, height - 3, 'left');
+        } else draw3dOverlay(ctx, theme, width, height, compact, contact);
         motion.clutchCostMs += (performance.now() - started - motion.clutchCostMs) * 0.05;
         return;
       }
     }
-    draw2d(ctx, theme, width, height, compact, contact);
+    if (racePainter) drawRace2d(ctx, theme, width, height, compact);
+    else draw2d(ctx, theme, width, height, compact, contact);
     motion.clutchCostMs += (performance.now() - started - motion.clutchCostMs) * 0.05;
   }
 
@@ -325,7 +382,7 @@
   let frameCount = 0;
   function shouldRender(theme: Theme, width: number, height: number): boolean {
     const camera = stage!.camera.position;
-    const signature = frame.crankAngle + 3 * frame.massAngle + 5 * frame.hubAngle + 7 * frame.liningAngle + 11 * frame.raceAngle + 13 * frame.cageAngle
+    const signature = (race ? raceFrame.basketAngle + 3 * raceFrame.hubAngle + 5 * raceFrame.rod + 7 * raceFrame.command : 0) + frame.crankAngle + 3 * frame.massAngle + 5 * frame.hubAngle + 7 * frame.liningAngle + 11 * frame.raceAngle + 13 * frame.cageAngle
       + 17 * frame.travel.pedal + 19 * frame.k1 + 23 * frame.k2 + 29 * live.heat + 31 * live.slipKw + 37 * camera.x + 41 * camera.y + 43 * camera.z + 47 * width + 53 * height;
     if (signature === lastSignature && theme === lastTheme && rendered) return false;
     frameCount++;
@@ -350,7 +407,8 @@
       // Pour les essais : la caméra, et la taille du modèle.
       (window as unknown as Record<string, unknown>).__clutchView = {
         cameraKey: () => (stage ? stage.camera.position.toArray().map((v) => v.toFixed(2)).join() : ''),
-        triangles: () => scene?.triangles ?? 0,
+        triangles: () => (raceScene ?? scene)?.triangles ?? 0,
+        race: () => race,
       };
     }
     return () => {
@@ -359,6 +417,7 @@
       glCanvas.removeEventListener('keydown', keep);
       glCanvas.removeEventListener('keyup', keep);
       scene?.dispose();
+      raceScene?.dispose();
       stage?.dispose();
     };
   });
@@ -377,10 +436,10 @@
   const isDual = $derived(config.boxKind === 'dual_clutch');
   // La télémétrie arrive à 30 Hz : lue ici, elle rafraîchit aussi ce que l'horloge calcule à côté.
   const surface = $derived(telemetry.rpm >= 0 ? motion.clutchSurface : 0);
-  const touches = $derived(isDual || bearingTouches(telemetry.clutch));
+  const touches = $derived(isDual || (race ? raceLiftFromShare(race, telemetry.clutch) > 0 : bearingTouches(telemetry.clutch)));
   /** La levée réelle, celle du calcul : le dessin, lui, l'agrandit. */
   const readout = emptyTravel();
-  const realLift = $derived(travelFromPedal(sized, pedalFromShare(sized, telemetry.clutch), readout).lift);
+  const realLift = $derived(race ? raceLiftFromShare(race, telemetry.clutch) : travelFromPedal(sized, pedalFromShare(sized, telemetry.clutch), readout).lift);
   const dualK1 = $derived(telemetry.rpm >= 0 ? motion.clutchK1 : 0);
   const dualK2 = $derived(telemetry.rpm >= 0 ? motion.clutchK2 : 0);
 </script>
@@ -396,7 +455,7 @@
       {#if mode === '3d' && glLive}
         <button type="button" class="icon" aria-label={t('engine.view.zoomOut')} title={t('engine.view.zoomOut')} onclick={() => stage?.zoomBy(1 / 1.25)}>−</button>
         <button type="button" class="icon" aria-label={t('engine.view.zoomIn')} title={t('engine.view.zoomIn')} onclick={() => stage?.zoomBy(1.25)}>+</button>
-        <button type="button" data-testid="clutch-focus" aria-pressed={focused} onclick={focusBearing}>{t('clutch.focus')}</button>
+        <button type="button" data-testid="clutch-focus" aria-pressed={focused} onclick={focusBearing}>{t(race ? 'clutch.race.focus' : 'clutch.focus')}</button>
         <button type="button" data-testid="clutch-reset" onclick={resetView}>{t('clutch.reset')}</button>
       {/if}
       {#if !available3d}
@@ -413,16 +472,17 @@
   {#if hasClutch}
     <dl class="figures">
       <div><dt>{t('common.state')}</dt><dd data-testid="clutch-state">{stateText}</dd></div>
-      <div><dt>{t('clutch.flywheelDisc')}</dt><dd>{number(telemetry.rpm)} / {number(telemetry.clutchInputRpm)} {t('unit.rpm')}</dd></div>
+      <div><dt>{t(race ? (race.wet ? 'clutch.race.speeds.primary' : 'clutch.race.speeds') : 'clutch.flywheelDisc')}</dt><dd>{number(telemetry.rpm)} / {number(telemetry.clutchInputRpm)} {t('unit.rpm')}</dd></div>
       <div><dt>{t('clutch.torque')}</dt><dd>{number(telemetry.clutchTorque)} Nm</dd></div>
       <div><dt>{t('common.dissipated')}</dt><dd data-testid="clutch-power">{fixed(telemetry.clutchSlipKw, 1)} kW</dd></div>
       <div><dt>{t('common.linings')}</dt><dd data-testid="clutch-temp">{number(surface)} °C</dd></div>
       {#if isDual}
         <div><dt>K1 / K2</dt><dd data-testid="clutch-bearing">{t('clutch.dual.state', { k1: number(dualK1 * 100), k2: number(dualK2 * 100) })}</dd></div>
       {:else}
-        <div><dt>{t('clutch.figure.bearing')}</dt><dd data-testid="clutch-bearing">{touches ? t('clutch.bearing.contact') : t('clutch.bearing.clear')}</dd></div>
+        <div><dt>{t(race?.wet ? 'clutch.race.rod' : 'clutch.figure.bearing')}</dt><dd data-testid="clutch-bearing">{t(race?.wet ? (touches ? 'clutch.race.rod.contact' : 'clutch.race.rod.clear') : touches ? 'clutch.bearing.contact' : 'clutch.bearing.clear')}</dd></div>
         <div><dt>{t('clutch.figure.lift')}</dt><dd data-testid="clutch-lift">{fixed(realLift, 1)} mm</dd></div>
       {/if}
+      <div><dt>{t('clutch.figure.discs')}</dt><dd data-testid="clutch-discs">{race ? t(race.wet ? 'clutch.race.discs.wet' : 'clutch.race.discs.dry', { a: race.size.friction, b: race.size.plain, d: race.size.outer }) : t(isDual ? 'clutch.discs.two' : 'clutch.discs.one', { d: sized.discDiameter })}</dd></div>
     </dl>
     {#if isDual}<p class="note">{t('clutch.dual.note')}</p>{/if}
   {/if}
