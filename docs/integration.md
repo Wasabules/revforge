@@ -236,6 +236,7 @@ add_torque(body, out.torque);
 | `steering_torque_nm` | what the road sends back to the steering wheel, assistance deducted, steering friction included: force feedback |
 | `aids_active`, `yaw_target`, `sideslip` | what ABS (`REVFORGE_AID_ABS`), traction control and stability control are doing, the yaw target and the sideslip angle |
 | `steering_wheel_rad`, `time_s` | the angle the step received, the physics time |
+| `rider` | the rider of a motorcycle (`revforge_rider_state`); zeros on a car |
 
 `revforge_vehicle_get_car_state` reads the engine and gearbox as for a car. `revforge_vehicle_set_aids` switches ABS, traction
 control (by the brakes; the engine's is a setting of the ECU, `tractionControl`) and stability control on or off;
@@ -244,6 +245,22 @@ turn: `revforge_vehicle_assist_steering` for a stick (0.3 to 0.4 g at half, the 
 (a short press corrects by 0.1 to 0.2 g; held, it turns ever more, up to the limit in 1.5 to 2 s), the steer angle bounded by the slip
 angle of the front wheels and the rear caught when it slides (docs/model.md, "The steering aids"). Nothing allocates during a step, and a step returns the same result each
 time. `revforge_vehicle_configure` puts another car under the same handle, at rest where the body was.
+
+**A motorcycle, a Formula 1 car.** `REVFORGE_BODY_MOTORCYCLE` and `REVFORGE_BODY_FORMULA` (or the `bike_*` and `formula_*` presets) go
+through the same calls. The Formula 1 car is a car. The motorcycle has a rider, without whom it would fall (docs/model.md, "The
+motorcycle on the road"), and five things change for the host:
+
+- `steering_wheel_rad` is then a **lean** (rad, positive to the left), not a steering wheel angle. The two assist functions already
+  return it; without them, the game gives the lean it wants, and the rider limits it to what grip allows (`rider.lean_limit`);
+- its two wheels are contacts 0 (front left) and 2 (rear left), in the plane of the body. Contacts 1 and 3 follow them, without
+  load: neither draw them nor take a sound from them;
+- the body really leans: its rigid body must be able to roll by 60° without its collision shape touching the ground, and nothing
+  in the game should straighten it up;
+- `rider` says where the rider is (upper body, foot on the ground, tucked in), the lean, the pitch and the bar angle: enough to draw
+  them. `revforge_vehicle_set_rider_shift` moves their weight, back to wheelie, forward to lift the rear wheel;
+- `REVFORGE_RIDER_FALLEN` in `rider.flags`: they fell, and nothing holds it any more. The game lets it slide, then stands it up
+  again with `revforge_vehicle_place`. Switching `REVFORGE_AID_STABILITY` off makes it possible to go over backwards at full
+  throttle, or over the bars under full braking.
 
 **An integration with a physics engine.** The contract asks three things of the engine: a rigid body whose mass and inertia it
 accepts as given (no shape-derived inertia), a force and a torque applied at its centre of mass during the coming step, and a ray
@@ -457,6 +474,8 @@ the audio thread when you can.
 - The vehicle brick's tyre has no pressure, temperature or wear; no wet, snow or ice; no enveloping of a short obstacle; the
   ground under a wheel is held flat during the game's step. Its validation table (docs/model.md) shows where it stays from the
   measurements: grip-limited tests 5 to 18 % below.
+- A motorcycle falls if pushed far enough: a kerb taken while leaning, full braking on ice. The gains of its rider were searched, not
+  measured on anyone.
 - A vehicle cannot change car without starting at rest (`revforge_vehicle_configure`); the host's wheels have no ABS.
 - The decoupled sound is one physics state late, by design; at a 128-sample physics step it is exact.
 - The sound-only brick reconstructs the gearbox shafts from rpm, gear and speed: no synchro, no gear impacts beyond the

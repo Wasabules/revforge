@@ -910,6 +910,7 @@ void vehicleDrive(EngineSound& sound, Output& out, int rate, const Powertrain& p
 
     const double wheel = (trial.steerDeg != 0.0 ? trial.steerDeg : 30.0) * 3.141592653589793 / 180.0;
     double t = 0.0, best = 0.0, sum = 0.0, throttle = 0.0;
+    bool held = false;  // sur le cercle à la dernière seconde de l'essai
     int samples = 0, cones = 0, hitCone = -1;
     double brakeFrom = -1.0, x0 = 0.0, enter = -1.0, leave = -1.0, stopped = -1.0;
     double rss = 0.0, ass = 0.0, rMax = 0.0, aMax = 0.0, tr = -1.0, ta = -1.0, tpr = 0.0, tpa = 0.0;
@@ -967,7 +968,8 @@ void vehicleDrive(EngineSound& sound, Output& out, int rate, const Powertrain& p
             sum += ay;
             ++samples;
             if (t - static_cast<double>(static_cast<long>(t)) < dt) {
-                if (std::fabs(driver.lateralError()) < 1.0) best = std::max(best, sum / samples / 9.81);
+                held = std::fabs(driver.lateralError()) < 1.0;
+                if (held) best = std::max(best, sum / samples / 9.81);
                 sum = 0.0;
                 samples = 0;
             }
@@ -1020,6 +1022,7 @@ void vehicleDrive(EngineSound& sound, Output& out, int rate, const Powertrain& p
     }
 
     if (skidpad) std::printf("Skidpad %.2f m: %.3f g held within 1 m of the circle (stability control off)\n", radius, best);
+    if (skidpad && held) std::printf("Still on the circle when the trial ended: a longer one (--seconds) would find more\n");
     if (braking) {
         const RigidState& s = trial.host ? host.state() : vehicle.state();
         if (stopped > 0.0) std::printf("Braking from %.0f km/h: %.2f m in %.2f s, %.2f m/s2 on average, ABS %.1f cycles/s\n", kmh, s.position.x - x0, stopped - brakeFrom, kmh / 3.6 / (stopped - brakeFrom), absCycles / (stopped - brakeFrom));

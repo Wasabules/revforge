@@ -239,6 +239,7 @@ ajouter_couple(caisse, out.torque);
 | `steering_torque_nm` | ce que la route renvoie au volant, assistance déduite, frottement de la direction compris : le retour de force |
 | `aids_active`, `yaw_target`, `sideslip` | ce que font l'ABS (`REVFORGE_AID_ABS`), l'antipatinage et l'ESP, le lacet de consigne et la dérive |
 | `steering_wheel_rad`, `time_s` | l'angle qu'a reçu le pas, le temps de la physique |
+| `rider` | le pilote d'une moto (`revforge_rider_state`) ; des zéros sur une voiture |
 
 `revforge_vehicle_get_car_state` lit le moteur et la boîte comme pour une voiture. `revforge_vehicle_set_aids` met en marche ou coupe
 l'ABS, l'antipatinage (par les freins ; celui du moteur est un réglage du calculateur, `tractionControl`) et l'ESP ;
@@ -247,6 +248,22 @@ virage : `revforge_vehicle_assist_steering` pour un stick (0,3 à 0,4 g à moiti
 des touches (une pression brève corrige de 0,1 à 0,2 g ; tenue, elle tourne de plus en plus, jusqu'à la limite en 1,5 à 2 s), le braquage
 borné par la dérive des roues avant et l'arrière rattrapé (docs/modele.md, « Les aides de direction »). Rien n'alloue pendant un pas, et un pas rend chaque fois le même
 résultat. `revforge_vehicle_configure` met une autre voiture sous la même poignée, à l'arrêt là où était la caisse.
+
+**Une moto, une Formule 1.** `REVFORGE_BODY_MOTORCYCLE` et `REVFORGE_BODY_FORMULA` (ou les préréglages `bike_*` et `formula_*`) passent
+par les mêmes appels. La Formule 1 est une voiture. La moto a un pilote, sans lequel elle tomberait (docs/modele.md, « La moto qui
+roule »), et cinq choses changent pour l'hôte :
+
+- `steering_wheel_rad` y est une **inclinaison** (rad, positive à gauche), pas un angle de volant. Les deux fonctions d'aide la rendent
+  déjà ; sans elles, le jeu donne l'inclinaison qu'il veut, et le pilote la borne à ce que l'adhérence permet (`rider.lean_limit`) ;
+- ses deux roues sont les contacts 0 (avant gauche) et 2 (arrière gauche), dans le plan de la caisse. Les contacts 1 et 3 les suivent,
+  sans charge : ni les dessiner, ni en tirer un son ;
+- la caisse penche pour de bon : son solide doit pouvoir rouler de 60° sans que sa forme de collision touche le sol, et rien dans
+  le jeu ne doit la redresser ;
+- `rider` dit où est le pilote (buste, pied à terre, couché sur le réservoir), l'inclinaison, l'assiette et l'angle du guidon : de quoi
+  le dessiner. `revforge_vehicle_set_rider_shift` déplace son poids, en arrière pour cabrer, en avant pour lever la roue arrière ;
+- `REVFORGE_RIDER_FALLEN` dans `rider.flags` : il est tombé, et plus rien ne la tient. Le jeu la laisse glisser, puis la repose par
+  `revforge_vehicle_place`. Couper `REVFORGE_AID_STABILITY` rend le cabré et le passage par-dessus le guidon possibles en ouvrant ou en
+  freinant à fond.
 
 **Une intégration à un moteur physique.** Le contrat demande trois choses au moteur : un solide dont il accepte la masse et
 l'inertie telles qu'on les donne (pas d'inertie tirée de sa forme), une force et un couple appliqués à son centre de gravité
@@ -468,6 +485,8 @@ régulation de pression étalonnée) : à faire hors du fil audio quand on le pe
 - Le pneu de la brique véhicule n'a ni pression, ni température, ni usure ; ni mouillé, ni neige, ni glace ; il n'enveloppe pas un
   obstacle court ; le sol sous une roue est tenu plan pendant le pas du jeu. Son tableau de validation (docs/modele.md) dit où il
   reste loin des mesures : les essais limités par l'adhérence de 5 à 18 % en deçà.
+- Une moto tombe si on la pousse assez : une bordure prise penché, un freinage à fond sur la glace. Son pilote a des gains cherchés, pas
+  relevés sur quelqu'un.
 - Un véhicule ne change de voiture qu'en repartant à l'arrêt (`revforge_vehicle_configure`) ; les roues d'un hôte n'ont pas d'ABS.
 - Le son découplé a un état de physique de retard, voulu ; avec un pas de physique de 128 échantillons, il est exact.
 - La brique son seul reconstitue les arbres de la boîte du régime, du rapport et de la vitesse : ni synchroniseurs, ni chocs

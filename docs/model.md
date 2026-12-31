@@ -2589,6 +2589,146 @@ Re-measured on the merged code of the finishing work (peaked tyre, warm-engine t
 
 Listening remains to be done: the knock of +6° of advance (`--preset hot_hatch_na --advance 6 --scenario turbo`), E85 with direct injection (`--preset hot_hatch_turbo --compression 11 --grade e85 --fuel-system direct --scenario turbo`), the Cadillac at its ratio (`--preset v16_cadillac --scenario lap`) and the cold start at altitude (`--preset city_14 --start cold --altitude 2500 --ambient -10 --scenario start`).
 
+## The motorcycle and the single-seater
+
+Two machines the model could not make: a one-litre sports bike that revs to 14,000 rpm, and a Formula 1 car. No piece of the simulator is written for them. They called for four engine settings, an extended friction law and two open bodies, all of them available to any engine; the five presets (`bike_four`, `bike_crossplane`, `bike_supercharged`, `formula_v6`, `formula_v10`) only adjust those. By default nothing runs: the fingerprints of the cars have not moved by one bit.
+
+### The engine settings
+
+- **Crankpins at 90°** (`crossPins`, `--cross-pins`). An in-line four has its crankpins in one plane: the middle pistons rise while the others fall, and it fires every 180°. Set at 90°, the order is 1-3-2-4 and the intervals are 270, 180, 90 and 180°; on a twin, 270 and 450°. The architecture says so (`crossInline`, `architecture.cpp`), and the sound comes from that table, as for a VR or a W. What you hear: at 6,000 rpm, orders 0.5 to 1.5 go from 20 dB below order 2 to 12 dB above it.
+- **The idle speed** (`idleRpm`, `--idle`, 500 to 5,000 rpm; 0, the one of the displacement). A long cam and a light flywheel cannot hold 900 rpm. A torque converter, if one is fitted, stalls at twice that at least.
+- **The rotating mass** (`flywheelPercent`, `--flywheel-mass`, 15 to 200%). Flywheel, clutch and crankshaft, against a car engine of that displacement. At 30%, the bike goes from idle to 9,000 rpm in 0.33 s in neutral, against 0.66 at 100%.
+- **The pneumatic return** (`valveSprings: pneumatic`). A nitrogen cylinder instead of coils: a fifth of the moving mass of the spring and its retainer (assumed). Sized with the same margin as a steel spring, it holds the same speed while pushing less, and the cam rubs that much less. The model does not know that a steel spring surges around 19,000 rpm: it does not forbid what no manufacturer would do.
+- **The electric turbo** (`electricTurboKw`, `--electric-turbo`, on a single turbo). A motor on the shaft, in the same power balance as the turbine and the compressor. On the throttle it pushes as long as pressure is missing; off the throttle, engine high, it holds the shaft at 62% of its rated speed (assumed). On the V6, 80% of the pressure is back in 0.32 s with 60 kW, in 0.83 s without.
+
+### Friction beyond 9,500 rpm
+
+The friction law is fitted on road engines, where stroke and speed go together. An engine only goes beyond 9,500 rpm with a short stroke, and then the rings, the skirt and the big end do the rubbing: piston speed counts, no longer engine speed. `frictionKrpm` moves from one to the other between redlines of 9,500 and 12,000 rpm, against a stroke of 86 mm. At 19,000 rpm the original law gave the V10 14 bar of friction, more than its brake mean effective pressure of 11.8 bar; it now has 4.4. No engine below 9,500 rpm is touched.
+
+The advance an engine wants also grows with speed: the knock map went up to 50°, it now goes up to 65°, since the V10 wants about sixty at its limiter.
+
+### In the open air
+
+`Body::Motorcycle` and `Body::Formula` have an `OpenBody`: the head of the rider, the outlet, the intake and the engine are where the machine has them, from the rear axle. No cabin, no bonnet: the seat is a place in the open air, insulation and windows change nothing there, and the engine radiates bare. The engine has a single place, and the driven wheel is at the rear.
+
+| | Motorcycle | Single-seater |
+|---|---|---|
+| Cd·A | 0.33 m² (rider tucked in) | 1.25 m² |
+| Downforce (−Cl·A) | 0 | 4.0 m² |
+| Wheelbase, length | 1.42 m, 2.07 m | 3.60 m, 5.50 m |
+| Centre of gravity | 0.62 m, rider included | 0.30 m |
+| Tyres | sport (17 inch) | slicks (1.60 times the grip of the stock tyre) |
+
+These are orders of magnitude, not the measurements of one given model.
+
+**The wheelie.** On a bike, the front wheel leaves the ground before the rear wheel spins: F = m·g·(front share)·wheelbase/height, 11.2 m/s² here. Beyond that, the one-dimensional model has nothing useful to show; the rider doses. `riderThrottle` holds the pedal at 95% of that limit, and so does the clutch at the start. That is what bounds the 0-100 km/h of the three bikes, not power.
+
+**Downforce.** It grows with the square of speed and loads the driven wheels: it equals the weight of the single-seater around 205 km/h. On a car it is zero, as before.
+
+**The start of a racing engine.** The clutch slipped up to 25 km/h; at 19,000 rpm and with a long first gear, closing it there emptied the flywheel into the wheels. Above a redline of 9,500 rpm, it slips until first gear has caught up with the engine.
+
+**Anti-stall.** A racing engine pulls next to nothing below its idle: braked hard, the V10 died. Below 70% of idle, an automated gearbox now opens its clutch completely, and the throttle opens as much as when starting. The rule holds for every engine; no existing fingerprint has changed.
+
+### Against the real ones
+
+Power and 0-100 km/h as measured by the sheet. The published figures are those of comparable machines, from memory: an order of magnitude, never a target.
+
+| Preset | Torque | Power | 0 to 100 km/h | Published (comparable machine, from memory) |
+|---|---|---|---|---|
+| `bike_four` | 116 N·m at 10,000 rpm | 140 kW at 12,400 | 3.23 s | 131 kW at 12,000, 3.0 to 3.2 s |
+| `bike_crossplane` | 108 N·m at 11,250 | 149 kW at 14,100 | 3.26 s | 147 kW at 13,500 |
+| `bike_supercharged` | 145 N·m at 12,400 | 188 kW at 12,400 | 3.71 s | 170 kW at 11,500, 2.9 to 3 s |
+| `formula_v6` | 591 N·m at 7,900 | 730 kW at 13,000 | 3.13 s | 600 to 630 kW, 2.6 s |
+| `formula_v10` | 312 N·m at 16,600 | 576 kW at 18,350 | 3.11 s | 650 to 690 kW at 18,500 |
+
+Three gaps to know about:
+
+- **The V6 gives too much, and too high.** The rules of those engines limit the fuel flow to 100 kg/h, which caps the power from 10,500 rpm. The model has no flow meter: its pressure stays constant up to the limiter. Nor does it have an electric motor on the crankshaft (120 kW on the real ones), and its compression ratio is 10:1, where a pre-chamber allows up to 18:1.
+- **The V10 gives too little**, by about 15%. Its filling does not benefit from tuned trumpets and headers the way a real one does.
+- **The supercharged bike starts more slowly** than its published 3 s: it is heavier, its first gear is longer, and its power comes high.
+
+### The sound, against recordings
+
+Three motorcycles and a hybrid V6 Formula 1 from a sound bank, measured and never copied. The gap is the mean of the level differences, per octave and then per crankshaft order, at the same speed.
+
+| Preset | Difference by octave | Difference by order |
+|---|---|---|
+| `bike_four` | 4.0 dB | 6.5 dB |
+| `bike_crossplane` | 9.2 dB | 6.4 dB |
+| `bike_supercharged` | 2.6 dB | 6.0 dB |
+| `formula_v6` | 7.2 dB | 8.0 dB |
+| `formula_v10` | — | — |
+
+The recording of the bike with crankpins at 90° is cut above 2 kHz, hence its gap per octave. The V10 was compared with nothing, for want of a recording. **None of this replaces listening.**
+
+### What is missing
+
+- The one-dimensional model of the site and of the command line neither leans nor wheelies: the vehicle brick does ("The motorcycle on the road").
+- A Formula 1 car does not start cold: hot water is run through its block before it is fired. The trials therefore only start it at 20 °C.
+- The chain makes no noise, nor does the dry clutch. The gearbox is sized like a car's, and whines with those teeth.
+
+## The motorcycle on the road
+
+The vehicle brick ("Vehicle dynamics") can also carry a motorcycle and a single-seater. The single-seater is a car: four wheels, other values. The motorcycle called for a model of its own, in `core/src/motorcycle.cpp`, behind the same interface: the host's body with six degrees of freedom, the same 1 ms substeps, the same TMeasy tyre, the same powertrain. A car does not run one line of it.
+
+**Nothing holds it up.** There is no roll spring, and no angle decided in advance. A rider sits on it, and has only what a real one has: the handlebar, their upper body (45 kg), a foot on the ground at walking pace, the throttle and the brakes. If they did nothing, it would fall.
+
+### The machine
+
+- **The fork** is raked by 24° and pivots; its offset gives 10 cm of trail. The bar has its inertia, its damper and its stop. The road turns it through the trail, the wheels through their gyroscopic effect.
+- **The tyres are round**: their crown radius (60 mm at the front, 92 at the rear) moves the contact when it leans. They turn mostly by their camber (0.95 per radian and per newton), and slip by a few degrees only.
+- **The two suspensions** are those of the brick, without anti-roll bar or roll centre. The swingarm has full anti-squat (100%), and the fork dives freely.
+- **The two wheels are the front left and rear left contacts** of the interface; the right-hand wheels follow them, without load. A host therefore casts the same four rays, and two are of no use to it.
+
+The values are those of a one-litre sports bike, **from memory**: *Motorcycle Dynamics* (Cossalter) and the article by Sharp, Evangelou and Limebeer (2004) could not be read again. Two figures come from a source that was read: the bar torque of a professional rider on a simulator, from −80 to +60 N·m (BMD 2016, Soton 411611), and an average deceleration of 0.80 to 0.86 g on the front brake, at the limit of going over the bars (SAE 2019-01-0426).
+
+### The rider
+
+The command is not a bar angle but **a lean** (`steeringWheelRad`, positive to the left); the aids for the stick and for keys give it, up to what grip and the footpeg (56°) allow.
+
+- **To go left, they push left**, so steer right for an instant: the contact moves to the wrong side under the bike, and it lies down. From one side to the other (45° to −40°) it takes them 1.5 s at 100 km/h.
+- **In a bend**, the lean is that of balance, tan φ = v²/(g·R), corrected for the round tyres and for their body, which they move to the inside.
+- **At walking pace**, they turn the bar to the angle of the bend; below 3.8 m/s they put a foot down, and carry the bike on their leg. Leaning too far for their speed, they add a little throttle and let go of the brake.
+- **In reverse**, they push with their feet.
+
+### Wheelies, and the opposite
+
+Nothing is written to make it wheelie: when the push passes above the centre of gravity with more moment than the weight, the front wheel rises. The `REVFORGE_AID_STABILITY` aid closes the throttle to keep it low, and holds the rear one the same way under braking. Switched off, a wide-open throttle goes over backwards, and full braking over the bars.
+
+`revforge_vehicle_set_rider_shift` moves their weight. **Back**, on the throttle, the aid lets the front wheel rise to about 30° and holds it there: 17° from a standing start, where the wheel does not yet turn fast enough to keep the bike upright, and 34° from 40 km/h. In the air they balance with their body and the gyroscope of the front wheel. **Forward**, they keep the wheel down, and let the rear one rise under braking.
+
+### Falling
+
+Beyond 68° to the side, 80° backwards or 62° forwards, or on a blow that changes its speed by 5 m/s in one step, the bike is down (`REVFORGE_RIDER_FALLEN`): the rider lets go of everything, until the host stands it up again with `revforge_vehicle_place`.
+
+A player on a keyboard presses fully and lets go at once. The throttle and the brake lever therefore have the slowness of a hand, all the more when the bike leans; leaning, the brake only takes what grip is left; and the rear wheel keeps a little of its load under braking, unless their weight is forward. Without this, it fell every 22 s under keys pressed at random.
+
+### What is measured
+
+| Trial | Measured | Reference |
+|---|---|---|
+| 0 to 100 km/h, `bike_four`, `bike_crossplane`, `bike_supercharged` | 3.27, 3.30, 3.75 s | 3.23, 3.26, 3.71 s on the data sheet |
+| Strongest acceleration | 9.8 m/s² | 11.2 m/s², where the front wheel leaves the ground |
+| 100 to 0 km/h, aids on | 42 m, 0.97 g once the brake is squeezed | 0.80 to 0.86 g on average on the front brake (SAE) |
+| 200 to 0 km/h | 145 m | — |
+| Balance | upright and leaning, 8 to 300 km/h, host at 60 and at 120 steps per second | — |
+| Random keys, 15 simulated hours on flat ground or on a slope | 3 falls | — |
+| The same, on a very bumpy road, 5 h | 4 falls | — |
+| `formula_v6`, 290 to 0 km/h | 116 m | — |
+| `formula_v10`, 290 to 0 km/h | 101 m | — |
+| `formula_v6`, `formula_v10`: 45.72 m circle (`--scenario skidpad --seconds 240`) | 2.0 and 2.2 g | — |
+
+These trials do not say what riding it feels like: only trying it, on a keyboard or a gamepad, does.
+
+### What is missing
+
+- **The Formula 1 car lacks downforce in fast bends**: about 2.5 g at 220 km/h, where a real one exceeds 3.5 g (from memory).
+- At 300 km/h and 45° of lean, the motorcycle weaves slightly. Full braking, leaning, on ice makes it fall.
+- A kerb or a pavement taken while leaning can make it fall: its tyre does not envelop obstacles, and its rider does not stand on the pegs.
+- The rider's gains were searched so that they hold, not measured on anyone. The speed of their hands, the margins they keep and their one-piece upper body are assumed.
+- No passenger, no frame flexibility, no tyre heating.
+- The `skidpad`, `step-steer`, `brake` and `slalom` trials of the command line refuse a motorcycle, which has no steering wheel to turn.
+
 ## The tyre, slip control and the start
 
 The tyre now has a grip peak, beyond which it loses force: slip control, launch control, by-gear boost and the shift logic draw their meaning from it. The 0-100 km/h figures quoted earlier in this document were measured with the former tyre, without a peak; this section's table is authoritative. Its figures, and those that follow, are re-measured on the merged code of the three finishing works (the warm-engine thermal network, the stock ε-NTU air-to-air core and the Woschni cycle join the tyre there), unless stated otherwise. Code: `core/src/tyre.cpp`, `DrivingModel::integrate`; tests: `tests/tyre_test.cpp`, `tests/cold_start_test.cpp`.
@@ -2714,6 +2854,11 @@ Measured by `measurePerformance`: `revforge-render --out none --preset X --scena
 | `w16_hypercar` (671 kW, 1888 kg, AWD) | 3.60 | 4.16 → 4.33 → **4.11** | 4.19 → 4.33 → **4.11** | 3.65 → 3.67 | 3.80 → 3.83 | 4.04 → 4.17 → **3.95** | 3.47 → 3.55 | 2.5 s (Veyron 16.4) |
 | `v16_cadillac` (138 kW, 2400 kg, rear) | 12.31 | 12.20 → 12.40 | 12.82 → 12.90 → **12.60** | 12.42 → 12.48 | 12.55 → 12.57 | 15.17 → 15.14 → **12.64** | 12.42 → 12.34 | — |
 | `two_stroke_triple` (20 kW, 813 kg, front) | 32.80 | 32.76 | 32.76 | 32.76 | 32.76 | 32.53 | 32.53 | 25.6 s to 97 km/h (Saab 96, 28 kW) |
+| `bike_four` (140 kW, 278 kg with the rider, rear) | — | 3.23 | 3.23 | 3.23 | 3.23 | 4.35 | 4.14 | 3.0 to 3.2 s (one-litre sports bikes, from memory) |
+| `bike_crossplane` (149 kW, 276 kg, rear) | — | 3.26 | 3.26 | 3.26 | 3.26 | 3.48 | 3.48 | — |
+| `bike_supercharged` (188 kW, 313 kg, rear) | — | 3.71 | 3.71 | 3.71 | 3.71 | 4.32 | 4.53 | 2.9 to 3 s (from memory) |
+| `formula_v6` (730 kW, 800 kg, rear-wheel drive) | — | 3.13 | 3.68 | 3.13 | 3.51 | 4.02 | 3.61 | 2.6 s (from memory) |
+| `formula_v10` (576 kW, 605 kg, rear-wheel drive) | — | 3.11 | 3.76 | 3.11 | 3.58 | 4.06 | 3.37 | — |
 
 What it shows:
 - **What TNO's coefficients change** (first arrow). The sheet moves by −0.08 to +0.33 s (`flat_six` to `twin_rotor_13`), +0.06 s on average; cars that do not spin do not move by a hundredth. The peak is further and 0.7 % lower, but most of it comes from the fall: from 40 to 200 % of slip, the tyre holds 1 to 7 % less. Foot to the floor without slip control, the effect was sometimes more than a second, by thresholds, the gearbox shifting up while spinning (`hot_hatch_na` 9.21 → 10.24 s, third at 36 km/h).

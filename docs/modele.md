@@ -2628,6 +2628,146 @@ Remesurées sur le code fusionné des finitions (pneu à sommet, réseau thermiq
 
 L'écoute reste à faire : le cliquetis d'une avance de +6° (`--preset hot_hatch_na --advance 6 --scenario turbo`), l'E85 en injection directe (`--preset hot_hatch_turbo --compression 11 --grade e85 --fuel-system direct --scenario turbo`), la Cadillac à son taux (`--preset v16_cadillac --scenario lap`) et le départ à froid en altitude (`--preset city_14 --start cold --altitude 2500 --ambient -10 --scenario start`).
 
+## La moto et la monoplace
+
+Deux engins que le modèle ne savait pas faire : une sportive d'un litre qui prend 14 000 tr/min, et une Formule 1. Aucun morceau du simulateur n'est écrit pour elles. Elles ont demandé quatre réglages de moteur, une loi de frottement étendue et deux carrosseries à ciel ouvert, tous ouverts à n'importe quel moteur ; les cinq préréglages (`bike_four`, `bike_crossplane`, `bike_supercharged`, `formula_v6`, `formula_v10`) ne font que les ajuster. Au défaut, rien ne s'exécute : les empreintes des voitures n'ont pas bougé d'un bit.
+
+### Les réglages du moteur
+
+- **Les manetons croisés** (`crossPins`, `--cross-pins`). Un quatre cylindres en ligne a ses manetons dans un plan : les pistons du milieu montent quand les autres descendent, et il allume tous les 180°. Croisés à 90°, l'ordre est 1-3-2-4 et les intervalles sont 270, 180, 90 et 180° ; sur un deux cylindres, 270 et 450°. L'architecture le dit (`crossInline`, `architecture.cpp`), et le son vient de cette table, comme pour un VR ou un W. Ce qu'on entend : à 6000 tr/min, les ordres 0,5 à 1,5 passent de 20 dB sous l'ordre 2 à 12 dB au-dessus.
+- **Le ralenti** (`idleRpm`, `--idle`, de 500 à 5000 tr/min ; 0, celui de la cylindrée). Une came longue et un volant léger ne tiennent pas 900 tr/min. Le convertisseur, si on en monte un, cale au moins au double.
+- **La masse en rotation** (`flywheelPercent`, `--flywheel-mass`, de 15 à 200 %). Volant, embrayage et vilebrequin, face à un moteur de voiture de cette cylindrée. À 30 %, la moto passe du ralenti à 9000 tr/min en 0,33 s au point mort, contre 0,66 à 100 %.
+- **Le rappel pneumatique** (`valveSprings: pneumatic`). Un vérin d'azote à la place des spires : un cinquième de la masse mobile du ressort et de sa coupelle (supposé). Dimensionné avec la même marge qu'un ressort d'acier, il tient le même régime en poussant moins fort, et la came frotte d'autant moins. Le modèle ne sait pas qu'un ressort d'acier entre en résonance vers 19 000 tr/min : il n'interdit donc pas ce qu'aucun constructeur ne ferait.
+- **Le turbo électrique** (`electricTurboKw`, `--electric-turbo`, sur un turbo simple). Un moteur sur l'arbre, dans le même bilan de puissance que la turbine et le compresseur. Gaz ouverts, il pousse tant que la pression manque ; pied levé, moteur haut, il tient l'arbre à 62 % de sa vitesse nominale (supposé). Sur le V6, 80 % de la pression revient en 0,32 s avec 60 kW, en 0,83 s sans.
+
+### Les frottements au-delà de 9500 tr/min
+
+La loi de frottement est calée sur des moteurs de route, où la course et le régime vont ensemble. Un moteur ne dépasse 9500 tr/min qu'avec une course courte, et ce sont alors les segments, la jupe et la tête de bielle qui frottent : la vitesse du piston compte, plus le régime. `frictionKrpm` passe de l'un à l'autre entre 9500 et 12 000 tr/min de zone rouge, face à une course de 86 mm. À 19 000 tr/min, la loi d'origine donnait au V10 14 bar de frottements, plus que les 11,8 bar de sa pression moyenne effective ; il en a 4,4. Aucun moteur sous 9500 tr/min n'est touché.
+
+L'avance demandée grandit aussi avec le régime : la carte du cliquetis allait jusqu'à 50°, elle va jusqu'à 65°, car le V10 en demande une soixantaine à son rupteur.
+
+### À ciel ouvert
+
+`Body::Motorcycle` et `Body::Formula` ont un `OpenBody` : la tête du pilote, la sortie, la prise d'air et le moteur sont là où l'engin les a, depuis l'essieu arrière. Pas d'habitacle, pas de capot : la place du pilote est un endroit à l'air libre, l'isolation et les vitres n'y changent rien, et le moteur rayonne à nu. Le moteur n'a qu'une place, et la roue motrice est à l'arrière.
+
+| | Moto | Monoplace |
+|---|---|---|
+| Cx·S | 0,33 m² (pilote couché) | 1,25 m² |
+| Appui (−Cz·S) | 0 | 4,0 m² |
+| Empattement, longueur | 1,42 m, 2,07 m | 3,60 m, 5,50 m |
+| Centre de gravité | 0,62 m, pilote compris | 0,30 m |
+| Pneus | sport (17 pouces) | slicks (1,60 fois l'adhérence du pneu d'origine) |
+
+Ce sont des ordres de grandeur, pas les mesures d'un modèle précis.
+
+**Le cabrage.** Sur une moto, la roue avant quitte le sol avant que la roue arrière ne patine : F = m·g·(part avant)·empattement/hauteur, soit 11,2 m/s² ici. Au-delà, le modèle à une dimension n'a rien à montrer d'utile ; c'est le pilote qui dose (la brique véhicule, elle, cabre pour de bon : « La moto qui roule »). `riderThrottle` retient la pédale à 95 % de cette limite, et l'embrayage au départ aussi. C'est ce qui borne le 0 à 100 km/h des trois motos, pas la puissance.
+
+**L'appui.** Il grandit avec le carré de la vitesse et charge les roues motrices : il égale le poids de la monoplace vers 205 km/h. Sur une voiture, il est nul, comme avant.
+
+**Le départ d'un moteur de course.** L'embrayage patinait jusqu'à 25 km/h ; à 19 000 tr/min et avec une première longue, le serrer là vidait le volant dans les roues. Au-dessus de 9500 tr/min de zone rouge, il patine jusqu'à ce que la première rattrape le moteur.
+
+**L'anticalage.** Un moteur de course ne tire presque rien sous son ralenti : freiné à fond, le V10 s'éteignait. Sous 70 % du ralenti, une boîte pilotée débraye maintenant en entier, et les gaz s'ouvrent autant qu'au démarrage. La règle vaut pour tous les moteurs ; aucune empreinte existante n'a changé.
+
+### Face aux vrais
+
+Puissance et 0 à 100 km/h mesurés par la fiche. Les chiffres publiés sont ceux d'engins comparables, de mémoire : un ordre de grandeur, jamais une cible.
+
+| Préréglage | Couple | Puissance | 0 à 100 km/h | Publié (engin comparable, de mémoire) |
+|---|---|---|---|---|
+| `bike_four` | 116 N·m à 10 000 tr/min | 140 kW à 12 400 | 3,23 s | 131 kW à 12 000, 3,0 à 3,2 s |
+| `bike_crossplane` | 108 N·m à 11 250 | 149 kW à 14 100 | 3,26 s | 147 kW à 13 500 |
+| `bike_supercharged` | 145 N·m à 12 400 | 188 kW à 12 400 | 3,71 s | 170 kW à 11 500, 2,9 à 3 s |
+| `formula_v6` | 591 N·m à 7900 | 730 kW à 13 000 | 3,13 s | 600 à 630 kW, 2,6 s |
+| `formula_v10` | 312 N·m à 16 600 | 576 kW à 18 350 | 3,11 s | 650 à 690 kW à 18 500 |
+
+Trois écarts à connaître :
+
+- **Le V6 donne trop, et trop en haut.** Le règlement de ces moteurs limite le débit d'essence à 100 kg/h, ce qui plafonne la puissance dès 10 500 tr/min. Le modèle n'a pas de débitmètre : sa pression reste constante jusqu'au rupteur. Il n'a pas non plus de moteur électrique sur le vilebrequin (120 kW sur les vrais), et son taux est de 10:1, là où une préchambre permet jusqu'à 18:1.
+- **Le V10 donne trop peu**, d'environ 15 %. Son remplissage ne profite pas de trompettes et de tubulures accordées comme sur un vrai.
+- **La moto à compresseur part plus lentement** que ses 3 s publiées : elle est plus lourde, sa première est plus longue, et sa puissance vient haut.
+
+### Le son, face à des enregistrements
+
+Trois motos et une Formule 1 V6 hybride d'une banque de sons, mesurées et jamais copiées. L'écart est la moyenne des différences de niveau, par octave puis par ordre du vilebrequin, à régime égal.
+
+| Préréglage | Écart par octave | Écart par ordre |
+|---|---|---|
+| `bike_four` | 4,0 dB | 6,5 dB |
+| `bike_crossplane` | 9,2 dB | 6,4 dB |
+| `bike_supercharged` | 2,6 dB | 6,0 dB |
+| `formula_v6` | 7,2 dB | 8,0 dB |
+| `formula_v10` | — | — |
+
+L'enregistrement de la moto à manetons croisés est coupé au-dessus de 2 kHz, d'où son écart par octave. Le V10 n'a été comparé à rien, faute d'enregistrement. **Rien de tout cela ne remplace l'écoute.**
+
+### Ce qui manque
+
+- Le modèle à une dimension du site et de la ligne de commande ne penche ni ne cabre : c'est la brique véhicule qui le fait (« La moto qui roule »).
+- Une Formule 1 ne démarre pas froide : on fait circuler de l'eau chaude dans son bloc avant de la lancer. Les essais ne la démarrent donc qu'à 20 °C.
+- La chaîne ne fait pas de bruit, et l'embrayage à sec non plus. La boîte est dimensionnée comme celle d'une voiture, et siffle selon ces dents-là.
+
+## La moto qui roule
+
+La brique véhicule (« La dynamique du véhicule ») sait aussi porter une moto et une monoplace. La monoplace est une voiture : quatre roues, d'autres valeurs. La moto a demandé un modèle à elle, dans `core/src/motorcycle.cpp`, sous la même interface : la caisse de l'hôte à six degrés de liberté, les mêmes sous-pas de 1 ms, le même pneu TMeasy, le même groupe motopropulseur. Une voiture n'en exécute pas une ligne.
+
+**Rien ne la tient debout.** Il n'y a ni rappel de roulis, ni angle décidé d'avance. Un pilote est assis dessus, et il n'a que ce qu'un vrai pilote a : le guidon, son buste (45 kg), un pied à terre au pas, les gaz et les freins. S'il ne faisait rien, elle tomberait.
+
+### La machine
+
+- **La fourche** est inclinée de 24° et pivote ; son déport donne 10 cm de chasse. Le guidon a son inertie, son amortisseur et sa butée. La route le tourne par la chasse, les roues par leur effet gyroscopique.
+- **Les pneus sont ronds** : leur rayon de couronne (60 mm devant, 92 derrière) déplace le contact quand elle penche. Ils tournent surtout par leur carrossage (0,95 par radian et par newton), et ne dérivent que de quelques degrés.
+- **Les deux suspensions** sont celles de la brique, sans barre ni centre de roulis. Le bras oscillant a tout son anti-cabrage (100 %), et la fourche plonge librement.
+- **Les deux roues sont les contacts avant gauche et arrière gauche** de l'interface ; les roues droites les suivent, sans charge. Un hôte lance donc les mêmes quatre rayons, et deux ne lui servent pas.
+
+Les valeurs sont celles d'une sportive d'un litre, **de mémoire** : *Motorcycle Dynamics* (Cossalter) et l'article de Sharp, Evangelou et Limebeer (2004) n'ont pas pu être relus. Deux chiffres viennent d'une source lue : le couple au guidon d'un pilote professionnel sur simulateur, de −80 à +60 N·m (BMD 2016, Soton 411611), et une décélération moyenne de 0,80 à 0,86 g au frein avant, à la limite du passage par-dessus le guidon (SAE 2019-01-0426).
+
+### Le pilote
+
+La commande n'est pas un angle de guidon, mais **une inclinaison** (`steeringWheelRad`, positive à gauche) ; les aides du stick et des touches la donnent, jusqu'à ce que l'adhérence et le repose-pied (56°) permettent.
+
+- **Pour partir à gauche, il pousse à gauche**, donc braque un instant à droite : le contact passe sous la moto du mauvais côté, et elle se couche. D'un bord à l'autre (45° à −40°), il lui faut 1,5 s à 100 km/h.
+- **En virage**, l'inclinaison est celle de l'équilibre, tan φ = v²/(g·R), corrigée des pneus ronds et de son buste, qu'il décale vers l'intérieur.
+- **Au pas**, il tourne le guidon à l'angle du virage ; sous 3,8 m/s, il pose un pied, et porte la moto de sa jambe. Penché trop pour son allure, il remet un filet de gaz et lâche le frein.
+- **En marche arrière**, il pousse des pieds.
+
+### Cabrer, et l'inverse
+
+Rien n'est écrit pour cabrer : quand la poussée passe au-dessus du centre de gravité avec plus de moment que le poids, la roue avant monte. L'aide `REVFORGE_AID_STABILITY` ferme les gaz pour qu'elle reste basse, et retient de même l'arrière au freinage. Coupée, une ouverture en grand passe par-dessus, et un freinage à fond aussi.
+
+`revforge_vehicle_set_rider_shift` déplace son poids. **En arrière**, gaz ouverts, l'aide laisse la roue avant monter à environ 30° et l'y tient : 17° au départ arrêté, où la roue ne tourne pas encore assez vite pour tenir la moto d'aplomb, et 34° en partant de 40 km/h. En l'air, il s'équilibre avec son buste et le gyroscope de la roue avant. **En avant**, il garde la roue au sol, et laisse l'arrière se lever au freinage.
+
+### Tomber
+
+Au-delà de 68° sur le côté, de 80° en arrière ou de 62° en avant, ou sur un choc qui change sa vitesse de 5 m/s en un pas, il est par terre (`REVFORGE_RIDER_FALLEN`) : le pilote lâche tout, jusqu'à ce que l'hôte la repose par `revforge_vehicle_place`.
+
+Un joueur au clavier appuie à fond et lâche d'un coup. La poignée et le levier de frein ont donc la lenteur d'une main, d'autant plus qu'elle est penchée ; penchée, le frein ne prend que ce que l'adhérence laisse ; et la roue arrière garde un peu de sa charge au freinage, sauf s'il a le poids en avant. Sans cela, elle tombait toutes les 22 s sous des touches prises au hasard.
+
+### Ce qu'on mesure
+
+| Essai | Mesuré | Repère |
+|---|---|---|
+| 0 à 100 km/h, `bike_four`, `bike_crossplane`, `bike_supercharged` | 3,27, 3,30, 3,75 s | 3,23, 3,26, 3,71 s par la fiche |
+| Accélération la plus forte | 9,8 m/s² | 11,2 m/s², où la roue avant quitte le sol |
+| 100 à 0 km/h, aides en marche | 42 m, 0,97 g une fois le frein serré | 0,80 à 0,86 g en moyenne au frein avant (SAE) |
+| 200 à 0 km/h | 145 m | — |
+| Équilibre | droite et penchée, de 8 à 300 km/h, hôte à 60 et à 120 pas par seconde | — |
+| Clavier au hasard, 15 h simulées sur sol plan ou en pente | 3 chutes | — |
+| Le même, sur une route très bosselée, 5 h | 4 chutes | — |
+| `formula_v6`, 290 à 0 km/h | 116 m | — |
+| `formula_v10`, 290 à 0 km/h | 101 m | — |
+| `formula_v6`, `formula_v10` : cercle de 45,72 m (`--scenario skidpad --seconds 240`) | 2,0 et 2,2 g | — |
+
+Ces essais ne disent pas ce qu'on sent en la conduisant : seul un essai au clavier ou à la manette en juge.
+
+### Ce qui manque
+
+- **La Formule 1 manque d'appui dans les virages rapides** : environ 2,5 g à 220 km/h, quand une vraie dépasse 3,5 g (de mémoire).
+- À 300 km/h et 45° d'inclinaison, la moto ondule légèrement. Un freinage à fond, penchée, sur la glace la fait tomber.
+- Un trottoir ou une bordure pris penché peut la faire tomber : elle n'a ni enveloppement du pneu, ni pilote qui se lève sur ses repose-pieds.
+- Les gains du pilote ont été cherchés pour qu'il tienne, pas relevés sur quelqu'un. La vitesse de ses mains, les marges qu'il garde et son buste d'un seul bloc sont supposés.
+- Ni passager, ni souplesse du cadre, ni échauffement des pneus.
+- Les essais `skidpad`, `step-steer`, `brake` et `slalom` de la ligne de commande refusent une moto, qui n'a pas de volant à braquer.
+
 ## Le pneu, l'antipatinage et le départ
 
 Le pneu a maintenant un sommet d'adhérence, au-delà duquel il perd de la force : l'antipatinage, le launch control, la cible selon le rapport et la logique de passage en tirent leur sens. Les 0 à 100 km/h cités plus haut dans ce document ont été mesurés avec l'ancien pneu, sans sommet ; le tableau de cette section fait foi. Ses chiffres, et ceux qui suivent, sont remesurés sur le code fusionné des trois finitions (le réseau thermique moteur chaud, l'air-air ε-NTU de série et le cycle de Woschni s'y ajoutent au pneu), sauf mention contraire. Code : `core/src/tyre.cpp`, `DrivingModel::integrate` ; tests : `tests/tyre_test.cpp`, `tests/cold_start_test.cpp`.
@@ -2754,6 +2894,11 @@ Mesuré par `measurePerformance` : `revforge-render --out none --preset X --scen
 | `w16_hypercar` (671 kW, 1888 kg, 4 roues) | 3,60 | 4,16 → 4,33 → **4,11** | 4,19 → 4,33 → **4,11** | 3,65 → 3,67 | 3,80 → 3,83 | 4,04 → 4,17 → **3,95** | 3,47 → 3,55 | 2,5 s (Veyron 16.4) |
 | `v16_cadillac` (138 kW, 2400 kg, propulsion) | 12,31 | 12,20 → 12,40 | 12,82 → 12,90 → **12,60** | 12,42 → 12,48 | 12,55 → 12,57 | 15,17 → 15,14 → **12,64** | 12,42 → 12,34 | — |
 | `two_stroke_triple` (20 kW, 813 kg, traction) | 32,80 | 32,76 | 32,76 | 32,76 | 32,76 | 32,53 | 32,53 | 25,6 s à 97 km/h (Saab 96, 28 kW) |
+| `bike_four` (140 kW, 278 kg avec le pilote, arrière) | — | 3,23 | 3,23 | 3,23 | 3,23 | 4,35 | 4,14 | 3,0 à 3,2 s (sportives d'un litre, de mémoire) |
+| `bike_crossplane` (149 kW, 276 kg, arrière) | — | 3,26 | 3,26 | 3,26 | 3,26 | 3,48 | 3,48 | — |
+| `bike_supercharged` (188 kW, 313 kg, arrière) | — | 3,71 | 3,71 | 3,71 | 3,71 | 4,32 | 4,53 | 2,9 à 3 s (de mémoire) |
+| `formula_v6` (730 kW, 800 kg, propulsion) | — | 3,13 | 3,68 | 3,13 | 3,51 | 4,02 | 3,61 | 2,6 s (de mémoire) |
+| `formula_v10` (576 kW, 605 kg, propulsion) | — | 3,11 | 3,76 | 3,11 | 3,58 | 4,06 | 3,37 | — |
 
 Ce qui se lit :
 - **Ce que les coefficients de TNO changent** (première flèche). La fiche bouge de −0,08 à +0,33 s (`flat_six` à `twin_rotor_13`), +0,06 s en moyenne ; les voitures qui ne patinent pas ne bougent pas d'un centième. Le sommet est plus loin et 0,7 % plus bas, mais l'essentiel vient de la chute : de 40 à 200 % de glissement, le pneu tient de 1 à 7 % de moins. Pied au plancher sans antipatinage, l'effet dépassait parfois la seconde, par seuil, la boîte montant en patinant (`hot_hatch_na` 9,21 → 10,24 s, troisième à 36 km/h).
