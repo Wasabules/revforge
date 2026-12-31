@@ -51,6 +51,8 @@
     /** Le phare, s'il y en a un, et le feu. */
     headlight?: [number, number];
     taillight: [number, number];
+    /** Le milieu et le bas du moteur (m), s'il n'est pas à la place habituelle : `OpenBody::engineXM`. */
+    engine?: [number, number];
   }
   /** Ce qui fait une voiture carrée : tout en fractions de la silhouette, sauf le rayon et le jeu, en mètres. */
   interface Trim {
@@ -151,6 +153,31 @@
           [[0.0, 0.86], [0.005, 1], [0.075, 0.94], [0.075, 0.8]],
           [[0.915, 0.1], [0.925, 0.2], [1, 0.12], [1, 0.05]],
         ],
+      },
+    },
+    // Un scooter : un tablier devant, un plancher, le moteur sous la selle avec la roue arrière. Le pilote est assis droit.
+    scooter: {
+      length: 1.64, height: 1.03, rearAxle: 0.27, wheelbase: 1.16,
+      outline: [[0.05488, 0.5631], [0.06098, 0.6602], [0.1037, 0.7233], [0.2439, 0.6796], [0.4024, 0.6796], [0.4543, 0.6311], [0.4634, 0.4369], [0.5061, 0.2913], [0.6585, 0.2913], [0.7104, 0.4078], [0.7317, 0.699], [0.7317, 0.9417], [0.7683, 1.01], [0.8354, 0.9515], [0.8598, 0.8155], [0.8445, 0.6408], [0.8841, 0.4854], [0.8293, 0.4175], [0.7683, 0.2524], [0.6829, 0.1942], [0.5, 0.1942], [0.4268, 0.3495], [0.3171, 0.4369], [0.122, 0.4466]],
+      glass: [[0.753, 0.9709], [0.7774, 1.068], [0.7927, 1.068], [0.8323, 0.9369]],
+      open: {
+        top: 1.6, sidewall: -0.031,
+        helmet: [0.3659, 1.4078],
+        rider: [
+          { path: [[0.2866, 0.7864], [0.3171, 1.01], [0.3476, 1.184]], width: 0.19 },
+          { path: [[0.3537, 1.165], [0.5, 0.9612], [0.7134, 0.9709]], width: 0.08 },
+          { path: [[0.2866, 0.7573], [0.5488, 0.7087], [0.5854, 0.3495]], width: 0.12 },
+        ],
+        struts: [],
+        arms: [
+          { path: [[0.811, 0.5825], [0.872, 0.1932]], width: 0.045 },
+          { path: [[0.3659, 0.2621], [0.1646, 0.1932]], width: 0.085 },
+        ],
+        panels: [],
+        exit: [0.07, 0.3],
+        headlight: [0.8476, 0.8738],
+        taillight: [0.06098, 0.6408],
+        engine: [0.68, 0.2],
       },
     },
   };
@@ -820,12 +847,14 @@
       // Moteur : sa taille suit la cylindrée, ses cylindres se comptent.
       // La longueur du bloc : un VR est plus court qu'un six en ligne, un W qu'un V de même nombre (`engineLayout`, pas des rangées).
       const perCylinder = config.layout === 'inline' ? 1 : config.layout === 'vr' ? 0.68 : config.layout === 'w' ? 0.51 : 0.62;
-      const blockWidth = Math.min((0.42 + 0.075 * config.cylinders * perCylinder + 0.035 * litres) * 0.85, shape.wheelbase * 0.42);
+      // Un petit cylindre a de petites pièces : celles d'un 50 font les deux tiers de celles d'un moteur courant.
+      const small = Math.min(1, Math.cbrt(config.displacementCc / config.cylinders / 150));
+      const blockWidth = Math.min((0.42 + 0.075 * config.cylinders * perCylinder + 0.035 * litres) * 0.85 * small, shape.wheelbase * 0.42);
       // Il reste sous le capot, même à 7 litres.
-      const blockHeight = Math.min(config.layout === 'boxer' ? 0.26 + 0.015 * litres : 0.36 + 0.022 * litres, shape.height * (behind ? 0.42 : 0.3));
+      const blockHeight = Math.min((config.layout === 'boxer' ? 0.26 + 0.015 * litres : 0.36 + 0.022 * litres) * small, shape.height * (behind ? 0.42 : 0.3));
       // Devant, il sort juste derrière la roue pour rester visible ; au centre, derrière les sièges ; à l'arrière, en porte-à-faux.
-      const engineX = atRear ? rearX - 0.2 : behind ? rearX + tyreM + blockWidth / 2 - 0.05 : frontX - tyreM - blockWidth / 2 + 0.12;
-      const engineY = floor + 0.14;
+      const engineX = shape.open?.engine ? shape.open.engine[0] : atRear ? rearX - 0.2 : behind ? rearX + tyreM + blockWidth / 2 - 0.05 : frontX - tyreM - blockWidth / 2 + 0.12;
+      const engineY = shape.open?.engine?.[1] ?? floor + 0.14;
       const left = engineX - blockWidth / 2;
 
       // Transmission : de la boîte vers les roues motrices.
@@ -879,7 +908,7 @@
           labels.push({ x: engineX + blockWidth * 0.4, text: t('live.charger') });
         }
       }
-      labels.push({ x: engineX, text: t(rotary ? 'car.engineLabel.rotary' : 'car.engineLabel', { cylinders: config.cylinders, litres: fixed(litres, 1) }) });
+      labels.push({ x: engineX, text: t(rotary ? 'car.engineLabel.rotary' : litres < 0.3 ? 'car.engineLabel.cc' : 'car.engineLabel', { cylinders: config.cylinders, litres: fixed(litres, 1), cc: config.displacementCc }) });
 
       // Ligne d'échappement : du collecteur à la sortie, ses volumes suivent le réglage.
       const tail = 0.02;
@@ -938,6 +967,48 @@
         tube(ctx, [at(from), at(to)], tall * scale + 3, theme.metal);
         tube(ctx, [at(from), at(to)], tall * scale, gasReady() ? volumeStyle(kind) : theme.raised);
       };
+      /** Le gaz du ventre d'une chambre de détente, tel que le calcule le réseau. */
+      const bellyStyle = () => {
+        if (!gasReady()) return theme.raised;
+        const net = motion.gas.net;
+        for (const section of net.sections) {
+          if (section.part !== 'belly') continue;
+          const at = section.first + (section.count >> 1);
+          return motion.painter.gasStyle(theme, net.temp[at], net.y[at]);
+        }
+        return theme.raised;
+      };
+      /** La chambre de détente d'un deux-roues suit son tube : ses diamètres sont les vrais, sa longueur celle qu'il reste. */
+      const chamberAlong = (path: [number, number][]) => {
+        const c = expansionChamber(config);
+        const total = c.header + c.diffuser + c.belly + c.baffle + c.stinger;
+        const at = [0, c.header, c.header + c.diffuser, c.header + c.diffuser + c.belly, total - c.stinger, total].map((m) => m / total);
+        const wide = [c.headerDiameter, c.headerDiameter, c.bellyDiameter, c.bellyDiameter, c.stingerDiameter, c.stingerDiameter];
+        const steps = 48;
+        const edge: [number, number][] = [];
+        const other: [number, number][] = [];
+        for (let k = 0; k <= steps; k++) {
+          const s = k / steps;
+          let i = 1;
+          while (i < 5 && s > at[i]) i++;
+          const radius = ((wide[i - 1] + ((wide[i] - wide[i - 1]) * (s - at[i - 1])) / Math.max(at[i] - at[i - 1], 1e-6)) / 2) * scale + 1;
+          const [x, y] = along(path, s);
+          const [bx, by] = along(path, Math.max(s - 0.02, 0));
+          const [ax, ay] = along(path, Math.min(s + 0.02, 1));
+          const norm = Math.max(Math.hypot(ax - bx, ay - by), 1e-6);
+          const [nx, ny] = [-(ay - by) / norm, (ax - bx) / norm];
+          edge.push([x + nx * radius, y + ny * radius]);
+          other.push([x - nx * radius, y - ny * radius]);
+        }
+        ctx.beginPath();
+        [...edge, ...other.reverse()].forEach(([x, y], k) => (k ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+        ctx.closePath();
+        ctx.fillStyle = bellyStyle();
+        ctx.fill();
+        ctx.strokeStyle = theme.metal;
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+      };
       const span = behind ? Math.max(left - 0.3, 0.3) : Math.max(left - rearX - 0.2, 0.3);
       const startX = behind ? 0.15 : rearX + 0.15;
       const drawn = EXHAUST_LINES[config.exhaust].map((item) => item.part);
@@ -947,11 +1018,13 @@
         const grown = hasMuffler(config.exhaust) ? Math.sqrt((config.mufflerPercent ?? 100) / 100) : 1;
         flank.push(() => {
           drawLine();
+          if (config.exhaust === 'expansion') chamberAlong(line);
           if (drawn.includes('cat')) can(line[1], line[2], 0.45, 0.8, 0.07, 'cat');
           if (drawn.includes('muffler')) can(line[2], line[3], Math.max(0.1, 1 - 0.55 * grown), 0.97, 0.08 * grown, 'muffler');
         });
         // Pas de nom pour le catalyseur : si court, l'engin n'a la place que de deux.
-        if (drawn.includes('muffler')) labels.push({ x: open.exit[0] + 0.1, text: t('part.muffler') });
+        if (config.exhaust === 'expansion') labels.push({ x: left - 0.1, text: t('part.chamber') });
+        else if (drawn.includes('muffler')) labels.push({ x: open.exit[0] + 0.1, text: t('part.muffler') });
       }
       const quietLine = config.exhaust === 'stock' || config.exhaust === 'quiet';
       if (parts.includes('cat')) box(startX + span * 0.72, Math.min(0.3, span * 0.3), 0.08, t('part.cat'), 'cat');
@@ -963,7 +1036,7 @@
       if (parts.includes('muffler') && behind) box(0.05 + 0.15 * longer, 0.3 * longer, 0.14 * taller, t('part.muffler'), 'muffler');
       // La chambre de détente, à ses vraies dimensions (celle d'un cylindre, les autres derrière elle) : du collecteur, le long du
       // plancher vers l'arrière, diffuseur, ventre et cône de retour, puis la pointe.
-      if (config.exhaust === 'expansion') {
+      if (config.exhaust === 'expansion' && !open?.arms.length) {
         const c = expansionChamber(config);
         const room = behind ? Math.max(left - 0.2, 0.4) : Math.max(left - rearX, 0.4);
         const fit = Math.min(1, room / (c.header + c.diffuser + c.belly + c.baffle + c.stinger));
@@ -982,17 +1055,7 @@
           ctx.lineTo(x, y);
         }
         ctx.closePath();
-        let style = theme.raised;
-        if (gasReady()) {
-          // Le gaz du ventre, tel que le calcule le réseau.
-          const net = motion.gas.net;
-          for (const section of net.sections) {
-            if (section.part !== 'belly') continue;
-            const at = section.first + (section.count >> 1);
-            style = motion.painter.gasStyle(theme, net.temp[at], net.y[at]);
-          }
-        }
-        ctx.fillStyle = style;
+        ctx.fillStyle = bellyStyle();
         ctx.strokeStyle = theme.metal;
         ctx.lineWidth = 1.5;
         ctx.fill();

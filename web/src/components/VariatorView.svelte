@@ -1,14 +1,12 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
   import { animate, fit, readTheme, type Theme } from '../lib/canvas';
-  import { cvtAnchors, CvtMotion, cvtLayout, newCvtFrame, primaryRadius, type CvtAnchor, type CvtLayout } from '../lib/cvtModel';
-  import { CvtPainter, drawRatioGauge } from '../lib/cvtPaint2d';
-  import type { CvtScene } from '../lib/cvtScene';
-  import { gearLabel, type BoxSpec, type Telemetry } from '../lib/engine';
-  import { fixed, speedLabel, t, whole } from '../lib/i18n.svelte';
+  import type { BoxSpec, Telemetry } from '../lib/engine';
+  import { speedLabel, t } from '../lib/i18n.svelte';
   import { SLOW_MOTION, type Motion } from '../lib/motion';
   import type { EngineConfig } from '../lib/config';
   import { createStage3D, probeWebGL2, type Stage3D } from '../lib/render3d';
+  import { variatorDrawing, type VariatorDrawing, type VariatorScene3D } from '../lib/variatorDrawing';
 
   interface Props {
     config: EngineConfig;
@@ -43,19 +41,14 @@
   let glGeneration = $state(0);
   let hover = -1;
 
-  // La vue n'est montée que pour une CVT ; le temps qu'une autre boîte la remplace, elle garde la dernière.
-  let layout: CvtLayout = cvtLayout(box)!;
-  let kin = new CvtMotion(layout);
-  let painter = new CvtPainter(layout);
-  let anchors: CvtAnchor[] = cvtAnchors(layout, kin.path, []);
-  const frame = newCvtFrame();
+  // La vue n'est montée que pour un variateur ; le temps qu'une autre boîte la remplace, elle garde le dernier.
+  let drawing: VariatorDrawing = variatorDrawing(box)!;
   let builtBox = box;
   let builtKey = JSON.stringify(box);
   let lastBuild = 0;
 
   let stage: Stage3D | null = null;
-  let scene: CvtScene | null = null;
-  let SceneClass: typeof CvtScene | null = null;
+  let scene: VariatorScene3D | null = null;
   let starting = false;
   let destroyed = false;
   let skipped = false;
@@ -63,44 +56,38 @@
   const point = { x: 0, y: 0 };
 
   function rebuild() {
-    const next = cvtLayout(box);
+    const next = variatorDrawing(box, drawing.kin.ratio);
     if (!next) return;
-    const ratio = kin.ratio;
-    layout = next;
-    kin = new CvtMotion(layout);
-    kin.ratio = Math.min(Math.max(ratio, layout.cvt.high), layout.cvt.low);
-    painter = new CvtPainter(layout);
-    anchors = cvtAnchors(layout, kin.path, []);
-    buildScene();
+    drawing = next;
+    void buildScene();
   }
 
-  function buildScene() {
-    if (!stage || !SceneClass) return;
+  async function buildScene() {
+    const wanted = drawing;
+    const create = await wanted.scene3d().catch(() => null);
+    // Entre-temps, une autre boîte, ou la 2D.
+    if (!stage || drawing !== wanted) return;
+    if (!create) return choose('2d');
     scene?.dispose();
-    scene = new SceneClass(stage, layout, kin);
+    scene = create(stage);
   }
 
   async function start3d() {
     if (starting || stage || destroyed) return;
     starting = true;
     await tick();
-    const [created, module] = await Promise.all([
-      createStage3D(glCanvas, { maxRatio: probeWebGL2().software ? SOFTWARE_RATIO : 2, onLost: () => (lost = true), onRestored: () => (lost = false) }),
-      import('../lib/cvtScene').catch(() => null),
-    ]);
+    const created = await createStage3D(glCanvas, { maxRatio: probeWebGL2().software ? SOFTWARE_RATIO : 2, onLost: () => (lost = true), onRestored: () => (lost = false) });
     starting = false;
     if (destroyed || mode !== '3d') {
       created?.dispose();
       return;
     }
-    if (!created || !module) {
-      created?.dispose();
+    if (!created) {
       mode = '2d';
       return;
     }
     stage = created;
-    SceneClass = module.CvtScene;
-    buildScene();
+    await buildScene();
   }
 
   function stop3d() {
@@ -131,17 +118,15 @@
   function publish() {
     if (typeof location === 'undefined' || !location.search.includes('test')) return;
     (window as unknown as Record<string, unknown>).__revforgeCvt = {
-      get layout() { return layout; },
-      get kin() { return kin; },
+      get kind() { return drawing.kind; },
+      get layout() { return drawing.layout; },
+      get kin() { return drawing.kin; },
       get mode() { return mode; },
       get stage() { return stage; },
       get scene() { return scene; },
       get triangles() { return scene?.triangles ?? 0; },
     };
   }
-
-  const simulated = $derived(box.gears.map((g) => g.ratio));
-  const text = $derived({ section: t('cvt.view.section'), face: t('cvt.view.face'), high: t('cvt.view.long'), low: t('cvt.view.short') });
 
   function draw(seconds: number, now: number) {
     motion.update(now, telemetry, config);
@@ -154,17 +139,7 @@
         rebuild();
       }
     }
-    // En marche arrière, un train épicycloïdal inverse la poulie primaire : tout le variateur tourne à l'envers.
-    frame.inputRpm = telemetry.gear < 0 ? -motion.inputRpm : motion.inputRpm;
-    frame.ratio = telemetry.cvtRatio;
-    frame.step = telemetry.cvtStep;
-    frame.clampBar = telemetry.cvtClampBar;
-    frame.slipMs = telemetry.cvtSlipMs;
-    frame.torqueNm = motion.clutchTorque;
-    frame.slow = motion.slow;
-    frame.frozen = motion.reduced;
-    kin.update(frame, seconds);
-    cvtAnchors(layout, kin.path, anchors);
+    drawing.feed(telemetry, motion, seconds);
     const theme = readTheme(overlay);
     const { ctx, width, height } = fit(overlay);
     if (width === 0 || height === 0) return;
@@ -177,9 +152,9 @@
         scene.update(motion.flywheelTotal);
         stage.render();
       }
-      drawRatioGauge(ctx, theme, layout, kin.ratio, telemetry.cvtStep, simulated, width, height, text);
+      drawing.gauge(ctx, theme, width, height);
     } else {
-      painter.draw(ctx, theme, kin, telemetry.cvtStep, simulated, width, height, text);
+      drawing.draw2d(ctx, theme, width, height);
     }
     drawNames(ctx, theme, width, height);
     drawStatus(ctx, theme, width);
@@ -187,22 +162,23 @@
 
   /** La courroie qui glisse, ou cassée : ce qu'on ne voit pas d'un coup d'œil sur les pièces. */
   function drawStatus(ctx: CanvasRenderingContext2D, theme: Theme, width: number) {
-    const slipping = telemetry.cvtSlipMs > 0.3;
-    if (!slipping && !telemetry.boxBroken) return;
+    const trouble = drawing.trouble(telemetry);
+    if (!trouble) return;
     ctx.font = '12px "Inter Tight", system-ui, sans-serif';
     ctx.textAlign = 'left';
     ctx.fillStyle = theme.danger;
-    ctx.fillText(telemetry.boxBroken ? t('cvt.view.broken') : t('cvt.view.slipping', { speed: fixed(telemetry.cvtSlipMs, 1) }), 10, mode === '3d' ? 18 : 30, width - 20);
+    ctx.fillText(trouble, 10, mode === '3d' ? 18 : 30, width - 20);
   }
 
-  function anchorAt(anchor: CvtAnchor): boolean {
+  function anchorAt(index: number): boolean {
+    const anchor = drawing.anchors[index];
     if (mode === '3d' && stage && !stage.lost) {
       stage.project(projected, anchor.x, anchor.v, -anchor.u);
       point.x = projected[0] * overlay.clientWidth;
       point.y = projected[1] * overlay.clientHeight;
       return projected[2] >= 1;
     }
-    return painter.anchorAt(anchor, point);
+    return drawing.anchorAt(index, point);
   }
 
   /** Les noms : ceux qu'on a demandés, ou celui que touche le pointeur. Aucun ne cache le précédent. */
@@ -210,10 +186,10 @@
   function drawNames(ctx: CanvasRenderingContext2D, theme: Theme, width: number, height: number) {
     ctx.font = '11px "Inter Tight", system-ui, sans-serif';
     let count = 0;
-    for (let i = 0; i < anchors.length; i++) {
+    for (let i = 0; i < drawing.anchors.length; i++) {
       if (!labels && i !== hover) continue;
-      if (!anchorAt(anchors[i])) continue;
-      const name = t(anchors[i].key);
+      if (!anchorAt(i)) continue;
+      const name = t(drawing.anchors[i].key);
       const w = ctx.measureText(name).width + 10;
       const lx = Math.max(4, Math.min(point.x + 10, width - w - 4));
       let ly = Math.max(20, Math.min(point.y - 24, height - 60));
@@ -252,8 +228,8 @@
     const rect = overlay.getBoundingClientRect();
     let best = -1;
     let nearest = 26;
-    for (let i = 0; i < anchors.length; i++) {
-      if (!anchorAt(anchors[i])) continue;
+    for (let i = 0; i < drawing.anchors.length; i++) {
+      if (!anchorAt(i)) continue;
       const d = Math.hypot(point.x - (event.clientX - rect.left), point.y - (event.clientY - rect.top));
       if (d < nearest) {
         nearest = d;
@@ -279,16 +255,9 @@
     };
   });
 
-  const caption = $derived.by(() => {
-    const parts = [telemetry.gear === 0 ? t('box.caption.neutral') : telemetry.gear < 0 ? t('box.caption.reverse') : telemetry.cvtStep > 0 ? t('cvt.caption.step', { gear: telemetry.cvtStep }) : gearLabel(telemetry)];
-    parts.push(t('cvt.caption.ratio', { ratio: fixed(telemetry.cvtRatio, 2) }));
-    parts.push(t('box.caption.input', { rpm: whole(telemetry.clutchInputRpm) }), t('cvt.caption.secondary', { rpm: whole(telemetry.outputRpm) }));
-    // Tirée de la télémétrie et non du dessin, qui s'arrête hors de l'écran.
-    const beltMs = layout && telemetry.cvtRatio > 0 ? (telemetry.clutchInputRpm * Math.PI * primaryRadius(layout.cvt, telemetry.cvtRatio)) / 30000 : 0;
-    parts.push(t('cvt.caption.belt', { speed: fixed(Math.abs(beltMs), 1) }), t('cvt.caption.clamp', { bar: whole(telemetry.cvtClampBar) }));
-    parts.push(speedLabel(slow));
-    return parts.join(' · ');
-  });
+  // La légende lit la télémétrie et la fiche, pas le dessin : `box` la refait quand la boîte change.
+  const described = $derived(variatorDrawing(box));
+  const caption = $derived([...(described ?? drawing).caption(telemetry), speedLabel(slow)].join(' · '));
 </script>
 
 <figure>
@@ -304,7 +273,7 @@
     {#if !has3d}<small data-testid="gearbox-no3d">{t('box.view.no3d')}</small>{/if}
   </div>
   <!-- svelte-ignore a11y_no_static_element_interactions -->
-  <div class="stack" role="group" aria-label={t('box.aria', { caption })} data-testid="cvt-view" data-mode={mode} data-lost={lost} onpointermove={onPointerMove} onpointerleave={() => (hover = -1)}>
+  <div class="stack" role="group" aria-label={t('box.aria', { caption })} data-testid="cvt-view" data-kind={described?.kind} data-mode={mode} data-lost={lost} onpointermove={onPointerMove} onpointerleave={() => (hover = -1)}>
     <canvas class="overlay" bind:this={overlay}></canvas>
     {#key glGeneration}
       <canvas class="gl" class:hidden={mode !== '3d' || lost} bind:this={glCanvas} tabindex={mode === '3d' ? 0 : -1} aria-label={t('box.view.canvas')} onkeydown={keepKeys}></canvas>

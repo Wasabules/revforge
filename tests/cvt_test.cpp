@@ -312,7 +312,8 @@ TEST_CASE("CVT : tous les moteurs roulent, et les rapports simulés ne changent 
             m.setShiftMode(k == 0 ? ShiftMode::Normal : ShiftMode::Sport);
             for (int s = 1; s <= 5000 && seconds[k] == 0.0; ++s) {
                 m.stepPedal(kDt, 1.0, 0.0);
-                if (m.speedKmh() >= 100.0) seconds[k] = s * kDt;
+                // Un 50 cm³ n'atteint jamais 100 km/h : on le chronomètre à 40.
+                if (m.speedKmh() >= (p.engine.displacementCc < 125 ? 40.0 : 100.0)) seconds[k] = s * kDt;
             }
             CHECK(m.beltSlipMs() == 0.0);
             CHECK_FALSE(m.broken());

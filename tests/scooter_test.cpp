@@ -324,3 +324,63 @@ TEST_CASE("scooter : un pas de l'hôte n'alloue rien, et rend le même résultat
     CHECK(a.y == b.y);
     CHECK(a.z == b.z);
 }
+
+TEST_CASE("scooter : après une nuit dehors, son petit démarreur le lance, de -10 à 35 °C, et il part gaz ouverts") {
+    for (const double ambient : {-10.0, 0.0, 20.0, 35.0}) {
+        CAPTURE(ambient);
+        Powertrain p = findPreset("scooter_50")->powertrain();
+        p.engine.startTemp = StartTemp::Cold;
+        p.engine.ambientC = static_cast<float>(ambient);
+        DrivingModel model(p);
+        model.halt();
+        model.crank();
+        int ms = 0;
+        while (ms < 15000 && model.cranking()) {
+            model.stepNeutral(0.001, 0.0);
+            ++ms;
+        }
+        CHECK(ms < 3000);
+        for (int i = 0; i < 3000; ++i) model.stepNeutral(0.001, 0.0);
+        CHECK_FALSE(model.stalled());
+        CHECK(model.rpm() > 0.95 * idleRpmOf(p));
+        // Au ralenti accéléré, les masselottes ne touchent pas la cloche : il ne part pas tout seul.
+        CHECK(std::fabs(model.speedKmh()) < 0.5);
+        for (int i = 0; i < 20000; ++i) model.stepPedal(0.001, 1.0, 0.0);
+        MESSAGE("par ", ambient, " °C : lancé en ", ms, " ms, ", model.speedKmh(), " km/h au bout de 20 s");
+        CHECK(model.speedKmh() > 30.0);
+    }
+}
+
+TEST_CASE("petit moteur : démarreur, induit et batterie suivent la cylindrée sous un demi-litre, et rien ne change au-dessus") {
+    EngineConfig e = findPreset("scooter_50")->powertrain().engine;
+    CHECK(e.smallEngineShare() == doctest::Approx(std::pow(e.displacementCc / 500.0, 2.0 / 3.0)));
+    CHECK(e.toProfile().starter.powerKw < 0.25);
+    std::size_t count = 0;
+    const Preset* all = presets(count);
+    for (std::size_t k = 0; k < count; ++k) {
+        const Powertrain p = all[k].powertrain();
+        if (p.electric || p.engine.displacementCc < 500) continue;
+        CAPTURE(std::string(all[k].id));
+        CHECK(p.engine.smallEngineShare() == 1.0);
+    }
+}
+
+TEST_CASE("deux-temps : le froid ne le freine que par le film de son cylindre, qui chauffe avec le métal") {
+    // Le même moteur, à quatre puis à deux temps : sans palier lisse, il cisaille moins d'huile.
+    EngineConfig e = findPreset("two_stroke_triple")->powertrain().engine;
+    EngineConfig four = e;
+    four.cycle = EngineCycle::FourStroke;
+    CHECK(hydrodynamicNmPerRpm(e) > 0.0);
+    CHECK(hydrodynamicNmPerRpm(e) / e.sweptCcPerTwoTurns() < 0.8 * hydrodynamicNmPerRpm(four) / four.sweptCcPerTwoTurns());
+    // Dix minutes de route après une nuit à 0 °C : le métal est chaud, et le froid ne coûte presque plus rien.
+    Powertrain p = findPreset("scooter_50")->powertrain();
+    p.engine.startTemp = StartTemp::Cold;
+    p.engine.ambientC = 0.0f;
+    DrivingModel model(p);
+    for (int i = 0; i < 2000; ++i) model.stepPedal(0.001, 0.8, 0.0);
+    const double early = model.coldFrictionNm() / std::max(model.rpm(), 1.0);
+    for (int i = 0; i < 600000; ++i) model.stepPedal(0.001, 0.8, 0.0);
+    const double late = model.coldFrictionNm() / std::max(model.rpm(), 1.0);
+    CHECK(early > 0.0);
+    CHECK(late < 0.15 * early);
+}

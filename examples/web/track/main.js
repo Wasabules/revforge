@@ -14,8 +14,8 @@ import { fixed, i18n, presetName, t, translatePage } from './i18n.js';
 
 const STEP = 1 / 120;
 const PRESETS = ['hot_hatch_turbo', 'city_14', 'inline_six', 'flat_six', 'v8_cross_plane', 'v10_open', 'retro_coupe', 'diesel_four', 'electric', 'twin_rotor_13',
-  'bike_four', 'bike_crossplane', 'bike_supercharged', 'formula_v6', 'formula_v10'];
-const BODIES = ['car', 'city', 'compact', 'coupe', 'supercar', 'van', 'retro', 'motorcycle', 'formula'];
+  'bike_four', 'bike_crossplane', 'bike_supercharged', 'formula_v6', 'formula_v10', 'scooter_50'];
+const BODIES = ['car', 'city', 'compact', 'coupe', 'supercar', 'van', 'retro', 'motorcycle', 'formula', 'scooter'];
 const TYRES = ['body', 'touring', 'summer', 'sport', 'semislick', 'drag', 'slick'];
 const ZONES = ['start', 'slalom', 'skidpad', 'braking', 'surfaces'];
 

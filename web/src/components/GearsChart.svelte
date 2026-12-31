@@ -22,14 +22,26 @@
   const TOP = 14;
   const BOTTOM = 24;
 
+  /** Un variateur à galets n'a pas de rapports : ses deux bouts. */
+  const nameOf = (gear: number): string => (box.roller ? t(gear === 1 ? 'cvt.view.short' : 'cvt.view.long') : String(gear));
+
   const maxKmh = $derived(Math.max(...box.gears.map((g) => g.topKmh), 1));
-  const topKmh = $derived(Math.ceil((maxKmh * 1.04) / 50) * 50);
+  const topKmh = $derived(maxKmh * 1.04 <= 100 ? Math.ceil((maxKmh * 1.04) / 10) * 10 : Math.ceil((maxKmh * 1.04) / 50) * 50);
   const xOf = (kmh: number) => LEFT + (kmh / topKmh) * (WIDTH - LEFT - RIGHT);
   const yOf = (value: number) => TOP + (1 - value / redline) * (HEIGHT - TOP - BOTTOM);
 
   /** Les dents de scie : on tire chaque rapport jusqu'au régime maximal, puis le régime tombe sur le suivant. */
   const sawPath = $derived.by(() => {
     const parts: string[] = [];
+    const roller = box.roller;
+    if (roller && box.gears.length > 1) {
+      // Pas de dents de scie : l'embrayage patine, le rapport court mène au régime que tiennent les galets, le variateur s'allonge sans que le moteur
+      // change de régime, puis il est au bout et le moteur remonte.
+      const at = (rpm: number, kmh: number) => `${xOf(kmh).toFixed(1)} ${yOf(rpm).toFixed(1)}`;
+      const [short, long] = [box.gears[0].topKmh / redline, box.gears[box.gears.length - 1].topKmh / redline];
+      const bite = Math.min(roller.clutchInRpm * 1.15, roller.heldRpm);
+      return `M${at(bite, 0)} L${at(bite, bite * short)} L${at(roller.heldRpm, roller.heldRpm * short)} L${at(roller.heldRpm, roller.heldRpm * long)} L${at(redline, redline * long)}`;
+    }
     box.gears.forEach((g, i) => {
       const next = box.gears[i + 1];
       if (i === 0) parts.push(`M${xOf(0).toFixed(1)} ${yOf(0).toFixed(1)}`);
@@ -39,7 +51,8 @@
     return parts.join(' ');
   });
 
-  const speedTicks = $derived(Array.from({ length: Math.floor(topKmh / 50) + 1 }, (_, i) => i * 50).filter((value) => topKmh < 300 || value % 100 === 0));
+  const kmhStep = $derived(topKmh <= 100 ? 10 : 50);
+  const speedTicks = $derived(Array.from({ length: Math.floor(topKmh / kmhStep) + 1 }, (_, i) => i * kmhStep).filter((value) => topKmh < 300 || value % 100 === 0));
   const rpmStep = $derived(redline > 9000 ? 3000 : 2000);
   const rpmTicks = $derived(Array.from({ length: Math.floor(redline / rpmStep) + 1 }, (_, i) => i * rpmStep));
 
@@ -64,9 +77,9 @@
 </script>
 
 <figure class="chart" data-testid="gears-chart">
-  <figcaption>{t('gearsChart.caption')}</figcaption>
+  <figcaption>{t(box.roller ? 'gearsChart.rollers' : 'gearsChart.caption')}</figcaption>
   <svg viewBox="0 0 {WIDTH} {HEIGHT}" role="img"
-    aria-label={t('gearsChart.aria', { gears: box.gears.map((g) => t('gearsChart.aria.gear', { gear: g.gear, kmh: number(g.topKmh) })).join('. ') })}
+    aria-label={t('gearsChart.aria', { gears: box.gears.map((g) => t('gearsChart.aria.gear', { gear: nameOf(g.gear), kmh: number(g.topKmh) })).join('. ') })}
     onpointermove={onMove} onpointerleave={() => (hover = null)}>
     {#each rpmTicks as value (value)}
       <line x1={LEFT} x2={WIDTH - RIGHT} y1={yOf(value)} y2={yOf(value)} class="grid" />
@@ -77,7 +90,7 @@
     {/each}
     {#each box.gears as g (g.gear)}
       <line x1={xOf(0)} y1={yOf(0)} x2={xOf(g.topKmh)} y2={yOf(redline)} class="context" class:current={running && g.gear === gear} />
-      <text x={xOf(g.topKmh)} y={TOP - 4} class="label" text-anchor="middle">{g.gear}</text>
+      <text x={xOf(g.topKmh)} y={TOP - 4} class="label" text-anchor="middle">{nameOf(g.gear)}</text>
     {/each}
     <path d={sawPath} class="saw" data-testid="gears-saw" />
     {#if liveShown}
@@ -90,7 +103,7 @@
       {@const tx = tipLeft ? px - 8 : px + 8}
       <text x={tx} y={TOP + 12} class="tip strong" text-anchor={anchor}>{number(hover)} km/h</text>
       {#each readings.slice(0, 6) as reading, i (reading.gear)}
-        <text x={tx} y={TOP + 26 + i * 13} class="tip" text-anchor={anchor}>{t('gearsChart.tip', { rpm: number(reading.rpm), gear: reading.gear })}</text>
+        <text x={tx} y={TOP + 26 + i * 13} class="tip" text-anchor={anchor}>{t('gearsChart.tip', { rpm: number(reading.rpm), gear: nameOf(reading.gear) })}</text>
       {/each}
     {/if}
   </svg>

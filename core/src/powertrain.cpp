@@ -939,6 +939,20 @@ Gearing gearingOf(const Powertrain& given) {
     return g;
 }
 
+double rollerHeldRpm(const Powertrain& given, double ratio) {
+    const LinkedPowertrain linked(given);
+    const Powertrain& p = *linked;
+    const RollerSpec v = gearingOf(p).box.roller;
+    if (!v.fitted || p.electric) return 0.0;
+    // Au-dessous, les galets ne poussent pas assez ; au-dessus, ils allongent. Le couple dépend du régime : la dichotomie cherche les deux à la fois.
+    double low = idleRpmOf(p), high = redlineRpmOf(p);
+    for (int i = 0; i < 30; ++i) {
+        const double rpm = 0.5 * (low + high);
+        (rollerBalanceRpm(v, ratio, torqueCurveNm(p, rpm)) > rpm ? low : high) = rpm;
+    }
+    return 0.5 * (low + high);
+}
+
 namespace {
 
 constexpr double kPerformanceStep = 0.01;

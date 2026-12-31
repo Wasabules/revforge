@@ -18,6 +18,7 @@ const EN = {
   'body.retro': '80s coupe',
   'body.motorcycle': 'Motorcycle',
   'body.formula': 'Formula 1',
+  'body.scooter': 'Scooter',
   tyres: 'Tyres',
   'tyre.body': 'As fitted',
   'tyre.touring': 'Touring',
@@ -120,6 +121,7 @@ const FR = {
   'body.retro': 'Coupé années 80',
   'body.motorcycle': 'Moto',
   'body.formula': 'Formule 1',
+  'body.scooter': 'Scooter',
   tyres: 'Pneus',
   'tyre.body': "D'origine",
   'tyre.touring': 'Tourisme',
@@ -222,6 +224,7 @@ const FR_PRESETS = {
   bike_supercharged: '1000 à compresseur',
   formula_v6: 'Formule 1 V6 turbo',
   formula_v10: 'Formule 1 V10',
+  scooter_50: 'Scooter 50 deux temps',
 };
 
 const DICTS = { en: EN, fr: FR };

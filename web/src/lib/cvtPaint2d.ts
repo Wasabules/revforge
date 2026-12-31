@@ -4,19 +4,10 @@
  * au-dessus de l'autre.
  */
 import { mix, type Theme } from './canvas';
+import { circle, drawRatioGauge, FONT, GAUGE, polygon, spokes, type Frame2d } from './variatorPaint';
 import { beltX, chamber, cylinderProfile, elementOutline, MARKS, movingFlank, sheaveProfile, type CvtAnchor, type CvtLayout, type CvtMotion, type Pulley } from './cvtModel';
 
-interface Frame2d {
-  /** Le centre et l'échelle (px par mm) d'une vue. */
-  x: number;
-  y: number;
-  scale: number;
-}
-
 const TAU = Math.PI * 2;
-const FONT = '11px "Inter Tight", system-ui, sans-serif';
-/** La jauge du rapport tient dans cette hauteur, en bas. */
-const GAUGE = 40;
 /** Pression où l'huile du cylindre est à sa pleine teinte (bar). */
 const FULL_BAR = 40;
 
@@ -92,18 +83,7 @@ export class CvtPainter {
     const w = this.narrow ? width : width / 2;
     if (!this.narrow) ctx.fillText(text.section, w / 2, 13);
     ctx.fillText(text.face, this.narrow ? w / 2 : w * 1.5, 13);
-    drawRatioGauge(ctx, theme, this.layout, kin.ratio, step, steps, width, height, text);
-  }
-
-  private polygon(ctx: CanvasRenderingContext2D, f: Frame2d, profile: readonly number[], shift: number, axis: number, side: 1 | -1): void {
-    ctx.beginPath();
-    for (let i = 0; i < profile.length; i += 2) {
-      const px = f.x + (profile[i] + shift) * f.scale;
-      const py = f.y + (axis + side * profile[i + 1]) * f.scale;
-      if (i === 0) ctx.moveTo(px, py);
-      else ctx.lineTo(px, py);
-    }
-    ctx.closePath();
+    drawRatioGauge(ctx, theme, this.layout.cvt, kin.ratio, step, steps, width, height, text);
   }
 
   private drawSection(ctx: CanvasRenderingContext2D, theme: Theme, kin: CvtMotion): void {
@@ -136,7 +116,7 @@ export class CvtPainter {
       const axis = pulley === primary ? 0 : cvt.centerMm;
       ctx.fillStyle = dark;
       for (const side of [1, -1] as const) {
-        this.polygon(ctx, f, profile, 0, axis, side);
+        polygon(ctx, f, profile, 0, axis, side);
         ctx.fill();
         ctx.stroke();
       }
@@ -147,7 +127,7 @@ export class CvtPainter {
       const shift = moving ? movingFlank(layout, pulley, radius) : pulley.flank;
       ctx.fillStyle = moving ? steel : mix(theme.metal, theme.surface, 0.42);
       for (const side of [1, -1] as const) {
-        this.polygon(ctx, f, profile, shift, axis, side);
+        polygon(ctx, f, profile, shift, axis, side);
         ctx.fill();
         ctx.stroke();
       }
@@ -217,24 +197,6 @@ export class CvtPainter {
     }
   }
 
-  private circle(ctx: CanvasRenderingContext2D, u: number, v: number, r: number): void {
-    const f = this.face;
-    ctx.beginPath();
-    ctx.arc(f.x + u * f.scale, f.y - v * f.scale, r * f.scale, 0, TAU);
-  }
-
-  /** Des rayons qui tournent avec la pièce : l'œil lit la vitesse sur eux. */
-  private spokes(ctx: CanvasRenderingContext2D, u: number, v: number, r0: number, r1: number, angle: number, count: number): void {
-    const f = this.face;
-    ctx.beginPath();
-    for (let i = 0; i < count; i++) {
-      const a = angle + (i * TAU) / count;
-      ctx.moveTo(f.x + (u + r0 * Math.cos(a)) * f.scale, f.y - (v + r0 * Math.sin(a)) * f.scale);
-      ctx.lineTo(f.x + (u + r1 * Math.cos(a)) * f.scale, f.y - (v + r1 * Math.sin(a)) * f.scale);
-    }
-    ctx.stroke();
-  }
-
   private drawFace(ctx: CanvasRenderingContext2D, theme: Theme, kin: CvtMotion): void {
     const { layout, face: f } = this;
     const { primary, secondary, gears, above, below } = layout;
@@ -248,26 +210,26 @@ export class CvtPainter {
         if (!gear) continue;
         ctx.fillStyle = mix(theme.metal, theme.surface, 0.68);
         ctx.strokeStyle = mix(theme.metal, theme.surface, 0.3);
-        this.circle(ctx, gear.u, gear.v, gear.radius);
+        circle(ctx, f, gear.u, gear.v, gear.radius);
         ctx.fill();
         ctx.stroke();
-        this.spokes(ctx, gear.u, gear.v, gear.radius * 0.3, gear.radius * 0.9, angle, 5);
+        spokes(ctx, f, gear.u, gear.v, gear.radius * 0.3, gear.radius * 0.9, angle, 5);
       }
     }
     // La joue du fond de chaque poulie.
     for (const pulley of [primary, secondary]) {
       const angle = pulley === primary ? kin.primaryAngle : kin.secondaryAngle;
       ctx.fillStyle = mix(theme.metal, theme.surface, 0.5);
-      this.circle(ctx, pulley.u, pulley.v, pulley.rim);
+      circle(ctx, f, pulley.u, pulley.v, pulley.rim);
       ctx.fill();
       ctx.strokeStyle = mix(theme.metal, theme.surface, 0.25);
       ctx.lineWidth = 1;
-      this.spokes(ctx, pulley.u, pulley.v, pulley.shaft + 4, pulley.rim - 3, angle, 6);
+      spokes(ctx, f, pulley.u, pulley.v, pulley.shaft + 4, pulley.rim - 3, angle, 6);
       ctx.fillStyle = mix(theme.metal, theme.text, 0.12);
-      this.circle(ctx, pulley.u, pulley.v, pulley.shaft);
+      circle(ctx, f, pulley.u, pulley.v, pulley.shaft);
       ctx.fill();
       ctx.fillStyle = theme.surface;
-      this.circle(ctx, pulley.u + pulley.shaft * 0.6 * Math.cos(angle), pulley.v + pulley.shaft * 0.6 * Math.sin(angle), pulley.shaft * 0.16);
+      circle(ctx, f, pulley.u + pulley.shaft * 0.6 * Math.cos(angle), pulley.v + pulley.shaft * 0.6 * Math.sin(angle), pulley.shaft * 0.16);
       ctx.fill();
     }
     // Les éléments, un par un ; quelques-uns marqués, pour voir la courroie avancer.
@@ -297,43 +259,9 @@ export class CvtPainter {
     ctx.strokeStyle = theme.lineStrong;
     ctx.setLineDash([4, 4]);
     for (const pulley of [primary, secondary]) {
-      this.circle(ctx, pulley.u, pulley.v, pulley.rim);
+      circle(ctx, f, pulley.u, pulley.v, pulley.rim);
       ctx.stroke();
     }
     ctx.setLineDash([]);
   }
-}
-
-/** Où en est le rapport, entre le plus court et le plus long, et les rapports simulés sur la même échelle. */
-export function drawRatioGauge(ctx: CanvasRenderingContext2D, theme: Theme, layout: CvtLayout, ratio: number, step: number, steps: readonly number[], width: number, height: number, text: { high: string; low: string }): void {
-  const { low, high } = layout.cvt;
-  const y = height - 22;
-  const x0 = 16;
-  const x1 = Math.min(width - 16, x0 + 420);
-  const span = Math.log(low / high);
-  const xOf = (value: number) => x0 + ((x1 - x0) * Math.log(low / value)) / span;
-  ctx.font = FONT;
-  ctx.lineWidth = 3;
-  ctx.strokeStyle = theme.lineStrong;
-  ctx.beginPath();
-  ctx.moveTo(x0, y);
-  ctx.lineTo(x1, y);
-  ctx.stroke();
-  ctx.textAlign = 'left';
-  ctx.fillStyle = theme.dim;
-  ctx.fillText(text.low, x0, y + 16);
-  ctx.textAlign = 'right';
-  ctx.fillText(text.high, x1, y + 16);
-  if (step > 0) {
-    ctx.textAlign = 'center';
-    steps.forEach((value, i) => {
-      ctx.fillStyle = i + 1 === step ? theme.text : theme.dim;
-      ctx.fillRect(xOf(value) - 1, y - 6, 2, 12);
-      ctx.fillText(String(i + 1), xOf(value), y - 10);
-    });
-  }
-  ctx.fillStyle = theme.accent;
-  ctx.beginPath();
-  ctx.arc(xOf(Math.min(Math.max(ratio, high), low)), y, 6, 0, TAU);
-  ctx.fill();
 }

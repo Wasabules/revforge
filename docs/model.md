@@ -874,6 +874,54 @@ Sources: [EPA, "2013 Nissan Jatco CVT8 Transmission - Test Data Package"](https:
 [Honda R&D 31-2](https://global.honda/en/technical-review/PDF/031-2/31-2_74e.pdf) (the 11° angle);
 [SAE 2004-40-0032](https://saemobilus.sae.org/content/2004-40-0032) (the passing frequency).
 
+### The roller variator
+
+A scooter's gearbox (`GearboxKind::Rollers`, `roller_variator.hpp`, `driving_rollers.cpp`): a rubber belt between two pulleys, with no control unit, no pump
+and no torque converter. Nobody commands the ratio: it comes out of a balance.
+
+**Two thrusts against each other.** In the driving pulley, six rollers flung outwards by the rotation climb a ramp and squeeze the sheaves: the faster the
+engine turns, the higher the belt climbs. At the back, a spring and a torque cam squeeze the other pulley and bring it down again. The engine speed where the two
+balance is the one the engine holds, at any road speed: lighter rollers make it turn faster, and so does a stiffer spring. Uphill, the torque pushes on the
+cam, and the gearbox shifts down by itself.
+
+**The belt.** Its length is fixed: its two radii and the travel of the sheaves follow from it at ratio i (`rollerRadii`, `rollerTravelAt`). Its pull follows
+Euler along the arc that slips (`rollerBelt`). It loses what it spends wedging into the grooves and coming out of them: a single coefficient (0.122) gives back
+the 500, 750 and 1000 W measured at 3150, 4560 and 6000 rpm by Łatas and Kot. It slips by 8 % in the shortest ratio and 2 % in the longest, at full load
+(Honda): one law gives both.
+
+**The centrifugal clutch** is at the back, on the driven pulley. Its shoes rub inside a drum above some engine speed (`rollerClutchNm`): the engine therefore
+idles without moving off, and without a pedal. Below that speed, wheels and engine are apart: a scooter has no engine braking down to a stop.
+The belt itself always turns: the idle control counts what it takes, like an idle screw set with the belt in place.
+
+**Sizing** (`designRollers`) starts from the engine: the belt grows with the torque, the spring and the cam with it, and the mass of the rollers is the one that
+holds the speed of peak power. Four settings depart from it: the mass of one roller, the clutch-in speed, the stiffness of the spring, and the two extreme
+ratios. An overloaded belt slips, heats up, then breaks, like the CVT's.
+
+On `scooter_50` (`--scenario launch --seconds 40 --trace`), engine speed at each road speed, from a standstill at full throttle:
+
+| Mass of one roller | 20 km/h | 30 km/h | 40 km/h | 50 km/h | 40 km/h reached at (initial idle included) |
+|---|---:|---:|---:|---:|---:|
+| 4.5 g | 7938 | 7850 | 7752 | 7716 | 10.3 s |
+| 6.3 g (stock) | 7168 | 6966 | 6859 | 6806 | 9.4 s |
+| 8 g | 6422 | 6130 | 6018 | 6394 | 10.4 s |
+
+Too light or too heavy, the rollers cost one second: the engine is no longer at its best speed. At 8 g, the gearbox is at the end of its travel before
+50 km/h, and engine speed climbs again with road speed. The computed 6.3 g falls within what is sold for a 50 (4 to 8 g), and the clutch-in at 3190 rpm within
+that of a Yamaha Vino 125 (3200 ± 300).
+
+**Its noise** (`VariatorSound`, the CVT's, with rubber): the cogs entering the pulleys, moulded and hence regular, damped ten times more than steel, and the rubbing
+of a slipping belt. **No isolated measurement was found: the ear decides.**
+
+**Assumed, for lack of a source**: the ramp of the rollers and their travel (27 to 39.5 mm from the axis), the angle of the cam (it gives half of the thrust in the
+shortest ratio), the stiffness of the spring, the pitch of the cogs (9 mm), the friction of rubber (0.26), the share of bending that is lost, the inertias of the driven
+pulley and of the drum, the speed at which the clutch passes full torque, the speed of the sheaves, the energy that destroys a belt, and the whole level of the noise.
+The belt does not wear, and its friction does not follow its temperature.
+
+Sources: [Łatas and Kot, 2023](https://journals.pan.pl/Content/127898/PDF/BPASTS_2023_71_5_3457.pdf) (a 17.5 × 765 mm belt, 0.13 kg/m, its losses);
+[Honda R&D 17-1](https://global.honda/en/technical-review/PDF/017-1/017-1_73e.pdf) (the angle, the slip);
+[Yamaha Technical Review 28](https://global.yamaha-motor.com/jp/design_technology/technical/pdf/chapters/YMC-TR28_Product_01.pdf) (the ratios, 2.493 to 0.789);
+[the rollers of a 50](https://scooterfocus.bobatkins.com/scooter_variator_tuning_roller_weight.html).
+
 ## The automatic's shift modes
 
 Five modes (`ShiftMode`, `core/src/shift_logic.cpp`). No rpm is written per car: every point comes from `ShiftMap`, computed whenever the engine or the car changes from the torque curve, peak torque and power, and the gear steps. **Normal stays the original logic on a flat road, but for one rule**: no mode shifts up while the driven wheels spin past the tyre's peak ("The tyre, slip control and the start").
@@ -1593,7 +1641,7 @@ C_o dT_o/dt = a·P_f + G_mo·(T_m − T_o) − G_oa·(T_o − T_air) − Q_oc
 
 **Viscosity, Vogel's law.** μ = a·exp(b/(T + c)), a = 3.477·10⁻⁵ Pa·s, b = 1345.6 K, c = 144.9 °C, fitted exactly on three points of the data sheet of a synthetic 5W-30 (Motorcraft, "Product typicals", read): 60 mm²/s at 40 °C, 10.5 mm²/s at 100 °C, 4250 mPa·s at −30 °C (cold cranking viscosity), density 0.853 and expansion of 6.5·10⁻⁴/K. At 20 °C it is 14 times thicker than at 100 °C; an Italian review quoted says "up to 15 times".
 
-**Hydrodynamic friction.** That of the Patton, Nitschke and Heywood model (SAE 890836): bearings 3.03·10⁻⁴·N·D³·L·n_b/(B²·S·n_c) and skirts 294·v̄_p/B, in kPa, mm, rpm and m/s, with bearings of 0.67 × 0.25 bore (mains) and 0.56 × 0.22 bore (rods). These coefficients are those reproduced by the work that builds on it, not re-read in the paper. Check: Petroff (torque = π·μ·ω·D³·L/(4c), radial clearance of 1‰ of the radius, oil at 100 °C) gives 5.7 kPa for the city car's bearings at 2000 rpm, the formula 5.9 kPa. They are proportional to engine speed.
+**Hydrodynamic friction.** That of the Patton, Nitschke and Heywood model (SAE 890836): bearings 3.03·10⁻⁴·N·D³·L·n_b/(B²·S·n_c) and skirts 294·v̄_p/B, in kPa, mm, rpm and m/s, with bearings of 0.67 × 0.25 bore (mains) and 0.56 × 0.22 bore (rods). These coefficients are those reproduced by the work that builds on it, not re-read in the paper. Check: Petroff (torque = π·μ·ω·D³·L/(4c), radial clearance of 1‰ of the radius, oil at 100 °C) gives 5.7 kPa for the city car's bearings at 2000 rpm, the formula 5.9 kPa. They are proportional to engine speed. A two-stroke only has the skirts: its crankshaft turns on rolling bearings.
 
 **Scaling.** As in Sandoval and Heywood (SAE 2003-01-0725), the hydrodynamic terms follow the viscosity: here (μ/μ₁₀₀)^0.5. The exponent is quoted from memory; their abstract says cold oil gives "about twice" the friction of a warm engine. Here: 1.57 times at 20 °C and 2000 rpm, 2.15 times at 0 °C (`frictionFactor`). Finishing work: above 100 °C the same ratio removes friction, 10% of the hydrodynamic part at 110 °C, 26% at 130 °C (`coldViscosityExcess`, negative). The slide towards the mixed regime (Stribeck), which would give some back on very thin oil, is not modelled.
 
@@ -2595,13 +2643,17 @@ The sound response is computed from this geometry with the same transfer matrice
 
 | Preset (Saab 96 as 3 cyl. 841 cc, 813 kg) | Torque | Power | 0 to 100 km/h | 90 km/h | WLTC | Oil, 90 km/h |
 |---|---|---|---|---|---|---|
-| Stock line | 56.5 Nm at 3050 | 20.2 kW at 3800 | 33.3 s | 7.73 L/100 | 11.83 L/100 (22.9 km of 23.3) | 1.5 L/1000 km |
-| Expansion chamber | 60.9 Nm at 3050 | 26.1 kW at 4900 | 26.9 s | 8.00 L/100 | 12.35 L/100 | 1.6 L/1000 km |
-| In-cylinder injection | 59.2 Nm at 3050 | 21.5 kW at 3800 | 30.2 s | 4.67 L/100 | 6.21 L/100 | 0.9 L/1000 km |
-| Same engine as a four-stroke | 62.9 Nm at 2600 | 24.5 kW at 4550 | 26.1 s | 4.93 L/100 | 6.24 L/100 | 34 mL/1000 km |
+| Stock line | 55.5 Nm at 2900 | 20.1 kW at 3800 | 33.1 s | 7.73 L/100 | 11.77 L/100 (22.9 km of 23.3) | 1.5 L/1000 km |
+| Expansion chamber | 60.9 Nm at 3050 | 26.1 kW at 4900 | 26.2 s | 7.93 L/100 | 12.14 L/100 | 1.6 L/1000 km |
+| In-cylinder injection | 60.3 Nm at 3050 | 22.2 kW at 3800 | 28.5 s | 4.66 L/100 | 6.25 L/100 | 0.9 L/1000 km |
+| Same engine as a four-stroke | 62.9 Nm at 2600 | 24.5 kW at 4550 | 25.9 s | 4.94 L/100 | 6.25 L/100 | 34 mL/1000 km |
 | Saab 96, 1960-1966 (Saab museum, read) | 79 Nm at 3000 | 38 hp (28 kW) at 4250 | 0 to 97 km/h in 25.6 s | 32.3 mpg tested | | |
 
-The model reads 28 % below the Saab in torque and power, and below the same engine as a four-stroke, when real two-strokes of the time did better per litre. The computed trapping at peak torque (0.53) is at the low end of a loop-scavenging range; the trapped ratio of 5.6, the 0.12 short-circuit and the port widths are assumed; nothing was tuned to match the Saab. The best point of the map (492 g/kWh, at low speed, 267 as a four-stroke) and the 90 km/h consumption (7.7 L/100, against 32.3 mpg, 7.3 L/100 in US gallons or 8.7 in imperial gallons, the source does not say) show the short-circuit loss: injected in the cylinder, the same petrol goes 40 % further, of the order direct-injection two-strokes claimed (Orbital, from memory). In the WLTC, the preset does not keep up with the end of the cycle (22.9 km of 23.3): 20 kW cannot hold 131 km/h. Idle: 1.0 L/h.
+The model reads 28 to 30 % below the Saab in torque and power, and below the same engine as a four-stroke, when real two-strokes of the time did better per litre. The computed trapping at peak torque (0.53) is at the low end of a loop-scavenging range; the trapped ratio of 5.6, the 0.12 short-circuit and the port widths are assumed; nothing was tuned to match the Saab. The best point of the map (492 g/kWh, at low speed, 267 as a four-stroke) and the 90 km/h consumption (7.7 L/100, against 32.3 mpg, 7.3 L/100 in US gallons or 8.7 in imperial gallons, the source does not say) show the short-circuit loss: injected in the cylinder, the same petrol goes 40 % further, of the order direct-injection two-strokes claimed (Orbital, from memory). In the WLTC, the preset does not keep up with the end of the cycle (22.9 km of 23.3): 20 kW cannot hold 131 km/h. Idle: 1.0 L/h.
+
+**Reed valves (`reedValves`).** Piston-port intake stays open as long after top dead centre as before it: at low speed, the crankcase spits back through the carburettor part of what it took. A reed box replaces it with petals that open when the crankcase draws and close when it pushes. It frees the skirt for more transfers (1.4 bores wide instead of 0.95), and the crankcase can squeeze harder (1.5 instead of 1.35). The petals lift from 2 to 9 kPa of depression, 0.4 ms late, and leak 2 % once closed. All these figures are assumed, within common ranges: no measurement was found on a 50. On `scooter_50`: 4.1 Nm and 2.8 kW, against 3.6 Nm and 2.5 kW without reeds (`--reed 0`). Off by default, they change nothing, bit for bit. The on-screen gas has the same petals, and the engine view shows them move.
+
+**The cold.** The crankshaft turns on rolling bearings, and there is no oil in the bottom of the crankcase: the cold only thickens the film of the skirts, at the temperature of the metal, which warms up much faster than a sump of oil. Before this fix, a cold two-stroke dragged a car's plain bearings and oil: at full throttle after a night at 20 °C, the scooter was only at 48 km/h after 30 s, against 55 now. Three fingerprints of the triple change with it; between the two renders, the level only moves by 0.1 dB and the octaves by 0.43 dB at most.
 
 **Special cases.**
 - **The diesel two-stroke** (Detroit Diesel, uniflow-scavenged by a Roots blower with exhaust valves) is not simulated: its scavenging does not go through a crankcase, nor its ports through the piston alone. `coherentTwoStroke` (C++, CLI and WASM) and `coherentConfig` (site) bring a diesel two-stroke back to petrol, as on the rotary.
@@ -2611,7 +2663,7 @@ The model reads 28 % below the Saab in torque and power, and below the same engi
 
 **On screen.** The gas (`GasNetwork`) computes each cylinder and its crankcase, a zero-dimensional volume that follows the piston, with the three ports it uncovers and the same coefficients as the C++ cycle: you see the crankcase rise above atmospheric with the piston down, the mixture pass through the transfers, and fresh mixture reach the outlet. The expansion chamber there is tuned on the engine (`expansionSections`), its cones in a few steps of at least 3 cells; `EXHAUST_LINES.expansion` is only the preset's, for drawing. The gas view draws its cones as slopes. The blue smoke is the diesel's soot tracer, tinted blue: thicker as the leaving gas is fresher (oil only half burns in the trapped charge, assumed). The car draws the chamber at its real size under the floor.
 
-**What stays simplified.** No reed valve or rotary disc at the inlet, only the piston skirt. No freewheel (Saab two-strokes had one, so that oil arrived with the foot off). Oil lubricates nothing in the calculation: without mixture, nothing seizes. The other cylinders' pulses do not travel in the integrated cycle's line: each only has its share of the common line. The wave is linear: the higher speed of large amplitudes is not there. The minimum purity and its spread are assumed, and listening will tell whether the ring-ding comes out. Sources read: the Saab museum sheet (saabmuseum.com, Saab 96 1960-1966), the Westsächsische Hochschule Zwickau sheet (Trabant P 601: 594 cc, 72 × 73, 26 PS at 4240 rpm, 7 L/100 km, 620 kg), English Wikipedia (Trabant 601: 54 Nm at 3000 rpm, ratio 7.8, 1:50 mixture). From memory or seen quoted: Benson and Brandham (1969), Blair (*Design and Simulation of Two-Stroke Engines*, 1996), Jennings (*Two-Stroke Tuner's Handbook*), Heywood (1988), SAE study 911249.
+**What stays simplified.** At the inlet, the piston skirt or reed valves, no rotary disc. No freewheel (Saab two-strokes had one, so that oil arrived with the foot off). Oil lubricates nothing in the calculation: without mixture, nothing seizes. The other cylinders' pulses do not travel in the integrated cycle's line: each only has its share of the common line. The wave is linear: the higher speed of large amplitudes is not there. The minimum purity and its spread are assumed, and listening will tell whether the ring-ding comes out. Sources read: the Saab museum sheet (saabmuseum.com, Saab 96 1960-1966), the Westsächsische Hochschule Zwickau sheet (Trabant P 601: 594 cc, 72 × 73, 26 PS at 4240 rpm, 7 L/100 km, 620 kg), English Wikipedia (Trabant 601: 54 Nm at 3000 rpm, ratio 7.8, 1:50 mixture). From memory or seen quoted: Benson and Brandham (1969), Blair (*Design and Simulation of Two-Stroke Engines*, 1996), Jennings (*Two-Stroke Tuner's Handbook*), Heywood (1988), SAE study 911249.
 
 ## When settings meet (2)
 
@@ -2813,6 +2865,21 @@ A player on a keyboard presses fully and lets go at once. The throttle and the b
 
 These trials do not say what riding it feels like: only trying it, on a keyboard or a gamepad, does.
 
+### The scooter
+
+The same model, with other dimensions (`Body::Scooter`, preset `scooter_50`): a 1.16 m wheelbase, 10-inch wheels, 150 kg with its rider, the engine and gearbox on the swingarm, 26.5° of rake and 8 cm of trail. The rider sits upright, feet on a floorboard that touches down at 40° of lean; they hardly shift their weight, and their moves on the handlebar are lighter. Two drum brakes, no ABS.
+
+| | Measured | Published |
+|---|---|---|
+| Torque, power | 4.1 Nm at 5500 rpm, 2.8 kW at 7250 | 6.6 Nm at 6500 (Yamaha YV50H), 5.1 kW at 7000 (the same scooter, a tester's sheet); 3.5 kW (Łatas and Kot, another 49 cc) |
+| Engine speed held from 22 to 50 km/h, full throttle | 6800 to 7150 rpm | — |
+| Top speed | 58.9 km/h at 7520 rpm | — |
+| 0 to 40 km/h | 8.4 s, 8.5 s under a host | — |
+| 30 km/h held | 2.11 L/100 km | 1.67 L/100 km (Yamaha, 60 km/L) |
+| Braking | 0.63 to 0.70 g | — |
+
+**It lacks power**: 20 % less than the engine of Łatas and Kot, 45 % less than the Yamaha, one of the most highly tuned of its time. It is the gap already read on the triple ("The two-stroke"), and nothing was tuned to hide it. Also assumed: the springs and dampers, the inertia of the wheels, the drag (0.55 m²), the weight of the rider. The real one is air-cooled: the model lends it its water circuit. At −30 °C it catches, then stalls. No kick starter.
+
 ### What is missing
 
 - **The Formula 1 car lacks downforce in fast bends**: about 2.5 g at 220 km/h, where a real one exceeds 3.5 g (from memory).
@@ -2946,7 +3013,7 @@ Measured by `measurePerformance`: `revforge-render --out none --preset X --scena
 | `w12_continental` (406 kW, 2385 kg, AWD) | 5.28 | 5.33 | 5.33 | 5.33 | 5.33 | 5.15 → 5.16 → **5.05** | 4.86 → 4.88 | 4.8 s (Continental GT 2003) |
 | `w16_hypercar` (671 kW, 1888 kg, AWD) | 3.60 | 4.16 → 4.33 → **4.11** | 4.19 → 4.33 → **4.11** | 3.65 → 3.67 | 3.80 → 3.83 | 4.04 → 4.17 → **3.95** | 3.47 → 3.55 | 2.5 s (Veyron 16.4) |
 | `v16_cadillac` (138 kW, 2400 kg, rear) | 12.31 | 12.20 → 12.40 | 12.82 → 12.90 → **12.60** | 12.42 → 12.48 | 12.55 → 12.57 | 15.17 → 15.14 → **12.64** | 12.42 → 12.34 | — |
-| `two_stroke_triple` (20 kW, 813 kg, front) | 32.80 | 32.76 | 32.76 | 32.76 | 32.76 | 32.53 | 32.53 | 25.6 s to 97 km/h (Saab 96, 28 kW) |
+| `two_stroke_triple` (20 kW, 813 kg, front) | 32.80 | 32.76 → 33.07 | 32.76 → 33.07 | 32.76 → 33.07 | 32.76 → 33.07 | 32.53 → 32.74 | 32.53 → 32.74 | 25.6 s to 97 km/h (Saab 96, 28 kW) |
 | `bike_four` (140 kW, 278 kg with the rider, rear) | — | 3.23 | 3.23 | 3.23 | 3.23 | 4.35 | 4.14 | 3.0 to 3.2 s (one-litre sports bikes, from memory) |
 | `bike_crossplane` (149 kW, 276 kg, rear) | — | 3.26 | 3.26 | 3.26 | 3.26 | 3.48 | 3.48 | — |
 | `bike_supercharged` (188 kW, 313 kg, rear) | — | 3.71 | 3.71 | 3.71 | 3.71 | 4.32 | 4.53 | 2.9 to 3 s (from memory) |
@@ -3106,6 +3173,8 @@ E = 11.8 + 0.9·SOC     dq/dt = I − q/60 s     R(T) ∝ exp(706 K·(1/T − 1/
 
 A DC motor: `I = (E − V_p − k·ω)/(R_bat + R_cables + R_armature)`, `T = k·I` at the pinion, then the reduction and the ring gear (`starterTeeth`). The original line sets `k = E_ref/ω_free` and the total resistance `E_ref²/(4P)`, the one that gives the starter's power; cables are 1.5 mΩ, the armature the rest. Its copper (60 % of its resistance, assumed) follows 0.393 %/K: at −30 °C it almost makes up for the battery. The starter sits halfway between the air and the coolant (assumed). Cranking speed is the balance of this torque against the compressions (`compressionLoadNm`) and the friction of the oil at its temperature.
 
+**A small engine has a small starter.** Below 500 cc, the power of the starter and the current of the battery follow the displacement to the power 2/3 (`smallEngineShare`, assumed: no data sheet was found for a 50), and the inertia of the armature follows it further: a car's starter spun a 49 cc engine like a top, too fast for it to catch. Above 500 cc, nothing changes.
+
 ### The oil of each era
 
 One Vogel law per grade, fitted on three points: KV40 and KV100 of a typical oil, and the SAE J300 CCS limit of its W class (0W: 6200 mPa·s at −35 °C, 10W and 15W: 7000 at −25 and −20 °C, 20W: 9500 at −15 °C), at the same margin as the reference 5W-30 (4250 mPa·s for 6600 at −30 °C). The single-grade SAE 30, with no winter class, takes the ASTM D341 (Walther) extrapolation at −10 °C. At −20 °C: 0W-20 1.0 Pa·s, 5W-30 1.7, 10W-40 2.9, 15W-40 4.5, 20W-50 10, SAE 30 19.
@@ -3129,7 +3198,7 @@ With oil below 80 °C, the ECU synchronises in revolutions, as many as the origi
 - **Diesel.** The end of compression is integrated from intake closing to top dead centre, with Hohenberg's wall losses (which keep an exchange with the piston almost still) and a ring leak fitted to the compression test (14.7 bar at 10.5:1, 31.6 bar at 18:1 at 250 rpm warm; manuals: 12 to 14 and 25 to 31 bar). At −30 °C and 150 rpm: 24 bar, 490 K, exponent 1.25; at 90 rpm, 16 bar, 406 K, exponent 1.18. The delay is the existing model's (Hardenberg and Hase); the injection misfires if it exceeds 30° (assumed, spread by ±20 %). The glow plug (metal: 1000 °C, 3 s) heats up to 850 °C below 20 °C coolant, about 5.8 s, and warms by a quarter of the gap the gas where the flame starts (assumed).
 - **A firing** releases half the charge's heat at its richness (cold walls, slow flame: assumed); added as pressure at top dead centre and expanded with 1.3, it gives back an Otto cycle's work. The engine has caught when it exceeds the pinion's free speed, or one and a half times its cranking speed (and at least 150 rpm: the driver hears it go, assumed); the driving model takes over, with the share of firing cycles as long as it has not reached idle. If it drops back, key held, the pinion cranks it again.
 
-**Two-stroke and rotary.** Battery, starter and oil apply to them; a two-stroke's oil is mixed in the petrol and its bearings roll: it keeps the reference law (a limit). The two-stroke goes through its carburettor and its port compressions, one firing per turn and per cylinder; the rotary through its injection, one per rotor and per shaft turn, its chambers expanding over 270°. Neither a rotary's flooding nor the petrol wetting a two-stroke's crankcase is modelled.
+**Two-stroke and rotary.** Battery, starter and oil apply to them; a two-stroke's oil is mixed in the petrol and its bearings roll: only the film of its skirts thickens, at the temperature of the metal ("The two-stroke"), and its grade does not count (a limit). The two-stroke goes through its carburettor and its port compressions, one firing per turn and per cylinder; the rotary through its injection, one per rotor and per shaft turn, its chambers expanding over 270°. Neither a rotary's flooding nor the petrol wetting a two-stroke's crankcase is modelled.
 
 ### The key
 
@@ -3165,7 +3234,8 @@ Cold start, everything at air temperature, battery full: `revforge-render --out 
 | `w12_continental` | 5W-30 | 170, 0.95 s, 0/1, 9.2 V | 155, 1.05 s, 0/2, 8.3 V | 139, 1.15 s, 0/1, 7.9 V | 111, 1.41 s, 0/1, 7.5 V |
 | `w16_hypercar` | 5W-30 | 162, 0.99 s, 1/2, 8.3 V | 147, 1.04 s, 0/2, 7.3 V | 133, 1.15 s, 0/2, 6.9 V | 106, 1.40 s, 0/1, 6.5 V |
 | `v16_cadillac` | SAE 30 | 154, 1.07 s, 1/3, 8.7 V | 103, 1.46 s, 0/3, 7.7 V | 55 rpm, **does not start** (108 firings in 10 s), 7.3 V | 16 rpm, **does not start**, 6.8 V |
-| `two_stroke_triple` | 5W-30 | 310, 1.00 s, 0/1, 9.5 V | 271, 1.41 s, 3/2, 8.6 V | 232, 1.76 s, 3/4, 8.2 V | 169, 2.57 s, 10/7, 7.8 V |
+| `two_stroke_triple` | 5W-30 | 312, 1.00 s, 0/1, 9.5 V | 280, 1.36 s, 3/2, 8.6 V | 247, 1.68 s, 4/3, 8.2 V | 189, 2.77 s, 9/4, 7.8 V |
+| `scooter_50` | 5W-30 | 350, 1.05 s, 0/1, 9.7 V | 329, 1.12 s, 0/1, 8.8 V | 304, 1.22 s, 0/1, 8.4 V | 255, 1.45 s, 0/1, 8.0 V, then stalls |
 
 In short:
 

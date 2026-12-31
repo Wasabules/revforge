@@ -735,7 +735,10 @@ void printFuel(const DrivingModel& model, const Powertrain& powertrain, double s
         }
     }
     const PowerSummary peak = powerSummary(powertrain);
-    std::printf("Engine: %.1f Nm at %.0f rpm, %.1f kW at %.0f rpm, 0-100 km/h in %.2f s\n", peak.peakTorqueNm, peak.peakTorqueRpm, peak.peakPowerKw, peak.peakPowerRpm, measurePerformance(powertrain).zeroTo100S);
+    const double sprint = measurePerformance(powertrain).zeroTo100S;
+        std::printf("Engine: %.1f Nm at %.0f rpm, %.1f kW at %.0f rpm, ", peak.peakTorqueNm, peak.peakTorqueRpm, peak.peakPowerKw, peak.peakPowerRpm);
+        if (sprint > 0.0) std::printf("0-100 km/h in %.2f s\n", sprint);
+        else std::printf("never reaches 100 km/h\n");
     // Au bit près, pour tools/check_wasm.mjs.
     // Le réseau thermique aussi : l'électrique n'en a pas, il lit l'air ambiant, comme rf_coolant_c.
     const double ambient = static_cast<double>(powertrain.engine.ambientC);

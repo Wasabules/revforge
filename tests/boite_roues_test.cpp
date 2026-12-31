@@ -160,7 +160,8 @@ TEST_CASE("boîte, roues d'un hôte : l'aller et le retour d'un passage gardent 
     int crossed = 0, engines = 0;
     for (std::size_t k = 0; k < count; ++k) {
         const Powertrain p = test::withMemo(all[k].powertrain());
-        if (p.electric) continue;
+        // Un variateur à galets n'a aucun rapport à passer.
+        if (p.electric || p.gearbox.kind == GearboxKind::Rollers) continue;
         ++engines;
         const ShiftMap m = buildShiftMap(p, gearingOf(p));
         // La cause : en normal, la première monte sous le plancher de la seconde (`CHECK` plus bas : sur presque toutes les boîtes).

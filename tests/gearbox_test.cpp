@@ -606,7 +606,7 @@ TEST_CASE("toutes les boîtes font rouler tous les moteurs, sans erreur") {
     std::size_t count = 0;
     const Preset* all = presets(count);
     for (std::size_t i = 0; i < count; ++i) {
-        for (GearboxKind kind : {GearboxKind::Synchro, GearboxKind::Dog, GearboxKind::Sequential, GearboxKind::DualClutch, GearboxKind::Converter, GearboxKind::Cvt}) {
+        for (GearboxKind kind : {GearboxKind::Synchro, GearboxKind::Dog, GearboxKind::Sequential, GearboxKind::DualClutch, GearboxKind::Converter, GearboxKind::Cvt, GearboxKind::Rollers}) {
             INFO(std::string(all[i].id) << " " << static_cast<int>(kind));
             Powertrain p = all[i].powertrain();
             p.gearbox.kind = kind;
@@ -620,7 +620,8 @@ TEST_CASE("toutes les boîtes font rouler tous les moteurs, sans erreur") {
                 REQUIRE(std::isfinite(model.inputRpm()));
                 top = std::max(top, model.speedKmh());
             }
-            CHECK(top > 80.0);
+            // Un 50 cm³ plafonne avant 60 km/h.
+            CHECK(top > (p.engine.displacementCc < 125 ? 50.0 : 80.0));
             CHECK(model.rpm() <= model.redlineRpm() + 300.0);
         }
     }

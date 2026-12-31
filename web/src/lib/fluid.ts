@@ -12,6 +12,7 @@ import type { EngineConfig } from './config';
 import { CELL_INLET, CELL_OPEN, CELL_WALL, FluidField } from './fluidField';
 import { GasNetwork, type GasInputs, type PlacedSection } from './fluidGas';
 import { familyOf } from './machine';
+import { hasReeds } from './twoStroke';
 
 /** Panache : 1,4 m sur 0,9 m derrière la voiture. */
 const PLUME_NX = 84;
@@ -135,7 +136,7 @@ class Lfsr {
 
 /** Ce qui impose de reconstruire le réseau : les réglages qui changent ses pièces, et l'air du jour dans lequel il s'ouvre. */
 export const gasKey = (config: EngineConfig): string =>
-  `${config.cylinders}|${config.layout}|${oddFire(config)}|${crossInline(config)}|${config.displacementCc}|${config.boreMm}|${config.exhaust}|${config.mufflerPercent}|${config.aspiration}|${config.fuel}|${config.body}|${config.boostBar}|${config.turboRelease}|${config.turboSize}|${config.redlineRpm}|${config.turboPipeMm}|${config.camshaft}|${config.fuelSystem}|${config.airFilter}|${config.placement}|${config.superchargerKind}|${config.antiLag}|${config.cycle}|${config.intercooler}|${config.turboLayout}|${config.ambientC}|${config.altitudeM}|${config.compressionRatio}|${config.headers}|${familyOf(config) === 'car' ? '' : config.routing}|${camKey(config)}`;
+  `${config.cylinders}|${config.layout}|${oddFire(config)}|${crossInline(config)}|${config.displacementCc}|${config.boreMm}|${config.exhaust}|${config.mufflerPercent}|${config.aspiration}|${config.fuel}|${config.body}|${config.boostBar}|${config.turboRelease}|${config.turboSize}|${config.redlineRpm}|${config.turboPipeMm}|${config.camshaft}|${config.fuelSystem}|${config.airFilter}|${config.placement}|${config.superchargerKind}|${config.antiLag}|${config.cycle}|${config.intercooler}|${config.turboLayout}|${config.ambientC}|${config.altitudeM}|${config.compressionRatio}|${config.headers}|${familyOf(config) === 'car' ? '' : config.routing}|${camKey(config)}|${hasReeds(config) ? 'reeds' : ''}`;
 
 export class GasFlow {
   readonly net = new GasNetwork();

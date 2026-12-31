@@ -211,14 +211,20 @@ export interface BeltPath {
   length: number;
 }
 
+export const newBeltPath = (): BeltPath => ({ primary: 0, secondary: 0, tilt: 0, arcPrimary: 0, strand: 0, length: 0 });
+
 export function traceBelt(layout: CvtLayout, ratio: number, out: BeltPath): BeltPath {
-  const primary = primaryRadius(layout.cvt, ratio);
+  return traceBetween(layout.cvt.centerMm, primaryRadius(layout.cvt, ratio), ratio, out);
+}
+
+/** La courroie entre deux poulies distantes de `center` : la menante à ce rayon, la menée à `ratio` fois ce rayon. */
+export function traceBetween(center: number, primary: number, ratio: number, out: BeltPath): BeltPath {
   const secondary = primary * ratio;
   out.primary = primary;
   out.secondary = secondary;
-  out.tilt = Math.asin((secondary - primary) / layout.cvt.centerMm);
+  out.tilt = Math.asin((secondary - primary) / center);
   out.arcPrimary = Math.PI - 2 * out.tilt;
-  out.strand = layout.cvt.centerMm * Math.cos(out.tilt);
+  out.strand = center * Math.cos(out.tilt);
   out.length = 2 * out.strand + primary * out.arcPrimary + secondary * (TAU - out.arcPrimary);
   return out;
 }
@@ -228,7 +234,7 @@ export function traceBelt(layout: CvtLayout, ratio: number, out: BeltPath): Belt
  * la direction vers l'extérieur (radians) et la part du chemin d'une poulie à l'autre (0 primaire, 1 secondaire). La distance se lit
  * dans le tableau : passée en argument, elle ferait un objet par élément et par image.
  */
-export function beltAt(layout: CvtLayout, path: BeltPath, out: Float64Array, at: number): void {
+export function beltAt(layout: { lead: number; secondary: { u: number; v: number } }, path: BeltPath, out: Float64Array, at: number): void {
   const s = out[at];
   const arc1 = path.primary * path.arcPrimary;
   const top = Math.PI / 2 + path.tilt;
@@ -305,7 +311,7 @@ export class CvtMotion {
     this.ratio = layout.cvt.low;
     this.count = Math.max(Math.round(layout.cvt.elements), 1);
     this.elements = new Float64Array(this.count * 4);
-    this.path = traceBelt(layout, this.ratio, { primary: 0, secondary: 0, tilt: 0, arcPrimary: 0, strand: 0, length: 0 });
+    this.path = traceBelt(layout, this.ratio, newBeltPath());
     this.place();
   }
 

@@ -2,13 +2,14 @@ import { mkdirSync, readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 import { ouvrir, voir } from './aide';
 import type { EngineConfig } from '../src/lib/config';
+import { SMALL_ENGINE_CC } from '../src/lib/engineLayout';
 import { EXHAUST_LINES } from '../src/lib/exhaustLines';
 import { GasNetwork, type GasInputs } from '../src/lib/fluidGas';
 import { firingOrder } from '../src/lib/motion';
 import { firingsPerCycle, sweptCc } from '../src/lib/rotary';
 import {
   CHAMBER_SILENCER_AREA, CHAMBER_SILENCER_M, CHAMBER_TAIL_AREA, CHAMBER_TAIL_M, CRANKCASE_COMPRESSION, crankAngleForTravel, EXHAUST_WIDTH, expansionChamber,
-  GEOMETRIC_COMPRESSION, INLET_WIDTH, isTwoStroke, pistonTravel, PREMIX_RATIO, ROD_OVER_STROKE, TRANSFER_WIDTH, twoStrokePorts,
+  GEOMETRIC_COMPRESSION, INLET_WIDTH, isTwoStroke, pistonTravel, PREMIX_RATIO, REED_CRACK_PA, REED_CRANKCASE_COMPRESSION, REED_DUCT_SHARE, REED_FULL_PA, REED_LAG_S, REED_LEAK, REED_TRANSFER_WIDTH, ROD_OVER_STROKE, TRANSFER_WIDTH, twoStrokePorts,
 } from '../src/lib/twoStroke';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -42,6 +43,15 @@ test.describe('la géométrie, sans navigateur', () => {
     expect(INLET_WIDTH).toBe(constant(source, 'kInletWidth'));
     expect(GEOMETRIC_COMPRESSION).toBe(constant(header, 'kTwoStrokeGeometricCompression'));
     expect(CRANKCASE_COMPRESSION).toBe(constant(source, 'kCrankcaseCompression'));
+    // Un moteur à clapets : ses transferts, son carter, ses lamelles.
+    expect(REED_TRANSFER_WIDTH).toBe(constant(source, 'kReedTransferWidth'));
+    expect(REED_CRANKCASE_COMPRESSION).toBe(constant(source, 'kReedCrankcaseCompression'));
+    expect(REED_DUCT_SHARE).toBe(constant(source, 'kReedDuctShare'));
+    expect(REED_CRACK_PA).toBe(constant(source, 'kReedCrackPa'));
+    expect(REED_FULL_PA).toBe(constant(source, 'kReedFullPa'));
+    expect(REED_LAG_S).toBe(constant(source, 'kReedLagS'));
+    expect(REED_LEAK).toBe(constant(source, 'kReedLeak'));
+    expect(SMALL_ENGINE_CC).toBe(constant(cpp('engine_config.cpp'), 'kSmallEngineCc'));
     const line = cpp('exhaust_line.cpp');
     expect(CHAMBER_SILENCER_M).toBe(constant(line, 'kChamberSilencerM'));
     expect(CHAMBER_SILENCER_AREA).toBe(constant(line, 'kChamberSilencerArea'));
@@ -193,7 +203,7 @@ test.describe('sur le site', () => {
     await expect(panel.getByText('Carburant', { exact: true })).toHaveCount(0);
     await expect(page.getByTestId('section-valvetrain')).toHaveCount(0);
     const cylinders = panel.locator('fieldset').filter({ hasText: 'Cylindres' }).first().getByRole('button');
-    await expect(cylinders).toHaveText(['2', '3', '4', '5', '6']);
+    await expect(cylinders).toHaveText(['1', '2', '3', '4', '5', '6']);
     // Retour au quatre-temps : la distribution et la suralimentation reviennent.
     await panel.getByTestId('cycle').getByRole('button', { name: 'Otto' }).click();
     await expect(page.getByTestId('two-stroke-charging')).toHaveCount(0);

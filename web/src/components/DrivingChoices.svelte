@@ -9,16 +9,18 @@
     driveMode: 'neutral' | 'drive' | 'lap';
     gearbox: 'auto' | 'manual';
     electric: boolean;
+    /** Un variateur à galets : rien à choisir, les galets décident. */
+    rollers?: boolean;
     running: boolean;
     telemetry: Telemetry;
     shiftMode: ShiftModeId;
   }
-  let { engine, driveMode, gearbox, electric, running, telemetry, shiftMode = $bindable() }: Props = $props();
+  let { engine, driveMode, gearbox, electric, rollers = false, running, telemetry, shiftMode = $bindable() }: Props = $props();
 
   let scenario = $state<DriveScenarioId>('city');
 
   // Aucun rapport à choisir en électrique ni en manuelle, et le pilote automatique ne se sert pas des palettes.
-  const showsShift = $derived(!electric && (driveMode === 'lap' || (driveMode === 'drive' && gearbox === 'auto')));
+  const showsShift = $derived(!electric && !rollers && (driveMode === 'lap' || (driveMode === 'drive' && gearbox === 'auto')));
   const shiftOptions = $derived(driveMode === 'lap' ? SHIFT_MODES.filter((mode) => mode.value !== 'paddles') : SHIFT_MODES);
   const shownShift = $derived(driveMode === 'lap' && shiftMode === 'paddles' ? 'normal' : shiftMode);
   const shiftHelp = $derived(SHIFT_MODES.find((mode) => mode.value === shownShift)!.help);

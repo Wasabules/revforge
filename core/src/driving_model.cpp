@@ -131,6 +131,8 @@ DrivingModel::DrivingModel(const Powertrain& powertrain, Memo* memo)
     setPowertrain(powertrain);
     omega_ = powertrain.electric ? 0.0 : toOmega(idle_);
     inputOmega_ = omega_;
+    // La poulie menée tourne déjà avec lui : créée immobile, elle lui prenait 6 % de son régime au premier pas.
+    if (rollerBox_) secondaryOmega_ = omega_ / cvtRatio_;
     // Le modèle part moteur tournant, au ralenti. Moteur froid, il part aussi avec ce qu'un ralenti établi a dans son collecteur :
     // juste l'air qui équilibre ses frottements, huile froide comprise (la régulation de ralenti, `updateEngine`). Partant d'un
     // collecteur vide, le film d'une injection ou d'un carburateur se posait sur un débit nul ; la paroi froide buvait ensuite
@@ -143,8 +145,18 @@ DrivingModel::DrivingModel(const Powertrain& powertrain, Memo* memo)
     // est à l'air (50 °C au plus) : toujours en mise en température, comme à l'origine. Intégration : seule l'eau en décide, pas
     // l'étiquette du départ ; parti chaud, l'eau est à 90 °C, le ralenti accéléré nul, et rien ne change au bit près.
     if (coldCoupled_ && coldIdleRise_ > 0.0) {
-        const double friction = frictionTorqueNm(powertrain_, idle_) + hydroNmPerRpm_ * idle_ * viscosityExcess_;
-        manifold_ = clamp(friction / std::max(fullLoadTorqueNm(powertrain_, idle_, 0.0) + frictionTorqueNm(powertrain_, idle_), 1.0), 0.0, 1.0);
+        const double friction = frictionTorqueNm(powertrain_, idle_) + hydroNmPerRpm_ * idle_ * viscosityExcess_ + (rollerBox_ ? rollerDragNm() : 0.0);
+        const double needed = friction / std::max(fullLoadTorqueNm(powertrain_, idle_, 0.0) + frictionTorqueNm(powertrain_, idle_), 1.0);
+        manifold_ = clamp(needed, 0.0, 1.0);
+        if (twoStrokeEngine_) {
+            // Un deux-temps rate à faible débit : il lui faut plus d'air pour le même couple (`updateEngine`).
+            double low = 0.0, high = 1.0;
+            for (int i = 0; i < 30; ++i) {
+                const double fill = 0.5 * (low + high);
+                (fill * twoStrokePartLoad(powertrain_.engine, idle_, fill).torqueShare < needed ? low : high) = fill;
+            }
+            manifold_ = 0.5 * (low + high);
+        }
     }
 }
 
@@ -329,6 +341,7 @@ void DrivingModel::setPowertrain(const Powertrain& given) {
         meshed_ = false;
     }
     omega_ = std::min(omega_, toOmega(redline_));
+    if (rollerBox_) secondaryOmega_ = omega_ / cvtRatio_;
     if (!turboEngine_ && !superchargerEngine_) boost_ = 0.0;
     // La distribution variable : rien de cela ne tourne sur une came fixe.
     camTwoStep_ = !powertrain.electric && camTwoStep(powertrain.engine);
@@ -454,6 +467,7 @@ void DrivingModel::crank() {
 void DrivingModel::halt() {
     omega_ = 0.0;
     inputOmega_ = 0.0;
+    secondaryOmega_ = 0.0;
     crankLeft_ = 0.0;
     pullInLeft_ = 0.0;
     overrunLeft_ = 0.0;
@@ -760,8 +774,10 @@ void DrivingModel::carryThermal(const ThermalNetwork& from) {
 void DrivingModel::updateColdEffects() {
     if (!coldCoupled_) return;
     // L'huile de ce moteur (cold_start.hpp) : la référence au-dessus de 80 °C, son grade au-dessous ; linéaire au lancement.
-    viscosityExcess_ = runningViscosityExcess(powertrain_.engine.oilGrade, thermal_.oilC());
-    crankExcess_ = crankingViscosityExcess(powertrain_.engine.oilGrade, thermal_.oilC());
+    // Un deux-temps n'a pas d'huile au carter : son film est sur le cylindre, à la température du métal, qui chauffe bien plus vite.
+    const double filmC = isTwoStroke(powertrain_.engine) ? thermal_.metalC() : thermal_.oilC();
+    viscosityExcess_ = runningViscosityExcess(powertrain_.engine.oilGrade, filmC);
+    crankExcess_ = crankingViscosityExcess(powertrain_.engine.oilGrade, filmC);
     // L'eau du réseau, que lisent le film de carburant (injection indirecte, carburateur) et la carte du cliquetis.
     coolantC_ = thermal_.coolantC();
     coldIdleRise_ = revforge::coldIdleRise(thermal_.coolantC());
@@ -1938,7 +1954,8 @@ void DrivingModel::updateEngine(double throttle, bool off) {
     } else {
         fastIdle_ *= 1.0 - kStep / 0.9;
     }
-    const double balance = friction / std::max(indicated, 1.0);
+    // Un variateur à galets traîne sa courroie dès le ralenti, et on règle la vis de ralenti courroie en place.
+    const double balance = (rollerBox_ ? friction + rollerDragNm() : friction) / std::max(indicated, 1.0);
     // Intégration : tant que l'eau est froide, le ralenti accéléré (came d'un carburateur, vanne du calculateur) ouvre autant qu'au
     // démarrage. Limité à 0,45 comme moteur chaud, il ne tenait pas l'huile froide d'un moteur peu comprimé : la Cadillac, à son
     // taux publié de 5,35, calait par 5 °C. Finitions : le réseau agit aussi moteur chaud ; c'est l'eau, que lit le calculateur, qui
@@ -1947,7 +1964,7 @@ void DrivingModel::updateEngine(double throttle, bool off) {
     // que l'embrayage ne s'ouvre pouvait le laisser caler.
     // Loin sous le ralenti, l'anticalage ouvre autant : un moteur de course, dont le couple s'effondre en bas, n'en remontait pas.
     const bool falling = rpmNow < kAntiStallShare * idle_;
-    const double idleAuthority = catching_ || falling || coldIdleRise_ > 0.0 || powertrain_.engine.burnsDiesel() ? 0.8 : 0.45;
+    const double idleAuthority = catching_ || falling || coldIdleRise_ > 0.0 || rollerBox_ || powertrain_.engine.burnsDiesel() ? 0.8 : 0.45;
     const double idleOpen = off ? 0.0 : clamp(balance * (1.0 + (idleTarget - rpmNow) / 60.0), 0.0, idleAuthority);
 
     const double softness = driving::pedalSoftness(rpmNow, redline_);

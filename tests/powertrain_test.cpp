@@ -382,7 +382,8 @@ TEST_CASE("tous les préréglages roulent sans erreur") {
             REQUIRE(std::isfinite(model.speedKmh()));
             top = std::max(top, model.speedKmh());
         }
-        CHECK(top > 80.0);
+        // Un 50 cm³ plafonne avant 60 km/h.
+        CHECK(top > (all[i].powertrain().engine.displacementCc < 125 ? 50.0 : 80.0));
         CHECK(model.rpm() <= model.redlineRpm() + 100.0);
     }
 }

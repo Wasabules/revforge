@@ -243,6 +243,8 @@ BatterySpec batterySpecOf(const EngineConfig& e) {
     BatterySpec s;
     const double litres = e.sweptCcPerTwoTurns() / 1000.0;
     s.coldCrankingA = clamp((kBatteryBaseA + kBatteryPerLitreA * litres) * (e.burnsDiesel() ? kDieselBattery : 1.0), kBatteryBaseA, 1000.0);
+    // Celle d'un scooter : 4 Ah, pas 40.
+    if (e.smallEngineShare() < 1.0) s.coldCrankingA *= e.smallEngineShare();
     s.capacityAh = s.coldCrankingA / kAmpsPerAh;
     s.ohmsAtMinus18 = kRatedDropV / s.coldCrankingA;
     s.highRateAs = kHighRateSeconds * s.coldCrankingA;

@@ -14,7 +14,7 @@ function wasm(ratios?: [number, number]): any {
   rf.rf_init(44100);
   rf.rf_set_car(1, 1300, 17, 0, 0, 0, 0);
   if (ratios) ratios.forEach((ratio, i) => rf.rf_set_gear_ratio(i + 1, ratio));
-  rf.rf_set_gearbox(5, 0, ratios ? 4 : 0, 0, 0, 0, 0, 0, 0);
+  rf.rf_set_gearbox(5, 0, ratios ? 4 : 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
   rf.rf_set_config(4, 0, 2000, 86, 7200, 1, 0, 0, 0, 0, 0, 1, 0, 1, 0, 0, 400, 0, 0, 0);
   return rf;
 }
@@ -45,7 +45,7 @@ test.describe('le variateur, sans navigateur', () => {
 
   test('une boîte à pignons n\'a pas de variateur', () => {
     const rf = wasm();
-    rf.rf_set_gearbox(0, 0, 0, 0, 0, 0, 0, 0, 0);
+    rf.rf_set_gearbox(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
     rf.rf_set_config(4, 0, 2000, 86, 7200, 1, 0, 0, 0, 0, 0, 1, 0, 1, 0, 0, 400, 0, 0, 0);
     expect(rf.rf_cvt_spec(0)).toBe(0);
     expect(rf.rf_cvt_ratio()).toBe(0);

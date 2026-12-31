@@ -166,9 +166,11 @@
     const base = dragging && draftSpec ? draftSpec : settledSpec;
     return { ...base, zeroTo100: !dragging && sprint?.config === config ? sprint.seconds : Number.NaN };
   });
-  const manual = $derived(driveMode === 'drive' && gearbox === 'manual' && !config.electric);
+  // Un scooter n'a ni levier ni palettes : le choix d'une autre voiture attend qu'elle revienne.
+  const rollers = $derived(!config.electric && config.boxKind === 'rollers');
+  const manual = $derived(driveMode === 'drive' && gearbox === 'manual' && !config.electric && !rollers);
   // Aux palettes, c'est aussi le conducteur qui passe les rapports, sans pédale d'embrayage.
-  const paddles = $derived(driveMode === 'drive' && gearbox === 'auto' && shiftMode === 'paddles' && !config.electric);
+  const paddles = $derived(driveMode === 'drive' && gearbox === 'auto' && shiftMode === 'paddles' && !config.electric && !rollers);
   const liveHp = $derived(running ? Math.max(telemetry.power, 0) * KW_TO_HP : 0);
   const liveTorque = $derived(running ? telemetry.torque : 0);
   const weightRatio = $derived(spec.peakHp > 0 ? Math.round((spec.peakHp / shown.massKg) * 1000) : 0);
@@ -178,7 +180,7 @@
   });
 
   $effect(() => {
-    engine.setManual(gearbox === 'manual');
+    engine.setManual(gearbox === 'manual' && !rollers);
   });
 
   $effect(() => {
@@ -474,21 +476,27 @@
   // paquet principal. Un échec (le réseau) se dit à leur place, et se retente au clic suivant.
   let ClutchView = $state.raw<typeof import('./components/ClutchView.svelte').default | null>(null);
   let GearboxView = $state.raw<typeof import('./components/GearboxView.svelte').default | null>(null);
-  let CvtView = $state.raw<typeof import('./components/CvtView.svelte').default | null>(null);
+  let VariatorView = $state.raw<typeof import('./components/VariatorView.svelte').default | null>(null);
+  let ShoeClutchView = $state.raw<typeof import('./components/ShoeClutchView.svelte').default | null>(null);
   let missing = $state<Partial<Record<ViewId, boolean>>>({});
+  const variatorBox = () => spec.box.cvt !== null || spec.box.roller !== null;
   function fetchView(id: ViewId) {
     missing[id] = false;
     const failed = () => (missing[id] = true);
-    if (id === 'clutch' && !ClutchView) import('./components/ClutchView.svelte').then((module) => (ClutchView = module.default), failed);
-    // Une CVT n'a ni pignons ni baladeurs : sa vue est la sienne, chargée la première fois qu'on en monte une.
-    if (id === 'gearbox' && spec.box.cvt && !CvtView) import('./components/CvtView.svelte').then((module) => (CvtView = module.default), failed);
-    if (id === 'gearbox' && !spec.box.cvt && !GearboxView) import('./components/GearboxView.svelte').then((module) => (GearboxView = module.default), failed);
+    // Un embrayage centrifuge n'a ni disque ni pédale : il a sa vue.
+    if (id === 'clutch' && spec.box.roller && !ShoeClutchView) import('./components/ShoeClutchView.svelte').then((module) => (ShoeClutchView = module.default), failed);
+    if (id === 'clutch' && !spec.box.roller && !ClutchView) import('./components/ClutchView.svelte').then((module) => (ClutchView = module.default), failed);
+    // Un variateur n'a ni pignons ni baladeurs : sa vue est la sienne, chargée la première fois qu'on en monte un.
+    if (id === 'gearbox' && variatorBox() && !VariatorView) import('./components/VariatorView.svelte').then((module) => (VariatorView = module.default), failed);
+    if (id === 'gearbox' && !variatorBox() && !GearboxView) import('./components/GearboxView.svelte').then((module) => (GearboxView = module.default), failed);
   }
   fetchView(storedView());
-  // Une CVT montée à la place de pignons, ou l'inverse : l'autre vue arrive.
-  const variator = $derived(spec.box.cvt !== null);
+  // Un variateur monté à la place de pignons, ou l'inverse : l'autre vue arrive.
+  const variator = $derived(variatorBox());
+  const centrifugal = $derived(spec.box.roller !== null);
   $effect(() => {
-    if (mounted.gearbox && (variator ? !CvtView : !GearboxView)) untrack(() => fetchView('gearbox'));
+    if (mounted.gearbox && (variator ? !VariatorView : !GearboxView)) untrack(() => fetchView('gearbox'));
+    if (mounted.clutch && (centrifugal ? !ShoeClutchView : !ClutchView)) untrack(() => fetchView('clutch'));
   });
 
   function chooseView(next: ViewId) {
@@ -556,7 +564,7 @@
     return {
       // Une ligne par réglage, comme les sections du volet : chaque sujet ajoute la sienne sans toucher aux autres.
       engine: c.electric ? t('summary.electric', { hp }) : [
-        rotary ? t('summary.rotary', { litres: decimal(c.displacementCc / 1000), cylinders: c.cylinders, hp }) : t('summary.engine', { litres: decimal(c.displacementCc / 1000), cylinders: c.cylinders, hp, bore: c.boreMm, stroke: Math.round(strokeMm(c)) }),
+        rotary ? t('summary.rotary', { litres: decimal(c.displacementCc / 1000), cylinders: c.cylinders, hp }) : t(c.displacementCc < 300 ? 'summary.engineCc' : 'summary.engine', { cc: c.displacementCc, litres: decimal(c.displacementCc / 1000), cylinders: c.cylinders, hp, bore: c.boreMm, stroke: Math.round(strokeMm(c)) }),
         part(c.aspiration === 'supercharger' && label(SUPERCHARGER_KINDS, c.superchargerKind)),
         part(c.airFilter !== 'stock' && label(AIR_FILTERS, c.airFilter)),
         turbo && c.turboPipeMm !== 400 ? t('summary.turboPipe', { m: decimal(c.turboPipeMm / 1000) }) : '',
@@ -565,6 +573,7 @@
         part(antiLagFitted && label(ANTI_LAGS, c.antiLag)),
         // Le socle moteur : architecture et cycle, combustion, distribution, alimentation, suralimentation, calculateur.
         part(!rotary && c.cycle !== 'four_stroke' && t('summary.twoStroke')),
+        part(!rotary && c.cycle === 'two_stroke' && c.reedValves && t('summary.reed')),
         part(valves && c.intakeClosingDeg !== 0 && t(cycleOf(c) === 'miller' ? 'summary.miller' : 'summary.atkinson')),
         part(oddFire(c) && t('summary.sharedPins')),
         part(crossInline(c) && t('summary.crossPins')),
@@ -597,7 +606,7 @@
         part(c.tractionControl !== 'off' && t('summary.traction', { kind: label(TRACTION_CONTROLS, c.tractionControl) })),
       ].join(''),
       exhaust: c.electric ? t('summary.noExhaust') : t('summary.exhaust', { line: label(EXHAUSTS, c.exhaust), outlets: label(ROUTINGS, c.routing) }) + part(!rotary && c.cycle !== 'two_stroke' && c.headers !== 'stock' && label(HEADERS, c.headers)) + part(hasMuffler(c.exhaust) && c.mufflerPercent !== 100 && t('summary.muffler', { percent: c.mufflerPercent })),
-      gearbox: spec.gears === 1 ? t('spec.gears.one') : c.boxKind === 'cvt' ? t('summary.cvt') : t('summary.gearbox', { gears: t('spec.gears.many', { gears: spec.gears }), kind: label(BOX_KINDS, c.boxKind) }),
+      gearbox: spec.gears === 1 ? t('spec.gears.one') : c.boxKind === 'rollers' ? t('summary.rollers') + part(c.boxRollerG !== 0 && t('summary.rollers.mass', { g: decimal(c.boxRollerG) })) + part(c.boxClutchIn !== 0 && t('summary.rollers.clutch', { rpm: whole(c.boxClutchIn) })) + part(c.boxContraSpring !== 0 && t('summary.rollers.spring', { percent: c.boxContraSpring })) : c.boxKind === 'cvt' ? t('summary.cvt') : t('summary.gearbox', { gears: t('spec.gears.many', { gears: spec.gears }), kind: label(BOX_KINDS, c.boxKind) }),
       // Les conditions, rangées dans le volet de la voiture : l'air, l'altitude, le moteur au démarrage.
       car: [
         isOpenBody(c) ? t('summary.openCar', { body: label(BODIES, c.body), mass: c.massKg }) : t('summary.car', { body: label(BODIES, c.body), mass: c.massKg, drive: label(DRIVES, c.drive) }),
@@ -755,10 +764,10 @@
       <div class="modes">
         <Choices label={t('mode.label')} options={DRIVE_MODES} value={driveMode} onchange={chooseDriveMode} />
         <p class="help">{current.help}</p>
-        {#if driveMode === 'drive' && !config.electric}
+        {#if driveMode === 'drive' && !config.electric && !rollers}
           <Choices label={t('common.gearbox')} options={GEARBOXES} value={gearbox} onchange={(value) => (gearbox = value)} />
         {/if}
-        <DrivingChoices {engine} {driveMode} {gearbox} electric={config.electric} {running} {telemetry} bind:shiftMode />
+        <DrivingChoices {engine} {driveMode} {gearbox} electric={config.electric} {rollers} {running} {telemetry} bind:shiftMode />
         {#if manual}
           <p class="help">{t('shift.help')}</p>
           <Choices label={t('common.clutch')} options={CLUTCH_MODES} value={footClutch ? 'foot' : 'assist'} onchange={(value) => (footClutch = value === 'foot')} />
@@ -782,7 +791,7 @@
             <div><dt>{t('spec.weightRatio')}</dt><dd>{weightRatio} {t('unit.hpPerTon')}</dd></div>
             <div><dt>{t('spec.zeroTo100')}</dt><dd data-testid="spec-100" aria-busy={Number.isNaN(spec.zeroTo100)}>{Number.isNaN(spec.zeroTo100) ? '…' : spec.zeroTo100 > 0 ? `${decimal(spec.zeroTo100)} s` : '—'}</dd></div>
             <div><dt>{t('spec.topSpeed')}</dt><dd data-testid="spec-top">{Math.round(spec.topSpeed)} km/h</dd></div>
-            <div><dt>{t('common.gearbox')}</dt><dd>{spec.gears === 1 ? t('spec.gears.one') : spec.box.cvt ? 'CVT' : t('spec.gears.many', { gears: spec.gears })}</dd></div>
+            <div><dt>{t('common.gearbox')}</dt><dd>{spec.gears === 1 ? t('spec.gears.one') : spec.box.roller ? t('spec.rollers') : spec.box.cvt ? 'CVT' : t('spec.gears.many', { gears: spec.gears })}</dd></div>
           {/if}
         </dl>
       </section>
@@ -800,7 +809,9 @@
         {/if}
         {#if mounted.clutch}
           <section class="pane" hidden={view !== 'clutch'} aria-label={t('section.clutch')}>
-            {#if ClutchView}
+            {#if centrifugal && spec.box.roller && ShoeClutchView}
+              <ShoeClutchView config={shown} telemetry={feed('clutch')} {motion} slow={speed} box={spec.box} />
+            {:else if ClutchView && !centrifugal}
               <ClutchView config={shown} telemetry={feed('clutch')} {motion} peakTorque={spec.peakTorque} ratios={spec.ratios} />
             {:else}
               <p class="fetching" role="status">{t(missing.clutch ? 'view.missing' : 'view.fetching')}</p>
@@ -809,9 +820,9 @@
         {/if}
         {#if mounted.gearbox}
           <section class="pane" hidden={view !== 'gearbox'} aria-label={t('section.gearbox.aria')}>
-            {#if spec.box.cvt && CvtView}
-              <CvtView config={shown} telemetry={feed('gearbox')} {motion} slow={speed} box={spec.box} />
-            {:else if GearboxView && !spec.box.cvt}
+            {#if variator && VariatorView}
+              <VariatorView config={shown} telemetry={feed('gearbox')} {motion} slow={speed} box={spec.box} />
+            {:else if GearboxView && !variator}
               <GearboxView config={shown} telemetry={feed('gearbox')} {motion} slow={speed} box={spec.box} starterRing={spec.starter.ring} />
             {:else}
               <p class="fetching" role="status">{t(missing.gearbox ? 'view.missing' : 'view.fetching')}</p>

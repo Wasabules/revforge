@@ -874,6 +874,54 @@ Sources : [EPA, « 2013 Nissan Jatco CVT8 Transmission - Test Data Package »](h
 [Honda R&D 31-2](https://global.honda/en/technical-review/PDF/031-2/31-2_74e.pdf) (l'angle de 11°) ;
 [SAE 2004-40-0032](https://saemobilus.sae.org/content/2004-40-0032) (la fréquence de passage).
 
+### Le variateur à galets
+
+La boîte d'un scooter (`GearboxKind::Rollers`, `roller_variator.hpp`, `driving_rollers.cpp`) : une courroie de caoutchouc entre deux poulies, sans
+calculateur, sans pompe et sans convertisseur. Personne ne commande le rapport, il sort d'un équilibre.
+
+**Deux poussées qui s'opposent.** Dans la poulie menante, six galets que la rotation chasse vers l'extérieur montent une rampe et serrent les flasques :
+plus le moteur tourne, plus la courroie monte. Derrière, un ressort et une came de couple serrent l'autre poulie et la font redescendre. Le régime où les deux
+s'équilibrent est celui que tient le moteur, à toute vitesse : des galets plus légers le font tourner plus haut, un ressort plus raide aussi. En côte, le
+couple pousse sur la came, et la boîte rétrograde seule.
+
+**La courroie.** Sa longueur est fixe : ses deux rayons et la course des flasques s'en déduisent au rapport i (`rollerRadii`, `rollerTravelAt`). Son effort
+suit Euler le long de l'arc qui glisse (`rollerBelt`). Elle perd ce qu'elle dépense à se coincer dans les gorges et à en sortir : un seul coefficient
+(0,122) rend les 500, 750 et 1000 W mesurés à 3150, 4560 et 6000 tr/min par Łatas et Kot. Elle glisse de 8 % au rapport court et de 2 % au long, à pleine
+charge (Honda) : la même loi rend les deux.
+
+**L'embrayage centrifuge** est derrière, sur la poulie menée. Ses masselottes frottent dans une cloche au-dessus d'un régime (`rollerClutchNm`) : le moteur
+tourne donc au ralenti sans avancer, et sans pédale. En dessous, roues et moteur sont séparés : un scooter n'a pas de frein moteur jusqu'à l'arrêt.
+La courroie, elle, tourne toujours : la régulation de ralenti compte ce qu'elle prend, comme une vis de ralenti réglée courroie en place.
+
+**Le dimensionnement** (`designRollers`) part du moteur : la courroie grandit avec le couple, le ressort et la came avec elle, et la masse des galets est
+celle qui tient le régime de puissance maximale. Quatre réglages s'en écartent : la masse d'un galet, le régime de prise, la raideur du ressort, et les deux
+rapports extrêmes. Une courroie trop chargée glisse, chauffe, puis casse, comme celle de la CVT.
+
+Sur `scooter_50` (`--scenario launch --seconds 40 --trace`), régime du moteur à chaque vitesse, départ arrêté gaz en grand :
+
+| Masse d'un galet | 20 km/h | 30 km/h | 40 km/h | 50 km/h | 40 km/h atteints à (ralenti du début compris) |
+|---|---:|---:|---:|---:|---:|
+| 4,5 g | 7938 | 7850 | 7752 | 7716 | 10,3 s |
+| 6,3 g (d'origine) | 7168 | 6966 | 6859 | 6806 | 9,4 s |
+| 8 g | 6422 | 6130 | 6018 | 6394 | 10,4 s |
+
+Trop légers ou trop lourds, les galets coûtent une seconde : le moteur n'est plus à son meilleur régime. À 8 g, la boîte est au bout de sa course avant
+50 km/h, et le régime remonte avec la vitesse. Les 6,3 g calculés tombent dans la plage du commerce pour un 50 (4 à 8 g), et la prise à 3190 tr/min dans
+celle d'un Yamaha Vino 125 (3200 ± 300).
+
+**Son bruit** (`VariatorSound`, le même que la CVT, avec du caoutchouc) : les crans qui entrent dans les poulies, moulés donc réguliers, amortis dix fois plus que
+l'acier, et le frottement d'une courroie qui glisse. **Aucune mesure isolée n'a été trouvée : l'oreille tranche.**
+
+**Supposé, faute de source** : la rampe des galets et leur course (27 à 39,5 mm de l'axe), l'angle de la came (elle fait la moitié de la poussée au rapport
+court), la raideur du ressort, le pas des crans (9 mm), le frottement du caoutchouc (0,26), la part de la flexion perdue, les inerties de la poulie menée et de la
+cloche, le régime où l'embrayage passe tout le couple, la vitesse des flasques, l'énergie qui détruit une courroie, et tout le niveau du bruit. La courroie
+ne s'use pas et son frottement ne suit pas sa température.
+
+Sources : [Łatas et Kot, 2023](https://journals.pan.pl/Content/127898/PDF/BPASTS_2023_71_5_3457.pdf) (courroie de 17,5 × 765 mm, 0,13 kg/m, ses pertes) ;
+[Honda R&D 17-1](https://global.honda/en/technical-review/PDF/017-1/017-1_73e.pdf) (l'angle, le glissement) ;
+[Yamaha Technical Review 28](https://global.yamaha-motor.com/jp/design_technology/technical/pdf/chapters/YMC-TR28_Product_01.pdf) (les rapports 2,493 à 0,789) ;
+[les galets d'un 50](https://scooterfocus.bobatkins.com/scooter_variator_tuning_roller_weight.html).
+
 ## Les modes de la boîte automatique
 
 Cinq modes (`ShiftMode`, `core/src/shift_logic.cpp`). Aucun régime n'est écrit par voiture : tous les points viennent de `ShiftMap`, calculé à chaque changement de moteur ou de voiture à partir de la courbe de couple, du couple et de la puissance maximaux, et de l'écart entre les rapports. **Normal reste la logique d'origine sur route plate, à une règle près** : aucun mode ne monte un rapport pendant que les roues motrices patinent au-delà du sommet du pneu (« Le pneu, l'antipatinage et le départ »).
@@ -1624,7 +1672,7 @@ C_h dT_h/dt = a·P_f + G_mh·(T_m − T_h) − G_ha·(T_h − T_air) − Q_eh
 
 **Viscosité, loi de Vogel.** μ = a·exp(b/(T + c)), a = 3,477·10⁻⁵ Pa·s, b = 1345,6 K, c = 144,9 °C, ajustée exactement sur trois points de la fiche d'une 5W-30 synthétique (Motorcraft, « Product typicals », lue) : 60 mm²/s à 40 °C, 10,5 mm²/s à 100 °C, 4250 mPa·s à −30 °C (viscosité au démarreur), densité 0,853 et dilatation de 6,5·10⁻⁴/K. À 20 °C, elle est 14 fois plus épaisse qu'à 100 °C ; une revue italienne citée parle de « jusqu'à 15 fois ».
 
-**Frottements hydrodynamiques.** Ceux du modèle de Patton, Nitschke et Heywood (SAE 890836) : paliers 3,03·10⁻⁴·N·D³·L·n_b/(B²·S·n_c) et jupes 294·v̄_p/B, en kPa, mm, tr/min et m/s, avec des paliers de 0,67 × 0,25 alésage (ligne) et 0,56 × 0,22 alésage (bielles). Ces coefficients sont ceux que reproduisent les travaux qui en partent, pas relus dans l'article. Vérification : Petroff (couple = π·μ·ω·D³·L/(4c), jeu radial de 1 ‰ du rayon, huile à 100 °C) donne 5,7 kPa pour les paliers de la citadine à 2000 tr/min, la formule 5,9 kPa. Ils sont proportionnels au régime.
+**Frottements hydrodynamiques.** Ceux du modèle de Patton, Nitschke et Heywood (SAE 890836) : paliers 3,03·10⁻⁴·N·D³·L·n_b/(B²·S·n_c) et jupes 294·v̄_p/B, en kPa, mm, tr/min et m/s, avec des paliers de 0,67 × 0,25 alésage (ligne) et 0,56 × 0,22 alésage (bielles). Ces coefficients sont ceux que reproduisent les travaux qui en partent, pas relus dans l'article. Vérification : Petroff (couple = π·μ·ω·D³·L/(4c), jeu radial de 1 ‰ du rayon, huile à 100 °C) donne 5,7 kPa pour les paliers de la citadine à 2000 tr/min, la formule 5,9 kPa. Ils sont proportionnels au régime. Un deux-temps n'a que les jupes : son vilebrequin tourne sur des roulements.
 
 **Mise à l'échelle.** Comme Sandoval et Heywood (SAE 2003-01-0725), les termes hydrodynamiques suivent la viscosité : ici (μ/μ₁₀₀)^0,5. L'exposant est cité de mémoire ; leur résumé, lu, dit que l'huile froide donne « environ deux fois » les frottements du moteur chaud. Ici : 1,57 fois à 20 °C et 2000 tr/min, 2,15 fois à 0 °C (`frictionFactor`). Finitions : au-delà de 100 °C, le même rapport retire des frottements, 10 % de leur part hydrodynamique à 110 °C, 26 % à 130 °C (`coldViscosityExcess`, négatif). Le glissement vers le régime mixte (Stribeck), qui en rendrait une part sur une huile très fluide, n'est pas modélisé.
 
@@ -2636,13 +2684,17 @@ La réponse sonore se calcule depuis cette géométrie par les mêmes matrices d
 
 | Préréglage (Saab 96 en 3 cyl. 841 cm³, 813 kg) | Couple | Puissance | 0 à 100 km/h | 90 km/h | WLTC | Huile, 90 km/h |
 |---|---|---|---|---|---|---|
-| Ligne d'origine | 56,5 Nm à 3050 | 20,2 kW à 3800 | 33,3 s | 7,73 L/100 | 11,83 L/100 (22,9 km sur 23,3) | 1,5 L/1000 km |
-| Chambre de détente | 60,9 Nm à 3050 | 26,1 kW à 4900 | 26,9 s | 8,00 L/100 | 12,35 L/100 | 1,6 L/1000 km |
-| Injection dans le cylindre | 59,2 Nm à 3050 | 21,5 kW à 3800 | 30,2 s | 4,67 L/100 | 6,21 L/100 | 0,9 L/1000 km |
-| Même moteur en quatre temps | 62,9 Nm à 2600 | 24,5 kW à 4550 | 26,1 s | 4,93 L/100 | 6,24 L/100 | 34 mL/1000 km |
+| Ligne d'origine | 55,5 Nm à 2900 | 20,1 kW à 3800 | 33,1 s | 7,73 L/100 | 11,77 L/100 (22,9 km sur 23,3) | 1,5 L/1000 km |
+| Chambre de détente | 60,9 Nm à 3050 | 26,1 kW à 4900 | 26,2 s | 7,93 L/100 | 12,14 L/100 | 1,6 L/1000 km |
+| Injection dans le cylindre | 60,3 Nm à 3050 | 22,2 kW à 3800 | 28,5 s | 4,66 L/100 | 6,25 L/100 | 0,9 L/1000 km |
+| Même moteur en quatre temps | 62,9 Nm à 2600 | 24,5 kW à 4550 | 25,9 s | 4,94 L/100 | 6,25 L/100 | 34 mL/1000 km |
 | Saab 96, 1960-1966 (musée Saab, lu) | 79 Nm à 3000 | 38 ch (28 kW) à 4250 | 0 à 97 km/h en 25,6 s | 32,3 mpg en essai | | |
 
-Le modèle lit 28 % sous la Saab en couple et en puissance, et sous le même moteur en quatre temps, quand de vrais deux-temps de l'époque faisaient mieux par litre. Le piégeage calculé au couple maximal (0,53) est en bas de la plage d'un balayage en boucle ; le taux réel de 5,6, le court-circuit de 0,12 et les largeurs de lumières sont supposés ; rien n'a été réglé pour coller à la Saab. Le meilleur point de la carte (492 g/kWh, à faible régime, 267 en quatre temps) et la consommation à 90 km/h (7,7 L/100, contre 32,3 mpg, soit 7,3 L/100 en gallons américains ou 8,7 en gallons impériaux, la source ne le dit pas) disent la perte par court-circuit : injectée dans le cylindre, la même essence fait 40 % de chemin en plus, de l'ordre de ce qu'annonçaient les deux-temps à injection directe (Orbital, de mémoire). Au WLTC, le préréglage ne suit pas la fin du cycle (22,9 km sur 23,3) : 20 kW ne tiennent pas 131 km/h. Ralenti : 1,0 L/h.
+Le modèle lit 28 à 30 % sous la Saab en couple et en puissance, et sous le même moteur en quatre temps, quand de vrais deux-temps de l'époque faisaient mieux par litre. Le piégeage calculé au couple maximal (0,53) est en bas de la plage d'un balayage en boucle ; le taux réel de 5,6, le court-circuit de 0,12 et les largeurs de lumières sont supposés ; rien n'a été réglé pour coller à la Saab. Le meilleur point de la carte (492 g/kWh, à faible régime, 267 en quatre temps) et la consommation à 90 km/h (7,7 L/100, contre 32,3 mpg, soit 7,3 L/100 en gallons américains ou 8,7 en gallons impériaux, la source ne le dit pas) disent la perte par court-circuit : injectée dans le cylindre, la même essence fait 40 % de chemin en plus, de l'ordre de ce qu'annonçaient les deux-temps à injection directe (Orbital, de mémoire). Au WLTC, le préréglage ne suit pas la fin du cycle (22,9 km sur 23,3) : 20 kW ne tiennent pas 131 km/h. Ralenti : 1,0 L/h.
+
+**Les clapets (`reedValves`).** L'admission par la jupe reste ouverte aussi longtemps après le point mort haut qu'avant : à bas régime, le carter recrache par le carburateur une part de ce qu'il a pris. Une boîte à clapets la remplace par des lamelles qui s'ouvrent quand le carter aspire et se referment quand il pousse. Elle laisse la jupe libre pour des transferts de plus (1,4 alésage de large au lieu de 0,95), et le carter peut serrer davantage (1,5 au lieu de 1,35). Les lamelles se lèvent de 2 à 9 kPa de dépression, avec 0,4 ms de retard, et fuient de 2 % une fois fermées. Tous ces chiffres sont supposés, dans les plages courantes : aucune mesure trouvée sur un 50. Sur `scooter_50` : 4,1 Nm et 2,8 kW, contre 3,6 Nm et 2,5 kW sans clapets (`--reed 0`). Absents par défaut, ils ne changent rien au bit près. Le gaz à l'écran a les mêmes lamelles, et la vue du moteur les montre bouger.
+
+**Le froid.** Le vilebrequin tourne sur des roulements, et il n'y a pas d'huile au fond du carter : le froid n'épaissit que le film des jupes, à la température du métal, qui chauffe bien plus vite qu'un bain d'huile. Avant ce correctif, un deux-temps froid traînait les paliers lisses et l'huile d'une voiture : gaz en grand après une nuit à 20 °C, le scooter n'était qu'à 48 km/h au bout de 30 s, contre 55 maintenant. Trois empreintes du tricylindre en changent ; entre les deux rendus, le niveau ne bouge que de 0,1 dB et les octaves de 0,43 dB au plus.
 
 **Les cas à part.**
 - **Le deux-temps diesel** (Detroit Diesel, à balayage en équicourant par soufflante Roots et soupapes d'échappement) n'est pas simulé : son balayage ne passe pas par un carter, ni ses lumières par le seul piston. `coherentTwoStroke` (C++, CLI et WASM) et `coherentConfig` (site) ramènent un deux-temps diesel à l'essence, comme un rotatif.
@@ -2652,7 +2704,7 @@ Le modèle lit 28 % sous la Saab en couple et en puissance, et sous le même mot
 
 **À l'écran.** Le gaz (`GasNetwork`) calcule chaque cylindre et son carter, un volume à zéro dimension qui suit le piston, avec les trois lumières découvertes par lui et les mêmes coefficients que le cycle C++ : on y voit le carter monter au-dessus de l'atmosphère piston en bas, le mélange passer par les transferts, et du mélange frais filer jusqu'à la sortie. La chambre de détente y est accordée sur le moteur (`expansionSections`), ses cônes en quelques marches de 3 cellules au moins ; `EXHAUST_LINES.expansion` n'est que celle du préréglage, pour le dessin. La vue du gaz trace ses cônes en pente. La fumée bleue est le traceur des suies du diesel, teinté de bleu : d'autant plus épaisse que le gaz qui sort est frais (l'huile ne brûle qu'à moitié dans la charge enfermée, supposé). La voiture dessine la chambre à ses vraies dimensions sous le plancher.
 
-**Ce qui reste simplifié.** Pas de clapets ni de disque rotatif à l'admission, seulement la jupe du piston. Pas de ralenti en roue libre (les Saab deux-temps en avaient une, pour que l'huile arrive pied levé). L'huile ne lubrifie rien dans le calcul : sans mélange, rien ne grippe. Les bouffées des autres cylindres ne passent pas dans la ligne du cycle intégré : chacun n'a que sa part de la ligne commune. L'onde est linéaire : la vitesse des grandes amplitudes n'y est pas. La pureté minimale et sa dispersion sont supposées, et l'écoute dira si le ring-ding en sort. Sources lues : fiche du musée Saab (saabmuseum.com, Saab 96 1960-1966), fiche de la Westsächsische Hochschule Zwickau (Trabant P 601 : 594 cm³, 72 × 73, 26 ch à 4240 tr/min, 7 L/100 km, 620 kg), Wikipédia anglaise (Trabant 601 : 54 Nm à 3000 tr/min, taux de 7,8, mélange 1:50). De mémoire ou vu cité : Benson et Brandham (1969), Blair (*Design and Simulation of Two-Stroke Engines*, 1996), Jennings (*Two-Stroke Tuner's Handbook*), Heywood (1988), l'étude SAE 911249.
+**Ce qui reste simplifié.** À l'admission, la jupe du piston ou des clapets, pas de disque rotatif. Pas de ralenti en roue libre (les Saab deux-temps en avaient une, pour que l'huile arrive pied levé). L'huile ne lubrifie rien dans le calcul : sans mélange, rien ne grippe. Les bouffées des autres cylindres ne passent pas dans la ligne du cycle intégré : chacun n'a que sa part de la ligne commune. L'onde est linéaire : la vitesse des grandes amplitudes n'y est pas. La pureté minimale et sa dispersion sont supposées, et l'écoute dira si le ring-ding en sort. Sources lues : fiche du musée Saab (saabmuseum.com, Saab 96 1960-1966), fiche de la Westsächsische Hochschule Zwickau (Trabant P 601 : 594 cm³, 72 × 73, 26 ch à 4240 tr/min, 7 L/100 km, 620 kg), Wikipédia anglaise (Trabant 601 : 54 Nm à 3000 tr/min, taux de 7,8, mélange 1:50). De mémoire ou vu cité : Benson et Brandham (1969), Blair (*Design and Simulation of Two-Stroke Engines*, 1996), Jennings (*Two-Stroke Tuner's Handbook*), Heywood (1988), l'étude SAE 911249.
 
 ## Quand les réglages se rencontrent (2)
 
@@ -2854,6 +2906,21 @@ Un joueur au clavier appuie à fond et lâche d'un coup. La poignée et le levie
 
 Ces essais ne disent pas ce qu'on sent en la conduisant : seul un essai au clavier ou à la manette en juge.
 
+### Le scooter
+
+Le même modèle, avec d'autres cotes (`Body::Scooter`, préréglage `scooter_50`) : 1,16 m d'empattement, des roues de 10 pouces, 150 kg pilote compris, le moteur et la boîte sur le bras oscillant, 26,5° de chasse et 8 cm au sol. Le pilote est assis droit, les pieds sur un marchepied qui touche à 40° d'inclinaison ; il se décale à peine, et ses gestes au guidon sont plus légers. Deux tambours, sans antiblocage.
+
+| | Mesuré | Publié |
+|---|---|---|
+| Couple, puissance | 4,1 Nm à 5500 tr/min, 2,8 kW à 7250 | 6,6 Nm à 6500 (Yamaha YV50H), 5,1 kW à 7000 (le même scooter, fiche d'un essayeur) ; 3,5 kW (Łatas et Kot, un autre 49 cm³) |
+| Régime tenu de 22 à 50 km/h, gaz en grand | 6800 à 7150 tr/min | — |
+| Vitesse de pointe | 58,9 km/h à 7520 tr/min | — |
+| 0 à 40 km/h | 8,4 s, 8,5 s chez un hôte | — |
+| 30 km/h tenus | 2,11 L/100 km | 1,67 L/100 km (Yamaha, 60 km/L) |
+| Freinage | 0,63 à 0,70 g | — |
+
+**Il lui manque de la puissance** : 20 % de moins que le moteur de Łatas et Kot, 45 % de moins que le Yamaha, un des plus poussés de son époque. C'est l'écart déjà lu sur le tricylindre (« Le deux-temps »), et rien n'a été réglé pour le cacher. Supposés aussi : les ressorts et les amortisseurs, l'inertie des roues, la traînée (0,55 m²), le poids du pilote. Le vrai est refroidi par air : le modèle lui prête son circuit d'eau. Par −30 °C, il prend, puis cale. Pas de kick.
+
 ### Ce qui manque
 
 - **La Formule 1 manque d'appui dans les virages rapides** : environ 2,5 g à 220 km/h, quand une vraie dépasse 3,5 g (de mémoire).
@@ -2988,7 +3055,7 @@ Mesuré par `measurePerformance` : `revforge-render --out none --preset X --scen
 | `w12_continental` (406 kW, 2385 kg, 4 roues) | 5,28 | 5,33 | 5,33 | 5,33 | 5,33 | 5,15 → 5,16 → **5,05** | 4,86 → 4,88 | 4,8 s (Continental GT 2003) |
 | `w16_hypercar` (671 kW, 1888 kg, 4 roues) | 3,60 | 4,16 → 4,33 → **4,11** | 4,19 → 4,33 → **4,11** | 3,65 → 3,67 | 3,80 → 3,83 | 4,04 → 4,17 → **3,95** | 3,47 → 3,55 | 2,5 s (Veyron 16.4) |
 | `v16_cadillac` (138 kW, 2400 kg, propulsion) | 12,31 | 12,20 → 12,40 | 12,82 → 12,90 → **12,60** | 12,42 → 12,48 | 12,55 → 12,57 | 15,17 → 15,14 → **12,64** | 12,42 → 12,34 | — |
-| `two_stroke_triple` (20 kW, 813 kg, traction) | 32,80 | 32,76 | 32,76 | 32,76 | 32,76 | 32,53 | 32,53 | 25,6 s à 97 km/h (Saab 96, 28 kW) |
+| `two_stroke_triple` (20 kW, 813 kg, traction) | 32,80 | 32,76 → 33,07 | 32,76 → 33,07 | 32,76 → 33,07 | 32,76 → 33,07 | 32,53 → 32,74 | 32,53 → 32,74 | 25,6 s à 97 km/h (Saab 96, 28 kW) |
 | `bike_four` (140 kW, 278 kg avec le pilote, arrière) | — | 3,23 | 3,23 | 3,23 | 3,23 | 4,35 | 4,14 | 3,0 à 3,2 s (sportives d'un litre, de mémoire) |
 | `bike_crossplane` (149 kW, 276 kg, arrière) | — | 3,26 | 3,26 | 3,26 | 3,26 | 3,48 | 3,48 | — |
 | `bike_supercharged` (188 kW, 313 kg, arrière) | — | 3,71 | 3,71 | 3,71 | 3,71 | 4,32 | 4,53 | 2,9 à 3 s (de mémoire) |
@@ -3148,6 +3215,8 @@ E = 11,8 + 0,9·SOC     dq/dt = I − q/60 s     R(T) ∝ exp(706 K·(1/T − 1/
 
 Moteur à courant continu : `I = (E − V_p − k·ω)/(R_bat + R_câbles + R_induit)`, `T = k·I` au pignon, puis la réduction et la couronne (`starterTeeth`). La droite d'origine fixe `k = E_réf/ω_libre` et la résistance totale `E_réf²/(4P)`, celle qui donne la puissance du démarreur ; les câbles font 1,5 mΩ, l'induit le reste. Son cuivre (60 % de sa résistance, supposé) suit 0,393 %/K : par −30 °C, il compense presque la batterie. Le démarreur est à mi-chemin entre l'air et l'eau (supposé). Le régime d'entraînement sort de l'équilibre de ce couple face aux compressions (`compressionLoadNm`) et aux frottements de l'huile à sa température.
 
+**Un petit moteur a un petit démarreur.** Sous 500 cm³, la puissance du démarreur et le courant de la batterie suivent la cylindrée à la puissance 2/3 (`smallEngineShare`, supposé : aucune fiche trouvée pour un 50), et l'inertie de l'induit la suit davantage : un démarreur de voiture lançait un 49 cm³ comme une toupie, trop vite pour qu'il prenne. Au-dessus de 500 cm³, rien ne change.
+
 ### L'huile de chaque époque
 
 Une loi de Vogel par grade, ajustée sur trois points : KV40 et KV100 d'une huile typique, et la limite CCS de la SAE J300 de sa classe W (0W : 6200 mPa·s à −35 °C, 10W et 15W : 7000 à −25 et −20 °C, 20W : 9500 à −15 °C), à la même marge que la 5W-30 de référence (4250 mPa·s pour 6600 à −30 °C). La monograde SAE 30, sans classe d'hiver, prend l'extrapolation ASTM D341 (Walther) à −10 °C. À −20 °C : 0W-20 1,0 Pa·s, 5W-30 1,7, 10W-40 2,9, 15W-40 4,5, 20W-50 10, SAE 30 19.
@@ -3171,7 +3240,7 @@ Huile sous 80 °C, le calculateur se synchronise en tours, autant que le démarr
 - **Diesel.** La fin de compression s'intègre de la fermeture de l'admission au point mort haut, avec les pertes aux parois de Hohenberg (qui gardent un échange piston presque immobile) et une fuite aux segments calée sur l'essai de compression (14,7 bar à 10,5:1, 31,6 bar à 18:1 à 250 tr/min moteur chaud ; manuels : 12 à 14 et 25 à 31 bar). Par −30 °C à 150 tr/min : 24 bar, 490 K, exposant 1,25 ; à 90 tr/min, 16 bar, 406 K, exposant 1,18. Le délai est celui du modèle existant (Hardenberg et Hase) ; l'injection rate s'il dépasse 30° (supposé, dispersé de ±20 %). La bougie de préchauffage (métallique : 1000 °C, 3 s) chauffe jusqu'à 850 °C sous 20 °C d'eau, environ 5,8 s, et réchauffe du quart de l'écart le gaz où naît la flamme (supposé).
 - **L'explosion** dégage la moitié de la chaleur de la charge à sa richesse (parois froides, flamme lente : supposé) ; ajoutée en pression au point mort haut et détendue en 1,3, elle rend le travail d'un cycle d'Otto. Le moteur a pris quand il dépasse la vitesse libre du pignon, ou une fois et demie son régime d'entraînement (et au moins 150 tr/min : le conducteur l'entend partir, supposé) ; le modèle de conduite reprend la main, la part des cycles qui allument en plus tant qu'il n'a pas atteint son ralenti. S'il retombe, la clé tenue, le pignon le relance.
 
-**Deux-temps et rotatif.** Batterie, démarreur et huile valent pour eux ; l'huile d'un deux-temps est mêlée à l'essence et ses paliers roulent : il garde la loi de référence (limite). Le deux-temps passe par son carburateur et ses compressions de lumière, une explosion par tour et par cylindre ; le rotatif par son injection, une par rotor et par tour d'arbre, ses chambres se détendant sur 270°. Ni le noyage d'un rotatif, ni l'essence qui mouille le carter d'un deux-temps ne sont modélisés.
+**Deux-temps et rotatif.** Batterie, démarreur et huile valent pour eux ; l'huile d'un deux-temps est mêlée à l'essence et ses paliers roulent : seul le film de ses jupes s'épaissit, à la température du métal (« Le deux-temps »), et son grade ne compte pas (limite). Le deux-temps passe par son carburateur et ses compressions de lumière, une explosion par tour et par cylindre ; le rotatif par son injection, une par rotor et par tour d'arbre, ses chambres se détendant sur 270°. Ni le noyage d'un rotatif, ni l'essence qui mouille le carter d'un deux-temps ne sont modélisés.
 
 ### La clé
 
@@ -3209,7 +3278,8 @@ Départ à froid, tout à la température de l'air, batterie pleine : `revforge-
 | `w12_continental` | 5W-30 | 170, 0,95 s, 0/1, 9,2 V | 155, 1,05 s, 0/2, 8,3 V | 139, 1,15 s, 0/1, 7,9 V | 111, 1,41 s, 0/1, 7,5 V |
 | `w16_hypercar` | 5W-30 | 162, 0,99 s, 1/2, 8,3 V | 147, 1,04 s, 0/2, 7,3 V | 133, 1,15 s, 0/2, 6,9 V | 106, 1,40 s, 0/1, 6,5 V |
 | `v16_cadillac` | SAE 30 | 154, 1,07 s, 1/3, 8,7 V | 103, 1,46 s, 0/3, 7,7 V | 55 tr/min, **ne démarre pas** (108 explosions en 10 s), 7,3 V | 16 tr/min, **ne démarre pas**, 6,8 V |
-| `two_stroke_triple` | 5W-30 | 310, 1,00 s, 0/1, 9,5 V | 271, 1,41 s, 3/2, 8,6 V | 232, 1,76 s, 3/4, 8,2 V | 169, 2,57 s, 10/7, 7,8 V |
+| `two_stroke_triple` | 5W-30 | 312, 1,00 s, 0/1, 9,5 V | 280, 1,36 s, 3/2, 8,6 V | 247, 1,68 s, 4/3, 8,2 V | 189, 2,77 s, 9/4, 7,8 V |
+| `scooter_50` | 5W-30 | 350, 1,05 s, 0/1, 9,7 V | 329, 1,12 s, 0/1, 8,8 V | 304, 1,22 s, 0/1, 8,4 V | 255, 1,45 s, 0/1, 8,0 V, puis il cale |
 
 | Mesure | Modèle | Publié | Source |
 |---|---|---|---|

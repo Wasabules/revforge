@@ -10,6 +10,14 @@ export interface EngineShape {
 
 /** Jusqu'à 8 L : le W16 de la Veyron (7993 cm³) et le V16 de la Cadillac 452 (7413 cm³). */
 export const DISPLACEMENT_LIMITS = { min: 600, max: 8000, step: 50 };
+/** Un monocylindre : d'un scooter de 49 cm³ à un gros mono de 800. */
+const SINGLE_DISPLACEMENT = { min: 49, max: 800, step: 1 };
+export const displacementLimits = (cylinders: number): { min: number; max: number; step: number } => (cylinders === 1 ? SINGLE_DISPLACEMENT : DISPLACEMENT_LIMITS);
+
+const BORE_LIMITS = { min: 60, max: 110, step: 1 };
+const SINGLE_BORE = { min: 36, max: 110, step: 1 };
+/** L'alésage (mm) : un monocylindre descend à celui d'un 50. */
+export const boreLimits = (cylinders: number): { min: number; max: number; step: number } => (cylinders === 1 ? SINGLE_BORE : BORE_LIMITS);
 
 /**
  * De 40 mm (un V8 de Formule 1 de 2,4 L, 98 mm d'alésage) à 130 mm (une Bugatti Royale, 125 × 130).
@@ -17,6 +25,9 @@ export const DISPLACEMENT_LIMITS = { min: 600, max: 8000, step: 50 };
  * donc arrondir la cylindrée à l'entier déplace la course d'au plus 0,09 mm, moins que le demi-pas. Il tombe aussi juste en binaire.
  */
 export const STROKE_LIMITS = { min: 40, max: 130, step: 0.5 };
+const SINGLE_STROKE = { min: 30, max: 130, step: 0.5 };
+/** La course d'un moteur de tant de cylindres : un 50 en a une de 39 mm. */
+export const strokeLimits = (cylinders: number): { min: number; max: number; step: number } => (cylinders === 1 ? SINGLE_STROKE : STROKE_LIMITS);
 
 /** `kPistonSpeedLimit` en C++ (m/s) : au-delà, le moteur simulé respire moins bien. */
 export const PISTON_SPEED_LIMIT = 24;
@@ -40,18 +51,23 @@ export function engineStroke(e: EngineShape): number {
 
 /** La plage du curseur pour cet alésage et ces cylindres : la cylindrée n'en sort pas. Toujours sur la grille du pas. */
 export function strokeRange(boreMm: number, cylinders: number): { min: number; max: number; step: number } {
-  const { step } = STROKE_LIMITS;
+  const limits = strokeLimits(cylinders);
+  const displacement = displacementLimits(cylinders);
   const perMm = sweptCc(boreMm, cylinders, 1);
+  // Sous 2,2 cm³ par millimètre, une cylindrée entière ne distingue plus deux crans d'un demi-millimètre.
+  const step = perMm < 2.2 ? 1 : limits.step;
   return {
-    min: Math.max(STROKE_LIMITS.min, Math.ceil(DISPLACEMENT_LIMITS.min / perMm / step) * step),
-    max: Math.min(STROKE_LIMITS.max, Math.floor(DISPLACEMENT_LIMITS.max / perMm / step) * step),
+    // Le bas d'un cran : 49 cm³ à 40 mm d'alésage font 38,99 mm, arrondis à 39.
+    min: Math.max(limits.min, Math.ceil((displacement.min - 0.5) / perMm / step) * step),
+    max: Math.min(limits.max, Math.floor(displacement.max / perMm / step) * step),
     step,
   };
 }
 
 /** La cylindrée (cm³ entiers, dans ses limites) pour cette course. `displacementForStroke` en C++, sans les limites. */
 export function displacementFor(boreMm: number, cylinders: number, strokeMm: number): number {
-  return clamp(Math.round(sweptCc(boreMm, cylinders, strokeMm)), DISPLACEMENT_LIMITS.min, DISPLACEMENT_LIMITS.max);
+  const { min, max } = displacementLimits(cylinders);
+  return clamp(Math.round(sweptCc(boreMm, cylinders, strokeMm)), min, max);
 }
 
 /** Où poser le curseur : le cran le plus proche, dans la plage. Ne touche à aucun réglage. */
@@ -62,7 +78,7 @@ export function strokeThumb(e: EngineShape): number {
 
 /** Vrai si un préréglage, un lien ou les autres curseurs mènent là où celui de la course ne va pas. */
 export function strokeOutside(e: EngineShape): boolean {
-  const { min, max } = STROKE_LIMITS;
+  const { min, max } = strokeLimits(e.cylinders);
   return e.displacementCc < Math.round(sweptCc(e.boreMm, e.cylinders, min)) || e.displacementCc > Math.round(sweptCc(e.boreMm, e.cylinders, max));
 }
 

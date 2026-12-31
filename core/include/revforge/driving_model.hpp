@@ -496,6 +496,8 @@ private:
     void cvtWheels();
     // ── Le variateur à galets (driving_rollers.cpp) ──
     void settleRollers();
+    /** Ce que la courroie prend au moteur même à l'arrêt (Nm) : le ralenti se règle courroie en place. */
+    double rollerDragNm() const;
     void stepRollers();
     template <class Solve, class Commit>
     void rollerShafts(const Solve& solve, const Commit& commit);

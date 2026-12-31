@@ -29,10 +29,10 @@ test('sans navigateur : le dessin et le gaz recopient bien chaque carrosserie du
   }
   // La position donne la valeur envoyée au C++ : la nouvelle est la dernière de chaque liste.
   const header = readFileSync(new URL('../../core/include/revforge/powertrain.hpp', import.meta.url), 'utf-8');
-  expect(header).toMatch(/enum class Body \{[^}]*Van, Retro, Motorcycle, Formula \}/);
+  expect(header).toMatch(/enum class Body \{[^}]*Van, Retro, Motorcycle, Formula, Scooter \}/);
   const config = readFileSync(new URL('../src/lib/config.ts', import.meta.url), 'utf-8');
   const bodies = config.slice(config.indexOf('export const BODIES'), config.indexOf('export const DRIVES'));
-  expect([...bodies.matchAll(/value: '(\w+)'/g)].map((item) => item[1])).toEqual(['city', 'compact', 'coupe', 'supercar', 'van', 'retro', 'motorcycle', 'formula']);
+  expect([...bodies.matchAll(/value: '(\w+)'/g)].map((item) => item[1])).toEqual(['city', 'compact', 'coupe', 'supercar', 'van', 'retro', 'motorcycle', 'formula', 'scooter']);
 });
 
 const pressed = (page: Page, group: string, name: string) => page.getByRole('group', { name: group, exact: true }).getByRole('button', { name, exact: true });
@@ -125,7 +125,7 @@ test('téléphone : le choix de carrosserie ne déborde pas', async ({ page }) =
   await ouvrir(page, 'car');
   // Le volet défile et coupe ce qui dépasse : on regarde les boutons eux-mêmes, pas sa largeur.
   const buttons = page.getByRole('group', { name: 'Carrosserie', exact: true }).getByRole('button');
-  await expect(buttons).toHaveCount(8);
+  await expect(buttons).toHaveCount(9);
   for (const button of await buttons.all()) {
     const box = (await button.boundingBox())!;
     expect(box.x).toBeGreaterThanOrEqual(0);

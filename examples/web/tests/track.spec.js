@@ -170,6 +170,23 @@ test('le clavier : une touche tenue braque de plus en plus, le volant revient au
   expect(errors).toEqual([]);
 });
 
+test('le scooter : il part sans qu\'on passe un rapport, et penche', async ({ page }, info) => {
+  const errors = watchErrors(page);
+  await openTrack(page);
+  await page.locator('#preset').selectOption('scooter_50');
+  await page.keyboard.down('ArrowUp');
+  await page.waitForFunction(() => window.__track.state().speedKmh > 25, null, { timeout: 60_000 });
+  await page.keyboard.down('ArrowLeft');
+  await page.waitForFunction(() => window.__track.state().lean > 0.15, null, { timeout: 30_000 });
+  await page.screenshot({ path: info.outputPath('scooter.png') });
+  const riding = await page.evaluate(() => window.__track.state());
+  expect(riding.loads[1]).toBe(0);
+  expect(riding.loads[3]).toBe(0);
+  await page.keyboard.up('ArrowLeft');
+  await page.keyboard.up('ArrowUp');
+  expect(errors).toEqual([]);
+});
+
 test('la moto et la monoplace : leurs formes à elles, et la moto penche', async ({ page }, info) => {
   const errors = watchErrors(page);
   await openTrack(page);

@@ -586,6 +586,8 @@ struct EngineConfig {
     int pistons() const { return cylinders < 1 ? 1 : (cylinders > kMaxTwoStrokeCylinders ? kMaxTwoStrokeCylinders : cylinders); }
     /** Explosions en deux tours d'arbre : une par cylindre en quatre temps, deux par rotor ou par cylindre d'un deux-temps. */
     int firingsPerTwoTurns() const { return layout == Layout::Rotary ? 2 * rotors() : (twoStroke() ? 2 * pistons() : cylinders); }
+    /** La taille du démarreur et de la batterie d'un petit moteur, en part de ceux d'une voiture : 1 dès un demi-litre. */
+    double smallEngineShare() const;
     /**
      * Le volume balayé en deux tours d'arbre (cm³) : ce qui compte pour l'air, le gaz et le couple. La cylindrée d'un
      * quatre temps ; deux fois celle d'un rotatif, dont chaque rotor balaie une chambre à chaque tour, ou d'un deux-temps.

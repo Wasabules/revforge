@@ -148,6 +148,8 @@ class RevforgeProcessor extends AudioWorkletProcessor {
         cvtStep: rf.rf_cvt_step(),
         cvtClampBar: rf.rf_cvt_clamp_bar(),
         cvtSlipMs: rf.rf_cvt_slip_ms(),
+        rollerTravel: rf.rf_roller_travel(),
+        secondaryRpm: rf.rf_secondary_rpm(),
         fuelLph: rf.rf_fuel_lph(),
         fuelLper100km: rf.rf_fuel_l_per_100km(),
         fuelTripL: rf.rf_fuel_trip_l(),

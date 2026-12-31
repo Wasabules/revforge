@@ -247,7 +247,7 @@ angle of the front wheels and the rear caught when it slides (docs/model.md, "Th
 time. `revforge_vehicle_configure` puts another car under the same handle, at rest where the body was.
 
 **A motorcycle, a Formula 1 car.** `REVFORGE_BODY_MOTORCYCLE` and `REVFORGE_BODY_FORMULA` (or the `bike_*` and `formula_*` presets) go
-through the same calls. The Formula 1 car is a car. The motorcycle has a rider, without whom it would fall (docs/model.md, "The
+through the same calls. So does `REVFORGE_BODY_SCOOTER` (preset `scooter_50`), a motorcycle to the host in everything below. The Formula 1 car is a car. The motorcycle has a rider, without whom it would fall (docs/model.md, "The
 motorcycle on the road"), and five things change for the host:
 
 - `steering_wheel_rad` is then a **lean** (rad, positive to the left), not a steering wheel angle. The two assist functions already

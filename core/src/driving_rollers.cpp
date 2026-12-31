@@ -47,6 +47,11 @@ void DrivingModel::settleRollers() {
     rollerTravelM_ = 0.5 * (low + high) < 1e-5 ? 0.0 : 0.5 * (low + high);
     cvtRatio_ = rollerRatioAt(v, rollerTravelM_);
     secondaryOmega_ = omega_ / cvtRatio_;
+    belt_ = rollerBelt(v, cvtRatio_, 0.0);
+}
+
+double DrivingModel::rollerDragNm() const {
+    return rollerLossNm(gearing_.box.roller, cvtRatio_, belt_) * clamp(omega_ / kDragOmega, 0.0, 1.0);
 }
 
 void DrivingModel::stepRollers() {
@@ -75,7 +80,7 @@ void DrivingModel::rollerShafts(const Solve& solve, const Commit& commit) {
     const double B = (engineSide * omega_ + v.secondaryInertia * q * secondaryOmega_) / kStep;
     const double Kw = v.drumInertia * box.finalDrive * box.finalDrive / kStep;
     const double Ew = Kw * wheelOmega_ - box.dragNm * box.finalDrive * clamp(wheelOmega_ * box.finalDrive / kDragOmega, -1.0, 1.0);
-    const double in = torque_ - rollerLossNm(v, cvtRatio_, belt_) * clamp(omega_ / kDragOmega, 0.0, 1.0);
+    const double in = torque_ - rollerDragNm();
 
     const double clutchCap = broken_ ? 0.0 : rollerClutchNm(v, secondaryOmega_) / cvtRatio_;
     const double beltCap = rollerCapacityNm(v, box.limitNm, cvtRatio_);

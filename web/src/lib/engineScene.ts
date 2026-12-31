@@ -265,10 +265,9 @@ function buildTwoStrokePiston(layout: EngineLayout): { body: MeshBuilder; rings:
 }
 
 /** Le contour d'un conduit de deux-temps, du cylindre au bord du bloc, du côté +x : une boîte à la hauteur de sa lumière. */
-function twoStrokeDuct(layout: EngineLayout, floor: number, top: number, width: number): MeshBuilder {
-  const ported = layout.twoStroke!;
+function twoStrokeDuct(layout: EngineLayout, mouthX: number, floor: number, top: number, width: number): MeshBuilder {
   const R = layout.bore / 2;
-  return new MeshBuilder().transform(tr((R + ported.mouthX) / 2, (floor + top) / 2, 0)).box(ported.mouthX - R, top - floor, width * 0.9);
+  return new MeshBuilder().transform(tr((R + mouthX) / 2, (floor + top) / 2, 0)).box(mouthX - R, top - floor, width * 0.9);
 }
 
 /**
@@ -879,14 +878,14 @@ export class EngineScene {
     const jets = instanced(geo(jetShape), glowMaterial(), ported ? count * 4 : valves, false);
 
     // ── Les conduits : une fourche par cylindre, vers le côté de la culasse ; sur un deux-temps, un conduit par lumière ──
-    const portsIn = instanced(geo(ported ? twoStrokeDuct(layout, ported.inletFloor, ported.inletTop, ported.inletWidth) : this.buildPort(valve.radiusIn * 0.68, false, valve.inline)), stage.surface({ metalness: 0.15, roughness: 0.55 }), count, false);
-    const portsEx = instanced(geo(ported ? twoStrokeDuct(layout, ported.exhaustFloor, ported.exhaustTop, ported.exhaustWidth) : this.buildPort(valve.radiusEx * 0.68, true)), stage.surface({ metalness: 0.15, roughness: 0.55 }), count, false);
+    const portsIn = instanced(geo(ported ? twoStrokeDuct(layout, ported.inletMouthX, ported.inletFloor, ported.inletTop, ported.inletWidth) : this.buildPort(valve.radiusIn * 0.68, false, valve.inline)), stage.surface({ metalness: 0.15, roughness: 0.55 }), count, false);
+    const portsEx = instanced(geo(ported ? twoStrokeDuct(layout, ported.mouthX, ported.exhaustFloor, ported.exhaustTop, ported.exhaustWidth) : this.buildPort(valve.radiusEx * 0.68, true)), stage.surface({ metalness: 0.15, roughness: 0.55 }), count, false);
     let transfers: T.InstancedMesh | null = null;
     let windows: T.InstancedMesh | null = null;
     if (ported) {
       transfers = instanced(geo(twoStrokeTransfers(layout)), stage.surface({ metalness: 0.15, roughness: 0.55 }), count, false);
       // Ce que le piston découvre d'une lumière : une plaque à la paroi, qui suit la tête du piston (ou le bas de sa jupe).
-      windows = instanced(geo(new MeshBuilder().box(1, 1, 1)), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85, depthWrite: false, toneMapped: false }), count * 4, false);
+      windows = instanced(geo(new MeshBuilder().box(1, 1, 1)), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85, depthWrite: false, toneMapped: false }), count * 5, false);
     }
 
     // ── Ce qui reste à sa place ──
@@ -1447,30 +1446,32 @@ export class EngineScene {
       const altR = bore * 0.2;
       const pumpR = bore * 0.36;
       const beltZ = layout.pulleyZ;
-      const beltPath = chainPath([[0, 0, pulleyCenter], [altX, altY, altR], [pumpX, pumpY, pumpR]], bore * 0.2);
-      const beltOuter: P2[] = [];
-      const beltInner: P2[] = [];
-      const stepBelt = 2;
-      for (let k = beltPath.x.length - 1; k >= 0; k -= stepBelt) {
-        const nx = Math.sin(beltPath.angle[k]);
-        const ny = -Math.cos(beltPath.angle[k]);
-        // Le tour va dans le sens horaire : la normale extérieure est à gauche, on le parcourt à l'envers.
-        beltOuter.push([beltPath.x[k] - nx * bore * 0.012, beltPath.y[k] - ny * bore * 0.012]);
-        beltInner.push([beltPath.x[k] + nx * bore * 0.02, beltPath.y[k] + ny * bore * 0.02]);
-      }
-      blacks.transform(tr(0, 0, beltZ)).extrudeRing(beltOuter, beltInner, bore * 0.19, 35);
-      // Alternateur : corps ailetté derrière sa poulie.
-      const altBodyZ = beltZ - bore * 0.42;
       const altBodyR = bore * 0.38;
-      castings.transform(onZ(altX, altY, altBodyZ)).lathe([[0, -bore * 0.3], [altBodyR * 0.9, -bore * 0.3], [altBodyR, -bore * 0.24], [altBodyR, bore * 0.24], [altBodyR * 0.8, bore * 0.3], [0, bore * 0.3]], 20);
-      castings.transform(onZ(pumpX, pumpY, beltZ - bore * 0.24)).cylinder(bore * 0.2, bore * 0.32, 12);
-      const accessoryShape = new MeshBuilder();
-      accessoryShape.transform(onZ(0, 0, 0)).lathe([[0, -bore * 0.1], [0.75, -bore * 0.1], [0.75, -bore * 0.09], [1, -bore * 0.095], [1, bore * 0.095], [0.75, bore * 0.09], [0, bore * 0.09]], 20, 40);
-      // Les rayons de la poulie : ils montrent la rotation.
-      for (let k = 0; k < 3; k++) accessoryShape.transform(chainM(rz((k / 3) * Math.PI * 2), tr(0.42, 0, bore * 0.095))).box(0.6, 0.18, bore * 0.02);
-      accessoryShape.transform(null);
-      accessory = instanced(geo(accessoryShape), materials.forged, 2, false);
-      this.accessoryAt.push({ x: altX, y: altY, z: beltZ, ratio: pulleyCenter / altR, scale: altR }, { x: pumpX, y: pumpY, z: beltZ, ratio: pulleyCenter / pumpR, scale: pumpR });
+      if (layout.belted) {
+        const beltPath = chainPath([[0, 0, pulleyCenter], [altX, altY, altR], [pumpX, pumpY, pumpR]], bore * 0.2);
+        const beltOuter: P2[] = [];
+        const beltInner: P2[] = [];
+        const stepBelt = 2;
+        for (let k = beltPath.x.length - 1; k >= 0; k -= stepBelt) {
+          const nx = Math.sin(beltPath.angle[k]);
+          const ny = -Math.cos(beltPath.angle[k]);
+          // Le tour va dans le sens horaire : la normale extérieure est à gauche, on le parcourt à l'envers.
+          beltOuter.push([beltPath.x[k] - nx * bore * 0.012, beltPath.y[k] - ny * bore * 0.012]);
+          beltInner.push([beltPath.x[k] + nx * bore * 0.02, beltPath.y[k] + ny * bore * 0.02]);
+        }
+        blacks.transform(tr(0, 0, beltZ)).extrudeRing(beltOuter, beltInner, bore * 0.19, 35);
+        // Alternateur : corps ailetté derrière sa poulie.
+        const altBodyZ = beltZ - bore * 0.42;
+        castings.transform(onZ(altX, altY, altBodyZ)).lathe([[0, -bore * 0.3], [altBodyR * 0.9, -bore * 0.3], [altBodyR, -bore * 0.24], [altBodyR, bore * 0.24], [altBodyR * 0.8, bore * 0.3], [0, bore * 0.3]], 20);
+        castings.transform(onZ(pumpX, pumpY, beltZ - bore * 0.24)).cylinder(bore * 0.2, bore * 0.32, 12);
+        const accessoryShape = new MeshBuilder();
+        accessoryShape.transform(onZ(0, 0, 0)).lathe([[0, -bore * 0.1], [0.75, -bore * 0.1], [0.75, -bore * 0.09], [1, -bore * 0.095], [1, bore * 0.095], [0.75, bore * 0.09], [0, bore * 0.09]], 20, 40);
+        // Les rayons de la poulie : ils montrent la rotation.
+        for (let k = 0; k < 3; k++) accessoryShape.transform(chainM(rz((k / 3) * Math.PI * 2), tr(0.42, 0, bore * 0.095))).box(0.6, 0.18, bore * 0.02);
+        accessoryShape.transform(null);
+        accessory = instanced(geo(accessoryShape), materials.forged, 2, false);
+        this.accessoryAt.push({ x: altX, y: altY, z: beltZ, ratio: pulleyCenter / altR, scale: altR }, { x: pumpX, y: pumpY, z: beltZ, ratio: pulleyCenter / pumpR, scale: pumpR });
+      }
 
       // ── Le compresseur mécanique, sur l'admission, et sa courroie ──
       const charger = layout.charger ? chargerUnit(layout, layout.charger) : null;
@@ -1558,8 +1559,10 @@ export class EngineScene {
         extent([charger.x, charger.yMax, 0]);
         extent([charger.xMax, charger.y, 0]);
       }
-      extent([altX - altBodyR, altY + altBodyR, 0]);
-      extent([pumpX + pumpR, pumpY + pumpR, 0]);
+      if (layout.belted) {
+        extent([altX - altBodyR, altY + altBodyR, 0]);
+        extent([pumpX + pumpR, pumpY + pumpR, 0]);
+      }
     }
 
     // Le carter de distribution, en verre, autour de chaque chaîne (une seule sous des culbuteurs). Pour la rampe commune du diesel : au-dessus des injecteurs.
@@ -1724,7 +1727,7 @@ export class EngineScene {
       // Un deux-temps : ses lumières, ses transferts et son carter, à la place de la distribution et du carter d'huile.
       const R = bore / 2;
       labelAt('engine.part.exhaustPort', bankPoint(fb, -first.intakeSide * ported.mouthX, ported.exhaustTop, first.z));
-      labelAt('engine.part.inletPort', bankPoint(fb, first.intakeSide * ported.mouthX, ported.inletFloor, first.z));
+      labelAt(ported.reeds ? 'engine.part.reeds' : 'engine.part.inletPort', bankPoint(fb, first.intakeSide * ported.inletMouthX, ported.inletFloor, first.z));
       labelAt('engine.part.transferPort', bankPoint(fb, first.intakeSide * R * 0.2, ported.transferTop, first.z + R));
       labelAt('engine.part.transferDuct', bankPoint(fb, first.intakeSide * R * 0.2, (ported.ductBottom + ported.transferFloor) / 2, first.z + R + ported.ductWall * 0.45));
       labelAt('engine.part.plug', bankPoint(fb, 0, deck + bore * 0.6, first.z));
@@ -2225,6 +2228,24 @@ export class EngineScene {
       }
     }
     // L'admission du carter : la jupe la découvre par en dessous, autour du point mort haut.
+    // À clapets, deux lamelles en toit, que lève la dépression : la pointe vers le carter, elles s'écartent.
+    if (ported.reeds) {
+      const length = ported.inletMouthX - R * 1.04;
+      const half = (ported.inletTop - ported.inletFloor) / 2;
+      const rest = Math.atan2(half * 0.75, length);
+      for (let k = -1; k <= 1; k += 2) {
+        this.placeSide(M, N, cylinder, base, 1);
+        M.multiply(N.makeTranslation(ported.inletMouthX, ported.inletMouthY + k * half * 0.9, 0));
+        M.multiply(N.makeRotationZ(k * (rest - pose.inlet[i] * rest * 0.8)));
+        M.multiply(N.makeTranslation(-length / 2, 0, 0));
+        M.multiply(N.makeScale(length, thick * 0.6, ported.inletWidth * 0.95));
+        windows.setMatrixAt(at, M);
+        C.setRGB(this.coolR, this.coolG, this.coolB, srgb);
+        windows.setColorAt(at, C);
+        at++;
+      }
+      return at;
+    }
     const high = Math.min(ported.inletTop, skirt);
     if (high > ported.inletFloor) {
       this.placeSide(M, N, cylinder, base, 1);
@@ -2285,7 +2306,7 @@ export class EngineScene {
       // Vers l'intérieur et un peu vers le bas : le carter aspire.
       const length = Math.min(Math.abs(inlet) * 1.8, 1) * bore * 0.6;
       this.placeSide(M, N, cylinder, base, 1);
-      M.multiply(N.makeTranslation(ported.mouthX, ported.inletMouthY, 0));
+      M.multiply(N.makeTranslation(ported.inletMouthX, ported.inletMouthY, 0));
       M.multiply(N.makeRotationZ(-Math.PI / 2 + 0.3));
       M.multiply(N.makeScale(bore * 0.1, length, bore * 0.1));
       jets.setMatrixAt(at, M);

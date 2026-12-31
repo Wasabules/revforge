@@ -250,7 +250,7 @@ borné par la dérive des roues avant et l'arrière rattrapé (docs/modele.md, �
 résultat. `revforge_vehicle_configure` met une autre voiture sous la même poignée, à l'arrêt là où était la caisse.
 
 **Une moto, une Formule 1.** `REVFORGE_BODY_MOTORCYCLE` et `REVFORGE_BODY_FORMULA` (ou les préréglages `bike_*` et `formula_*`) passent
-par les mêmes appels. La Formule 1 est une voiture. La moto a un pilote, sans lequel elle tomberait (docs/modele.md, « La moto qui
+par les mêmes appels. `REVFORGE_BODY_SCOOTER` (préréglage `scooter_50`) aussi : pour l'hôte, c'est une moto en tout ce qui suit. La Formule 1 est une voiture. La moto a un pilote, sans lequel elle tomberait (docs/modele.md, « La moto qui
 roule »), et cinq choses changent pour l'hôte :
 
 - `steering_wheel_rad` y est une **inclinaison** (rad, positive à gauche), pas un angle de volant. Les deux fonctions d'aide la rendent

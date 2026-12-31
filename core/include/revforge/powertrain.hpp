@@ -202,6 +202,8 @@ double wheelieLimitN(const CarConfig& car);
 Gearing gearingOf(const Powertrain& p);
 /** Résistance à l'avancement à cette vitesse (N). */
 double roadLoadN(const Powertrain& p, double speedMs);
+/** Variateur à galets : le régime que tient le moteur pleins gaz à ce rapport, là où les galets et la courroie s'équilibrent. 0 sur une autre boîte. */
+double rollerHeldRpm(const Powertrain& p, double ratio);
 
 struct Performance {
     double zeroTo100S = 0.0;  // 0 si jamais atteint

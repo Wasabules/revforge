@@ -322,6 +322,9 @@ void applyTwoStroke(const EngineConfig& e, EngineProfile& p) {
     p.starter.compressionRatio = static_cast<float>(ports.trappedCompression);
 }
 
+/** En dessous, un moteur n'a plus les accessoires d'une voiture. */
+constexpr double kSmallEngineCc = 500.0;
+
 }  // namespace
 
 RotaryGeometry rotaryGeometry(double chamberCc) {
@@ -575,6 +578,14 @@ EngineProfile EngineConfig::toProfile() const {
         s.motorFreeRpm = 16500.0f;
         s.motorInertia = 0.00008f + 0.00001f * litres;
     }
+    // Sous un demi-litre, un démarreur de voiture serait bien trop gros : son induit, vu à travers sa réduction, pèserait trente fois le vilebrequin d'un 50,
+    // et ses explosions se perdraient à l'entraîner. La puissance suit alors la cylindrée comme une surface (0,35 kW pour un 125, 0,2 pour un 50), et
+    // l'induit garde ses proportions : la puissance en cube de sa taille, l'inertie en puissance cinq (supposé).
+    if (smallEngineShare() < 1.0) {
+        const double share = smallEngineShare();
+        s.powerKw *= static_cast<float>(share);
+        s.motorInertia *= static_cast<float>(portable::exp(portable::log(share) * 5.0 / 3.0));
+    }
     if (layout == Layout::Rotary) applyRotary(*this, p);
     else if (twoStroke()) applyTwoStroke(*this, p);
     // Un VR, un W, ou plus de douze cylindres : l'ordre d'allumage réel, ses intervalles et ses culasses (quatre temps seulement).
@@ -588,6 +599,11 @@ EngineProfile EngineConfig::toProfile() const {
     // La came, si ce n'est pas celle d'origine : son calage, sa bouffée, ses gaz résiduels.
     if (!camIsStock(*this)) applyCam(*this, p);
     return p;
+}
+
+double EngineConfig::smallEngineShare() const {
+    if (displacementCc >= kSmallEngineCc) return 1.0;
+    return portable::exp(portable::log(std::max(static_cast<double>(displacementCc), 1.0) / kSmallEngineCc) * 2.0 / 3.0);
 }
 
 EngineProfile electricProfile() {

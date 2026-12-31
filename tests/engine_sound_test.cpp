@@ -184,8 +184,10 @@ TEST_CASE("pas de clic quand le régime bouge") {
         jumps.reserve(x.size());
         for (std::size_t i = 1; i < x.size(); ++i) jumps.push_back(std::fabs(x[i] - x[i - 1]));
         std::sort(jumps.begin(), jumps.end());
-        // Un clic est un saut hors de proportion avec le signal qui l'entoure.
-        CHECK(jumps.back() < jumps[static_cast<std::size_t>(static_cast<double>(jumps.size()) * 0.99)] * 6.0f);
+        // Un clic est un saut hors de proportion avec le signal qui l'entoure. Sur moins de quatre explosions en deux tours, les fronts occupent d'autant
+        // moins d'échantillons : le même rang parmi eux est plus près du sommet.
+        const double fronts = preset->electric ? 1.0 : std::min(clean.firingsPerTwoTurns() / 4.0, 1.0);
+        CHECK(jumps.back() < jumps[static_cast<std::size_t>(static_cast<double>(jumps.size()) * (1.0 - 0.01 * fronts))] * 6.0f);
         // Une Formule 1 explose de 650 à 1583 fois par seconde au rupteur : son onde elle-même monte plus vite d'un échantillon à l'autre.
         CHECK(jumps.back() < (preset->config.redlineRpm > 12500 ? 0.65f : 0.55f));
     }

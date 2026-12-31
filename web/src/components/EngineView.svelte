@@ -232,7 +232,7 @@
       ...(layout?.twoStroke ? {
         exhaustPort: t('engine.part.exhaustPort'),
         transferPort: t('engine.part.transferPort'),
-        inletPort: t('engine.part.inletPort'),
+        inletPort: t(layout.twoStroke.reeds ? 'engine.part.reeds' : 'engine.part.inletPort'),
         crankcase: t('engine.part.crankcase'),
         transferDuct: t('engine.part.transferDuct'),
       } : {}),
@@ -468,7 +468,7 @@
     if (shape.rowAngleDeg > 0) parts.push(t('engine.caption.rows', { angle: shape.rowAngleDeg, offset: fixed(shape.rowOffsetMm, 1) }));
     if (shape.strokeClamped) parts.push(t('engine.caption.clamped'));
     if (shape.valve.sohc) parts.push(t('engine.caption.sohc', { valves: shape.count * shape.valve.perCylinder }));
-    if (shape.twoStroke) parts.push(t('engine.twoStroke.note'));
+    if (shape.twoStroke) parts.push(t(shape.twoStroke.reeds ? 'engine.twoStroke.reedNote' : 'engine.twoStroke.note'));
     // La taille réelle, tirée des mêmes cotes que le dessin ; en 3D, ce que mesurent la règle et la canette.
     const size = engineEnvelope(shape);
     const cm = (mm: number) => Math.round(mm / 10);
@@ -481,7 +481,7 @@
       ? t('engine.caption.electric', { slow: speedLabel(slow) })
       : isRotary(config)
       ? rotaryCaption()
-      : t('engine.caption', { cylinders: config.cylinders, layout: t(`engine.layout.${config.layout}`), bore: config.boreMm, stroke: Math.round(strokeMm(config)), order: order.join('-'), slow: speedLabel(slow) }) + ` · ${crankNote}`,
+      : t(config.cylinders === 1 ? 'engine.caption.single' : 'engine.caption', { cylinders: config.cylinders, layout: t(`engine.layout.${config.layout}`), bore: config.boreMm, stroke: Math.round(strokeMm(config)), order: order.join('-'), slow: speedLabel(slow) }) + ` · ${crankNote}`,
   );
   function rotaryCaption(): string {
     const chamber = config.displacementCc / config.cylinders;

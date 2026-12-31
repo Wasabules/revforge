@@ -746,7 +746,7 @@
     "reedValves": true,
     "idleRpm": 1700,
     "body": "scooter",
-    "massKg": 149,
+    "massKg": 150,
     "rimInch": 10,
     "drive": "rear",
     "placement": "mid",

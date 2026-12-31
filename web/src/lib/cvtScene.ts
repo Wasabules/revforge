@@ -5,15 +5,11 @@
  */
 import type * as ThreeNamespace from 'three';
 import type { Theme } from './canvas';
-import { hatchInterior } from './clutchScene3d';
-import { beltX, chamber, cylinderProfile, elementOutline, MARKS, movingFlank, sheaveProfile, type CvtGear, type CvtLayout, type CvtMotion, type Pulley } from './cvtModel';
-import { extrudeOutline, helixTwist, toothOutline } from './gearboxGeometry';
-import { revolve } from './mesh3d';
-import { disposeObject, MeshBuilder, m34, parseColor, toGeometry, type MeshData, type Stage3D } from './render3d';
+import { beltX, chamber, cylinderProfile, elementOutline, MARKS, movingFlank, sheaveProfile, type CvtLayout, type CvtMotion, type Pulley } from './cvtModel';
+import { MeshBuilder, m34, parseColor, toGeometry, type Stage3D } from './render3d';
+import { gearMesh, VariatorScene, type Material, type Mesh } from './variatorScene';
 
 const TAU = Math.PI * 2;
-type Material = ThreeNamespace.MeshStandardMaterial | ThreeNamespace.MeshLambertMaterial;
-type Mesh = ThreeNamespace.Mesh;
 
 const YAW = 0.95;
 const PITCH = 0.52;
@@ -27,10 +23,7 @@ interface Moving {
   oilMaterial: ThreeNamespace.MeshBasicMaterial;
 }
 
-export class CvtScene {
-  readonly root: ThreeNamespace.Group;
-  readonly triangles: number;
-  private readonly owned: ThreeNamespace.Material[] = [];
+export class CvtScene extends VariatorScene {
   private readonly turningPrimary: ThreeNamespace.Object3D[] = [];
   private readonly turningSecondary: ThreeNamespace.Object3D[] = [];
   private readonly driven: ThreeNamespace.Object3D[] = [];
@@ -41,7 +34,6 @@ export class CvtScene {
   private readonly bands: ThreeNamespace.InstancedMesh;
   private readonly elementMaterial: Material;
   private readonly bandMaterial: Material;
-  private readonly matrix: ThreeNamespace.Matrix4;
   private readonly cold: ThreeNamespace.Color;
   private readonly hot: ThreeNamespace.Color;
   private readonly steel: ThreeNamespace.Color;
@@ -51,31 +43,19 @@ export class CvtScene {
   private readonly drawn: number;
   private accent = '';
 
-  constructor(private readonly stage: Stage3D, private readonly layout: CvtLayout, private readonly kin: CvtMotion) {
+  constructor(stage: Stage3D, private readonly layout: CvtLayout, private readonly kin: CvtMotion) {
+    super(stage);
     const { THREE } = stage;
-    this.root = new THREE.Group();
-    this.matrix = new THREE.Matrix4();
     this.cold = new THREE.Color(0x2c3034);
     this.hot = new THREE.Color(0xd77a35);
     this.steel = new THREE.Color(0xffffff);
     this.danger = new THREE.Color(0xe0604f);
     stage.renderer.localClippingEnabled = true;
     const { primary, secondary, gears, size, gearFace, bounds, converter } = layout;
-    const segments = stage.software ? 48 : 96;
-    let triangles = 0;
-    const add = (data: MeshData, material: ThreeNamespace.Material, u: number, v: number, list: ThreeNamespace.Object3D[] | null): Mesh => {
-      const mesh = new THREE.Mesh(toGeometry(THREE, data), material);
-      mesh.position.set(0, v, -u);
-      mesh.frustumCulled = false;
-      this.root.add(mesh);
-      list?.push(mesh);
-      triangles += data.indices.length / 3;
-      return mesh;
-    };
+    const { add, round } = this;
     const shaft = this.make(0xaab2ba, 0.85, 0.28);
     const forged = this.make(0x8b9299, 0.8, 0.4);
     const cast = this.make(0x9aa0a6, 0.55, 0.6);
-    const round = (points: number[]) => revolve(points, 0, TAU, segments);
 
     // Le plan des deux arbres : au-dessus de lui, les pièces avant sont ôtées.
     const clip = [new THREE.Plane(new THREE.Vector3(0, -Math.cos(layout.lead), -Math.sin(layout.lead)), 0)];
@@ -114,11 +94,7 @@ export class CvtScene {
     }
 
     // Le réducteur et le pont, du côté du moteur.
-    const teeth = (gear: CvtGear, hand: number, x0: number, face: number): MeshData => {
-      const moduleN = gear.module * Math.cos(layout.helix);
-      const outline = toothOutline(gear.teeth, gear.module, moduleN, layout.helix);
-      return extrudeOutline(outline, x0, x0 + face, hand * helixTwist(layout.helix, face, gear.radius), gear.radius * 0.35, gear.phase);
-    };
+    const teeth = (gear: Parameters<typeof gearMesh>[0], hand: number, x0: number, face: number) => gearMesh(gear, layout.helix, hand, x0, face);
     add(teeth(gears.driver, 1, -gearFace, gearFace), forged, gears.driver.u, gears.driver.v, this.turningSecondary);
     add(teeth(gears.driven, -1, -gearFace, gearFace), forged, gears.driven.u, gears.driven.v, this.driven);
     const second = gearFace * 1.3;
@@ -172,8 +148,7 @@ export class CvtScene {
       this.root.add(mesh);
     }
     this.paintMarks();
-    triangles += ((element.indices.length + bandData.indices.length) / 3) * this.drawn;
-    this.triangles = triangles;
+    this.triangles += ((element.indices.length + bandData.indices.length) / 3) * this.drawn;
     stage.scene.add(this.root);
     this.frameWhole();
   }
@@ -182,21 +157,6 @@ export class CvtScene {
     const b = this.layout.bounds;
     const radius = Math.hypot(b.x1 - b.x0, b.v1 - b.v0, b.u1 - b.u0) * 0.36;
     this.stage.frameOn((b.x0 + b.x1) / 2 + 20 * this.layout.size, (b.v0 + b.v1) / 2, -(b.u0 + b.u1) / 2, radius, { yaw: YAW, pitch: PITCH });
-  }
-
-  private make(color: number, metalness: number, roughness: number): Material {
-    const { THREE, software } = this.stage;
-    const material = software ? new THREE.MeshLambertMaterial({ color }) : new THREE.MeshStandardMaterial({ color, metalness, roughness });
-    this.owned.push(material);
-    return material;
-  }
-
-  private cut(color: number, metalness: number, roughness: number, cap: number, planes: ThreeNamespace.Plane[]): Material {
-    const material = this.make(color, metalness, roughness);
-    material.side = this.stage.THREE.DoubleSide;
-    material.clippingPlanes = planes;
-    hatchInterior(material, cap, this.stage.THREE);
-    return material;
   }
 
   private paintMarks(): void {
@@ -236,28 +196,12 @@ export class CvtScene {
     if (kin.slipMs > 0.3) this.elementMaterial.color.copy(this.danger);
     const from = beltX(layout, layout.primary, kin.path.primary);
     const to = beltX(layout, layout.secondary, kin.path.secondary);
-    const e = kin.elements;
-    const m = this.matrix.elements;
     for (let i = 0; i < this.drawn; i++) {
-      const at = i * this.stride * 4;
-      const c = Math.cos(e[at + 2]);
-      const s = Math.sin(e[at + 2]);
-      m[0] = 1; m[1] = 0; m[2] = 0;
-      m[4] = 0; m[5] = s; m[6] = -c;
-      m[8] = 0; m[9] = c; m[10] = s;
-      m[12] = from + (to - from) * e[at + 3];
-      m[13] = e[at + 1];
-      m[14] = -e[at];
+      this.placeElement(kin.elements, i * this.stride * 4, from, to);
       this.elements.setMatrixAt(i, this.matrix);
       this.bands.setMatrixAt(i, this.matrix);
     }
     this.elements.instanceMatrix.needsUpdate = true;
     this.bands.instanceMatrix.needsUpdate = true;
-  }
-
-  dispose(): void {
-    this.stage.scene.remove(this.root);
-    disposeObject(this.root);
-    for (const material of this.owned) material.dispose();
   }
 }

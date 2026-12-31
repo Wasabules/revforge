@@ -143,7 +143,8 @@ TEST_CASE("les points de passage restent ordonnés à toute demande, sur tous le
     const Preset* all = presets(count);
     for (std::size_t i = 0; i < count; ++i) {
         const Powertrain p = all[i].powertrain();
-        if (p.electric) continue;
+        // Un variateur à galets n'a aucun rapport à passer.
+        if (p.electric || p.gearbox.kind == GearboxKind::Rollers) continue;
         const Gearing gearing = gearingOf(p);
         const ShiftMap map = buildShiftMap(p, gearing);
         for (int gear = 1; gear < gearing.gears; ++gear) {
