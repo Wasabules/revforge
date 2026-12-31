@@ -165,7 +165,8 @@ function hashSound(rf, hash, buffers) {
   return fnv(hash, new Float32Array(rf.memory.buffer, buffers.left, buffers.frames), new Float32Array(rf.memory.buffer, buffers.right, buffers.frames));
 }
 
-function aloneTrial(preset, body, tyre, aids, listener, seconds) {
+function aloneTrial(preset, body, tyre, aids, listener, seconds, steer = 1.2, shift = 0) {
+  const bytes = shift !== 0 ? 1368 : 1280;
   const rf = instance(library);
   const id = cText(rf, preset);
   const vehicle = rf.revforge_vehicle_create(id, body, tyre, 0);
@@ -182,21 +183,22 @@ function aloneTrial(preset, body, tyre, aids, listener, seconds) {
   const hz = 120;
   const buffers = soundBuffers(rf, RATE / hz);
   const controls = block(rf, 40);
-  const out = block(rf, 1280);
+  const out = block(rf, bytes);
   const car = block(rf, 120);
   let heard = 2166136261, states = 2166136261;
   const steps = Math.trunc(seconds * hz);
   for (let i = 0; i < steps; i++) {
     const t = i / hz;
     const c = controls.view();
-    c.setFloat64(0, weave(t, 3.0, 1.2), true);
+    c.setFloat64(0, weave(t, 3.0, steer), true);
+    if (shift !== 0) rf.revforge_vehicle_set_rider_shift(vehicle, t < 2.5 ? shift : 0);
     c.setFloat64(8, t < 7.0 ? ramp(t, 0.5, 1.0, 0.0, 1.0) : 0.0, true);
     c.setFloat64(16, t >= 7.5 ? 0.9 : 0.0, true);
     rf.revforge_vehicle_step_alone(vehicle, 1.0 / hz, controls.pointer, terrain);
     rf.revforge_sound_push_vehicle(sound, vehicle);
     rf.revforge_sound_render(sound, buffers.left, buffers.right, buffers.frames);
     heard = hashSound(rf, heard, buffers);
-    out.view().setUint32(0, 1280, true);
+    out.view().setUint32(0, bytes, true);
     rf.revforge_vehicle_get_output(vehicle, out.pointer);
     car.view().setUint32(0, 120, true);
     rf.revforge_vehicle_get_car_state(vehicle, car.pointer);
@@ -368,6 +370,7 @@ if (trialsPath && existsSync(trialsPath)) {
   const TRIALS = {
     alone_city_cabin: () => aloneTrial('city_14', -1, -1, 7, 1, 10.0),
     alone_supercar_noaids: () => aloneTrial('v8_cross_plane', 3, 2, 0, 0, 9.0),
+    alone_bike_wheelie: () => aloneTrial('bike_four', -1, -1, 7, 0, 9.0, 0.5, 1.0),
     host60_hot_hatch: () => hostedTrial('hot_hatch_turbo', 60, 9.0),
     wheels_tyre_city: () => wheelsTrial('city_14', 0, 1100.0, 0.61, 60, 10.0),
     wheels_torque_hot_hatch: () => wheelsTrial('hot_hatch_turbo', 1, 1400.0, 0.6, 120, 10.0),
