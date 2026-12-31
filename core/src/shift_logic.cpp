@@ -222,7 +222,7 @@ int decideShift(const ShiftMap& m, ShiftMode mode, const ShiftView& v) {
     const double held = again ? shiftHysteresis(m, v.gear - 1) : 1.0;
     const double kickMargin = again ? std::min(kKickdownMargin, 1.0 / (held * held)) : kKickdownMargin;
     // Le mode normal, comme celui du modèle interne, ne cherche un rapport de moins que bas dans les tours.
-    const bool low = !v.hostWheels || mode != ShiftMode::Normal || v.rpm < m.redline * kNormalKickShare;
+    const bool low = !v.hostWheels || mode != ShiftMode::Normal || v.eager || v.rpm < m.redline * kNormalKickShare;
     const bool kickReady = (rested || again) && low;
     if (canDown && !traction && v.throttle >= traits.kickdownPedal && kickReady && rpmBelow < upshiftPoint(m, mode, v.gear - 1, v.demand) * kickMargin) {
         // Ce qui compte est ce qui passe au sol : au-delà de ce que les pneus transmettent, un rapport de moins ne ferait que patiner.

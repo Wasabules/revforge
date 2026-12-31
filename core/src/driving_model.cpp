@@ -871,9 +871,12 @@ void DrivingModel::chooseGear() {
         view.roadRpm = std::max(view.roadRpm, view.carRpm);
         view.throttle = foot_;
         view.tractionN = drivenGripN_;
+        // Une moto : plus elle pousse, plus la roue arrière la porte, jusqu'à la porter seule. Sa limite n'est pas celle de la charge du moment.
+        if (twoWheels_) view.tractionN /= std::max(drivenShare, 0.3);
         view.feltN = feltResistanceN_;
         view.pressing = pressingS_ > 0.0;
         view.kicked = kickHoldS_ > 0.0;
+        view.eager = eager_;
     }
     const int decision = decideShift(shiftMap_, activeMode(), view);
     if (wheels_ && decision != 0) kickHoldS_ = decision < 0 && !view.braking && foot_ >= shiftTraits(activeMode()).kickdownPedal ? kKickHoldS : 0.0;
@@ -1014,11 +1017,15 @@ void DrivingModel::beginShift(int next) {
     enterStep(ShiftStep::Declutch);
     // À la montée, sur une boîte à crabots, on décharge les dents en coupant l'allumage.
     if (dogBox() && assisted() && !fromNeutral_) ignitionCut_ = next > gear_;
+    // Et à la descente, sur une séquentielle dont le pied reste au plancher : sans cela, le couple gardait les crabots plaqués, et le rapport ne sortait jamais.
+    if (gearing_.box.kind == GearboxKind::Sequential && assisted() && downshifting_ && !fromNeutral_ && gearTorque_ > kReleaseShare * gearing_.box.limitNm) ignitionCut_ = true;
 }
 
 void DrivingModel::leaveOldGear() {
     meshed_ = false;
     gear_ = pendingGear_;
+    // Le rapport est sorti : le moteur doit maintenant monter au régime du suivant.
+    if (downshifting_) ignitionCut_ = false;
     locked_ = locked_ && clutch_ > 0.5;
     twist_ = 0.0;
 }

@@ -758,7 +758,7 @@ en manuelle. Au-delà de ce qu'elle admet, elle s'use selon la règle de Miner, 
 
 **Les types.** Synchros : le cône met les arbres à la même vitesse, T = µFR/sin α (Socin et Walters), en un temps J·Δω/T.
 C'est donc plus long sur un grand écart. Crabots : pas de cône, les crabots tombent tant que l'écart le permet, et le choc
-vaut ½J·Δω². Séquentielle : barillet, moins de 100 ms, allumage coupé à la montée, pied au plancher ; l'embrayage reste
+vaut ½J·Δω². Séquentielle : barillet, moins de 100 ms, allumage coupé à la montée, et à la descente le temps que les crabots sortent, pied au plancher ; l'embrayage reste
 fermé et patine sous le choc. Double embrayage : le rapport suivant est déjà engagé, le couple passe d'un disque à l'autre
 sans trou. Automatique : convertisseur de couple, qui multiplie par deux au décollage, puis se ponte. Électrique : un
 réducteur à deux étages.
@@ -2734,7 +2734,7 @@ La commande n'est pas un angle de guidon, mais **une inclinaison** (`steeringWhe
 
 Rien n'est écrit pour cabrer : quand la poussée passe au-dessus du centre de gravité avec plus de moment que le poids, la roue avant monte. L'aide `REVFORGE_AID_STABILITY` ferme les gaz pour qu'elle reste basse, et retient de même l'arrière au freinage. Coupée, une ouverture en grand passe par-dessus, et un freinage à fond aussi.
 
-`revforge_vehicle_set_rider_shift` déplace son poids. **En arrière**, gaz ouverts, l'aide laisse la roue avant monter à environ 30° et l'y tient : 17° au départ arrêté, où la roue ne tourne pas encore assez vite pour tenir la moto d'aplomb, et 34° en partant de 40 km/h. En l'air, il s'équilibre avec son buste et le gyroscope de la roue avant. **En avant**, il garde la roue au sol, et laisse l'arrière se lever au freinage.
+`revforge_vehicle_set_rider_shift` déplace son poids. **En arrière**, gaz ouverts, l'aide laisse la roue avant monter à environ 30° et l'y tient : 17° au départ arrêté, où la roue ne tourne pas encore assez vite pour tenir la moto d'aplomb, et 34° en partant de 40 km/h. Pour cela, la boîte automatique descend jusqu'au rapport qui pousse le plus (`setEager`) : il cabre ainsi depuis 90 km/h. En l'air, il s'équilibre avec son buste et le gyroscope de la roue avant. **En avant**, il garde la roue au sol, et laisse l'arrière se lever au freinage.
 
 ### Tomber
 
@@ -2752,7 +2752,7 @@ Un joueur au clavier appuie à fond et lâche d'un coup. La poignée et le levie
 | 200 à 0 km/h | 145 m | — |
 | Équilibre | droite et penchée, de 8 à 300 km/h, hôte à 60 et à 120 pas par seconde | — |
 | Clavier au hasard, 15 h simulées sur sol plan ou en pente | 3 chutes | — |
-| Le même, sur une route très bosselée, 5 h | 4 chutes | — |
+| Le même, sur une route très bosselée, 5 h | 2 chutes | — |
 | `formula_v6`, 290 à 0 km/h | 116 m | — |
 | `formula_v10`, 290 à 0 km/h | 101 m | — |
 | `formula_v6`, `formula_v10` : cercle de 45,72 m (`--scenario skidpad --seconds 240`) | 2,0 et 2,2 g | — |

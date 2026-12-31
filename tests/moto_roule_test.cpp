@@ -264,6 +264,59 @@ TEST_CASE("moto : en roue arrière, il s'équilibre au guidon et du buste, sur u
     }
 }
 
+TEST_CASE("moto et monoplace : pied au plancher, la boîte séquentielle descend, et se tirer en arrière fait cabrer depuis 90 km/h") {
+    // Croisière à 90 km/h, puis les gaz en grand. Les crabots restaient plaqués par le couple, et le rapport ne sortait jamais.
+    struct Kick {
+        int from = 0, lowest = 99;
+        double gained = 0.0, pitch = 0.0;
+        bool fallen = false;
+    };
+    const auto kick = [](const char* id, double shift) {
+        Vehicle v(findPreset(id)->powertrain());
+        FlatGround ground;
+        RigidState s;
+        s.position = {0.0, 0.0, v.rideHeightM()};
+        s.velocity = {25.0, 0.0, 0.0};
+        v.place(s);
+        v.model().crank();
+        Kick out;
+        double held = 0.0, start = 0.0;
+        for (int i = 0; i < 1100; ++i) {
+            const double speed = unrotate(v.state().orientation, v.state().velocity).x;
+            VehicleControls c;
+            if (i < 800) {
+                held = std::clamp(held + 0.0005 * (25.0 - speed), 0.0, 0.5);
+                c.throttle = std::clamp(0.05 * (25.0 - speed) + held, 0.0, 1.0);
+                out.from = v.model().gear();
+                start = speed;
+            } else {
+                c.throttle = 1.0;
+                v.setRiderShift(shift);
+                if (v.model().gear() > 0) out.lowest = std::min(out.lowest, v.model().gear());
+                out.gained = std::max(out.gained, speed - start);
+                out.pitch = std::max(out.pitch, v.rider().pitch);
+            }
+            v.stepAlone(0.01, c, ground);
+            out.fallen = out.fallen || v.rider().fallen;
+        }
+        return out;
+    };
+    for (const char* id : {"bike_four", "bike_crossplane", "bike_supercharged", "formula_v6", "formula_v10"}) {
+        const Kick plain = kick(id, 0.0);
+        INFO(std::string(id), " : du rapport ", plain.from, " au rapport ", plain.lowest, ", +", 3.6 * plain.gained, " km/h en 3 s");
+        // La monoplace est déjà en deuxième à cette allure, et n'a rien à y gagner.
+        if (plain.from > 2) CHECK(plain.lowest <= plain.from - 2);
+        CHECK(plain.gained > 10.0);
+        CHECK_FALSE(plain.fallen);
+        if (std::string(id).rfind("bike", 0) != 0) continue;
+        const Kick back = kick(id, 1.0);
+        INFO("en arrière : rapport ", back.lowest, ", cabré ", 57.3 * back.pitch, "°");
+        CHECK(back.lowest == 1);
+        CHECK(back.pitch > 0.4);
+        CHECK_FALSE(back.fallen);
+    }
+}
+
 TEST_CASE("moto : en marche arrière, elle recule au pas et reste debout, gaz ouverts en grand") {
     Ride r("bike_four", 0.0);
     r.bike.model().setSelector(Selector::Reverse);

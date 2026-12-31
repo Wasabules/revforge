@@ -761,6 +761,7 @@ void Vehicle::substepMotorcycle(const VehicleControls& controls, const Vec3& gra
     WheelControls wc;
     wc.pedal = act.throttle;
     model_.setSlipperClutch(b.dragCut > 0.02 ? b.dragCut : 0.0);
+    model_.setEager(b.shift > 0.5);
     wc.brake = act.brake;
     wc.handbrake = handbrake_;
     wc.ignitionOff = controls.ignitionOff;

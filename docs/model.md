@@ -765,7 +765,7 @@ what it accepts, it wears according to Miner's rule, with the sixth power of tor
 
 **The types.** Synchros: the cone brings the shafts to the same speed, T = µFR/sin α (Socin and Walters), in a time J·Δω/T. So it
 takes longer across a large gap. Dog gearboxes: no cone, the dogs drop in as long as the speed difference allows, and the impact is
-worth ½J·Δω². Sequential: barrel, under 100 ms, ignition cut on upshifts, pedal to the floor; the clutch stays closed and slips under
+worth ½J·Δω². Sequential: barrel, under 100 ms, ignition cut on upshifts, and on downshifts while the dogs come out, pedal to the floor; the clutch stays closed and slips under
 the impact. Dual-clutch: the next gear is already engaged, torque passes from one disc to the other with no gap. Automatic: torque
 converter, which multiplies by two at launch, then locks up. Electric: a two-stage reducer.
 
@@ -2695,7 +2695,7 @@ The command is not a bar angle but **a lean** (`steeringWheelRad`, positive to t
 
 Nothing is written to make it wheelie: when the push passes above the centre of gravity with more moment than the weight, the front wheel rises. The `REVFORGE_AID_STABILITY` aid closes the throttle to keep it low, and holds the rear one the same way under braking. Switched off, a wide-open throttle goes over backwards, and full braking over the bars.
 
-`revforge_vehicle_set_rider_shift` moves their weight. **Back**, on the throttle, the aid lets the front wheel rise to about 30° and holds it there: 17° from a standing start, where the wheel does not yet turn fast enough to keep the bike upright, and 34° from 40 km/h. In the air they balance with their body and the gyroscope of the front wheel. **Forward**, they keep the wheel down, and let the rear one rise under braking.
+`revforge_vehicle_set_rider_shift` moves their weight. **Back**, on the throttle, the aid lets the front wheel rise to about 30° and holds it there: 17° from a standing start, where the wheel does not yet turn fast enough to keep the bike upright, and 34° from 40 km/h. For this, the automatic box goes down to the gear that pushes the most (`setEager`): they can wheelie from 90 km/h. In the air they balance with their body and the gyroscope of the front wheel. **Forward**, they keep the wheel down, and let the rear one rise under braking.
 
 ### Falling
 
@@ -2713,7 +2713,7 @@ A player on a keyboard presses fully and lets go at once. The throttle and the b
 | 200 to 0 km/h | 145 m | — |
 | Balance | upright and leaning, 8 to 300 km/h, host at 60 and at 120 steps per second | — |
 | Random keys, 15 simulated hours on flat ground or on a slope | 3 falls | — |
-| The same, on a very bumpy road, 5 h | 4 falls | — |
+| The same, on a very bumpy road, 5 h | 2 falls | — |
 | `formula_v6`, 290 to 0 km/h | 116 m | — |
 | `formula_v10`, 290 to 0 km/h | 101 m | — |
 | `formula_v6`, `formula_v10`: 45.72 m circle (`--scenario skidpad --seconds 240`) | 2.0 and 2.2 g | — |

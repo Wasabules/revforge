@@ -366,6 +366,8 @@ public:
      * force : un demi-tour en marche arrière, un arrêt en travers. Les roues d'un hôte et la brique véhicule seulement.
      */
     void setCounterEngage(double metresPerSecond) { counterEngageMs_ = metresPerSecond > kReverseEngageMs ? metresPerSecond : kReverseEngageMs; }
+    /** Le pilote d'une moto se tire en arrière pour la cabrer : pied au plancher, la boîte descend jusqu'au rapport qui pousse le plus. */
+    void setEager(bool eager) { eager_ = eager; }
     double counterEngageMs() const { return counterEngageMs_; }
     /**
      * Un pas de l'hôte (de 1/60 à 1/240 s en pratique), découpé en sous-pas fixes de 1 ms, appelé avant son propre pas physique : il
@@ -504,6 +506,7 @@ private:
     double launchKmh_ = 25.0;      // jusqu'où l'embrayage patine au départ, en première
     double slipperClutch_ = 0.0;  // ce que lâche l'embrayage à glissement d'une moto (0 à 1)
     double riderForceN_ = -1.0;    // sa limite à la roue arrière (N) ; négative : celle du cabrage à plat
+    bool eager_ = false;           // une moto : son pilote se tire en arrière pour la cabrer, et veut le rapport qui pousse le plus
     bool twoWheels_ = false;       // une moto : son pilote dose pour ne pas cabrer
     double idle_ = 850.0;
     double redline_ = 6200.0;
