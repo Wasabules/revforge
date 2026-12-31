@@ -25,6 +25,7 @@
   import Trends from './components/Trends.svelte';
   import { crossInline, oddFire } from './lib/architecture';
   import { AIR_FILTERS, BODIES, BOX_KINDS, CUSTOM_ID, DRIVES, EXHAUSTS, HEADERS, PRESETS, ROUTINGS, decodeConfig, encodeConfig, findPreset, strokeMm, type EngineConfig, type ShiftModeId, ANTI_LAGS, CAMSHAFTS, SUPERCHARGER_KINDS, FUEL_SYSTEMS, TYRES, isOpenBody, isRotary, usesTwinTurbo } from './lib/config';
+  import { cycleOf } from './lib/cycles';
   import { BOOST_CONTROLS, DIESEL_INJECTIONS, FUEL_GRADES, INTERCOOLERS, REV_LIMITERS, TRACTION_CONTROLS, TUNING_FIELDS, TURBO_LAYOUTS, VALVE_TIMINGS, tuningArgs } from './lib/config';
   import { SITE_START_TEMP, START_TEMPS } from './lib/config';
   import { OIL_GRADES, hasMuffler, launchRpmFor } from './lib/config';
@@ -556,6 +557,7 @@
         part(antiLagFitted && label(ANTI_LAGS, c.antiLag)),
         // Le socle moteur : architecture et cycle, combustion, distribution, alimentation, suralimentation, calculateur.
         part(!rotary && c.cycle !== 'four_stroke' && t('summary.twoStroke')),
+        part(valves && c.intakeClosingDeg !== 0 && t(cycleOf(c) === 'miller' ? 'summary.miller' : 'summary.atkinson')),
         part(oddFire(c) && t('summary.sharedPins')),
         part(crossInline(c) && t('summary.crossPins')),
         part(c.flywheelPercent !== 100 && t('summary.flywheel', { percent: c.flywheelPercent })),

@@ -195,7 +195,7 @@ test.describe('sur le site', () => {
     const cylinders = panel.locator('fieldset').filter({ hasText: 'Cylindres' }).first().getByRole('button');
     await expect(cylinders).toHaveText(['2', '3', '4', '5', '6']);
     // Retour au quatre-temps : la distribution et la suralimentation reviennent.
-    await panel.getByRole('button', { name: 'Quatre temps' }).click();
+    await panel.getByTestId('cycle').getByRole('button', { name: 'Otto' }).click();
     await expect(page.getByTestId('two-stroke-charging')).toHaveCount(0);
     await expect(page.getByTestId('section-valvetrain')).toBeVisible();
     const spec = await page.evaluate(() => (window as any).__revforge?.spec?.() ?? null);

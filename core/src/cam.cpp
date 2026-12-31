@@ -34,6 +34,8 @@ constexpr double kRodToCrank = 3.2;
 // (axe de 140° au plus, déphaseur compris), l'échappement ouvre après 360 − axe − 210 > 0. Sous 0,25 mm de jeu, la soupape ne
 // décolle pas : ce qu'elle tient vraiment reste plus court.
 constexpr double kHalfSpanMaxDeg = 210.0;
+// La came d'admission la plus courte (à 1 mm) : au-dessous, elle ne lèverait presque plus (supposé).
+constexpr double kIntakeShortestDeg = 110.0;
 
 // ── Le cycle : la combustion au point mort haut, d'un coup. Le rendement ne compte pas : on compare deux cames. ──
 // 2,9 MJ par kg d'air à la stœchiométrie, dont 75 % restent au gaz (supposé) : 5 bar à l'ouverture, pleine charge, comme
@@ -68,8 +70,9 @@ constexpr int kCycles = 3;
 constexpr double kFirstRpm = 600.0;
 constexpr double kLastShare = 1.25;
 // Le déphaseur : trois calages (tout retardé, de base, tout avancé), puis le sommet de la parabole qui passe par eux.
+// Sur une grande course (`intakeClosingDeg`), cinq calages : le sommet ne se lit pas sur trois points à 40° l'un de l'autre.
 constexpr int kPhases = 3;
-constexpr double kPhaseStepDeg = kCamPhaserAuthorityDeg;
+constexpr int kWidePhases = kCamPhases;
 // Au-dessous de ce régime, le pas du calcul passe au demi-degré : le cycle dure plus longtemps, les écoulements aussi.
 constexpr double kFineBelowRpm = 2000.0;
 
@@ -241,10 +244,12 @@ Cycle runCycle(const Geometry& g, const CamProfile& cam, double rpm, double plen
     const int steps = 1440 / half;
     const double stepDeg = 0.5 * static_cast<double>(half);
     const double dt = stepDeg / (6.0 * rpm);
-    const double liftIn = cam.liftMm / 1000.0;
+    const double liftIn = cam.intakeLiftMm / 1000.0;
+    const double liftOut = cam.liftMm / 1000.0;
     const double inCenter = 360.0 + cam.intakeCenterDeg;
     const double exCenter = 360.0 - cam.exhaustCenterDeg;
     const double span = cam.halfSpanDeg;
+    const double inSpan = cam.intakeHalfSpanDeg;
 
     double v = g.vc;
     double m = plenumPa * v / (kGasR * 1200.0);
@@ -286,8 +291,8 @@ Cycle runCycle(const Geometry& g, const CamProfile& cam, double rpm, double plen
             const double vn = g.vc + g.vd * stroke[static_cast<std::size_t>(((i + 1) * half) % 1440)];
             const double p = m * kGasR * t / v;
             const double at = deg + 0.5 * stepDeg;
-            const double ai = valveArea(g.intakeM, g.intakes, liftIn * camLiftShare((at - inCenter) / span) - kLashM);
-            const double ae = valveArea(g.exhaustM, g.exhausts, liftIn * camLiftShare((at - exCenter) / span) - kLashM, g.exhaustDischarge);
+            const double ai = valveArea(g.intakeM, g.intakes, liftIn * camLiftShare((at - inCenter) / inSpan) - kLashM);
+            const double ae = valveArea(g.exhaustM, g.exhausts, liftOut * camLiftShare((at - exCenter) / span) - kLashM, g.exhaustDischarge);
             const double pr = mr * kGasR * tr / portV;
             const double pe = me * kGasR * te / headerV;
             const double dmi = exchange(ai, pr, tr, portV, p, t, v, dt);
@@ -358,6 +363,9 @@ struct Curve {
     std::array<double, kCamPoints> fill{};
     std::array<double, kCamPoints> open{};
     std::array<double, kCamPoints> phase{};
+    // Chaque calage essayé, pour la charge partielle.
+    std::array<std::array<double, kCamPoints>, kWidePhases> phaseImep{};
+    std::array<std::array<double, kCamPoints>, kWidePhases> phaseFill{};
 };
 
 struct Tables {
@@ -374,6 +382,7 @@ struct Tables {
     ValveTiming valveTiming = ValveTiming::Fixed;
     float ambientC = 20.0f;
     int altitudeM = 0;
+    int intakeClosingDeg = 0;
 
     double firstRpm = kFirstRpm;
     double stepRpm = 100.0;
@@ -388,34 +397,51 @@ struct Tables {
         return valid && boreMm == e.boreMm && displacementCc == e.displacementCc && cylinders == e.cylinders && redlineRpm == e.redlineRpm &&
                valvetrain == e.valvetrain() && aspiration == e.aspiration && diesel == e.burnsDiesel() && compressionRatio == e.compressionRatio &&
                camDurationDeg == e.camDurationDeg && camLiftMm == e.camLiftMm && lobeSeparationDeg == e.lobeSeparationDeg && valveTiming == e.valveTiming &&
-               ambientC == e.ambientC && altitudeM == e.altitudeM;
+               ambientC == e.ambientC && altitudeM == e.altitudeM && intakeClosingDeg == e.intakeClosingDeg;
     }
 };
 
 double rpmAt(const Tables& t, int i) { return t.firstRpm + t.stepRpm * static_cast<double>(i); }
 
-void fillCurve(const Geometry& g, const Tables& t, const CamProfile& cam, bool phased, Curve& c) {
+/** La course du déphaseur : ses calages essayés, de la butée retard à la butée avance. */
+struct Phases {
+    int count = 1;
+    double first = 0.0;
+    double step = 0.0;
+    double at(int k) const { return first + step * static_cast<double>(k); }
+};
+
+Phases phasesOf(const EngineConfig& e) {
+    if (!camPhased(e)) return {};
+    const double first = camPhaserRetardDeg(e), last = camPhaserAdvanceDeg(e);
+    const int count = first == -kCamPhaserAuthorityDeg ? kPhases : kWidePhases;
+    return Phases{count, first, (last - first) / static_cast<double>(count - 1)};
+}
+
+void fillCurve(const Geometry& g, const Tables& t, const CamProfile& cam, const Phases& phases, Curve& c) {
     // Chaque calage part de l'état que lui a laissé le régime précédent.
-    std::array<Warm, kPhases> warm{};
+    std::array<Warm, kWidePhases> warm{};
     for (int i = 0; i < kCamPoints; ++i) {
         const double rpm = rpmAt(t, i);
         const double back = backPressurePa(g, rpm);
         const std::size_t at = static_cast<std::size_t>(i);
-        if (!phased) {
+        if (phases.count == 1) {
             const Cycle cycle = runCycle(g, cam, rpm, g.airPa, back, 1.0, &warm[0]);
             c.imep[at] = cycle.imepBar;
             c.fill[at] = cycle.fill;
             c.open[at] = cycle.openPa;
+            c.phaseImep[0][at] = c.imep[at];
+            c.phaseFill[0][at] = c.fill[at];
             continue;
         }
         // Le déphaseur : tout retardé, de base, tout avancé, puis le sommet de la parabole qui passe par eux.
-        std::array<Cycle, kPhases> tried{};
+        std::array<Cycle, kWidePhases> tried{};
         int best = 0;
-        for (int k = 0; k < kPhases; ++k) {
-            tried[static_cast<std::size_t>(k)] = runCycle(g, advancedIntake(cam, kPhaseStepDeg * static_cast<double>(k - kPhases / 2)), rpm, g.airPa, back, 1.0, &warm[static_cast<std::size_t>(k)]);
+        for (int k = 0; k < phases.count; ++k) {
+            tried[static_cast<std::size_t>(k)] = runCycle(g, advancedIntake(cam, phases.at(k)), rpm, g.airPa, back, 1.0, &warm[static_cast<std::size_t>(k)]);
             if (tried[static_cast<std::size_t>(k)].imepBar > tried[static_cast<std::size_t>(best)].imepBar) best = k;
         }
-        const int middle = best == 0 ? 1 : (best == kPhases - 1 ? kPhases - 2 : best);
+        const int middle = best == 0 ? 1 : (best == phases.count - 1 ? phases.count - 2 : best);
         const Cycle& a = tried[static_cast<std::size_t>(middle - 1)];
         const Cycle& b = tried[static_cast<std::size_t>(middle)];
         const Cycle& d = tried[static_cast<std::size_t>(middle + 1)];
@@ -427,12 +453,17 @@ void fillCurve(const Geometry& g, const Tables& t, const CamProfile& cam, bool p
         c.imep[at] = through(a.imepBar, b.imepBar, d.imepBar);
         c.fill[at] = through(a.fill, b.fill, d.fill);
         c.open[at] = through(a.openPa, b.openPa, d.openPa);
-        c.phase[at] = kPhaseStepDeg * (static_cast<double>(middle - kPhases / 2) + offset);
+        c.phase[at] = phases.at(middle) + phases.step * offset;
+        for (int k = 0; k < phases.count; ++k) {
+            c.phaseImep[static_cast<std::size_t>(k)][at] = tried[static_cast<std::size_t>(k)].imepBar;
+            c.phaseFill[static_cast<std::size_t>(k)][at] = tried[static_cast<std::size_t>(k)].fill;
+        }
     }
 }
 
 bool sameCam(const CamProfile& a, const CamProfile& b) {
-    return a.durationDeg == b.durationDeg && a.liftMm == b.liftMm && a.lobeSeparationDeg == b.lobeSeparationDeg && a.intakeCenterDeg == b.intakeCenterDeg;
+    return a.durationDeg == b.durationDeg && a.liftMm == b.liftMm && a.lobeSeparationDeg == b.lobeSeparationDeg && a.intakeCenterDeg == b.intakeCenterDeg &&
+           a.intakeDurationDeg == b.intakeDurationDeg && a.intakeLiftMm == b.intakeLiftMm;
 }
 
 // Quelques moteurs gardés : le modèle et sa fiche passent de l'un à l'autre, et chacun coûte quelques dizaines de millisecondes.
@@ -475,6 +506,7 @@ const Tables& tablesOf(const EngineConfig& e, CamMemo& memo) {
     t.valveTiming = e.valveTiming;
     t.ambientC = e.ambientC;
     t.altitudeM = e.altitudeM;
+    t.intakeClosingDeg = e.intakeClosingDeg;
     t.age = ++memo.age;
     t.idleKnown = false;
     t.firstRpm = kFirstRpm;
@@ -483,13 +515,13 @@ const Tables& tablesOf(const EngineConfig& e, CamMemo& memo) {
     const Geometry g = geometryOf(e);
     const CamProfile stock = stockCamProfile(e);
     const CamProfile low = camProfileOf(e);
-    const bool phased = camPhased(e);
-    fillCurve(g, t, stock, false, t.stock);
-    if (!phased && sameCam(low, stock)) t.low = t.stock;
-    else fillCurve(g, t, low, phased, t.low);
+    const Phases phases = phasesOf(e);
+    fillCurve(g, t, stock, Phases{}, t.stock);
+    if (phases.count == 1 && sameCam(low, stock)) t.low = t.stock;
+    else fillCurve(g, t, low, phases, t.low);
     t.switchRpm = 0.0;
     if (camTwoStep(e)) {
-        fillCurve(g, t, highCamProfileOf(e), phased, t.high);
+        fillCurve(g, t, highCamProfileOf(e), phases, t.high);
         // Le premier régime où le second profil passe devant, en montant : là où les deux courbes de couple se croisent.
         for (int i = 1; i < kCamPoints; ++i) {
             const std::size_t at = static_cast<std::size_t>(i);
@@ -590,6 +622,28 @@ CamProfile makeCamProfile(double durationDeg, double liftMm, double lobeSeparati
     c.ivcDeg = 360.0 + c.intakeCenterDeg + halfDuration;
     c.evoDeg = 360.0 - c.exhaustCenterDeg - halfDuration;
     c.evcDeg = 360.0 - c.exhaustCenterDeg + halfDuration;
+    c.intakeDurationDeg = c.durationDeg;
+    c.intakeLiftMm = c.liftMm;
+    c.intakeHalfSpanDeg = c.halfSpanDeg;
+    return c;
+}
+
+CamProfile shiftedIntakeClosing(const CamProfile& base, double closingDeg, bool phased) {
+    if (closingDeg == 0.0) return base;
+    if (closingDeg > 0.0 && phased) return advancedIntake(base, -closingDeg);
+    // L'ouverture ne bouge pas : la durée change d'autant que la fermeture, et l'axe de la moitié.
+    CamProfile c = base;
+    const double duration = std::fmax(base.intakeDurationDeg + closingDeg, kIntakeShortestDeg);
+    c.intakeCenterDeg = base.intakeCenterDeg + 0.5 * (duration - base.intakeDurationDeg);
+    // Fermée plus tôt : une came plus courte lève moins, dans le rapport des durées. C'est la vitesse de levée qui borne un bossage (le contact doit rester
+    // sur le poussoir) ; les ressorts, eux, sont supposés dimensionnés pour cette came.
+    if (closingDeg < 0.0) c.intakeLiftMm = base.intakeLiftMm * duration / base.intakeDurationDeg;
+    const double reference = shareAt(clamp(kCamReferenceLiftMm / c.intakeLiftMm, 0.0, 0.99));
+    // Tenue plus longtemps : la soupape doit être posée avant la combustion.
+    c.intakeHalfSpanDeg = std::fmin(0.5 * duration / reference, std::fmin(kHalfSpanMaxDeg, 359.0 - c.intakeCenterDeg));
+    c.intakeDurationDeg = std::fmin(duration, 2.0 * c.intakeHalfSpanDeg * reference);
+    c.ivoDeg = 360.0 + c.intakeCenterDeg - 0.5 * c.intakeDurationDeg;
+    c.ivcDeg = 360.0 + c.intakeCenterDeg + 0.5 * c.intakeDurationDeg;
     return c;
 }
 
@@ -605,7 +659,7 @@ bool camHasValves(const EngineConfig& e) { return !isRotary(e) && e.cycle == Eng
 
 bool camIsStock(const EngineConfig& e) {
     if (!camHasValves(e)) return true;
-    return e.camDurationDeg == 0 && e.camLiftMm == 0.0f && e.lobeSeparationDeg == 0 && e.valveTiming == ValveTiming::Fixed;
+    return e.camDurationDeg == 0 && e.camLiftMm == 0.0f && e.lobeSeparationDeg == 0 && e.valveTiming == ValveTiming::Fixed && e.intakeClosingDeg == 0;
 }
 
 bool camPhased(const EngineConfig& e) {
@@ -615,6 +669,15 @@ bool camPhased(const EngineConfig& e) {
 bool camTwoStep(const EngineConfig& e) {
     return camHasValves(e) && (e.valveTiming == ValveTiming::TwoStep || e.valveTiming == ValveTiming::PhasedTwoStep);
 }
+
+double camClosingShiftDeg(const EngineConfig& e) {
+    if (!camHasValves(e)) return 0.0;
+    return clamp(static_cast<double>(e.intakeClosingDeg), kIntakeClosingEarliestDeg, kIntakeClosingLatestDeg);
+}
+
+double camPhaserRetardDeg(const EngineConfig& e) { return camClosingShiftDeg(e) > 0.0 ? 0.0 : -kCamPhaserAuthorityDeg; }
+
+double camPhaserAdvanceDeg(const EngineConfig& e) { return std::fmax(camClosingShiftDeg(e), 0.0) + kCamPhaserAuthorityDeg; }
 
 double stockCamLiftMm(double boreMm) { return kLiftPerBore * boreMm; }
 
@@ -641,19 +704,30 @@ CamProfile spreadCamProfile(const EngineConfig& e, double side) {
 
 }  // namespace
 
-CamProfile camProfileOf(const EngineConfig& e) { return camTwoStep(e) ? spreadCamProfile(e, -1.0) : chosenCamProfile(e); }
+CamProfile camProfileOf(const EngineConfig& e) {
+    return shiftedIntakeClosing(camTwoStep(e) ? spreadCamProfile(e, -1.0) : chosenCamProfile(e), camClosingShiftDeg(e), camPhased(e));
+}
 
-CamProfile highCamProfileOf(const EngineConfig& e) { return camTwoStep(e) ? spreadCamProfile(e, 1.0) : chosenCamProfile(e); }
+CamProfile highCamProfileOf(const EngineConfig& e) {
+    return shiftedIntakeClosing(camTwoStep(e) ? spreadCamProfile(e, 1.0) : chosenCamProfile(e), camClosingShiftDeg(e), camPhased(e));
+}
 
 double camValveLiftMm(const CamProfile& cam, double cycleDeg, bool intake) {
     const double center = intake ? 360.0 + cam.intakeCenterDeg : 360.0 - cam.exhaustCenterDeg;
     double offset = cycleDeg - center;
     while (offset > 360.0) offset -= 720.0;
     while (offset < -360.0) offset += 720.0;
-    return cam.liftMm * camLiftShare(offset / cam.halfSpanDeg);
+    return intake ? cam.intakeLiftMm * camLiftShare(offset / cam.intakeHalfSpanDeg) : cam.liftMm * camLiftShare(offset / cam.halfSpanDeg);
 }
 
 double intakeClosingAbdcDeg(const CamProfile& cam) { return cam.ivcDeg - 540.0; }
+
+// Le volume ne dépend que de l'écart au point mort bas : la même formule que la compression, prise à l'ouverture de l'échappement.
+double effectiveExpansionRatio(double ratio, const CamProfile& cam) { return effectiveCompressionRatio(ratio, cam.evoDeg - 180.0); }
+
+double atkinsonRatio(double ratio, const CamProfile& cam) {
+    return effectiveExpansionRatio(ratio, cam) / effectiveCompressionRatio(ratio, intakeClosingAbdcDeg(cam));
+}
 
 double valveOverlapDeg(const CamProfile& cam) { return std::fmax(cam.evcDeg - cam.ivoDeg, 0.0); }
 
@@ -708,6 +782,21 @@ double camTorqueRatio(const EngineConfig& e, double rpm) {
     if (camIsStock(e)) return 1.0;
     const double low = camEffect(e, rpm, false).torque;
     return camTwoStep(e) ? std::fmax(low, camEffect(e, rpm, true).torque) : low;
+}
+
+int camPhaseCount(const EngineConfig& e) { return phasesOf(e).count; }
+
+double camPhaseDeg(const EngineConfig& e, int phase) { return phasesOf(e).at(phase); }
+
+CamEffect camPhaseEffect(const EngineConfig& e, double rpm, int phase) {
+    CamEffect effect = camEffect(e, rpm, false);
+    if (camIsStock(e)) return effect;
+    const MemoOr<CamMemo> memo(e.memo.memo);
+    const Tables& t = tablesOf(e, *memo);
+    const std::size_t at = static_cast<std::size_t>(phase);
+    effect.torque = sample(t, t.low.phaseImep[at], rpm) / sample(t, t.stock.imep, rpm);
+    effect.filling = sample(t, t.low.phaseFill[at], rpm) / sample(t, t.stock.fill, rpm);
+    return effect;
 }
 
 double camPhaserTargetDeg(const EngineConfig& e, double rpm, bool high) {

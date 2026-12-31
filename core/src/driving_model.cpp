@@ -269,6 +269,7 @@ void DrivingModel::setPowertrain(const Powertrain& given) {
         stockCam.camDurationDeg = 0;
         stockCam.camLiftMm = 0.0f;
         stockCam.lobeSeparationDeg = 0;
+        stockCam.intakeClosingDeg = 0;
         stockCam.valveTiming = ValveTiming::Fixed;
         limiterRpm_ = limiterRpmFor(redline_, powertrain.electric ? 0.0 : valveFloatRpm(stockCam));
         ecuMap_ = !powertrain.electric && ecuMapTuned(e);
@@ -318,7 +319,7 @@ void DrivingModel::setPowertrain(const Powertrain& given) {
     // Au-delà de l'affolement des soupapes (culbuteurs), le second profil ne servirait à rien : pas de bascule.
     camSwitchRpm_ = camTwoStep_ ? revforge::camSwitchRpm(powertrain.engine, valveFloatRpm(powertrain.engine)) : 0.0;
     camDrive_ = CamDrive{};
-    if (camPhased_) camDrive_.phaserDeg = static_cast<float>(-kCamPhaserAuthorityDeg);
+    if (camPhased_) camDrive_.phaserDeg = static_cast<float>(camPhaserRetardDeg(powertrain.engine));
     // Les roues d'un hôte suivent la nouvelle voiture, à leur vitesse (driving_wheels.cpp).
     if (wheels_) reconfigureWheels();
 }
@@ -2044,11 +2045,17 @@ void DrivingModel::stepCam(double rpmNow) {
         }
     }
     if (camPhased_) {
-        // Pleine charge : le meilleur calage du calcul. Pied levé et au ralenti : en butée retard, le moins de croisement possible.
-        // Entre les deux, selon le remplissage. La palette tourne à vitesse finie.
-        const double best = camPhaserTargetDeg(powertrain_.engine, rpmNow, camDrive_.high);
-        const double share = clamp((manifold_ - kCamPhaserPartLoad) / (1.0 - kCamPhaserPartLoad), 0.0, 1.0);
-        const double target = -kCamPhaserAuthorityDeg + (best + kCamPhaserAuthorityDeg) * share;
+        // La carte du calculateur : le calage le plus sobre qui laisse entrer assez d'air, jusqu'au meilleur couple à pleine charge. Au ralenti et pied levé,
+        // c'est la butée retard, ou presque : le moins de croisement. Le second profil, lui, ne sert qu'en charge. La palette tourne à vitesse finie.
+        double target = 0.0;
+        if (camDrive_.high) {
+            const double rest = camPhaserRetardDeg(powertrain_.engine);
+            const double best = camPhaserTargetDeg(powertrain_.engine, rpmNow, true);
+            target = rest + (best - rest) * clamp((manifold_ - kCamPhaserPartLoad) / (1.0 - kCamPhaserPartLoad), 0.0, 1.0);
+        } else {
+            const double gross = std::max(burnt_.fullGrossNm, 1.0);
+            target = consumption_.model().phaserDeg(rpmNow, manifold_ * gross - burnt_.frictionNm, burnt_.frictionNm, gross);
+        }
         camDrive_.phaserDeg = static_cast<float>(approach(static_cast<double>(camDrive_.phaserDeg), target, kCamPhaserDegPerS * kStep));
     }
 }

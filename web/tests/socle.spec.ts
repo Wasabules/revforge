@@ -21,7 +21,7 @@ const CHANGED: Record<string, string | number | boolean> = {
   revLimiter: 'ignition_cut', launchRpm: 4800, flatShift: true, tractionControl: 'sport', dieselInjection: 'common_rail', egr: true, particulateFilter: true,
   camDurationDeg: 286, camLiftMm: 12.4, lobeSeparationDeg: 106, valveTiming: 'two_step', valveSprings: 'stiff', turboLayout: 'twin_sequential',
   variableGeometry: true, boostControl: 'electronic', intercooler: 'none', waterInjection: true, nitrousKw: 110, cycle: 'two_stroke', oilGrade: 'sae30', openWastegate: true, sharedPins: true, headers: 'cast', twinScroll: true, mufflerPercent: 145,
-  crossPins: true, idleRpm: 1850, flywheelPercent: 35, electricTurboKw: 45,
+  crossPins: true, idleRpm: 1850, flywheelPercent: 35, electricTurboKw: 45, intakeClosingDeg: -65,
 };
 
 async function open(page: Page, hash = BASE) {
@@ -135,7 +135,7 @@ test.describe('le même ordre partout', () => {
       const { tuningArgs, config } = (window as any).__revforge;
       return tuningArgs({ ...config(), ...changed });
     }, CHANGED);
-    expect(args).toEqual([-12, 2400, 3, 12.3, 4, -7, 0.82, 2, 4800, 1, 1, 1, 1, 1, 286, 12.4, 106, 2, 1, 2, 1, 1, 2, 1, 110, 1, 5, 1, 1, 3, 1, 145, 1, 1850, 35, 45]);
+    expect(args).toEqual([-12, 2400, 3, 12.3, 4, -7, 0.82, 2, 4800, 1, 1, 1, 1, 1, 286, 12.4, 106, 2, 1, 2, 1, 1, 2, 1, 110, 1, 5, 1, 1, 3, 1, 145, 1, 1850, 35, 45, -65]);
   });
 });
 

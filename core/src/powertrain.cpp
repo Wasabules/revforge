@@ -190,6 +190,7 @@ EngineConfig withStockCam(const EngineConfig& e) {
     stock.camDurationDeg = 0;
     stock.camLiftMm = 0.0f;
     stock.lobeSeparationDeg = 0;
+    stock.intakeClosingDeg = 0;
     stock.valveTiming = ValveTiming::Fixed;
     return stock;
 }

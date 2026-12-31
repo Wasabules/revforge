@@ -27,6 +27,10 @@ struct CamProfile {
     double halfSpanDeg = 150.0;
     /** Ouvertures et fermetures à 1 mm, dans le cycle de 720°. */
     double ivoDeg = 350.0, ivcDeg = 590.0, evoDeg = 130.0, evcDeg = 370.0;
+    /** L'admission, quand sa came n'est pas celle de l'échappement (`intakeClosingDeg`) : durée, levée et demi-durée siège à siège. */
+    double intakeDurationDeg = 240.0;
+    double intakeLiftMm = 10.0;
+    double intakeHalfSpanDeg = 150.0;
 };
 
 /** La came d'origine : 240° à 1 mm, 110° entre cames, une levée de 0,12 fois l'alésage (celle de `valvetrain.cpp`). */
@@ -67,11 +71,26 @@ CamProfile makeCamProfile(double durationDeg, double liftMm, double lobeSeparati
 /** Le même profil, la came d'admission avancée de tant de degrés (négatif : retardée). L'échappement ne bouge pas. */
 CamProfile advancedIntake(const CamProfile& base, double advanceDeg);
 
+/**
+ * Le même profil, l'admission fermée `closingDeg` plus tard (négatif : plus tôt), l'échappement inchangé. Avec un déphaseur, une fermeture tardive est un
+ * calage : la came tourne d'autant, et l'admission ouvre aussi plus tard. Sans lui, la came tient la soupape ouverte plus longtemps. Fermée plus tôt, elle
+ * est plus courte, et lève moins, à la même vitesse de levée.
+ */
+CamProfile shiftedIntakeClosing(const CamProfile& base, double closingDeg, bool phased);
+
 /** Le moteur a-t-il des soupapes ? Ni un rotatif, ni un deux-temps. */
 bool camHasValves(const EngineConfig& e);
 /** La came et son calage sont ceux d'origine : rien de ce fichier ne s'exécute alors ailleurs, au bit près. */
 bool camIsStock(const EngineConfig& e);
 bool camPhased(const EngineConfig& e);
+/** Le décalage de la fermeture de l'admission, dans ses bornes : 0 sans soupapes. */
+double camClosingShiftDeg(const EngineConfig& e);
+/**
+ * La course du déphaseur, en degrés d'avance de l'admission : sa butée retard et sa butée avance. De part et d'autre du calage de base, sauf quand
+ * l'admission ferme tard : le calage tardif est alors sa butée retard, et il a la course qu'il faut pour revenir à la came d'origine et au-delà.
+ */
+double camPhaserRetardDeg(const EngineConfig& e);
+double camPhaserAdvanceDeg(const EngineConfig& e);
 bool camTwoStep(const EngineConfig& e);
 
 double stockCamLiftMm(double boreMm);
@@ -87,6 +106,10 @@ CamProfile highCamProfileOf(const EngineConfig& e);
 double camValveLiftMm(const CamProfile& cam, double cycleDeg, bool intake);
 /** Fermeture de l'admission après le point mort bas (degrés). */
 double intakeClosingAbdcDeg(const CamProfile& cam);
+/** La détente effective : du volume mort à l'ouverture de l'échappement, à 1 mm de levée. */
+double effectiveExpansionRatio(double ratio, const CamProfile& cam);
+/** Le rapport d'Atkinson : la détente effective sur la compression effective (EPA, SAE 2019-01-0249). Autour de 1 sur un cycle d'Otto. */
+double atkinsonRatio(double ratio, const CamProfile& cam);
 /** Croisement à 1 mm : l'admission ouverte avant que l'échappement soit fermé (degrés). */
 double valveOverlapDeg(const CamProfile& cam);
 /** Durée pendant laquelle la levée dépasse `liftMm` (degrés). */
@@ -131,6 +154,13 @@ struct CamEffect {
 CamEffect camEffect(const EngineConfig& e, double rpm, bool high);
 /** Le couple de la fiche : le meilleur des deux profils, s'il y en a deux. 1 sur une came d'origine. */
 double camTorqueRatio(const EngineConfig& e, double rpm);
+/** Les calages du déphaseur que le calcul essaie, de la butée retard à la butée avance : 1 sans déphaseur. */
+inline constexpr int kCamPhases = 5;
+int camPhaseCount(const EngineConfig& e);
+/** L'avance de l'admission à ce calage (degrés). */
+double camPhaseDeg(const EngineConfig& e, int phase);
+/** Le même effet à ce calage, sur le profil du bas : de quoi choisir le plus sobre à charge partielle (consumption.cpp). */
+CamEffect camPhaseEffect(const EngineConfig& e, double rpm, int phase);
 /** Le calage que vise le déphaseur à pleine charge (degrés d'avance de l'admission), à ce régime et sur ce profil. */
 double camPhaserTargetDeg(const EngineConfig& e, double rpm, bool high);
 /**

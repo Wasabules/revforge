@@ -78,7 +78,7 @@ void usage() {
         "          Exhaust:      --headers stock|equal|long|cast|cast_center (the manifold: tubes of equal length, or a cast log)\n"
         "                        --muffler-size 30..200 (the rear silencer's volume, in % of the one this exhaust comes with)\n"
         "          Combustion:   --compression X (6 to 24) --grade ron95|ron98|race102|e85|methanol\n"
-        "          Valvetrain:   --cam-duration DEG --cam-lift MM --lsa DEG --vvt fixed|phased|two_step|phased_two_step\n"
+        "          Valvetrain:   --cam-duration DEG --cam-lift MM --lsa DEG --intake-closing DEG --vvt fixed|phased|two_step|phased_two_step\n"
         "                        --springs stock|stiff|pneumatic\n"
         "          Fueling:      --diesel-injection mechanical|common_rail --egr 0|1 --dpf 0|1\n"
         "          Charging:     --turbo-layout single|twin_parallel|twin_sequential|twincharger --vgt 0|1\n"
@@ -1325,6 +1325,7 @@ int main(int argc, char** argv) {
             else if (arg == "--cam-duration") later(&EngineConfig::camDurationDeg, whole(value));
             else if (arg == "--cam-lift") later(&EngineConfig::camLiftMm, number(value));
             else if (arg == "--lsa") later(&EngineConfig::lobeSeparationDeg, whole(value));
+            else if (arg == "--intake-closing") later(&EngineConfig::intakeClosingDeg, whole(value));
             else if (arg == "--vvt") later(&EngineConfig::valveTiming, pick<ValveTiming>(value, {{"fixed", ValveTiming::Fixed}, {"phased", ValveTiming::Phased}, {"two_step", ValveTiming::TwoStep}, {"phased_two_step", ValveTiming::PhasedTwoStep}}));
             else if (arg == "--springs") later(&EngineConfig::valveSprings, pick<ValveSprings>(value, {{"stock", ValveSprings::Stock}, {"stiff", ValveSprings::Stiff}, {"pneumatic", ValveSprings::Pneumatic}}));
             else if (arg == "--turbo-layout") later(&EngineConfig::turboLayout, pick<TurboLayout>(value, {{"single", TurboLayout::Single}, {"twin_parallel", TurboLayout::TwinParallel}, {"twin_sequential", TurboLayout::TwinSequential}, {"twincharger", TurboLayout::Twincharger}}));

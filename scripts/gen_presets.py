@@ -75,7 +75,7 @@ def tuning(p):
         f"BoostControl::{BOOST_CONTROL[p.get('boostControl', 'spring')]}, Intercooler::{INTERCOOLER[p.get('intercooler', 'air_to_air')]}, "
         f"{flag(p.get('waterInjection', False))}, {int(p.get('nitrousKw', 0))}, EngineCycle::{CYCLE[p.get('cycle', 'four_stroke')]}, "
         f"OilGrade::{OIL_GRADE[p.get('oilGrade', '5w30')]}, {flag(p.get('openWastegate', False))}, {flag(p.get('sharedPins', False))}, Headers::{HEADERS[p.get('headers', 'stock')]}, {flag(p.get('twinScroll', False))}, "
-        f"{int(p.get('mufflerPercent', 100))}, {flag(p.get('crossPins', False))}, {int(p.get('idleRpm', 0))}, {int(p.get('flywheelPercent', 100))}, {int(p.get('electricTurboKw', 0))}"
+        f"{int(p.get('mufflerPercent', 100))}, {flag(p.get('crossPins', False))}, {int(p.get('idleRpm', 0))}, {int(p.get('flywheelPercent', 100))}, {int(p.get('electricTurboKw', 0))}, {int(p.get('intakeClosingDeg', 0))}"
     )
 
 

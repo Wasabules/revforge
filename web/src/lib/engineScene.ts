@@ -409,7 +409,7 @@ function lobeOutline(layout: EngineLayout, cylinder: Cylinder, side: number, exh
   for (let k = 0; k < points; k++) {
     // Sens trigonométrique : l'angle horaire décroît.
     const a = -(k / points) * 360;
-    const radius = lobeRadius(valve.camBase, valve.camLift, a - nose, open, close);
+    const radius = lobeRadius(valve.camBase, valve.camLift * (exhaust ? 1 : layout.intakeLift), a - nose, open, close);
     outline.push([Math.sin(a * DEG) * radius, Math.cos(a * DEG) * radius]);
   }
   return outline;

@@ -7,6 +7,7 @@
 #include "revforge.h"
 #include "revforge/c_bridge.hpp"
 #include "revforge/carburetor.hpp"
+#include "revforge/combustion.hpp"
 #include "revforge/driving_model.hpp"
 #include "revforge/engine_sound.hpp"
 #include "revforge/injection.hpp"
@@ -100,7 +101,7 @@ void rf_set_tuning(float ambientC, int altitudeM, int startTemp, float compressi
                    int particulateFilter, int camDurationDeg, float camLiftMm, int lobeSeparationDeg, int valveTiming, int valveSprings,
                    int turboLayout, int variableGeometry, int boostControl, int intercooler, int waterInjection, int nitrousKw, int cycle,
                    int oilGrade, int openWastegate, int sharedPins, int headers, int twinScroll, int mufflerPercent,
-                   int crossPins, int idleRpm, int flywheelPercent, int electricTurboKw) {
+                   int crossPins, int idleRpm, int flywheelPercent, int electricTurboKw, int intakeClosingDeg) {
     EngineConfig& c = g_car->powertrain().engine;
     c.ambientC = ambientC;
     c.altitudeM = altitudeM;
@@ -138,6 +139,7 @@ void rf_set_tuning(float ambientC, int altitudeM, int startTemp, float compressi
     c.idleRpm = idleRpm;
     c.flywheelPercent = flywheelPercent;
     c.electricTurboKw = electricTurboKw;
+    c.intakeClosingDeg = intakeClosingDeg;
 }
 
 void rf_set_electric() {
@@ -644,6 +646,9 @@ float rf_cam_spec(int which) {
         case 14: return static_cast<float>(high.ivcDeg);
         case 15: return static_cast<float>(high.evoDeg);
         case 16: return static_cast<float>(high.evcDeg);
+        case 17: return static_cast<float>(atkinsonRatio(compressionRatioOf(e), cam));
+        case 18: return static_cast<float>(effectiveExpansionRatio(compressionRatioOf(e), cam));
+        case 19: return static_cast<float>(cam.intakeLiftMm);
         default: return 0.0f;
     }
 }

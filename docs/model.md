@@ -922,7 +922,8 @@ fuel power = (brake torque + friction + pumping past the throttle) × ω × enri
 - **Pumping:** it comes from a pressure difference, so never more than one atmosphere across a closed throttle, that is at most 1 bar of mean
   pressure. It depends on manifold pressure, itself set by the work asked for: a straight line, solved directly. Above full atmospheric load there is no throttle. A diesel has none.
 - **Indicated efficiency:** 0.405 for naturally aspirated petrol, 0.375 for turbo (lower compression), 0.46 for diesel. It loses up to 8% below 2000 rpm (the gas gives heat to the walls)
-  and up to 22% at low fill (10% on diesel).
+  and up to 22% at low fill (10% on diesel). A cam that is not the
+  stock one multiplies it by the work it draws from each gram of air ("The cam").
 - **Enrichment:** from 85% of full load, down to λ = 0.88 naturally aspirated and 0.82 turbo, the more so at high power. Diesel stays lean.
 - **Fuel:** petrol 0.745 kg/L, 42.9 MJ/kg, 3.17 g of CO₂ per gram; diesel 0.832 kg/L, 43.1 MJ/kg, 3.15 g/g. Common values, quoted from memory and not re-read in the JEC report
   I was looking for; only the diesel row of an Irish EPA table was seen (43.31 GJ/t, 73.3 t CO₂/TJ). Check: Ford states 268 g/km for 11.8 L/100 km, or 2.27 kg/L, against 2.36 kg/L here.
@@ -2029,14 +2030,14 @@ The runner is tuned for the stock cam: its length comes from the Helmholtz reson
 
 | 2 L, 86 × 86, 6800 rpm, 1200 kg compact | Peak torque | Power | 0 to 100 km/h | WLTC (`hot_hatch_na`) | Idle: manifold, residuals, COV |
 |---|---|---|---|---|---|
-| Stock, 240°/10.3 mm/110° | 173.4 Nm at 4100 | 96.8 kW at 6250 | 9.53 s | 9.07 L | 38.9 kPa, 15 %, 3.0 % |
-| Fast road, 265°/11/110° | 162.8 Nm at 4850 | 95.5 kW at 6550 | 10.10 s | 8.96 L | 44.5 kPa, 21 %, 5.2 % |
-| Race, 280°/12/106° | 150.8 Nm at 4850 | 91.7 kW at 6800 | 10.60 s | 8.85 L | 49.4 kPa, 31 %, 20 % |
+| Stock, 240°/10.3 mm/110° | 173.4 Nm at 4100 | 96.8 kW at 6250 | 9.53 s | 9.06 L | 38.9 kPa, 15 %, 3.0 % |
+| Fast road, 265°/11/110° | 162.8 Nm at 4850 | 95.5 kW at 6550 | 10.10 s | 9.19 L | 44.5 kPa, 21 %, 5.2 % |
+| Race, 280°/12/106° | 150.8 Nm at 4850 | 91.7 kW at 6800 | 10.60 s | 9.25 L | 49.4 kPa, 31 %, 20 % |
 | Stock, limiter at 8000 | 193.1 Nm at 4800 | 126.7 kW at 7350 | 8.14 s | | |
 | Race, limiter at 8000 | 172.1 Nm at 5650 | 129.3 kW at 8000 | 9.05 s | | |
-| Phaser | 183.0 Nm at 3650 | 97.2 kW at 6300 | 9.37 s | 9.12 L | as stock |
-| Two profiles, switch at 5200 | 184.0 Nm at 3600 | 96.8 kW at 6800 | 9.52 s | 9.14 L | 34.7 kPa, 14 %, 2.7 % |
-| Phaser and two profiles | 190.1 Nm at 3600 | 97.3 kW at 6800 | 9.47 s | 9.17 L | 34.7 kPa, 14 %, 2.7 % |
+| Phaser | 183.0 Nm at 3650 | 97.2 kW at 6300 | 9.37 s | 9.03 L | as stock |
+| Two profiles, switch at 5200 | 184.0 Nm at 3600 | 96.8 kW at 6800 | 9.52 s | 9.00 L | 34.7 kPa, 14 %, 2.7 % |
+| Phaser and two profiles | 190.1 Nm at 3600 | 97.3 kW at 6800 | 9.47 s | 8.99 L | 34.7 kPa, 14 %, 2.7 % |
 
 A race cam gives nothing without revs: at 6800 rpm it loses 13 % of torque and 5 % of power; with a limiter at 8000, it gains 2 % of power and moves the torque peak by 850 rpm. That is the known direction (a "fast road" cam moves the peak by 500 to 1000 rpm and costs low-end, according to tuners' catalogues, from memory), without having been fitted to it. **No published curves of one engine, stock cam against race cam, could be cross-checked**: the figures above are those of the calculation.
 
@@ -2048,11 +2049,40 @@ A race cam gives nothing without revs: at 6800 rpm it loses 13 % of torque and 5
 
 **Variable valve timing.** The intake phaser has ± 20 crank degrees around the base timing (40° in all, of the order of a VVT-i, from memory). Its best full-load timing comes from the same cycle: three timings, then the top of the parabola through them. It advances the intake low down (+ 16 to + 20° below 4000 rpm) and retards it up high (− 9° at 7000, − 18° at 8000). Off throttle and at idle, it stays against the retard stop, the least overlap possible; it turns at 150°/s (assumed). A two-step cam brackets the chosen profile: 25° and 15 % of lift less for the mild one, as much more for the wild one (assumed, of the order of a VTEC). The switch happens where their torque curves cross, calculated, with ± 2 % of hysteresis, and only above 60 % filling (assumed). The data-sheet torque is the better of the two; within the hysteresis band they differ by less than 1 %, and the driving model does not count it. At the switch, each cylinder locks its rocker at its next intake closing, back on the base circle: a 4.5 kHz tick, with half the energy of the seat's (a 5 g pin at 1 m/s against a 40 g valve at 0.5 m/s, assumed), from its own generator.
 
+**Closing the intake on its own: the Atkinson and Miller cycles** (`intakeClosingDeg`, `--intake-closing`, −110 to +80°). The stock cam has the same duration on both sides: lengthening it to close the intake later also opened the exhaust earlier, and lost in expansion what it gained in compression. This setting only touches the intake (`shiftedIntakeClosing`). There is no "Atkinson engine" in the model: the name is read from the setting, and one button on the site sets the closing, the compression ratio and the boost that make it (`web/src/lib/cycles.ts`).
+
+- **Later, fixed cam:** the opening does not move, the cam holds the valve open longer. **Later, with a phaser:** the cam turns by that much, so the intake also opens later and the overlap goes negative (the EPA reads −35 to −10° on real ones, except at full load). That late timing becomes the retard stop, and the travel runs to 20° beyond the stock cam; five timings are computed there instead of three. **Earlier:** a shorter cam, which lifts less, in the ratio of the durations. Lift velocity is what bounds a lobe on a tappet; the springs are assumed sized for that cam, and valve float does not see it.
+- **The Atkinson ratio** is the effective expansion over the effective compression, at 1 mm of lift (`atkinsonRatio`, the EPA's definition): 1.0 on the stock cam, 1.54 at +45°, 1.97 at +60°.
+- **Consumption** now sees what each gram of air gives: the mean pressure of the computed cycle over its filling, against the stock cam, multiplies the efficiency. The throttle only chokes what the cam lets in. With a phaser, the engine control unit takes at each load the most frugal timing among those that let enough air in (`ConsumptionModel::chooseCam`), and `DrivingModel` moves the vane there: that is the timing the sound hears. At idle and off throttle, this gives back the retard stop, or nearly.
+- **Knock** starts from that closing, at the phaser's full-load timing if there is one.
+
+| The same 1.8 L (80.5 mm, 6400 rpm) | Peak torque | Effective compression, expansion | Best point | 2000 rpm, 4 bar |
+|---|---|---|---|---|
+| Otto, 10:1 | 148.6 Nm | 8.8 and 8.8 | 247 g/kWh | 314 g/kWh |
+| Otto, 13:1 | 155.8 Nm | 11.4 and 11.4 | 236 g/kWh | 304 g/kWh |
+| Atkinson, 13:1, +45°, fixed cam | 121.3 Nm | 7.4 and 11.4 | 267 g/kWh | 300 g/kWh |
+| Atkinson, 13:1, +60°, phaser | 164.4 Nm | 5.8 and 11.4 | 231 g/kWh | 302 g/kWh |
+
+**Against published engines, with nothing tuned.** Toyota built this 1.8 L in both cycles: 173 Nm at 10:1 as an Otto, 142 Nm at 13:1 as an Atkinson, that is 0.82; the model gives 0.82 here, 0.81 in the test (81 mm bore). One engine taken from 10.5 to 13:1 with late closing falls from 250 to 234.5 g/kWh at its best point, −6.2 % (SAE 2016-01-0680, abstract); the model, from 245 to 232, −5.6 %. The EPA measures on a 2.5 L at 13:1 an effective compression of 7:1 at part load and over 11:1 at full load (SAE 2019-01-0249): 7.4 and 11.4 here, at +45°. **The absolute level is higher than the best ones:** that 2.5 L reaches 39.8 % efficiency, the model 36.3 %; its friction is that of an ordinary engine, and it has neither cooled recirculation nor combustion sped up by strong tumble.
+
+**What the cycle alone brings is small.** At equal compression, late closing gains 1 to 1.5 % at medium load: the throttle chokes less, but it still chokes. The rest comes from the higher ratio it allows. On `hot_hatch_na`, the WLTC cycle goes from 9.06 to 8.81 L with 13:1, and to 8.77 with 13:1, +60° and a phaser; with a fixed cam at +45°, only to 8.96, because the engine, weaker, spends more time at full load and enriches there. A hybrid escapes this with its electric motor, which is not modelled.
+
+**Miller: both schools.** A 1.5 L turbo at 10.5:1 and 0.9 bar, then at 12.5:1 and 1.3 bar. The knock margin is read at 2500 rpm, full load:
+
+| | Torque at 1500, 3500 and 5500 rpm | Power | Margin | Best point |
+|---|---|---|---|---|
+| Otto, 10.5:1, 0.9 bar | 193, 220, 188 Nm | 108 kW | +1.2° | 238.5 g/kWh |
+| 12.5:1, 1.3 bar, stock cam | 238, 272, 232 Nm | 134 kW | −4.7° | 228.5 g/kWh |
+| 12.5:1, 1.3 bar, closing +30° | 101, 220, 215 Nm | 129 kW | +7.4° | 234.5 g/kWh |
+| 12.5:1, 1.3 bar, closing −100° | 224, 166, 71 Nm | 62 kW | +1.9° | 228.9 g/kWh |
+
+Closing late pushes air back out and leaves an engine weak at the bottom; closing very early keeps the bottom and chokes the top. The second is the choice of Volkswagen's 1.5 TSI evo (12.5:1, 96 kW), and **the model loses too much power there**: its stock cam is long for a small turbo, and its phaser only has 20° to reopen the top. A closing advanced by 50 to 70° is not a Miller cycle: it closes near bottom dead centre, fills better at low revs and knocks more.
+
 **What the cam exposes to other topics**, as pure functions of `cam.hpp`: `intakeClosingAbdcDeg`, `effectiveCompressionRatio`, `valveOverlapDeg`, `overlapFactor` and `residualGasFraction` (which take the pressures as parameters), `combustionCov`, `camDurationAtLiftDeg`, `camProfileOf` (effective lift and duration), `camNoseDecelerationMs2`. It reads the valve float speed as a parameter of `camSwitchRpm`: a second profile that would only help beyond it does not switch. It also reads `compressionRatio`.
 
 **The day's air** (finishing work). The cycle breathes the day's air (ambient air): pressure and temperature in the plenum, the speed of sound in the runner's damping, and a line loss that follows ρv², hence the pressure the gas exhausts into. The runner, tuned in reference air, keeps its length. Altitude alone changes every pressure together, and a compressible flow at the same temperature does not depend on it: on the two-step 2 L, the switch stays at 5178 rpm at 3000 m. Heat moves the tuning like the speed of sound, as √T, and the switch a little more: 4963 rpm at −20 °C, 5555 at 45 °C (√T would give −7% and +4%; the crossing of two curves moves more or less than each of them). In reference air nothing changes, bit for bit.
 
-**What is not modelled.** The primary is not tuned to the cam: scavenging by the exhaust wave stays that of a damped pipe. The cycle has a single γ and no heat transfer. Consumption only sees the torque: a race cam gains 2.4 % there, because its lower peak torque makes the engine work closer to full load, whereas in reality its residuals would rather make it lose. The on-screen gas and the drawing follow the base profile, without the phaser or the switch live, and the gas does not follow the lift. Valve float has no consequence here: it belongs to the pushrods topic. **Nothing has been listened to**: to do, `revforge-render --out idle.wav --preset hot_hatch_na --scenario idle --seconds 8 --cam-duration 300 --cam-lift 13 --lsa 104`, the same without the cam options, and `--vvt two_step --scenario launch --listener bay` for the switch.
+**What is not modelled.** The primary is not tuned to the cam: scavenging by the exhaust wave stays that of a damped pipe. The cycle has a single γ and no heat transfer. Consumption reads the work drawn from the air at each profile's best timing, without the extra residual gas a race cam keeps at part load. The on-screen gas and the drawing follow the base profile, without the phaser or the switch live, and the gas does not follow the lift. Valve float has no consequence here: it belongs to the pushrods topic. **Nothing has been listened to**: to do, `revforge-render --out idle.wav --preset hot_hatch_na --scenario idle --seconds 8 --cam-duration 300 --cam-lift 13 --lsa 104`, the same without the cam options, and `--vvt two_step --scenario launch --listener bay` for the switch.
 
 ## Pushrods and valve float
 

@@ -927,7 +927,8 @@ puissance du carburant = (couple au frein + frottements + pompage derrière le p
   pression moyenne au plus. Il dépend de la pression du collecteur, elle-même du travail demandé : une droite, résolue
   directement. Au-dessus de la pleine charge atmosphérique, plus de papillon. Un diesel n'en a pas.
 - **Rendement indiqué :** 0,405 en essence atmosphérique, 0,375 en turbo (moins de compression), 0,46 en diesel. Il perd jusqu'à
-  8 % sous 2000 tr/min (le gaz cède sa chaleur aux parois) et jusqu'à 22 % à faible remplissage (10 % en diesel).
+  8 % sous 2000 tr/min (le gaz cède sa chaleur aux parois) et jusqu'à 22 % à faible remplissage (10 % en diesel). Une came qui n'est pas
+  celle d'origine le multiplie par le travail qu'elle tire de chaque gramme d'air (« La came »).
 - **Enrichissement :** à partir de 85 % de la pleine charge, jusqu'à λ = 0,88 en atmosphérique et 0,82 en turbo, d'autant plus que la
   puissance est élevée. Le diesel reste pauvre.
 - **Carburant :** essence 0,745 kg/L, 42,9 MJ/kg, 3,17 g de CO₂ par gramme ; diesel 0,832 kg/L, 43,1 MJ/kg, 3,15 g/g. Valeurs courantes,
@@ -2068,14 +2069,14 @@ Le conduit est accordé pour la came d'origine : sa longueur sort de la résonan
 
 | 2 L, 86 × 86, 6800 tr/min, compacte de 1200 kg | Couple maximal | Puissance | 0 à 100 km/h | WLTC (`hot_hatch_na`) | Ralenti : collecteur, résiduels, COV |
 |---|---|---|---|---|---|
-| Origine, 240°/10,3 mm/110° | 173,4 Nm à 4100 | 96,8 kW à 6250 | 9,53 s | 9,07 L | 38,9 kPa, 15 %, 3,0 % |
-| Route rapide, 265°/11/110° | 162,8 Nm à 4850 | 95,5 kW à 6550 | 10,10 s | 8,96 L | 44,5 kPa, 21 %, 5,2 % |
-| Course, 280°/12/106° | 150,8 Nm à 4850 | 91,7 kW à 6800 | 10,60 s | 8,85 L | 49,4 kPa, 31 %, 20 % |
+| Origine, 240°/10,3 mm/110° | 173,4 Nm à 4100 | 96,8 kW à 6250 | 9,53 s | 9,06 L | 38,9 kPa, 15 %, 3,0 % |
+| Route rapide, 265°/11/110° | 162,8 Nm à 4850 | 95,5 kW à 6550 | 10,10 s | 9,19 L | 44,5 kPa, 21 %, 5,2 % |
+| Course, 280°/12/106° | 150,8 Nm à 4850 | 91,7 kW à 6800 | 10,60 s | 9,25 L | 49,4 kPa, 31 %, 20 % |
 | Origine, rupteur à 8000 | 193,1 Nm à 4800 | 126,7 kW à 7350 | 8,14 s | | |
 | Course, rupteur à 8000 | 172,1 Nm à 5650 | 129,3 kW à 8000 | 9,05 s | | |
-| Déphaseur | 183,0 Nm à 3650 | 97,2 kW à 6300 | 9,37 s | 9,12 L | comme l'origine |
-| Deux profils, bascule à 5200 | 184,0 Nm à 3600 | 96,8 kW à 6800 | 9,52 s | 9,14 L | 34,7 kPa, 14 %, 2,7 % |
-| Déphaseur et deux profils | 190,1 Nm à 3600 | 97,3 kW à 6800 | 9,47 s | 9,17 L | 34,7 kPa, 14 %, 2,7 % |
+| Déphaseur | 183,0 Nm à 3650 | 97,2 kW à 6300 | 9,37 s | 9,03 L | comme l'origine |
+| Deux profils, bascule à 5200 | 184,0 Nm à 3600 | 96,8 kW à 6800 | 9,52 s | 9,00 L | 34,7 kPa, 14 %, 2,7 % |
+| Déphaseur et deux profils | 190,1 Nm à 3600 | 97,3 kW à 6800 | 9,47 s | 8,99 L | 34,7 kPa, 14 %, 2,7 % |
 
 Une came de course ne donne rien sans régime : à 6800 tr/min, elle perd 13 % de couple et 5 % de puissance ; avec un rupteur à 8000, elle gagne 2 % de puissance et déplace le pic de couple de 850 tr/min. C'est le sens connu (une came « route rapide » déplace le pic de 500 à 1000 tr/min et coûte du bas, d'après les catalogues de préparateurs, de mémoire), sans y avoir été calé. **Aucune courbe publiée d'un même moteur, came d'origine contre came de course, n'a pu être recoupée** : les chiffres ci-dessus sont ceux du calcul.
 
@@ -2087,11 +2088,40 @@ Une came de course ne donne rien sans régime : à 6800 tr/min, elle perd 13 % d
 
 **Le calage variable.** Le déphaseur d'admission a ± 20° de vilebrequin autour du calage de base (40° en tout, de l'ordre d'un VVT-i, de mémoire). Son meilleur calage à pleine charge sort du même cycle : trois calages, puis le sommet de la parabole qui passe par eux. Il avance l'admission en bas (de + 16 à + 20° sous 4000 tr/min) et la retarde en haut (− 9° à 7000, − 18° à 8000). Pied levé et au ralenti, il reste en butée retard, le moins de croisement possible ; il tourne à 150°/s (supposé). Une came à deux profils encadre le profil réglé : 25° et 15 % de levée de moins pour le doux, autant de plus pour le pointu (supposé, de l'ordre d'un VTEC). La bascule a lieu là où leurs courbes de couple se croisent, calculé, avec ± 2 % d'hystérésis, et seulement au-dessus de 60 % de remplissage (supposé). Le couple de la fiche est le meilleur des deux ; dans la bande d'hystérésis, les deux diffèrent de moins de 1 %, et le modèle de conduite ne le compte pas. À la bascule, chaque cylindre verrouille son culbuteur à sa prochaine fermeture d'admission, revenu sur le cercle de base : un tic à 4,5 kHz, de la moitié de l'énergie du tic du siège (une goupille de 5 g à 1 m/s contre une soupape de 40 g à 0,5 m/s, supposés), à son propre générateur.
 
+**Fermer l'admission à part : les cycles d'Atkinson et de Miller** (`intakeClosingDeg`, `--intake-closing`, −110 à +80°). La came d'origine a la même durée des deux côtés : l'allonger pour fermer l'admission plus tard ouvrait aussi l'échappement plus tôt, et perdait à la détente ce qu'elle gagnait à la compression. Ce réglage ne touche que l'admission (`shiftedIntakeClosing`). Il n'y a pas de « moteur Atkinson » dans le modèle : le nom se lit sur le réglage, et le site pose d'un bouton la fermeture, le taux et la pression qui le font (`web/src/lib/cycles.ts`).
+
+- **Plus tard, came fixe :** l'ouverture ne bouge pas, la came tient la soupape plus longtemps. **Plus tard, avec un déphaseur :** la came tourne d'autant, l'admission ouvre donc aussi plus tard et le croisement devient négatif (l'EPA lit de −35 à −10° sur les vrais, sauf à pleine charge). Ce calage tardif devient la butée retard, et la course va jusqu'à 20° au-delà de la came d'origine ; cinq calages y sont calculés au lieu de trois. **Plus tôt :** une came plus courte, qui lève moins dans le rapport des durées. C'est la vitesse de levée qui borne un bossage sur un poussoir ; les ressorts sont supposés dimensionnés pour cette came, et l'affolement ne la voit pas.
+- **Le rapport d'Atkinson** est la détente effective sur la compression effective, à 1 mm de levée (`atkinsonRatio`, la définition de l'EPA) : 1,0 sur la came d'origine, 1,54 à +45°, 1,97 à +60°.
+- **La consommation** voit maintenant ce que chaque gramme d'air donne : la pression moyenne du cycle calculé sur le remplissage, face à la came d'origine, multiplie le rendement. Le papillon n'étrangle que ce que la came laisse entrer. Avec un déphaseur, le calculateur prend à chaque charge le calage le plus sobre parmi ceux qui laissent entrer assez d'air (`ConsumptionModel::chooseCam`), et `DrivingModel` y mène la palette : c'est ce calage que le son entend. Au ralenti et pied levé, cela redonne la butée retard, ou presque.
+- **Le cliquetis** part de cette fermeture, au calage de pleine charge du déphaseur s'il y en a un.
+
+| Le même 1,8 L (80,5 mm, 6400 tr/min) | Couple maximal | Compression, détente effectives | Meilleur point | 2000 tr/min, 4 bar |
+|---|---|---|---|---|
+| Otto, 10:1 | 148,6 Nm | 8,8 et 8,8 | 247 g/kWh | 314 g/kWh |
+| Otto, 13:1 | 155,8 Nm | 11,4 et 11,4 | 236 g/kWh | 304 g/kWh |
+| Atkinson, 13:1, +45°, came fixe | 121,3 Nm | 7,4 et 11,4 | 267 g/kWh | 300 g/kWh |
+| Atkinson, 13:1, +60°, déphaseur | 164,4 Nm | 5,8 et 11,4 | 231 g/kWh | 302 g/kWh |
+
+**Face aux moteurs publiés, sans réglage.** Toyota a fait ce 1,8 L dans les deux cycles : 173 Nm à 10:1 en Otto, 142 Nm à 13:1 en Atkinson, soit 0,82 ; le modèle donne 0,82 ici, 0,81 dans le test (alésage de 81 mm). Un même moteur passé de 10,5 à 13:1 avec une fermeture tardive tombe de 250 à 234,5 g/kWh au meilleur point, soit −6,2 % (SAE 2016-01-0680, résumé) ; le modèle, de 245 à 232, soit −5,6 %. L'EPA mesure sur un 2,5 L à 13:1 une compression effective de 7:1 à charge partielle et de plus de 11:1 à pleine charge (SAE 2019-01-0249) : 7,4 et 11,4 ici, à +45°. **Le niveau absolu, lui, est plus haut que les meilleurs :** ce 2,5 L atteint 39,8 % de rendement, le modèle 36,3 % ; ses frottements sont ceux d'un moteur ordinaire, et il n'a ni recirculation refroidie, ni combustion accélérée par un fort tourbillon.
+
+**Ce que le cycle seul rapporte est petit.** À taux égal, la fermeture tardive gagne de 1 à 1,5 % à charge moyenne : le papillon étrangle moins, mais il étrangle encore. Le reste vient du taux plus haut qu'elle autorise. Sur `hot_hatch_na`, le cycle WLTC passe de 9,06 à 8,81 L avec 13:1, et à 8,77 avec 13:1, +60° et un déphaseur ; avec une came fixe à +45°, à 8,96 seulement, parce que le moteur, moins fort, passe plus de temps à pleine charge et s'y enrichit. Un hybride y échappe par son moteur électrique, qui n'est pas modélisé.
+
+**Miller : les deux écoles.** Un 1,5 L turbo à 10,5:1 et 0,9 bar, puis à 12,5:1 et 1,3 bar. La marge au cliquetis est lue à 2500 tr/min, à pleine charge :
+
+| | Couple à 1500, 3500 et 5500 tr/min | Puissance | Marge | Meilleur point |
+|---|---|---|---|---|
+| Otto, 10,5:1, 0,9 bar | 193, 220, 188 Nm | 108 kW | +1,2° | 238,5 g/kWh |
+| 12,5:1, 1,3 bar, came d'origine | 238, 272, 232 Nm | 134 kW | −4,7° | 228,5 g/kWh |
+| 12,5:1, 1,3 bar, fermeture +30° | 101, 220, 215 Nm | 129 kW | +7,4° | 234,5 g/kWh |
+| 12,5:1, 1,3 bar, fermeture −100° | 224, 166, 71 Nm | 62 kW | +1,9° | 228,9 g/kWh |
+
+Fermer tard renvoie de l'air et laisse un moteur creux en bas ; fermer très tôt garde le bas et étouffe le haut. Le second est le choix du 1.5 TSI evo de Volkswagen (12,5:1, 96 kW), et **le modèle y perd trop de puissance** : sa came d'origine est longue pour un petit turbo, et son déphaseur n'a que 20° pour rouvrir le haut. Une fermeture avancée de 50 à 70° n'est pas un cycle de Miller : elle ferme près du point mort bas, remplit mieux à bas régime et cliquette davantage.
+
 **Ce que la came expose aux autres sujets**, en fonctions pures de `cam.hpp` : `intakeClosingAbdcDeg`, `effectiveCompressionRatio`, `valveOverlapDeg`, `overlapFactor` et `residualGasFraction` (qui reçoivent les pressions en paramètres), `combustionCov`, `camDurationAtLiftDeg`, `camProfileOf` (levée et durée effectives), `camNoseDecelerationMs2`. Elle lit le régime d'affolement des soupapes en paramètre de `camSwitchRpm` : un second profil qui ne servirait qu'au-delà ne bascule pas. Elle lit aussi `compressionRatio`.
 
 **L'air du jour** (finitions). Le cycle respire l'air du jour (atmosphère) : pression et température au plénum, vitesse du son de l'amortissement du conduit, et une perte de la ligne qui suit ρv², donc la pression où le gaz débouche. Le conduit, accordé dans l'air de référence, garde sa longueur. En altitude seule, toutes les pressions changent ensemble, et un écoulement compressible à même température n'en dépend pas : sur le 2 L à deux profils, la bascule reste à 5178 tr/min à 3000 m. La chaleur déplace l'accord comme la vitesse du son, en √T, et la bascule un peu plus : 4963 tr/min par −20 °C, 5555 par 45 °C (√T donnerait −7 % et +4 % ; le croisement de deux courbes se déplace plus ou moins que chacune). Dans l'air de référence, rien ne change au bit près.
 
-**Ce qui n'est pas modélisé.** Le tube primaire n'est pas accordé à la came : le balayage par l'onde d'échappement reste celui d'un tube amorti. Le cycle n'a qu'un γ et pas de transfert de chaleur. La consommation ne voit que le couple : une came de course y gagne 2,4 %, parce que son couple maximal plus bas fait travailler le moteur plus près de sa pleine charge, alors qu'en réel ses gaz résiduels la feraient plutôt perdre. Le gaz à l'écran et le dessin suivent le profil de base, sans le déphaseur ni la bascule en direct, et le gaz ne suit pas la levée. L'affolement n'a ici aucune conséquence : il appartient aux culbuteurs. **Rien n'a été écouté** : à faire, `revforge-render --out ralenti.wav --preset hot_hatch_na --scenario idle --seconds 8 --cam-duration 300 --cam-lift 13 --lsa 104`, la même chose sans les options de came, et `--vvt two_step --scenario launch --listener bay` pour la bascule.
+**Ce qui n'est pas modélisé.** Le tube primaire n'est pas accordé à la came : le balayage par l'onde d'échappement reste celui d'un tube amorti. Le cycle n'a qu'un γ et pas de transfert de chaleur. La consommation lit le travail tiré de l'air au meilleur calage de chaque profil, sans les gaz résiduels en plus qu'une came de course garde à charge partielle. Le gaz à l'écran et le dessin suivent le profil de base, sans le déphaseur ni la bascule en direct, et le gaz ne suit pas la levée. L'affolement n'a ici aucune conséquence : il appartient aux culbuteurs. **Rien n'a été écouté** : à faire, `revforge-render --out ralenti.wav --preset hot_hatch_na --scenario idle --seconds 8 --cam-duration 300 --cam-lift 13 --lsa 104`, la même chose sans les options de came, et `--vvt two_step --scenario launch --listener bay` pour la bascule.
 
 ## Les culbuteurs et l'affolement
 

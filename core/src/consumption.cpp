@@ -4,6 +4,7 @@
 
 #include "memo_access.hpp"
 #include "revforge/atmosphere.hpp"
+#include "revforge/cam.hpp"
 #include "revforge/combustion.hpp"
 #include "revforge/ecu.hpp"
 #include "revforge/powertrain.hpp"
@@ -138,6 +139,32 @@ void ConsumptionModel::configure(const Powertrain& p) {
         const double fullGross = fullLoadTorqueNm(p, rpm, steadyBoost(p, rpm)) + frictionTorqueNm(p, rpm);
         peakGrossW_ = std::max(peakGrossW_, fullGross * rpm * 2.0 * kPi / 60.0);
     }
+    cam_ = !camIsStock(p.engine);
+    if (cam_) {
+        // Le couple suit déjà la came ; il reste à savoir combien d'air il a demandé, et ce que chaque calage du déphaseur sait faire.
+        double stockPeak = 1.0;
+        camPhases_ = camPhaseCount(p.engine);
+        for (int k = 0; k < camPhases_; ++k) camPhaseDeg_[static_cast<std::size_t>(k)] = camPhases_ > 1 ? camPhaseDeg(p.engine, k) : 0.0;
+        for (int i = 0; i < kCurvePoints; ++i) {
+            const std::size_t at = static_cast<std::size_t>(i);
+            const double rpm = redline_ * i / (kCurvePoints - 1);
+            CamEffect best = camEffect(p.engine, rpm, false);
+            if (camTwoStep(p.engine)) {
+                const CamEffect high = camEffect(p.engine, rpm, true);
+                if (high.torque > best.torque) best = high;
+            }
+            CamPoint& c = camCurve_[at];
+            c.stockGrossNm = naturalCurve_[at] / std::max(best.torque, 0.05);
+            for (int k = 0; k <= camPhases_; ++k) {
+                const CamEffect effect = k == camPhases_ ? best : camPhaseEffect(p.engine, rpm, k);
+                c.grossNm[static_cast<std::size_t>(k)] = c.stockGrossNm * effect.torque;
+                c.workPerAir[static_cast<std::size_t>(k)] = effect.torque / std::max(effect.filling, 0.05);
+            }
+            stockPeak = std::max(stockPeak, c.stockGrossNm);
+        }
+        // L'air se compte depuis la came d'origine : c'est elle que valent les 0,9 de remplissage.
+        peakNaturalNm_ = stockPeak;
+    }
     carburetor_ = hasCarburetor(p.engine);
     if (!carburetor_) return;
     carbSpec_ = carburetorSpecOf(p.engine);
@@ -166,18 +193,99 @@ double ConsumptionModel::naturalGrossNm(double rpm) const {
     return a + (b - a) * share;
 }
 
+ConsumptionModel::CamPoint ConsumptionModel::camAt(double rpm) const {
+    const double at = clamp(rpm / redline_, 0.0, 1.0) * (kCurvePoints - 1);
+    const int low = std::min(static_cast<int>(at), kCurvePoints - 2);
+    const double share = at - low;
+    const CamPoint& a = camCurve_[static_cast<std::size_t>(low)];
+    const CamPoint& b = camCurve_[static_cast<std::size_t>(low + 1)];
+    CamPoint c;
+    c.stockGrossNm = a.stockGrossNm + (b.stockGrossNm - a.stockGrossNm) * share;
+    for (int k = 0; k <= camPhases_; ++k) {
+        const std::size_t i = static_cast<std::size_t>(k);
+        c.grossNm[i] = a.grossNm[i] + (b.grossNm[i] - a.grossNm[i]) * share;
+        c.workPerAir[i] = a.workPerAir[i] + (b.workPerAir[i] - a.workPerAir[i]) * share;
+    }
+    return c;
+}
+
+ConsumptionModel::CamChoice ConsumptionModel::chooseCam(const CamPoint& cam, double rpm, double onPistonsNm, double fullGrossNm) const {
+    const std::size_t last = static_cast<std::size_t>(camPhases_);
+    const CamChoice best{std::max(cam.grossNm[last], 1.0), cam.workPerAir[last], 0.0, true};
+    if (camPhases_ == 1) return best;
+    // La suralimentation pousse autant d'air en plus à chaque calage : c'est ce que chacun peut donner à cette pression.
+    const double boosted = std::max(fullGrossNm / best.unthrottledNm, 1.0);
+    // Ce que coûte ce travail à chaque calage, au même rendement près : ce qu'il reste à étrangler, sur ce que rend l'air.
+    const auto cost = [&](double unthrottled, double workPerAir) {
+        const double gross = onPistonsNm + throttlingNm_ > unthrottled ? onPistonsNm : (onPistonsNm + throttlingNm_) / (1.0 + throttlingNm_ / unthrottled);
+        return gross / (workPerAir * partLoadShare(rpm, std::min(gross / std::max(cam.stockGrossNm, 1.0), 1.0)));
+    };
+    std::array<double, kCamPhases> costs{};
+    int chosen = -1;
+    for (int k = 0; k < camPhases_; ++k) {
+        const std::size_t i = static_cast<std::size_t>(k);
+        // Un calage qui ne laisse pas entrer assez d'air ne compte pas.
+        costs[i] = cam.grossNm[i] * boosted >= onPistonsNm ? cost(std::max(cam.grossNm[i], 1.0), cam.workPerAir[i]) : 1e30;
+        if (costs[i] < 1e30 && (chosen < 0 || costs[i] < costs[static_cast<std::size_t>(chosen)])) chosen = k;
+    }
+    // La pleine charge : le meilleur couple, entre deux calages essayés.
+    if (chosen < 0) return best;
+    // Entre les calages voisins, le sommet de la parabole ; au bord de ce qui suffit, le point où l'air suffit juste.
+    const std::size_t c = static_cast<std::size_t>(chosen);
+    double offset = 0.0;
+    if (chosen > 0 && chosen < camPhases_ - 1 && costs[c - 1] < 1e30 && costs[c + 1] < 1e30) {
+        const double curvature = costs[c - 1] - 2.0 * costs[c] + costs[c + 1];
+        if (curvature > 0.0) offset = clamp(0.5 * (costs[c - 1] - costs[c + 1]) / curvature, -0.5, 0.5);
+    } else if (chosen > 0 && costs[c - 1] >= 1e30) {
+        const double span = cam.grossNm[c] - cam.grossNm[c - 1];
+        if (span > 1e-6) offset = -clamp((cam.grossNm[c] - onPistonsNm / boosted) / span, 0.0, 1.0);
+        // Sans papillon, mais plus détendu qu'il ne faut : ce n'est pas toujours le plus sobre.
+        if (cost(std::max(cam.grossNm[c] + offset * span, 1.0), cam.workPerAir[c] + offset * (cam.workPerAir[c] - cam.workPerAir[c - 1])) > costs[c]) offset = 0.0;
+    }
+    const std::size_t other = offset < 0.0 ? c - 1 : std::min(c + 1, last - 1);
+    const double share = offset < 0.0 ? -offset : offset;
+    CamChoice out;
+    out.unthrottledNm = std::max(cam.grossNm[c] + (cam.grossNm[other] - cam.grossNm[c]) * share, 1.0);
+    out.workPerAir = cam.workPerAir[c] + (cam.workPerAir[other] - cam.workPerAir[c]) * share;
+    out.phaserDeg = camPhaseDeg_[c] + (camPhaseDeg_[other] - camPhaseDeg_[c]) * share;
+    return out;
+}
+
+double ConsumptionModel::phaserDeg(double rpm, double brakeNm, double frictionNm, double fullGrossNm) const {
+    if (!cam_ || camPhases_ == 1) return 0.0;
+    const double onPistons = std::max(brakeNm + frictionNm, 0.0);
+    const CamChoice choice = chooseCam(camAt(rpm), rpm, onPistons, fullGrossNm);
+    return choice.full ? camPhaserTargetDeg(engine_, rpm, false) : choice.phaserDeg;
+}
+
+/** Ce que les parois et les gaz résiduels laissent du rendement à ce régime et à ce remplissage. */
+double ConsumptionModel::partLoadShare(double rpm, double fill) const {
+    const double slow = 1.0 - std::min(rpm / kHeatLossBelowRpm, 1.0);
+    const double lowFill = (1.0 - fill) * (1.0 - fill);
+    return (1.0 - kHeatLossShare * slow * slow) * (1.0 - (diesel_ ? kLowFillLossDiesel : kLowFillLossPetrol) * lowFill);
+}
+
 double ConsumptionModel::fuelGps(double rpm, double brakeNm, double frictionNm, double fullGrossNm) const {
     if (electric_) return 0.0;
     const double natural = std::max(naturalGrossNm(rpm), 1.0);
     const double onPistons = brakeNm + frictionNm;
+    // Ce que le moteur donne papillon grand ouvert, avant que la came ne doive laisser entrer plus d'air : au-dessous seulement, le papillon étrangle.
+    CamPoint cam;
+    CamChoice choice;
+    double unthrottled = natural;
+    if (cam_) {
+        cam = camAt(rpm);
+        choice = chooseCam(cam, rpm, onPistons, fullGrossNm);
+        unthrottled = std::min(choice.unthrottledNm, natural);
+    }
     // Le pompage dépend de la pression du collecteur, elle-même de ce travail : au-dessus de la pleine charge
     // atmosphérique, plus de papillon ; en dessous, une droite, donc une solution directe.
-    double gross = onPistons + throttlingNm_ > natural ? onPistons : (onPistons + throttlingNm_) / (1.0 + throttlingNm_ / natural);
+    double gross = onPistons + throttlingNm_ > unthrottled ? onPistons : (onPistons + throttlingNm_) / (1.0 + throttlingNm_ / unthrottled);
     // La recirculation : pour le même air frais, le collecteur est plus plein de 1/(1 − x). Le papillon s'ouvre, le pompage baisse.
     double egrShare = 0.0;
     if (egr_ && gross > 0.0) {
         egrShare = egrRate(diesel_, std::min(gross / natural, 1.0), rpm, redline_);
-        const double diluted = natural * (1.0 - egrShare);
+        const double diluted = unthrottled * (1.0 - egrShare);
         if (!diesel_ && onPistons + throttlingNm_ <= diluted) gross = (onPistons + throttlingNm_) / (1.0 + throttlingNm_ / diluted);
         else if (!diesel_) gross = onPistons;
     }
@@ -185,7 +293,8 @@ double ConsumptionModel::fuelGps(double rpm, double brakeNm, double frictionNm, 
     const double idleCircuit = carburetor_ ? idleCircuitGps_ * std::min(rpm / idleRpm_, 1.0) : 0.0;
     // Le moteur retient autant qu'un moteur entraîné : rien ne brûle.
     if (gross <= 0.0) return idleCircuit;
-    const double pressure = std::min(gross / natural, 1.0);
+    // Ce que perd une petite charge aux parois et aux gaz résiduels suit la masse enfermée, face à celle de la came d'origine, quel que soit ce qui la limite.
+    const double pressure = std::min(gross / (cam_ ? std::max(cam.stockGrossNm, 1.0) : natural), 1.0);
     const double fullGross = std::max(fullGrossNm, 1.0);
     // Un diesel n'a pas de papillon : ce qui compte est la part du carburant maximal, pas la pression.
     const double fill = diesel_ ? std::min(gross / fullGross, 1.0) : pressure;
@@ -193,6 +302,9 @@ double ConsumptionModel::fuelGps(double rpm, double brakeNm, double frictionNm, 
     const double slow = 1.0 - std::min(rpm / kHeatLossBelowRpm, 1.0);
     const double lowFill = (1.0 - fill) * (1.0 - fill);
     double efficiency = baseEfficiency_ * (1.0 - kHeatLossShare * slow * slow) * (1.0 - (diesel_ ? kLowFillLossDiesel : kLowFillLossPetrol) * lowFill);
+    // La même essence par gramme d'air, mais pas le même travail : l'admission fermée tard ou tôt comprime moins qu'elle ne détend, une came de course
+    // garde du gaz brûlé et ouvre l'échappement avant la fin de la détente.
+    if (cam_) efficiency *= choice.workPerAir;
     // Le couple qui arrive ici suit déjà la carte : l'étincelle décalée tire moins de chaque gramme, la richesse plus ou moins
     // de chaque gramme d'air. C'est l'air, donc le carburant, qui ne change pas.
     if (ecuMap_) {
@@ -239,7 +351,8 @@ double ConsumptionModel::airGps(double rpm, double load, double fullGrossNm) con
     // Le couple à pleine charge suit l'air que le moteur avale : sa courbe donne le remplissage, et son rapport à la
     // courbe atmosphérique la pression du turbo. Un diesel n'est pas étranglé : il avale tout, quelle que soit la charge.
     const double admitted = (diesel_ ? 1.0 : clamp(load, 0.0, 1.0)) * std::max(fullGrossNm, 0.0) / peakNaturalNm_;
-    const double air = kAirGPerL * ambientAirShare_ * litres_ * rpm / 120.0 * kPeakVolumetric * admitted;
+    double air = kAirGPerL * ambientAirShare_ * litres_ * rpm / 120.0 * kPeakVolumetric * admitted;
+    if (cam_) air /= std::max(camAt(rpm).workPerAir[static_cast<std::size_t>(camPhases_)], 0.1);
     return carburetor_ ? air * carbAirShare_ : air;
 }
 

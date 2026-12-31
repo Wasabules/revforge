@@ -291,6 +291,7 @@ EngineConfig scriptEngineDefaults() {
     e.idleRpm = 0;
     e.flywheelPercent = 100;
     e.electricTurboKw = 0;
+    e.intakeClosingDeg = 0;
     return e;
 }
 
@@ -881,6 +882,7 @@ private:
         if (k == "idleRpm") return readInt(e.idleRpm, 0, kIdleMostRpm);
         if (k == "flywheelPercent") return readInt(e.flywheelPercent, kFlywheelLeastPercent, kFlywheelMostPercent);
         if (k == "electricTurboKw") return readInt(e.electricTurboKw, 0, kMax);
+        if (k == "intakeClosingDeg") return readInt(e.intakeClosingDeg, kIntakeClosingEarliestDeg, kIntakeClosingLatestDeg);
         if (k == "electric") return readBool(car.powertrain.electric);
         // La voiture : obligatoire en entier.
         if (k == "body") return required(kBody) && readEnum(c.body, kBodies);

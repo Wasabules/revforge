@@ -2,9 +2,10 @@
   import Choices from './Choices.svelte';
   import SettingsSection from './SettingsSection.svelte';
   import Slider from './Slider.svelte';
-  import { CYLINDERS, ENGINE_CYCLES, LAYOUTS, LIMITS, ON_OFF, ROTOR_COUNTS, coherentConfig, isRotary, layoutForCylinders, strokeMm, type EngineConfig, isTwoStroke } from '../lib/config';
+  import { CYLINDERS, LAYOUTS, LIMITS, ON_OFF, ROTOR_COUNTS, coherentConfig, isRotary, layoutForCylinders, strokeMm, type EngineConfig, isTwoStroke } from '../lib/config';
   import { crossInline, oddFire } from '../lib/architecture';
   import { TWO_STROKE_MAX_CYLINDERS } from '../lib/twoStroke';
+  import { CYCLE_CHOICES, chooseCycle as cycleChange, cycleOf, type CycleChoice, type CycleUndo } from '../lib/cycles';
   import { fixed, t } from '../lib/i18n.svelte';
   import { PISTON_SPEED_LIMIT, moveStroke, pistonSpeed, strokeOutside, strokeRange, strokeShape, strokeThumb, type StrokeAnchor } from '../lib/stroke';
 
@@ -38,11 +39,15 @@
     const layout = layoutForCylinders(config.layout, cylinders);
     onapply(layout === config.layout ? { cylinders } : { cylinders, layout });
   }
-  /** Un deux-temps balayé par son carter : essence, sans suralimentation, au plus 6 cylindres. */
-  function chooseCycle(cycle: EngineConfig['cycle']) {
-    const next = coherentConfig({ ...config, cycle });
-    onapply({ cycle, layout: next.layout, cylinders: next.cylinders, fuel: next.fuel, aspiration: next.aspiration });
+  /** Otto, Atkinson et Miller posent la fermeture de l'admission, le taux et la suralimentation. Un deux-temps : essence, sans suralimentation, au plus 6 cylindres. */
+  let cycleUndo: CycleUndo | null = null;
+  function chooseCycle(choice: CycleChoice) {
+    const change = cycleChange(config, choice, cycleUndo);
+    cycleUndo = change.undo;
+    const next = coherentConfig({ ...config, ...change.patch });
+    onapply({ ...change.patch, layout: next.layout, cylinders: next.cylinders, fuel: next.fuel, aspiration: next.aspiration });
   }
+  const cycle = $derived(cycleOf(config));
   const cylinderChoices = $derived(isTwoStroke(config) ? CYLINDERS.filter((value) => value <= TWO_STROKE_MAX_CYLINDERS) : CYLINDERS);
 </script>
 
@@ -99,8 +104,8 @@
   <!-- Un rotatif a son propre cycle : ni deux ni quatre temps à choisir. -->
   {#if !rotary}
     <div data-testid="cycle">
-      <Choices label={t('builder.cycle')} options={ENGINE_CYCLES} value={config.cycle} onchange={chooseCycle} />
-      <p class="help">{ENGINE_CYCLES.find((item) => item.value === config.cycle)?.help}</p>
+      <Choices label={t('builder.cycle')} options={CYCLE_CHOICES.map((value) => ({ value, label: t(`cycle.${value}`) }))} value={cycle} onchange={chooseCycle} />
+      <p class="help">{t(`cycle.${cycle}.help`)}</p>
     </div>
   {/if}
 </SettingsSection>

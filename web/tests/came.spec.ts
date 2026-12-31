@@ -12,7 +12,7 @@ const base = {
   boostBar: 1, turboRelease: 'dump_valve', turboSize: 'medium', turboPipeMm: 400, camshaft: 'dohc', fuelSystem: 'injection', airFilter: 'stock', placement: 'front',
   superchargerKind: 'roots', antiLag: 'off', boxFlywheel: 'single', cycle: 'four_stroke', camDurationDeg: 0, camLiftMm: 0, lobeSeparationDeg: 0, valveTiming: 'fixed',
 } as const;
-type Cam = { camDurationDeg?: number; camLiftMm?: number; lobeSeparationDeg?: number; valveTiming?: 'fixed' | 'phased' | 'two_step' | 'phased_two_step' };
+type Cam = { camDurationDeg?: number; camLiftMm?: number; lobeSeparationDeg?: number; intakeClosingDeg?: number; valveTiming?: 'fixed' | 'phased' | 'two_step' | 'phased_two_step' };
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const make = (cam: Cam = {}): any => ({ ...base, ...cam });
 
@@ -32,12 +32,13 @@ const VVT = { fixed: 0, phased: 1, two_step: 2, phased_two_step: 3 };
 /** Le calage du C++ pour cette came (`rf_cam_spec`), à 1 mm : ouverture et fermeture de l'admission, puis de l'échappement. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function native(rf: any, cam: Cam) {
-  // Les 26 réglages du socle, dans l'ordre de `rf_set_tuning` : la came est aux places 14 à 17.
-  const tuning = [20, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, cam.camDurationDeg ?? 0, cam.camLiftMm ?? 0, cam.lobeSeparationDeg ?? 0, VVT[cam.valveTiming ?? 'fixed'], 0, 0, 0, 0, 0, 0, 0, 0];
+  // Les réglages du socle, dans l'ordre de `rf_set_tuning` : la came est aux places 14 à 17, la fermeture de l'admission est la dernière.
+  const tuning = [20, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, cam.camDurationDeg ?? 0, cam.camLiftMm ?? 0, cam.lobeSeparationDeg ?? 0, VVT[cam.valveTiming ?? 'fixed'], 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 100, 0, 0, 100, 0, cam.intakeClosingDeg ?? 0];
   rf.rf_set_tuning(...tuning);
   rf.rf_set_config(4, 0, 2000, 86, 7200, 1, 0, 0, 0, 0, 0, 1, 0, 1, 0, 0, 400, 0, 0, 0);
   const at = (k: number) => rf.rf_cam_spec(k);
-  return { ivo: at(0), ivc: at(1), evo: at(2), evc: at(3), lift: at(4), high: { ivo: at(13), ivc: at(14), evo: at(15), evc: at(16) }, switchRpm: at(8) };
+  return { ivo: at(0), ivc: at(1), evo: at(2), evc: at(3), lift: at(4), intakeLift: at(19), high: { ivo: at(13), ivc: at(14), evo: at(15), evc: at(16) }, switchRpm: at(8) };
 }
 
 test.describe('la came, sans navigateur', () => {
@@ -57,7 +58,8 @@ test.describe('la came, sans navigateur', () => {
   test('le calage du site est celui du C++, profil par profil', () => {
     const rf = wasm();
     const cams: Cam[] = [{}, { camDurationDeg: 290, camLiftMm: 12.5, lobeSeparationDeg: 106 }, { camDurationDeg: 200, camLiftMm: 7 }, { lobeSeparationDeg: 118 },
-      { valveTiming: 'two_step' }, { camDurationDeg: 300, camLiftMm: 5, valveTiming: 'phased_two_step' }];
+      { valveTiming: 'two_step' }, { camDurationDeg: 300, camLiftMm: 5, valveTiming: 'phased_two_step' },
+      { intakeClosingDeg: 45 }, { intakeClosingDeg: 80, camDurationDeg: 290 }, { intakeClosingDeg: 60, valveTiming: 'phased' }, { intakeClosingDeg: -70 }, { intakeClosingDeg: -110, valveTiming: 'phased_two_step' }];
     for (const cam of cams) {
       const c = native(rf, cam);
       const low = camProfileOf(make(cam));
@@ -68,6 +70,8 @@ test.describe('la came, sans navigateur', () => {
       expect(low.evo).toBeCloseTo(c.evo, 2);
       expect(low.evc).toBeCloseTo(c.evc, 2);
       expect(low.liftMm).toBeCloseTo(c.lift, 3);
+      expect(low.intakeLiftMm).toBeCloseTo(c.intakeLift, 3);
+      expect(high.ivc).toBeCloseTo(c.high.ivc, 2);
       expect(high.ivo).toBeCloseTo(c.high.ivo, 2);
       expect(high.evc).toBeCloseTo(c.high.evc, 2);
     }

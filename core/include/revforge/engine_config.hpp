@@ -16,6 +16,9 @@ inline constexpr int kMaxTwoStrokeCylinders = 6;
 inline constexpr int kMufflerLeastPercent = 30;
 inline constexpr int kMufflerMostPercent = 200;
 /** Celles de `flywheelPercent` : d'une moto de course à un volant de moteur agricole. */
+/** Ce dont la fermeture de l'admission peut s'écarter de celle de la came (degrés de vilebrequin). */
+inline constexpr int kIntakeClosingEarliestDeg = -110;
+inline constexpr int kIntakeClosingLatestDeg = 80;
 inline constexpr int kFlywheelLeastPercent = 15;
 inline constexpr int kFlywheelMostPercent = 200;
 /** Le ralenti le plus bas et le plus haut qu'on puisse demander (tr/min) ; 0 laisse celui d'origine. */
@@ -549,6 +552,11 @@ struct EngineConfig {
     int flywheelPercent = 100;
     /** Suralimentation : un moteur électrique sur l'arbre d'un turbo simple (kW, 0 : sans). Il lance l'arbre, et le tient lancé pied levé. */
     int electricTurboKw = 0;
+    /**
+     * Distribution : la fermeture de l'admission, décalée de tant de degrés (positif : plus tard, négatif : plus tôt, 0 : celle de la came). Le moteur
+     * comprime alors moins qu'il ne détend : c'est le cycle d'Atkinson, et celui de Miller sur un moteur suralimenté (voir `camProfileOf`).
+     */
+    int intakeClosingDeg = 0;
     /** Où ranger les calculs coûteux de ce moteur (memo.hpp) : au propriétaire de la configuration. Hors de l'égalité. */
     MemoLink memo;
 

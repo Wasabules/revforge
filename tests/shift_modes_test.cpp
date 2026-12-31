@@ -670,10 +670,13 @@ TEST_CASE("sans rien choisir, on a le mode normal et la boucle d'origine, au bit
     }
 }
 
-TEST_CASE("chaque trajet va au bout sur chaque préréglage, sans erreur ni calage") {
+namespace {
+
+/** Un préréglage sur quatre à partir de `first` : en quatre essais, pour que la suite se lance en parts de même durée. */
+void everyTripEnds(std::size_t first) {
     std::size_t count = 0;
     const Preset* all = presets(count);
-    for (std::size_t i = 0; i < count; ++i) {
+    for (std::size_t i = first; i < count; i += 4) {
         const Powertrain p = all[i].powertrain();
         for (int s = 0; s < kDriveScenarios; ++s) {
             const DriveScenario scenario = static_cast<DriveScenario>(s);
@@ -690,6 +693,13 @@ TEST_CASE("chaque trajet va au bout sur chaque préréglage, sans erreur ni cala
         }
     }
 }
+
+}  // namespace
+
+TEST_CASE("chaque trajet va au bout sur chaque préréglage, sans erreur ni calage (1 sur 4)") { everyTripEnds(0); }
+TEST_CASE("chaque trajet va au bout sur chaque préréglage, sans erreur ni calage (2 sur 4)") { everyTripEnds(1); }
+TEST_CASE("chaque trajet va au bout sur chaque préréglage, sans erreur ni calage (3 sur 4)") { everyTripEnds(2); }
+TEST_CASE("chaque trajet va au bout sur chaque préréglage, sans erreur ni calage (4 sur 4)") { everyTripEnds(3); }
 
 TEST_CASE("chaque trajet atteint ses vitesses, ou dit franchement que la voiture n'en a pas la force") {
     std::size_t count = 0;

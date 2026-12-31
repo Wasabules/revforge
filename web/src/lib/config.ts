@@ -131,6 +131,8 @@ export interface EngineConfig {
   flywheelPercent: number;
   /** Le moteur électrique sur l'arbre d'un turbo simple (kW) ; 0 : sans. */
   electricTurboKw: number;
+  /** La fermeture de l'admission, décalée de tant de degrés : plus tard (cycle d'Atkinson) ou plus tôt (Miller) ; 0, celle de la came. */
+  intakeClosingDeg: number;
   electric: boolean;
   body: Body;
   massKg: number;
@@ -471,6 +473,8 @@ export const LIMITS = {
   idleRpm: { min: 500, max: 5000, step: 50 },
   flywheelPercent: { min: 15, max: 200, step: 5 },
   electricTurboKw: { min: 0, max: 100, step: 5 },
+  /** `kIntakeClosingEarliestDeg` et `kIntakeClosingLatestDeg` en C++. */
+  intakeClosingDeg: { min: -110, max: 80, step: 5 },
   camDurationDeg: { min: 180, max: 320, step: 2 },
   camLiftMm: { min: 5, max: 16, step: 0.1 },
   lobeSeparationDeg: { min: 100, max: 120, step: 1 },
@@ -539,6 +543,7 @@ const DEFAULTS: EngineConfig = {
   idleRpm: 0,
   flywheelPercent: 100,
   electricTurboKw: 0,
+  intakeClosingDeg: 0,
   electric: false,
   body: 'city',
   massKg: 1100,
@@ -672,7 +677,7 @@ export function configArgs(c: EngineConfig): number[] {
 
 // ── Les réglages du socle moteur : une seule table pour `rf_set_tuning` et le lien de partage ──
 
-type TuningKey = 'ambientC' | 'altitudeM' | 'startTemp' | 'compressionRatio' | 'fuelGrade' | 'ignitionOffsetDeg' | 'fullLoadLambda' | 'revLimiter' | 'launchRpm' | 'flatShift' | 'tractionControl' | 'dieselInjection' | 'egr' | 'particulateFilter' | 'camDurationDeg' | 'camLiftMm' | 'lobeSeparationDeg' | 'valveTiming' | 'valveSprings' | 'turboLayout' | 'variableGeometry' | 'boostControl' | 'intercooler' | 'waterInjection' | 'nitrousKw' | 'cycle' | 'oilGrade' | 'openWastegate' | 'sharedPins' | 'headers' | 'twinScroll' | 'mufflerPercent' | 'crossPins' | 'idleRpm' | 'flywheelPercent' | 'electricTurboKw';
+type TuningKey = 'ambientC' | 'altitudeM' | 'startTemp' | 'compressionRatio' | 'fuelGrade' | 'ignitionOffsetDeg' | 'fullLoadLambda' | 'revLimiter' | 'launchRpm' | 'flatShift' | 'tractionControl' | 'dieselInjection' | 'egr' | 'particulateFilter' | 'camDurationDeg' | 'camLiftMm' | 'lobeSeparationDeg' | 'valveTiming' | 'valveSprings' | 'turboLayout' | 'variableGeometry' | 'boostControl' | 'intercooler' | 'waterInjection' | 'nitrousKw' | 'cycle' | 'oilGrade' | 'openWastegate' | 'sharedPins' | 'headers' | 'twinScroll' | 'mufflerPercent' | 'crossPins' | 'idleRpm' | 'flywheelPercent' | 'electricTurboKw' | 'intakeClosingDeg';
 interface TuningField {
   key: TuningKey;
   /** Son nom dans le lien de partage. Ne change jamais : les liens déjà partagés en dépendent. */
@@ -723,6 +728,7 @@ export const TUNING_FIELDS: readonly TuningField[] = [
   { key: 'idleRpm', code: 'idle', limits: LIMITS.idleRpm, zero: true },
   { key: 'flywheelPercent', code: 'fly', limits: LIMITS.flywheelPercent },
   { key: 'electricTurboKw', code: 'eturbo', limits: LIMITS.electricTurboKw },
+  { key: 'intakeClosingDeg', code: 'ivc', limits: LIMITS.intakeClosingDeg },
 ];
 
 /** Arguments de rf_set_tuning, dans l'ordre du C : à envoyer juste avant rf_set_config ou rf_set_electric, qui les appliquent. */

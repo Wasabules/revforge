@@ -308,7 +308,7 @@ export class Engine2D {
         const points: P2[] = [];
         for (let k = 0; k < 44; k++) {
           const a = (k / 44) * 360;
-          const r = lobeRadius(valve.camBase, valve.camLift, a - nose, open, close);
+          const r = lobeRadius(valve.camBase, valve.camLift * (exhaust ? 1 : layout.intakeLift), a - nose, open, close);
           points.push([Math.sin(a * DEG) * r, Math.cos(a * DEG) * r]);
         }
         (exhaust ? this.lobesEx : this.lobesIn)[cylinder.index] = polyPath(points);
@@ -2624,7 +2624,7 @@ export class Engine2D {
       // La came : la hauteur vue de côté suit le bossage, vers la soupape et à l'opposé.
       const fromNose = ((open + close) / 2 - pose.theta[i]) / 2;
       const down = valve.camBase + share * valve.camLift;
-      const up = lobeRadius(valve.camBase, valve.camLift, fromNose + 180, open, close);
+      const up = lobeRadius(valve.camBase, valve.camLift * (exhaust ? 1 : layout.intakeLift), fromNose + 180, open, close);
       ctx.fillStyle = theme.text;
       const lobeHalf = valve.sohc ? bore * 0.065 : bore * 0.075;
       const pushrod = valve.pushrod;

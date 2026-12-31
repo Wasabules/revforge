@@ -431,15 +431,15 @@ else()
   golden(injection_petrol_egr 54836114 --preset city_14 --egr 1 --scenario lap --seconds 20)
   # La came : ralenti d'une came pointue, bascule de deux profils, déphaseur sur un tour.
   # Finitions : 84564533 -> 6693b901. thermique et air : réseau thermique branché moteur chaud, carte du cliquetis à l'eau réelle. Niveau +0,33 dB face à l'intégration.
-  golden(cam_race_idle dd6fa0cc --preset hot_hatch_na --scenario idle --seconds 6 --cam-duration 300 --cam-lift 13 --lsa 104)
+  golden(cam_race_idle 667a52a0 --preset hot_hatch_na --scenario idle --seconds 6 --cam-duration 300 --cam-lift 13 --lsa 104)
   # Finitions : 8f78b11d -> 11622649. régulation : le cycle du cliquetis perd sa chaleur aux parois (Woschni) : la marge la plus faible passe de −2,8 à −2,3° ; thermique et air : réseau thermique branché moteur chaud, carte du cliquetis à l'eau réelle ; conduite : pneu à sommet. Niveau −0,19 dB face à l'intégration.
   # Pneu de TNO : 11622649 -> 2ed0b6ba. les roues motrices patinent au-delà du sommet (κ jusqu'à 7,6), où le pneu tient moins : 88 km/h à la fin au lieu de 90. Niveau −0,09 dB.
   # Boîte du site : 0c3906b2 -> 8a5938f8. la boîte ne monte plus un rapport pendant que les roues motrices patinent au-delà du sommet du pneu. Niveau +0,05 dB.
-  golden(cam_two_step_launch 7a935c60 --preset hot_hatch_na --vvt two_step --scenario launch --seconds 10)
+  golden(cam_two_step_launch 08bf839c --preset hot_hatch_na --vvt two_step --scenario launch --seconds 10)
   # Finitions : 6b59c2ee -> 48d0daf2. thermique et air : réseau thermique branché moteur chaud, carte du cliquetis à l'eau réelle ; conduite : pneu à sommet. Niveau +0,01 dB face à l'intégration.
   # Pneu de TNO : 48d0daf2 -> b76667b1. les roues motrices patinent au-delà du sommet (κ jusqu'à 3,0), où le pneu tient moins. Niveau −0,06 dB.
   # Boîte du site : e00cb38a -> 575cc389. de même. Niveau −0,12 dB.
-  golden(cam_phased_lap d570b9a3 --preset hot_hatch_na --vvt phased --scenario lap --seconds 20)
+  golden(cam_phased_lap 6a5513d8 --preset hot_hatch_na --vvt phased --scenario lap --seconds 20)
   # Les culbuteurs : le choc des poussoirs au ralenti sous le capot, puis un tour avec des ressorts raides. L'affolement :
   # le son seul, tenu au-delà (8140 tr/min sur ce moteur), là où aucun rupteur ne l'arrête.
   golden(ohv_idle_bay 27bb244e --preset v8_cross_plane --cam ohv --scenario steady --rpm 900 --listener bay --seconds 2)
@@ -499,13 +499,13 @@ else()
   golden(steady_two_stroke_twin 941e217b --cylinders 2 --cc 595 --bore 72 --redline 4500 --cycle two_stroke --carb single --scenario steady --rpm 900 --seconds 3)
   # Les motos et les monoplaces : manetons croisés, équipage léger, ralenti à soi, turbo à moteur électrique, rappel pneumatique,
   # appui des ailerons, roue avant qui se lève, carrosserie ouverte. Nouvelles, sans rien changer aux autres.
-  golden(lap_bike_four 583babe9 --preset bike_four --scenario lap --seconds 20)
+  golden(lap_bike_four b1cc8280 --preset bike_four --scenario lap --seconds 20)
   golden(steady_cross_pins 22ed33e0 --preset bike_four --cross-pins 1 --scenario steady --rpm 5000 --seconds 2)
-  golden(idle_bike_crossplane 655488da --preset bike_crossplane --scenario idle --seconds 6)
-  golden(lap_bike_crossplane 27f90c54 --preset bike_crossplane --scenario lap --seconds 20)
-  golden(launch_bike_supercharged 9fe03b2b --preset bike_supercharged --scenario launch --seconds 12)
-  golden(lap_formula_v6 ef54ad83 --preset formula_v6 --scenario lap --seconds 20)
-  golden(lap_formula_v10 19de07b2 --preset formula_v10 --scenario lap --seconds 20)
+  golden(idle_bike_crossplane 428685c4 --preset bike_crossplane --scenario idle --seconds 6)
+  golden(lap_bike_crossplane db947ff3 --preset bike_crossplane --scenario lap --seconds 20)
+  golden(launch_bike_supercharged 0738614a --preset bike_supercharged --scenario launch --seconds 12)
+  golden(lap_formula_v6 5e1291aa --preset formula_v6 --scenario lap --seconds 20)
+  golden(lap_formula_v10 f2e44d90 --preset formula_v10 --scenario lap --seconds 20)
   golden(steady_formula_v10 917a7aac --preset formula_v10 --scenario steady --rpm 17000 --seconds 2)
   # Les roues d'un hôte (driving_wheels.cpp, driveline.cpp) : la caisse à une dimension à 60 Hz, quatre roues, leurs différentiels.
   # La traction et son différentiel libre ; l'intégrale de 16 cylindres, son central Torsen. Nouvelles, sans rien changer aux autres.

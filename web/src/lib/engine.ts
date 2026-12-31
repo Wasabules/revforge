@@ -393,9 +393,13 @@ export interface CamSpec {
   idleCov: number;
   seatDeg: number;
   high: { ivo: number; ivc: number; evo: number; evc: number };
+  /** La détente effective, son rapport à la compression effective (1 sur un cycle d'Otto), et la levée de l'admission. */
+  atkinson: number;
+  expansionRatio: number;
+  intakeLiftMm: number;
 }
 
-export const EMPTY_CAM: CamSpec = { ivo: 0, ivc: 0, evo: 0, evc: 0, liftMm: 0, overlap: 0, ivcAbdc: 0, effectiveRatio: 0, switchRpm: 0, idleKpa: 0, idleResidual: 0, idleCov: 0, seatDeg: 0, high: { ivo: 0, ivc: 0, evo: 0, evc: 0 } };
+export const EMPTY_CAM: CamSpec = { ivo: 0, ivc: 0, evo: 0, evc: 0, liftMm: 0, overlap: 0, ivcAbdc: 0, effectiveRatio: 0, switchRpm: 0, idleKpa: 0, idleResidual: 0, idleCov: 0, seatDeg: 0, high: { ivo: 0, ivc: 0, evo: 0, evc: 0 }, atkinson: 1, expansionRatio: 0, intakeLiftMm: 0 };
 
 /** La voiture vue de dessus, en mètres (voir `Telemetry.listenerX`), pour la placer sur le plan. */
 export interface CarPlan {
@@ -1106,6 +1110,7 @@ export class Engine {
         ivo: rf.rf_cam_spec(0), ivc: rf.rf_cam_spec(1), evo: rf.rf_cam_spec(2), evc: rf.rf_cam_spec(3), liftMm: rf.rf_cam_spec(4), overlap: rf.rf_cam_spec(5),
         ivcAbdc: rf.rf_cam_spec(6), effectiveRatio: rf.rf_cam_spec(7), switchRpm: rf.rf_cam_spec(8), idleKpa: rf.rf_cam_spec(9), idleResidual: rf.rf_cam_spec(10),
         idleCov: rf.rf_cam_spec(11), seatDeg: rf.rf_cam_spec(12), high: { ivo: rf.rf_cam_spec(13), ivc: rf.rf_cam_spec(14), evo: rf.rf_cam_spec(15), evc: rf.rf_cam_spec(16) },
+        atkinson: rf.rf_cam_spec(17), expansionRatio: rf.rf_cam_spec(18), intakeLiftMm: rf.rf_cam_spec(19),
       },
       valves: { floatRpm: rf.rf_valve_sheet(0), massG: rf.rf_valve_sheet(1), seatN: rf.rf_valve_sheet(2), openN: rf.rf_valve_sheet(3), naturalHz: rf.rf_valve_sheet(4), ratio: rf.rf_valve_sheet(5) },
       nitrousRpm: rf.rf_nitrous_activation_rpm(),

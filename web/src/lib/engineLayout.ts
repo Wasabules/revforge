@@ -216,6 +216,8 @@ export interface EngineLayout {
   valve: ValveGeometry;
   /** Le calage de cette came, dans le cycle de 720° : celui d'origine (`EVO`… de `fluidGas.ts`), décalé de ce que la came change. */
   timing: { evo: number; evc: number; ivo: number; ivc: number };
+  /** Levée de l'admission sur celle de l'échappement : moins de 1 sur une came d'admission écourtée (cycle de Miller). */
+  intakeLift: number;
   /** Couronne du volant : dents du C++ (`EngineConfig::toProfile`), rayon primitif. */
   ring: { z: number; width: number; teeth: number; radius: number };
   pinion: { teeth: number; radius: number; angle: number; x: number; y: number };
@@ -1069,6 +1071,7 @@ export function engineLayout(config: EngineConfig): EngineLayout {
     throwAngles,
     valve,
     timing: { evo: EVO + cam.evo, evc: EVC + cam.evc, ivo: IVO + cam.ivo, ivc: IVC + cam.ivc },
+    intakeLift: cam.intakeLift,
     ring: freewheel ? { z: rearZ - 10, width: 8, teeth: freewheelTeeth, radius: freewheelRadius } : { z: ringZ, width: bore * 0.14, teeth: teeth.ring, radius: ringRadius },
     pinion: { teeth: teeth.pinion, radius: pinionRadius, angle: pinionAngle, x: Math.cos(pinionAngle) * pinionDistance, y: Math.sin(pinionAngle) * pinionDistance },
     // Un seul arbre dans le bloc : une seule chaîne, courte.
@@ -1471,7 +1474,7 @@ export class EnginePose {
         this.inlet[i] = travel < ported.inletTravel ? (ported.inletTravel - travel) / ported.inletTravel : 0;
         continue;
       }
-      this.liftIn[i] = valveLift(theta, layout.timing.ivo, layout.timing.ivc);
+      this.liftIn[i] = valveLift(theta, layout.timing.ivo, layout.timing.ivc) * layout.intakeLift;
       this.liftEx[i] = valveLift(theta, layout.timing.evo, layout.timing.evc);
       if (layout.valve.sohc) {
         this.rockerIn[i] = rockerAngle(layout.valve, this.liftIn[i] * layout.valve.lift);

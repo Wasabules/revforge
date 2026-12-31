@@ -59,7 +59,7 @@ const TUNING = {
   launchRpm: 0, flatShift: 0, tractionControl: 0, dieselInjection: 0, egr: 0, particulateFilter: 0, camDurationDeg: 0, camLiftMm: 0,
   lobeSeparationDeg: 0, valveTiming: 0, valveSprings: 0, turboLayout: 0, variableGeometry: 0, boostControl: 0, intercooler: 0,
   waterInjection: 0, nitrousKw: 0, cycle: 0, oilGrade: 0, openWastegate: 0, sharedPins: 0, headers: 0, twinScroll: 0,
-  mufflerPercent: 100, crossPins: 0, idleRpm: 0, flywheelPercent: 100, electricTurboKw: 0,
+  mufflerPercent: 100, crossPins: 0, idleRpm: 0, flywheelPercent: 100, electricTurboKw: 0, intakeClosingDeg: 0,
 };
 // Les noms et l'ordre de `TUNING` sont ceux de la signature de `rf_set_tuning` : un écart décalerait tous les réglages qui suivent.
 {
@@ -873,6 +873,25 @@ const camLoad = (changes) => {
   rf.rf_set_mode(2);
   const hash = render(rf, 12, 128, (step) => rf.rf_set_controls(step * TICK_S >= 1 ? 1 : 0, 0, 0));
   check('came, deux profils et déphaseur, plein gaz', hash, native(...camArgs, '--vvt', 'phased_two_step', '--scenario', 'launch', '--seconds', '12'));
+}
+// L'admission décalée : le cycle d'Atkinson avec un déphaseur à grande course, puis celui de Miller, admission fermée tôt.
+{
+  const atkinson = { intakeClosingDeg: 60, compressionRatio: 13, valveTiming: VVT.phased };
+  const options = ['--intake-closing', '60', '--compression', '13', '--vvt', 'phased'];
+  const rf = camLoad(atkinson);
+  rf.rf_set_mode(3);
+  check("cycle d'Atkinson, tour", render(rf, 20, 128), native(...camArgs, ...options, '--scenario', 'lap', '--seconds', '20'));
+  const figures = camLoad(atkinson);
+  figures.rf_set_mode(3);
+  driveLikeNative(figures, 20);
+  checkFigures("cycle d'Atkinson, consommation", figures, nativeFigures(...camArgs, ...options, '--scenario', 'lap', '--seconds', '20'));
+  const miller = load();
+  miller.rf_set_car(BODY.compact, 1200, 16, DRIVE.front, PLACEMENT.front, INSULATION.standard);
+  tune(miller, { intakeClosingDeg: -100, compressionRatio: 12.5 });
+  miller.rf_set_config(4, LAYOUT.inline, 1500, 74, 6000, EXHAUST.stock, 1, 0, 0, 0, 0, 1.3, ROUTING.single, TURBO.small, 0, 0, 400, 0, 0, 0);
+  miller.rf_set_mode(3);
+  check('cycle de Miller, tour', render(miller, 20, 128), native('--cylinders', '4', '--cc', '1500', '--bore', '74', '--redline', '6000', '--exhaust', 'stock', '--aspiration', 'turbo', '--boost', '1.3', '--turbo', 'small',
+    '--body', 'compact', '--mass', '1200', '--rim', '16', '--intake-closing', '-100', '--compression', '12.5', '--scenario', 'lap', '--seconds', '20'));
 }
 // Finitions : le cycle de la came dans l'air du jour (par 40 °C, la bascule des deux profils monte avec la vitesse du son).
 {

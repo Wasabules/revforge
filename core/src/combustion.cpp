@@ -411,6 +411,8 @@ EndGasSetup setupAt(const Powertrain& p, const KnockMap::Inputs& in, double rpm,
     s.cycleSpeedShare = rotary ? 2.0 / 3.0 : 1.0;
     // Le rotatif ferme sa lumière 40° d'arbre après le point mort bas : 27° de cycle (voir `kPortIvc` dans exhaust_gas.hpp).
     s.ivcAbdcDeg = rotary ? 40.0 * 2.0 / 3.0 : in.ivcAbdcDeg;
+    // Le déphaseur est à pleine charge à son meilleur calage : c'est de là que part la compression.
+    if (camPhased(e)) s.ivcAbdcDeg -= camPhaserTargetDeg(e, rpm, false);
     // Un deux-temps comprime depuis la fermeture de sa lumière d'échappement : son taux réel (`trappedCompression`) en découle.
     if (e.twoStroke()) s.ivcAbdcDeg = 180.0 - twoStrokePortsOf(e).exhaustOpenDeg;
     s.coolantK = in.coolantK;
@@ -476,6 +478,7 @@ void KnockMap::build(const Powertrain& p, const Inputs& in) {
     stock.engine.camDurationDeg = 0;
     stock.engine.camLiftMm = 0.0f;
     stock.engine.lobeSeparationDeg = 0;
+    stock.engine.intakeClosingDeg = 0;
     stock.engine.valveTiming = ValveTiming::Fixed;
     if (stock.engine.fuelSystem == FuelSystem::Direct) stock.engine.fuelSystem = FuelSystem::Injection;
     stock.engine.ignitionOffsetDeg = 0;

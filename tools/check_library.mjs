@@ -440,7 +440,7 @@ if (sitePath) {
       s.rf_init(rate);
       // Dans l'ordre de `rf_set_tuning`, tout au défaut sauf le départ : l'air du jour en tête, la taille du silencieux (100 %), les manetons, le ralenti,
       // la masse en rotation (100 %) et le moteur électrique du turbo à la fin.
-      const tuning = [20, 0, start, ...Array(28).fill(0), 100, 0, 0, 100, 0];
+      const tuning = [20, 0, start, ...Array(28).fill(0), 100, 0, 0, 100, 0, 0];
       if (tuning.length !== s.rf_set_tuning.length) throw new Error(`rf_set_tuning attend ${s.rf_set_tuning.length} réglages, pas ${tuning.length}`);
       s.rf_set_tuning(...tuning);
       configure(s);
