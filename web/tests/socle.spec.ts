@@ -14,14 +14,14 @@ const DIESEL = '4.inline.2000.85.4500.stock.turbo.diesel.0.off.dump_valve~compac
 const TURBO = '4.inline.1984.83.6500.sport.turbo.petrol.0.off.dump_valve~compact.1400.18.all.1.3';
 const ROTARY = '2.rotary.1308.84.9000.stock.natural.petrol.0.off.dump_valve~coupe.1300.18.rear.1';
 
-/** Chaque réglage du socle, loin de son défaut. */
+/** Chaque réglage du socle, loin de son défaut (à la bougie, le mélange pauvre s'arrête à λ 1,4). */
 const CHANGED: Record<string, string | number | boolean> = {
   // Le site part d'une nuit dehors (`cold`) : loin du défaut, c'est désormais un arrêt de deux heures, ajouté en fin de liste.
   ambientC: -12, altitudeM: 2400, startTemp: 'two_hours', compressionRatio: 12.3, fuelGrade: 'methanol', ignitionOffsetDeg: -7, fullLoadLambda: 0.82,
   revLimiter: 'ignition_cut', launchRpm: 4800, flatShift: true, tractionControl: 'sport', dieselInjection: 'common_rail', egr: true, particulateFilter: true,
   camDurationDeg: 286, camLiftMm: 12.4, lobeSeparationDeg: 106, valveTiming: 'two_step', valveSprings: 'stiff', turboLayout: 'twin_sequential',
   variableGeometry: true, boostControl: 'electronic', intercooler: 'none', waterInjection: true, nitrousKw: 110, cycle: 'two_stroke', oilGrade: 'sae30', openWastegate: true, sharedPins: true, headers: 'cast', twinScroll: true, mufflerPercent: 145,
-  crossPins: true, idleRpm: 1850, flywheelPercent: 35, electricTurboKw: 45, intakeClosingDeg: -65, reedValves: true,
+  crossPins: true, idleRpm: 1850, flywheelPercent: 35, electricTurboKw: 45, intakeClosingDeg: -65, reedValves: true, prechamber: 'active', leanLambda: 1.35, fuelFlowKgH: 85, fuelFlowRpm: 9800,
 };
 
 async function open(page: Page, hash = BASE) {
@@ -135,7 +135,7 @@ test.describe('le même ordre partout', () => {
       const { tuningArgs, config } = (window as any).__revforge;
       return tuningArgs({ ...config(), ...changed });
     }, CHANGED);
-    expect(args).toEqual([-12, 2400, 3, 12.3, 4, -7, 0.82, 2, 4800, 1, 1, 1, 1, 1, 286, 12.4, 106, 2, 1, 2, 1, 1, 2, 1, 110, 1, 5, 1, 1, 3, 1, 145, 1, 1850, 35, 45, -65, 1]);
+    expect(args).toEqual([-12, 2400, 3, 12.3, 4, -7, 0.82, 2, 4800, 1, 1, 1, 1, 1, 286, 12.4, 106, 2, 1, 2, 1, 1, 2, 1, 110, 1, 5, 1, 1, 3, 1, 145, 1, 1850, 35, 45, -65, 1, 2, 1.35, 85, 9800]);
   });
 });
 

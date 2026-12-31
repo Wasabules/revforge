@@ -182,6 +182,33 @@ TEST_CASE("le cornet a sa résonance de quart d'onde, et accorde le remplissage"
     CHECK(stackRamGain(p.engine, 1.4 * tuned) < 0.0);
 }
 
+TEST_CASE("un moteur très rapide accorde ses cornets sur la première demi-période, au lieu de les couper trop courts") {
+    // À 19 000 tr/min, la troisième demi-période voudrait 7 cm de la soupape à la bouche : la place manque, et l'onde suivante tombe à côté.
+    const EngineConfig slow = natural(AirFilter::Stacks, 9000).engine, fast = natural(AirFilter::Stacks, 19000).engine;
+    CHECK(stackLengthM(slow) > 0.12);
+    CHECK(stackLengthM(fast) > 0.15);
+    CHECK(stackLengthM(fast) < 0.5);
+    // Le gain culmine toujours à 72 % du régime maximal, et ne dépasse nulle part celui de l'accord.
+    for (const EngineConfig& e : {slow, fast}) {
+        double best = 0.0, at = 0.0;
+        for (double rpm = 0.3 * e.redlineRpm; rpm <= e.redlineRpm; rpm += 50.0) {
+            if (const double gain = stackRamGain(e, rpm); gain > best) {
+                best = gain;
+                at = rpm;
+            }
+        }
+        CHECK(at == doctest::Approx(0.72 * e.redlineRpm).epsilon(0.03));
+    }
+}
+
+TEST_CASE("à ciel ouvert, un filtre ne respire pas l'air chaud d'un capot : il n'y en a pas") {
+    for (const AirFilter filter : {AirFilter::Cone, AirFilter::Stacks}) {
+        CHECK(airFilterRiseK(filter, EnginePlacement::Mid, 1.0, false) > 5.0);
+        CHECK(airFilterRiseK(filter, EnginePlacement::Mid, 1.0, true) == 0.0);
+    }
+    CHECK(airInletBehind(AirFilter::Stacks, EnginePlacement::Mid, 0.1, 0.2, 1.0, 101325.0, 293.0, true).temperatureK == 293.0);
+}
+
 TEST_CASE("derrière un filtre plus libre, le turbo tourne moins vite pour la même pression, et elle vient plus tôt") {
     const Powertrain paper = charged();
     const Powertrain panel = charged(AirFilter::Panel);

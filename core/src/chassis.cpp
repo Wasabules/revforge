@@ -239,9 +239,9 @@ ChassisChoice chassisChoiceOf(Body body) {
             break;
         // Une monoplace : presque pas de débattement, des ressorts qui tiennent plusieurs fois son poids quand les ailerons appuient, des roues
         // légères, un volant court (de mémoire : 4 à 5 Hz de caisse, 25 à 30 mm de débattement ; les masses des roues de 18 pouces publiées par la FIA,
-        // 9,5 et 11,5 kg, plus le moyeu et le frein, supposés). La portance est celle de `BodySpec::downforceArea`, 44 % sur l'avant.
+        // 9,5 et 11,5 kg, plus le moyeu et le frein, supposés). La portance est celle de `BodySpec::downforceArea`, 45 % sur l'avant (TU München).
         case Body::Formula:
-            c.tyreShape = TyreShape::LowProfile;
+            c.tyreShape = TyreShape::Racing;
             c.trackM = 1.60;
             c.rideHzFront = 4.6;
             c.rideHzRear = 4.0;
@@ -269,9 +269,10 @@ ChassisChoice chassisChoiceOf(Body body) {
             c.tyreVerticalFront = 260000.0;
             c.tyreVerticalRear = 280000.0;
             c.inertiaShares = {0.40, 0.42, 0.44};
-            // Des pneus faits pour porter l'appui, pas la voiture : leur charge nominale est celle d'un virage rapide (de mémoire, un choix).
-            c.tyreLoadFront = 6500.0;
-            c.tyreLoadRear = 8500.0;
+            // La charge où `TyreShape::Racing` est lu ; l'arrière, plus large, tient 1,18 fois plus (1,95 face à 1,65 en long, TU München).
+            c.tyreLoadFront = 5000.0;
+            c.tyreLoadRear = 5000.0;
+            c.tyreRearGrip = 1.18;
             c.grade = TyreGrade::Slick;
             c.steeringRatio = 11.0;
             c.maxRoadAngleDeg = 22.0;
@@ -281,8 +282,8 @@ ChassisChoice chassisChoiceOf(Body body) {
             c.handbrakeNmAtReference = 900.0;
             c.referenceMassKg = 800.0;
             c.abs = false;
-            c.liftFront = -0.44 * bodySpec(Body::Formula).downforceArea;
-            c.liftRear = -0.56 * bodySpec(Body::Formula).downforceArea;
+            c.liftFront = -0.45 * bodySpec(Body::Formula).downforceArea;
+            c.liftRear = -0.55 * bodySpec(Body::Formula).downforceArea;
             c.frontSuspension = Suspension::DoubleWishbone;
             c.rearSuspension = Suspension::DoubleWishbone;
             break;
@@ -598,7 +599,7 @@ ChassisSpec chassisSpecOf(const Powertrain& p, const ChassisChoice& c) {
         setTyreShape(axle.tyre, c.tyreShape);
         axle.tyre.nominalLoadN = front ? c.tyreLoadFront : c.tyreLoadRear;
         axle.tyre.verticalNPerM = front ? c.tyreVerticalFront : c.tyreVerticalRear;
-        axle.tyre.grip = grip;
+        axle.tyre.grip = front ? grip : grip * c.tyreRearGrip;
         if (c.grade == TyreGrade::Drag) {
             for (TmeasyCurve& x : axle.tyre.x) {
                 x.peakSlip *= along;

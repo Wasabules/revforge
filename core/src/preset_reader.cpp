@@ -215,6 +215,7 @@ constexpr Choice<Intercooler> kIntercoolers[] = {{"air_to_air", Intercooler::Air
 constexpr Choice<EngineCycle> kCycles[] = {{"four_stroke", EngineCycle::FourStroke}, {"two_stroke", EngineCycle::TwoStroke}};
 constexpr Choice<OilGrade> kOilGrades[] = {{"5w30", OilGrade::Sae5W30},   {"0w20", OilGrade::Sae0W20},   {"10w40", OilGrade::Sae10W40},
                                            {"15w40", OilGrade::Sae15W40}, {"20w50", OilGrade::Sae20W50}, {"sae30", OilGrade::Sae30}};
+constexpr Choice<Prechamber> kPrechambers[] = {{"none", Prechamber::None}, {"passive", Prechamber::Passive}, {"active", Prechamber::Active}};
 constexpr Choice<Headers> kHeaders[] = {{"stock", Headers::Stock}, {"equal", Headers::Equal}, {"long", Headers::Long}, {"cast", Headers::Cast}, {"cast_center", Headers::CastCenter}};
 constexpr Choice<Body> kBodies[] = {{"city", Body::City}, {"compact", Body::Compact}, {"coupe", Body::Coupe}, {"supercar", Body::Supercar}, {"van", Body::Van}, {"retro", Body::Retro}, {"motorcycle", Body::Motorcycle}, {"formula", Body::Formula}, {"scooter", Body::Scooter}};
 constexpr Choice<Drive> kDrives[] = {{"front", Drive::Front}, {"rear", Drive::Rear}, {"all", Drive::All}};
@@ -293,6 +294,10 @@ EngineConfig scriptEngineDefaults() {
     e.electricTurboKw = 0;
     e.intakeClosingDeg = 0;
     e.reedValves = false;
+    e.prechamber = Prechamber::None;
+    e.leanLambda = 0.0f;
+    e.fuelFlowKgH = 0;
+    e.fuelFlowRpm = 0;
     return e;
 }
 
@@ -888,6 +893,10 @@ private:
         if (k == "electricTurboKw") return readInt(e.electricTurboKw, 0, kMax);
         if (k == "intakeClosingDeg") return readInt(e.intakeClosingDeg, kIntakeClosingEarliestDeg, kIntakeClosingLatestDeg);
         if (k == "reedValves") return readBool(e.reedValves);
+        if (k == "prechamber") return readEnum(e.prechamber, kPrechambers);
+        if (k == "leanLambda") return readFloat(e.leanLambda);
+        if (k == "fuelFlowKgH") return readInt(e.fuelFlowKgH, 0, kMax);
+        if (k == "fuelFlowRpm") return readInt(e.fuelFlowRpm, 0, kMax);
         if (k == "electric") return readBool(car.powertrain.electric);
         // La voiture : obligatoire en entier.
         if (k == "body") return required(kBody) && readEnum(c.body, kBodies);

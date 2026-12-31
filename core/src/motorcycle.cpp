@@ -34,6 +34,22 @@ double smooth(double v, double low, double high) {
 }
 double arcsin(double v) { return portable::asin(clamp(v, -1.0, 1.0)); }
 
+// ── Le pneu ──
+/** Ce que la ceinture ponte de part et d'autre du contact, face à sa longueur : comme dans les sons du châssis (supposé). */
+constexpr double kBeltBridging = 1.5;
+/**
+ * Le relief sous la roue : sa moyenne sur la longueur qu'elle enveloppe, 2·√(r₀·Δz) à sa charge statique (Rill), et la part que ponte la ceinture. Lu
+ * en un point, chaque vague d'un vibreur la décollait du sol, et la moto se couchait dès qu'elle y montait penchée.
+ */
+double envelopedRelief(const Relief& relief, double positionM, const TmeasySpec& tyre, double loadN) {
+    if (relief.shape == ReliefShape::Flat) return 0.0;
+    const double length = kBeltBridging * 2.0 * std::sqrt(tyre.radiusM * loadN / tyre.verticalNPerM);
+    constexpr int kPoints = 9;
+    double sum = 0.0;
+    for (int i = 0; i < kPoints; ++i) sum += static_cast<double>(reliefHeightM(relief, positionM + length * (static_cast<double>(i) / (kPoints - 1) - 0.5)));
+    return sum / kPoints;
+}
+
 // ── Le pilote ──
 /** Son retour d'inclinaison (1/s², 1/s, 1/s³) : une boucle à 9 rad/s, plus vive que la moto qui tombe (4,5 rad/s), et son intégrale. */
 constexpr double kLeanGain = 75.0;
@@ -654,7 +670,7 @@ void Vehicle::substepMotorcycle(const VehicleControls& controls, const Vec3& gra
             plane.grip = g.grip;
         }
         const SurfaceSpec& surface = surfaceSpec(plane.surface);
-        wk.relief = plane.hit ? static_cast<double>(reliefHeightM(reliefOf(plane.surface), c.relief)) : 0.0;
+        wk.relief = plane.hit ? envelopedRelief(reliefOf(plane.surface), c.relief, axle.tyre, axle.staticLoadN) : 0.0;
         const Vec3 n = plane.normal;
         wk.n = n;
         // Un tore : l'âme du pneu, un cercle dans le plan de la roue, et la bande de roulement autour, de rayon `crown`. Le point bas du cercle

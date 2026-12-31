@@ -252,11 +252,11 @@ TEST_CASE("à ciel ouvert : ni isolation ni vitres, et le pilote entend ce qu'on
 // ── Les fiches, face à celles des constructeurs ──
 
 TEST_CASE("moto et monoplace : la puissance et le régime des préréglages, face aux chiffres publiés") {
-    // Publié : 128 à 150 kW entre 12 000 et 14 500 tr/min pour une sportive d'un litre, 170 kW à compresseur ; 1,6 V6 turbo hybride, environ 600 kW au
-    // vilebrequin sans son moteur électrique ; V10 de trois litres, 650 à 690 kW vers 18 500 tr/min. L'écart est écrit dans docs/modele.md.
+    // Publié : 128 à 150 kW entre 12 000 et 14 500 tr/min pour une sportive d'un litre, 170 kW à compresseur ; 1,6 V6 turbo hybride, 575 kW au
+    // vilebrequin sans son moteur électrique (TU München, F1_Shanghai.ini), avec 100 kg/h d'essence ; V10 de trois litres, 700 kW à 18 700 tr/min (Honda RA005E). L'écart est écrit dans docs/modele.md.
     struct Sheet { const char* id; double kw, rpm, tolerance; };
     for (const Sheet& s : {Sheet{"bike_four", 131.0, 12000.0, 0.15}, Sheet{"bike_crossplane", 147.0, 13500.0, 0.15}, Sheet{"bike_supercharged", 170.0, 11500.0, 0.15},
-                           Sheet{"formula_v6", 630.0, 12000.0, 0.2}, Sheet{"formula_v10", 670.0, 18500.0, 0.2}}) {
+                           Sheet{"formula_v6", 575.0, 11400.0, 0.22}, Sheet{"formula_v10", 700.0, 18700.0, 0.05}}) {
         const PowerSummary found = powerSummary(preset(s.id));
         MESSAGE(std::string(s.id) << " : " << found.peakPowerKw << " kW à " << found.peakPowerRpm << " tr/min (publié " << s.kw << " à " << s.rpm << "), " << found.peakTorqueNm << " Nm à " << found.peakTorqueRpm);
         CHECK(found.peakPowerKw == doctest::Approx(s.kw).epsilon(s.tolerance));

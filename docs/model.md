@@ -1173,11 +1173,11 @@ Four filters (`AirFilter`, `core/src/air_filter.cpp`): stock paper in its airbox
 
 `k` depends on the engine. A box grows like a box, its area as V^(2/3): a 5 L does not get a box 2.5 times larger than a 2 L, and it loses more in it. A manufacturer still stays under 5 kPa on a clean filter, since the usual limit for a loaded filter is 20 to 25 inH₂O, 5 to 6 kPa (order of magnitude read in a filtration patent). On a turbo, `k` is the existing one, 3 kPa at rated flow, multiplied by the ratio from this table.
 
-**Temperature.** With no box, the filter breathes underbonnet air. Its rise follows a balance: what is rejected follows power, so engine speed, and what ventilates follows car speed, with a fan share (`kFanShare`, 35%, assumed). At full load, with engine speed `r` relative to the rated point, `ΔT = ΔT₀ · r / (0.35 + 0.65·r)`. `ΔT₀` is 12 K with a front engine, 16 K at the rear and 20 K in the middle, where the exhaust is enclosed with the engine: **these values are assumed**. No controlled bonnet-closed test was found; accounts range from 10 to 30 K, and a bonnet-open dyno sees almost nothing, which is why a cone "gains" on the dyno and loses on the road. The temperature depends on neither load nor actual road speed: it is the full-load figure, the one the spec sheet also sees, with no thermal inertia. Heat soak at a standstill is not simulated, nor is clogging.
+**Temperature.** With no box, the filter breathes underbonnet air. Its rise follows a balance: what is rejected follows power, so engine speed, and what ventilates follows car speed, with a fan share (`kFanShare`, 35%, assumed). At full load, with engine speed `r` relative to the rated point, `ΔT = ΔT₀ · r / (0.35 + 0.65·r)`. `ΔT₀` is 12 K with a front engine, 16 K at the rear and 20 K in the middle, where the exhaust is enclosed with the engine: **these values are assumed**. No controlled bonnet-closed test was found; accounts range from 10 to 30 K, and a bonnet-open dyno sees almost nothing, which is why a cone "gains" on the dyno and loses on the road. The temperature depends on neither load nor actual road speed: it is the full-load figure, the one the spec sheet also sees, with no thermal inertia. Heat soak at a standstill is not simulated, nor is clogging. A motorcycle, a scooter and a single-seater have no bonnet: their filter breathes the outside air, whichever it is (`openAir`).
 
 **Torque.** On a naturally aspirated engine, the air mass follows the pressure and density behind the filter, and acts only on the work of the gases: `T = (T_ref + T_friction)·r_fill − T_friction`, minus the change in pumping (`ΔP·V/4π`). On a turbo, the wastegate holds the pressure: the drop takes no torque on the plateau, it changes the shaft. Air enters the compressor at `inletPa` and at its temperature, which changes the reduced flow, the head and the compressor outlet (`TurboSpec::inletFilter`). Only the charge temperature touches torque, softened by the intercooler (`turboChargeDensityShare`). The turbo stays sized on the stock paper, and so does the gearbox: changing filter does not change the ratios (`gearingOf`).
 
-**Stacks.** Their length is chosen: tuned to 72% of redline, it comes to 28 cm on a 2 L at 6800 rpm, a quarter wave of `f = c/(4(L + 0.61a))`, 294 Hz. The wave returning in the tube changes what the valve finds as it closes (inertial tuning: Heywood, *Internal Combustion Engine Fundamentals*, § 7.6, cited from memory and not re-read). The model takes `−A·cos(2π·f·25/N)` from this, damped with the number of round trips (`A` = 3%, `Q` = 6, **assumed**). The torque peak therefore moves towards the tuned speed, with a dip above it. A turbo's stack is a single mouth on the compressor inlet: no tuning, and no plenum removed.
+**Stacks.** Their length is chosen: tuned to 72% of redline, it comes to 28 cm on a 2 L at 6800 rpm, a quarter wave of `f = c/(4(L + 0.61a))`, 294 Hz. The wave returning in the tube changes what the valve finds as it closes (inertial tuning: Heywood, *Internal Combustion Engine Fundamentals*, § 7.6, cited from memory and not re-read). The model takes `−A·cos(2π·f·25/N)` from this, damped with the number of round trips (`A` = 3%, `Q` = 6, **assumed**). The torque peak therefore moves towards the tuned speed, with a dip above it. Beyond about 14,700 rpm this length would fall below the 12 cm between the valve and the mouth: the tube is then tuned to the first half-period of the wave instead of the third (30 cm on a V10 at 19,000 rpm), and the wave, after fewer round trips, is stronger there. Cut too short, as before, it drew air at the wrong time. A turbo's stack is a single mouth on the compressor inlet: no tuning, and no plenum removed.
 
 **Sound.** This is the strongest effect. `IntakePath` (`core/src/intake_path.cpp`) computes both paths from valve to open air by transfer matrices: duct, box, element, snorkel, mouth for paper; short duct, element and cone for the cone; one tube per cylinder for stacks. Since the paper's level is calibrated, only their **ratio** is applied, at minimum phase, to everything leaving the intake (mouth noise, orders, turbo whistle and blow-off). There is no new noise and no new random draw. The box leaks through its walls (mass law, 2.5 kg/m²): that is what bounds the gain from removing it, and no level is typed in per filter. Above 3 kHz the ratio falls back: there the box was hiding a part of the source the model never described, and without this the stacks made white noise right by the block (8-16 kHz only 3 dB under 0.5-2 kHz at idle, 21 dB once fixed, against 14 dB with paper). Those 3 kHz are a choice, close to `kNoiseTopHz`.
 
@@ -1741,7 +1741,9 @@ Indicated efficiency follows the fuel-air cycle, then what the walls take:
 The second factor is the chamber surface at top dead centre, scaled by the bore: it grows with the ratio, and the heat lost grows with
 it. k = 0.00533 puts the optimum at 17:1 on a square engine, as Caris and Nelson measured (1959, cited by Heywood). From 10.5 to 12.5:1
 efficiency gains 2.5%; an 18:1 diesel is already close to its optimum, and 16:1 costs it only 0.75%, which is what recent diesels lowered
-to 15.5 or 16:1 show. On a rotary the same calculation goes through its elongated chamber (`rotaryCycleEfficiency`, see "The rotary
+to 15.5 or 16:1 show. Those tests were run at 2,000 rpm, on an 86 mm engine: above a redline of 9,500 rpm a cycle lasts five to ten
+times less, and what it leaves to the walls follows Woschni's law, hence B^−1.2·C^0.8·N^−0.2 at equal shape and pressure
+(`raceWallShare`, brought in progressively from 9,500 to 12,000). On a rotary the same calculation goes through its elongated chamber (`rotaryCycleEfficiency`, see "The rotary
 engine").
 
 This ratio `η(r)/η(r₀)` scales the gas work, not friction, in `fullLoadTorqueNm`; consumption scales its efficiency by the same ratio, so
@@ -2004,7 +2006,7 @@ The work the piston does not get goes into the gas, minus 20 % into the walls: `
 
 ### The mixture
 
-`--lambda` sets the full-load mixture; 0 keeps the stock one, 0.88 (0.82 boosted), that of `ConsumptionModel`. Torque per kilogram of air follows the curve the carburettor already reads (`torqueOfRichness`, after Heywood, ch. 5): a flat top around λ 0.87, then −6.3 % at λ 1, −12.7 % at λ 1.1 and −3.4 % at λ 0.70 against λ 0.88. The mixture only leaves closed loop (λ 1) above 85 % fill, the fuel model's ramp: part-load torque does not change. A carburettor meters through its jets, a diesel always burns with excess air: the setting does nothing to them, and the site hides it.
+`--lambda` sets the full-load mixture, from 0.70 to what the ignition can light ("Lean burn and the prechamber"); 0 keeps the stock one, 0.88 (0.82 boosted), that of `ConsumptionModel`. Torque per kilogram of air follows the curve the carburettor already reads (`torqueOfRichness`, after Heywood, ch. 5): a flat top around λ 0.87, then −6.3 % at λ 1, −12.7 % at λ 1.1 and −3.4 % at λ 0.70 against λ 0.88. The mixture only leaves closed loop (λ 1) above 85 % fill, the fuel model's ramp: part-load torque does not change. A carburettor meters through its jets, a diesel always burns with excess air: the setting does nothing to them, and the site hides it.
 
 Gas heating follows the adiabatic flame temperature of a hydrocarbon in air at 298 K (usual tables, order of magnitude): a peak around φ = 1.05, −2 % at λ 0.88, −6 % at 0.82, −14 % at 0.70. **Limit:** on a real engine, enrichment cools the exhaust more, partly because it allows more advance without knock: that part will belong to knock.
 
@@ -2086,6 +2088,33 @@ Everything goes through `setEcu`: the pressure at the opening of the fired cylin
 | Exposed: what it does at each step | `DrivingModel::ecuAction()`, `ecuAdvanceDeg()`, `ecuLambda()` | |
 
 Telemetry: `rf_ecu_advance`, `rf_ecu_lambda`, `rf_ecu_fired`, `rf_ecu_limiter`, `rf_ecu_launch`, `rf_ecu_flat`, `rf_ecu_traction` (warning lights and the readings table); spec sheet: `rf_ecu_full_share`, `rf_ecu_spark_deg`, `rf_ecu_exhaust_c`. `--trace` writes them as columns.
+
+## Lean burn and the prechamber
+
+Four settings (`core/src/lean_burn.cpp`, `lean_burn.hpp`), for any spark-ignition engine metered by a control unit: the prechamber (`prechamber`, `--prechamber none|passive|active`), the part-load λ (`leanLambda`, `--lean`), the fuel flow allowed (`fuelFlowKgH`, `--fuel-flow`, in kg/h) and the engine speed from which all of it is allowed (`fuelFlowRpm`, `--fuel-flow-rpm`). `fullLoadLambda` can now go beyond 1. By default nothing runs. A diesel, a carburettor and a two-stroke have neither lean burn nor a prechamber, and a rotary has no prechamber.
+
+**What a lean mixture gains.** Diluted in more air, the gases burn cooler: they dissociate less and expand better. The efficiency comes from an isooctane fuel-air cycle computed at chemical equilibrium (`tools/lean_fits.py`, with Cantera): +6.6% at λ 1.4, +11.2% at λ 2, +12.8% at λ 2.3, at 12:1; a little more if the engine compresses less. But the same air carries less fuel, and the torque per gram of air falls as η/λ: −24% at λ 1.4. At part load the control unit therefore opens the throttle further to give the same torque (`airAtLoad`), and the engine pumps less. When air runs short, the mixture tightens, without a step, up to the full-load mixture (`MixtureMap::richness`).
+
+**How far it goes.** The flame has to catch: λ 1.4 with a plug, 1.5 with a passive prechamber, 2.3 with a prechamber that has its own injector (`leanLimitLambda`). The last two figures come from *Energies* 16(3):1236, read; the plug's is set close to them.
+
+**The burn duration** (`leanBurnDeg`) goes from 45 to 65° with a plug, and from 32 to 45° with a prechamber, whose jets light the whole chamber at once. **These four figures are assumed**: no published table was found. The work this costs or returns (`burnWorkShare`) is fitted on the cycle of the knock map, which receives the same duration and the same λ: a shorter burn leaves the end gas less time.
+
+**The limited flow.** `fuelFlowLimitGps` follows the Formula 1 rule (2022 technical regulations, article 5.2.4, read): 100 kg/h above 10,500 rpm, 0.009·N + 5.5 below. For another flow the rule keeps its proportions. `FuelFlowCap` looks for the work that just fills this flow, speed by speed; the data sheet stops there, and on the road the throttle closes by as much (`flowShare_`). The consumption meter, which knows nothing of this limit, never reads more than 99.5 kg/h flat out, gear changes included.
+
+Measured on `hot_hatch_na` (2.0 L), WLTC consumption, warm:
+
+| | Torque | Power | WLTC | Mean λ |
+|---|---|---|---|---|
+| Stock | 194.1 Nm | 117.8 kW | 9.06 L/100 km | 1.01 |
+| Lean burn with a plug, λ 1.4 | 194.1 | 117.8 | 8.20 (−9%) | 1.39 |
+| Passive prechamber, no lean burn | 196.2 | 119.2 | 8.98 (−1%) | 1.02 |
+| Passive prechamber, λ 1.5 | 196.2 | 119.2 | 7.91 (−13%) | 1.48 |
+| Fuelled prechamber, λ 2.2 | 196.2 | 119.2 | 7.12 (−21%) | 1.98 |
+| Fuelled prechamber, λ 2.2, 13:1 | 203.8 | 124.3 | 6.95 (−23%) | 2.00 |
+
+**The knock sensor.** A direct-injection engine now has its own: only port injection had one, which was an oversight. A carburettor still has none.
+
+**What is missing.** Nitrogen oxides, which λ 1.4 does not avoid and which rule this setting out with a three-way catalyst. The irregularity from one cycle to the next near the limit, in torque as in sound. The fuel taken by the prechamber's injector, and the heat its walls lose. Cold enrichment does not change: a lean engine starts and warms up like any other. In the sound, lean burn only acts through load and the pressure at exhaust opening.
 
 ## Fuel injection
 
@@ -2742,7 +2771,7 @@ Two machines the model could not make: a one-litre sports bike that revs to 14,0
 - **The idle speed** (`idleRpm`, `--idle`, 500 to 5,000 rpm; 0, the one of the displacement). A long cam and a light flywheel cannot hold 900 rpm. A torque converter, if one is fitted, stalls at twice that at least.
 - **The rotating mass** (`flywheelPercent`, `--flywheel-mass`, 15 to 200%). Flywheel, clutch and crankshaft, against a car engine of that displacement. At 30%, the bike goes from idle to 9,000 rpm in 0.33 s in neutral, against 0.66 at 100%.
 - **The pneumatic return** (`valveSprings: pneumatic`). A nitrogen cylinder instead of coils: a fifth of the moving mass of the spring and its retainer (assumed). Sized with the same margin as a steel spring, it holds the same speed while pushing less, and the cam rubs that much less. The model does not know that a steel spring surges around 19,000 rpm: it does not forbid what no manufacturer would do.
-- **The electric turbo** (`electricTurboKw`, `--electric-turbo`, on a single turbo). A motor on the shaft, in the same power balance as the turbine and the compressor. On the throttle it pushes as long as pressure is missing; off the throttle, engine high, it holds the shaft at 62% of its rated speed (assumed). On the V6, 80% of the pressure is back in 0.32 s with 60 kW, in 0.83 s without.
+- **The electric turbo** (`electricTurboKw`, `--electric-turbo`, on a single turbo). A motor on the shaft, in the same power balance as the turbine and the compressor. On the throttle it pushes as long as pressure is missing; off the throttle, engine high, it holds the shaft at 62% of its rated speed (assumed). On the V6, 80% of the pressure is back in 0.35 s with 60 kW, in 0.99 s without.
 
 ### Friction beyond 9,500 rpm
 
@@ -2756,17 +2785,17 @@ The advance an engine wants also grows with speed: the knock map went up to 50°
 
 | | Motorcycle | Single-seater |
 |---|---|---|
-| Cd·A | 0.33 m² (rider tucked in) | 1.25 m² |
-| Downforce (−Cl·A) | 0 | 4.0 m² |
+| Cd·A | 0.33 m² (rider tucked in) | 1.56 m² |
+| Downforce (−Cl·A) | 0 | 4.88 m², 45% at the front |
 | Wheelbase, length | 1.42 m, 2.07 m | 3.60 m, 5.50 m |
 | Centre of gravity | 0.62 m, rider included | 0.30 m |
 | Tyres | sport (17 inch) | slicks (1.60 times the grip of the stock tyre) |
 
-These are orders of magnitude, not the measurements of one given model.
+These are orders of magnitude, not the measurements of one given model. The drag, the downforce and its split are those of the lap time simulator of the Technical University of Munich (TUMFTM/laptime-simulation, `F1_Shanghai.ini`, read), and so is the shape of the single-seater's tyre (`TyreShape::Racing`): it loses less grip under load than a road tyre, and the wider rear holds 18% more than the front.
 
 **The wheelie.** On a bike, the front wheel leaves the ground before the rear wheel spins: F = m·g·(front share)·wheelbase/height, 11.2 m/s² here. Beyond that, the one-dimensional model has nothing useful to show; the rider doses. `riderThrottle` holds the pedal at 95% of that limit, and so does the clutch at the start. That is what bounds the 0-100 km/h of the three bikes, not power.
 
-**Downforce.** It grows with the square of speed and loads the driven wheels: it equals the weight of the single-seater around 205 km/h. On a car it is zero, as before.
+**Downforce.** It grows with the square of speed and loads the driven wheels: it equals the weight of the single-seater around 185 km/h. On a car it is zero, as before.
 
 **The start of a racing engine.** The clutch slipped up to 25 km/h; at 19,000 rpm and with a long first gear, closing it there emptied the flywheel into the wheels. Above a redline of 9,500 rpm, it slips until first gear has caught up with the engine.
 
@@ -2774,20 +2803,19 @@ These are orders of magnitude, not the measurements of one given model.
 
 ### Against the real ones
 
-Power and 0-100 km/h as measured by the sheet. The published figures are those of comparable machines, from memory: an order of magnitude, never a target.
+Power and 0-100 km/h as measured by the sheet. The published figures are those of comparable machines: an order of magnitude, never a target. Those of the Formula 1 cars and the cam of the bikes were read, the others are from memory.
 
-| Preset | Torque | Power | 0 to 100 km/h | Published (comparable machine, from memory) |
+| Preset | Torque | Power | 0 to 100 km/h | Published (comparable machine) |
 |---|---|---|---|---|
-| `bike_four` | 116 N·m at 10,000 rpm | 140 kW at 12,400 | 3.23 s | 131 kW at 12,000, 3.0 to 3.2 s |
-| `bike_crossplane` | 108 N·m at 11,250 | 149 kW at 14,100 | 3.26 s | 147 kW at 13,500 |
-| `bike_supercharged` | 145 N·m at 12,400 | 188 kW at 12,400 | 3.71 s | 170 kW at 11,500, 2.9 to 3 s |
-| `formula_v6` | 591 N·m at 7,900 | 730 kW at 13,000 | 3.13 s | 600 to 630 kW, 2.6 s |
-| `formula_v10` | 312 N·m at 16,600 | 576 kW at 18,350 | 3.11 s | 650 to 690 kW at 18,500 |
+| `bike_four` | 127 N·m at 9,600 rpm | 143 kW at 12,100 | 3.29 s | 131 kW at 12,000, 3.0 to 3.2 s |
+| `bike_crossplane` | 127 N·m at 10,200 | 151 kW at 12,850 | 3.29 s | 147 kW at 13,500 |
+| `bike_supercharged` | 146 N·m at 11,950 | 183 kW at 12,000 | 3.53 s | 170 kW at 11,500, 2.9 to 3 s |
+| `formula_v6` | 463 N·m at 4,150 | 459 kW at 10,600 | 3.31 s | 575 kW at 11,400 (TU München), 2.6 s |
+| `formula_v10` | 362 N·m at 16,950 | 685 kW at 18,400 | 3.19 s | about 700 kW at 18,700 (Honda RA005E, 2005) |
 
-Three gaps to know about:
-
-- **The V6 gives too much, and too high.** The rules of those engines limit the fuel flow to 100 kg/h, which caps the power from 10,500 rpm. The model has no flow meter: its pressure stays constant up to the limiter. Nor does it have an electric motor on the crankshaft (120 kW on the real ones), and its compression ratio is 10:1, where a pre-chamber allows up to 18:1.
-- **The V10 gives too little**, by about 15%. Its filling does not benefit from tuned trumpets and headers the way a real one does.
+- **The V6 is bounded by its fuel, like the real ones.** At 100 kg/h its power only depends on what it draws from each gram: lean burn (λ 1.4), a passive prechamber, 13:1. It draws 38.5%, where the published 575 kW call for 48: it is 20% short of power. The rules allow 18:1, which those engines come close to; at 14:1 this one already knocks. Nor does it have the 120 kW electric motor the real ones carry on the crankshaft. Before this limit it gave 730 kW, far too much.
+- **The V10 is within 2%.** It was a fifth short of its power, for three reasons: its trumpets were cut too short, its filter breathed the hot air of a bonnet it does not have, and its walls took as much heat from its gases as on a slow engine ("Compression ratio"). Its cam is now that of a real one (316° and 13.5 mm, 13:1: Honda RA005E, *Grand Prix Engines*, note 121, read). Nothing else is set for it.
+- **The bikes have the cam of a real one** (244° at 1 mm, 8.9 mm: Honda CBR1000RR 2004, the manufacturer's sheet, read), and give 2 to 9% too much. Their ignition is 4 to 5° behind the stock map, which would make their 12 to 13:1 ratio knock at low revs.
 - **The supercharged bike starts more slowly** than its published 3 s: it is heavier, its first gear is longer, and its power comes high.
 
 ### The sound, against recordings
@@ -2850,18 +2878,20 @@ A player on a keyboard presses fully and lets go at once. The throttle and the b
 
 | Trial | Measured | Reference |
 |---|---|---|
-| 0 to 100 km/h, `bike_four`, `bike_crossplane`, `bike_supercharged` | 3.27, 3.30, 3.75 s | 3.23, 3.26, 3.71 s on the data sheet |
+| 0 to 100 km/h, `bike_four`, `bike_crossplane`, `bike_supercharged` | 3.33, 3.33, 3.57 s | 3.29, 3.29, 3.53 s on the data sheet |
 | Strongest acceleration | 9.8 m/s² | 11.2 m/s², where the front wheel leaves the ground |
 | 100 to 0 km/h, aids on | 42 m, 0.97 g once the brake is squeezed | 0.80 to 0.86 g on average on the front brake (SAE) |
 | 200 to 0 km/h | 145 m | — |
 | Balance | upright and leaning, 8 to 300 km/h, host at 60 and at 120 steps per second | — |
-| Random keys (throttle, brake, steering), 15 simulated hours on flat ground or on a slope | no fall | — |
-| The same, on a very bumpy road, 10 h | 1 fall | — |
-| Random keys, weight keys included, on flat or bumpy ground, 10 h | 70 falls, one every 8 min | — |
+| Random keys (throttle, brake, steering), 8 simulated hours on flat ground or on a slope | no fall | — |
+| The same, on a very bumpy road, 4 h | 2 falls | — |
+| Random keys, weight keys included, on flat, sloped or bumpy ground, 5 h | 42 falls, one every 7 min (31 on the same rides with the previous cams and tyre) | — |
 | Turning fully, throttle wide open, just as the front wheel lifts (1,296 trials from 20 to 100 km/h) | keys: no fall; stick: 2; without steering aid, the full command at once: 8 | — |
-| `formula_v6`, 290 to 0 km/h | 116 m | — |
-| `formula_v10`, 290 to 0 km/h | 101 m | — |
-| `formula_v6`, `formula_v10`: 45.72 m circle (`--scenario skidpad --seconds 240`) | 2.0 and 2.2 g | — |
+| A kerb of 3 to 5 cm taken leaning up to the limit, from 80 to 200 km/h | no fall in 216 crossings | — |
+| `formula_v6`, 290 to 0 km/h | 101 m | — |
+| `formula_v10`, 290 to 0 km/h | 91 m | — |
+| `formula_v6`, `formula_v10`: fast bend, at 220 and 215 km/h | 3.6 and 4.2 g | 4.5 to 6 g from 250 to 290 km/h |
+| `formula_v6`, `formula_v10`: 45.72 m circle (`--scenario skidpad --seconds 240`) | 2.3 and 2.6 g | — |
 
 These trials do not say what riding it feels like: only trying it, on a keyboard or a gamepad, does.
 
@@ -2882,9 +2912,9 @@ The same model, with other dimensions (`Body::Scooter`, preset `scooter_50`): a 
 
 ### What is missing
 
-- **The Formula 1 car lacks downforce in fast bends**: about 2.5 g at 220 km/h, where a real one exceeds 3.5 g (from memory).
+- **The Formula 1 car still corners a little less hard than a real one**: with the steering wound on to the limit, 3.9 g around 245 km/h for the V6 and 5.4 g around 255 km/h for the lighter V10. It used to stay at 2.5 g: its downforce was too low, its tyre lost too much under load, and above all the ESP ignored the wings and braked the outer front wheel in every fast bend. The front lets go before the rear.
 - At 300 km/h and 45° of lean, the motorcycle weaves slightly. Full braking, leaning, on ice makes it fall.
-- A kerb or a pavement taken while leaning can make it fall: its tyre does not envelop obstacles, and its rider does not stand on the pegs.
+- A kerb no longer lays it down: the tyre envelops what is shorter than its contact patch (`envelopedRelief`, the same length as for the sounds of the chassis). What remains is falls on a 7 cm kerb taken at the limit (about one in fifteen), on the grass beyond the kerb, leaning, and the scooter, whose small wheels do not cross a kerb at 35° of lean (one fall in four). The rider does not stand on the pegs.
 - The rider's gains were searched so that they hold, not measured on anyone. The speed of their hands, the margins they keep and their one-piece upper body are assumed.
 - No passenger, no frame flexibility, no tyre heating.
 - The `skidpad`, `step-steer`, `brake` and `slalom` trials of the command line refuse a motorcycle, which has no steering wheel to turn.
@@ -3014,11 +3044,11 @@ Measured by `measurePerformance`: `revforge-render --out none --preset X --scena
 | `w16_hypercar` (671 kW, 1888 kg, AWD) | 3.60 | 4.16 → 4.33 → **4.11** | 4.19 → 4.33 → **4.11** | 3.65 → 3.67 | 3.80 → 3.83 | 4.04 → 4.17 → **3.95** | 3.47 → 3.55 | 2.5 s (Veyron 16.4) |
 | `v16_cadillac` (138 kW, 2400 kg, rear) | 12.31 | 12.20 → 12.40 | 12.82 → 12.90 → **12.60** | 12.42 → 12.48 | 12.55 → 12.57 | 15.17 → 15.14 → **12.64** | 12.42 → 12.34 | — |
 | `two_stroke_triple` (20 kW, 813 kg, front) | 32.80 | 32.76 → 33.07 | 32.76 → 33.07 | 32.76 → 33.07 | 32.76 → 33.07 | 32.53 → 32.74 | 32.53 → 32.74 | 25.6 s to 97 km/h (Saab 96, 28 kW) |
-| `bike_four` (140 kW, 278 kg with the rider, rear) | — | 3.23 | 3.23 | 3.23 | 3.23 | 4.35 | 4.14 | 3.0 to 3.2 s (one-litre sports bikes, from memory) |
-| `bike_crossplane` (149 kW, 276 kg, rear) | — | 3.26 | 3.26 | 3.26 | 3.26 | 3.48 | 3.48 | — |
-| `bike_supercharged` (188 kW, 313 kg, rear) | — | 3.71 | 3.71 | 3.71 | 3.71 | 4.32 | 4.53 | 2.9 to 3 s (from memory) |
-| `formula_v6` (730 kW, 800 kg, rear-wheel drive) | — | 3.13 | 3.68 | 3.13 | 3.51 | 4.02 | 3.61 | 2.6 s (from memory) |
-| `formula_v10` (576 kW, 605 kg, rear-wheel drive) | — | 3.11 | 3.76 | 3.11 | 3.58 | 4.06 | 3.37 | — |
+| `bike_four` (143 kW, 278 kg with the rider, rear) | — | 3.29 | 3.29 | 3.29 | 3.29 | 4.35 | 4.56 | 3.0 to 3.2 s (one-litre sports bikes, from memory) |
+| `bike_crossplane` (151 kW, 276 kg, rear) | — | 3.29 | 3.29 | 3.29 | 3.29 | 4.41 | 4.58 | — |
+| `bike_supercharged` (183 kW, 313 kg, rear) | — | 3.53 | 3.53 | 3.53 | 3.53 | 4.32 | 4.48 | 2.9 to 3 s (from memory) |
+| `formula_v6` (459 kW, 800 kg, rear-wheel drive) | — | 3.31 | 3.68 | 3.31 | 3.68 | 4.11 | 3.70 | 2.6 s (from memory) |
+| `formula_v10` (685 kW, 605 kg, rear-wheel drive) | — | 3.19 | 3.74 | 3.19 | 3.71 | 4.01 | 3.41 | — |
 
 What it shows:
 - **What TNO's coefficients change** (first arrow). The sheet moves by −0.08 to +0.33 s (`flat_six` to `twin_rotor_13`), +0.06 s on average; cars that do not spin do not move by a hundredth. The peak is further and 0.7 % lower, but most of it comes from the fall: from 40 to 200 % of slip, the tyre holds 1 to 7 % less. Foot to the floor without slip control, the effect was sometimes more than a second, by thresholds, the gearbox shifting up while spinning (`hot_hatch_na` 9.21 → 10.24 s, third at 36 km/h).
@@ -3767,6 +3797,7 @@ Rill's tyre (`tmeasy.hpp`), in combined slip: a normalised generalised slip (Ril
 | `Tno` | 21.7; 0.12; 1.04 then 23.5; 0.12; 0.96 | 13.3; 0.160; 0.88 then 7.6; 0.230; 0.81 | 80s coupé (195/60R14) | TNO 205/60R15, the oldest (calculated) |
 | `HighProfile` | 20.9; 0.126; 1.04 then 24.1; 0.126; 0.95 | 15.4; 0.156; 0.91 then 10.2; 0.213; 0.80 | city car (185/65R15), van (215/65R16C) | mean of TNO, MSC PAC2002 235/60R16 (× 0.895) and Chrono "70" (× 0.92) (read, calculated) |
 | `LowProfile` | 29.9; 0.098; 1.04 then 34.7; 0.063; 0.93 | 19.6; 0.0945; 0.953 then 13.4; 0.090; 0.746 | compact (225/45R17), coupé, supercar | Continental UC6 225/50R18, MF 6.2, 2020 (Tencent TAD_Sim, coefficients read; × 0.843, the rig reading 10 to 16 % above the road, SAE 2026-26-0578) |
+| `Racing` | 0.97 then 0.81 (F_xM) | 1.09 then 0.94 (F_yM) | single-seater (slicks, F_N 5 kN) | TU München, `F1_Shanghai.ini` (read: μ of 1.65 and 1.85 at 3 kN, 0.05 less per kN), divided by the 1.60 of a slick; slopes and slips of `LowProfile` (assumed) |
 
 Full sliding follows: F_xS/F_xM 0.71 to 0.74 (TNO), 0.82 and 0.80 (UC6); F_yS/F_yM 0.83 and 0.85 (Chrono). The low tyre's trail is its own (33 mm at 4.49 kN, 0.21 of the contact length). What remains debatable: the three sets are examples from software vendors, the UC6 is the only recent public tyre and only one tyre, its rig-to-road ratio is unknown laterally, and the only lateral road measurement read (Klempau, Darmstadt 2004: μ_y 0.85 at 3.5 kN on a 195/65R15) is below all these sets.
 
@@ -3922,7 +3953,7 @@ A first version kept to the turn of an ordinary driver (85th percentile of Xu et
 | Pressure rise | 0.17 s from zero to the maximum: more than 550 bar/s at the front in emergency braking, 60 to 100 bar during regulation (TRL PPR 227, 2008, read); the maximum, 104 bar, is 1.3 times the lock-up pressure | calculated |
 | ABS | on what a real one measures: the slip λ = 1 − r·Ω/v and the wheel's acceleration. Releases beyond −40 m/s² with λ > 0.09, or beyond λ > 0.17; holds from +20 m/s²; reapplies at once to 90 % of the release pressure, then slowly. −500 bar/s, +275, then 15 bar/s growing with the time without slip. The acceleration thresholds, the reapply and its knee are those of a Bosch ABS recorded on a BMW 5 Series; the drop, that of the hydraulic brake of its rig (Gérard, TU Delft 2011, § 4.6, read); the slip thresholds, the 90 % reapply and its growth are assumed. It no longer needs the wheel to touch the ground: before, a wheel in the air received full pressure and locked until it came back | Gérard 2011 |
 | Brake-based slip control | brakes the driven wheel that spins beyond s_x = 0.2 (assumed), like a differential that locks | |
-| ESP | target v·δ/(L·(1 + v²/v_ch²)), v_ch drawn from 3 °/g, bounded by 0.85·μ·g/v, the banking of the road and the load it adds included; oversteer: the outer front wheel braked, understeer: the inner rear; beyond 5° of sideslip, harder | Rajamani (from memory); patent US 5,671,143 (read); thresholds and gain assumed |
+| ESP | target v·δ/(L·(1 + v²/v_ch²)), v_ch drawn from 3 °/g, bounded by 0.85·μ·g/v, the banking of the road and the load it adds included, as well as the downforce of the wings if there are any; oversteer: the outer front wheel braked, understeer: the inner rear; beyond 5° of sideslip, harder | Rajamani (from memory); patent US 5,671,143 (read); thresholds and gain assumed |
 
 Each aid can be switched off (`VehicleAids`). The ABS runs at 3.6 to 6 cycles per second (2 to 15 published, 2.4 recorded on the 5 Series), its pressure swinging by ±8 %, and draws 93 to 97 % of what the four tyres would give at their peak at each instant. Five American cars reached 0.81 to 0.90 of their tyre's trailer μ (DOT HS 809 747, 2005, read): it needs no improvement.
 

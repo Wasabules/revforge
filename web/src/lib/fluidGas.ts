@@ -19,7 +19,7 @@ import { carburetorOf } from './carburetor';
 import type { EngineConfig, Exhaust, Layout } from './config';
 import { EXHAUST_LINES, exhaustPipeM, lengthensMuffler, TURBO_SCALE } from './exhaustLines';
 import { WALL_RISE_K } from './heat';
-import { familyOf, raceRodMm } from './machine';
+import { breathesOutside, familyOf, raceRodMm } from './machine';
 import { sohcSectionShare, twoValves } from './valves';
 import { camShift } from './cam';
 import { baseLineArea, CRANKCASE_COMPRESSION, EXHAUST_WIDTH, expansionLine, GEOMETRIC_COMPRESSION, hasReeds, INLET_WIDTH, isTwoStroke, REED_CRACK_PA, REED_CRANKCASE_COMPRESSION, REED_DUCT_SHARE, REED_FULL_PA, REED_LAG_S, REED_LEAK, REED_TRANSFER_WIDTH, ROD_OVER_STROKE, TRANSFER_WIDTH, twoStrokePorts } from './twoStroke';
@@ -769,7 +769,7 @@ export class GasNetwork {
     this.boostScale = P_ATM / this.pAtm;
     const filter = AIR_FILTER_GAS[config.airFilter ?? 'stock'];
     const engineAt = config.placement ?? (config.body === 'supercar' ? 'mid' : 'front');
-    this.inletK = this.tAmb + filter.bay * BAY_RISE_K[engineAt];
+    this.inletK = this.tAmb + (breathesOutside(config) ? 0 : filter.bay * BAY_RISE_K[engineAt]);
     this.inletRho = (this.rhoAtm * this.tAmb) / this.inletK;
     const carb = carburetorOf(config);
 

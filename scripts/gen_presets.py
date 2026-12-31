@@ -34,6 +34,8 @@ TURBO_LAYOUT = {"single": "Single", "twin_parallel": "TwinParallel", "twin_seque
 BOOST_CONTROL = {"spring": "Spring", "electronic": "Electronic", "by_gear": "ByGear"}
 INTERCOOLER = {"air_to_air": "AirToAir", "air_to_water": "AirToWater", "none": "None"}
 CYCLE = {"four_stroke": "FourStroke", "two_stroke": "TwoStroke"}
+# La préchambre d'allumage : mêmes valeurs que PRECHAMBERS de web/src/lib/config.ts.
+PRECHAMBER = {"none": "None", "passive": "Passive", "active": "Active"}
 # L'huile du carter (démarreur) : mêmes valeurs que OIL_GRADES de web/src/lib/config.ts.
 OIL_GRADE = {"5w30": "Sae5W30", "0w20": "Sae0W20", "10w40": "Sae10W40", "15w40": "Sae15W40", "20w50": "Sae20W50", "sae30": "Sae30"}
 # Le collecteur d'échappement : mêmes valeurs que HEADERS de web/src/lib/config.ts.
@@ -75,7 +77,8 @@ def tuning(p):
         f"BoostControl::{BOOST_CONTROL[p.get('boostControl', 'spring')]}, Intercooler::{INTERCOOLER[p.get('intercooler', 'air_to_air')]}, "
         f"{flag(p.get('waterInjection', False))}, {int(p.get('nitrousKw', 0))}, EngineCycle::{CYCLE[p.get('cycle', 'four_stroke')]}, "
         f"OilGrade::{OIL_GRADE[p.get('oilGrade', '5w30')]}, {flag(p.get('openWastegate', False))}, {flag(p.get('sharedPins', False))}, Headers::{HEADERS[p.get('headers', 'stock')]}, {flag(p.get('twinScroll', False))}, "
-        f"{int(p.get('mufflerPercent', 100))}, {flag(p.get('crossPins', False))}, {int(p.get('idleRpm', 0))}, {int(p.get('flywheelPercent', 100))}, {int(p.get('electricTurboKw', 0))}, {int(p.get('intakeClosingDeg', 0))}, {flag(p.get('reedValves', False))}"
+        f"{int(p.get('mufflerPercent', 100))}, {flag(p.get('crossPins', False))}, {int(p.get('idleRpm', 0))}, {int(p.get('flywheelPercent', 100))}, {int(p.get('electricTurboKw', 0))}, {int(p.get('intakeClosingDeg', 0))}, {flag(p.get('reedValves', False))}, "
+        f"Prechamber::{PRECHAMBER[p.get('prechamber', 'none')]}, {real(p.get('leanLambda', 0))}, {int(p.get('fuelFlowKgH', 0))}, {int(p.get('fuelFlowRpm', 0))}"
     )
 
 

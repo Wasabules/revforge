@@ -9,7 +9,9 @@
 #include "revforge/cam.hpp"
 #include "revforge/carburetor.hpp"
 #include "revforge/charge_air.hpp"
+#include "revforge/ecu.hpp"
 #include "revforge/injection.hpp"
+#include "revforge/lean_burn.hpp"
 #include "revforge/powertrain.hpp"
 #include "revforge/two_stroke.hpp"
 
@@ -64,6 +66,10 @@ constexpr double kDieselCutoff = 2.0;
 // Ce que perdent les parois croît avec la surface de la chambre au point mort haut. Le coefficient met l'optimum à 17 sur un moteur carré,
 // comme l'ont mesuré Caris et Nelson (1959) : d/dr [η_ac(r)·(1 − k·(2(r−1)+4))] = 0 à r = 17 donne k = 0,00533.
 constexpr double kWallLoss = 0.00533;
+// L'alésage, la course et le régime de ces essais (un V8 de série, plein gaz) : un ordre de grandeur.
+constexpr double kCarisMm = 86.0;
+constexpr double kCarisRpm = 2000.0;
+constexpr double kRatedRegime = 0.88;
 // Le gaz qui se vaporise le fait au contact d'une charge déjà réchauffée dans le conduit (supposé), et la pleine charge enrichit.
 constexpr double kEvaporationAirK = 320.0;
 constexpr double kFullLoadLambda = 0.88;
@@ -97,7 +103,6 @@ constexpr double kWoschniCombustion = 3.24e-3;
 constexpr double kChamberWallOverCoolantK = 60.0;
 // Loi de Wiebe à a = 5, m = 2 (Heywood), sur 45° de cycle, après le noyau de flamme : un temps, donc un angle qui croît avec le régime.
 constexpr double kWiebeA = 5.0;
-constexpr double kBurnDeg = 45.0;
 constexpr double kKernelS = 0.00035;
 // Le cliquetis ne compte que tant qu'il reste des gaz frais à faire détoner.
 constexpr double kKnockEndBurned = 0.9;
@@ -213,12 +218,24 @@ bool combustionStock(const EngineConfig& e) {
     return e.compressionRatio <= 0.0f && (e.fuelGrade == FuelGrade::Ron95 || e.burnsDiesel());
 }
 
-double indicatedEfficiency(double ratio, double boreOverStroke, bool diesel) {
+double indicatedEfficiency(double ratio, double boreOverStroke, bool diesel, double wallShare) {
     const double expansion = portable::pow(ratio, 1.0 - kCycleGamma);
     double cycle = 1.0 - expansion;
     if (diesel) cycle = 1.0 - expansion * (portable::pow(kDieselCutoff, kCycleGamma) - 1.0) / (kCycleGamma * (kDieselCutoff - 1.0));
     const double walls = 2.0 * (ratio - 1.0) * boreOverStroke + 4.0;
-    return cycle * (1.0 - kWallLoss * walls);
+    return cycle * (1.0 - kWallLoss * wallShare * walls);
+}
+
+double raceWallShare(const EngineConfig& e) {
+    const double race = e.raceShare();
+    if (race <= 0.0) return 1.0;
+    // Woschni : ce qu'un cycle laisse aux parois, en part de sa chaleur, suit h·A·t/(p·V), donc B^−1,2·C^0,8·N^−0,2 à forme et pression égales. Face au moteur
+    // carré de 86 mm à 2000 tr/min des essais de Caris et Nelson ; la forme, elle, reste dans `indicatedEfficiency`.
+    const double bore = static_cast<double>(e.boreMm) / kCarisMm;
+    const double stroke = static_cast<double>(e.strokeMm()) / kCarisMm;
+    const double speed = kRatedRegime * static_cast<double>(e.redlineRpm) / kCarisRpm;
+    const double share = portable::pow(bore, -1.2) * portable::pow(stroke, 0.8) * portable::pow(speed, -0.2);
+    return 1.0 + race * (share - 1.0);
 }
 
 double compressionEfficiencyShare(const EngineConfig& e) {
@@ -230,7 +247,8 @@ double compressionEfficiencyShare(const EngineConfig& e) {
     if (isRotary(e)) return rotaryCycleEfficiency(ratio) / rotaryCycleEfficiency(stock);
     const double boreOverStroke = static_cast<double>(e.boreMm) / std::max(static_cast<double>(e.strokeMm()), 1.0);
     const bool diesel = e.burnsDiesel();
-    return indicatedEfficiency(ratio, boreOverStroke, diesel) / indicatedEfficiency(stock, boreOverStroke, diesel);
+    const double walls = raceWallShare(e);
+    return indicatedEfficiency(ratio, boreOverStroke, diesel, walls) / indicatedEfficiency(stock, boreOverStroke, diesel, walls);
 }
 
 double fuelTorqueShare(const EngineConfig& e, double lambda, double airK) {
@@ -327,7 +345,7 @@ EndGasCycle endGasCycle(const EndGasSetup& s, double advanceDeg) {
         const double nextVolume = chamberVolume(next, ratio, s.rodRatio);
         double nextBurned = 0.0;
         if (next > ignition) {
-            const double t = (next - ignition) / kBurnDeg;
+            const double t = (next - ignition) / s.burnDeg;
             nextBurned = t >= 1.0 ? 1.0 : 1.0 - portable::exp(-kWiebeA * t * t * t);
         }
         if (burned < 0.5 && nextBurned >= 0.5) ca50 = theta + kStepDeg * (0.5 - burned) / (nextBurned - burned);
@@ -421,6 +439,15 @@ EndGasSetup setupAt(const Powertrain& p, const KnockMap::Inputs& in, double rpm,
     s.lambda = fullLoadLambda(e);
     s.octane = fuel.ron;
     s.energyPerAir = energyPerAirJPerKg(fuel);
+    // Pauvre jusqu'au plancher : il y a moins d'essence par gramme d'air, donc moins de chaleur. Une préchambre brûle plus vite.
+    const MixtureMap mixture = mixtureMapOf(e);
+    if (mixture.active) {
+        if (mixture.fullLambda > 1.0) {
+            s.lambda = mixture.fullLambda;
+            s.energyPerAir /= mixture.fullLambda;
+        }
+        s.burnDeg = leanBurnDeg(mixture.prechamber, mixture.fullLambda);
+    }
     s.rpm = rpm;
     // Un rotatif : le cylindre carré de sa chambre (`strokeMm`), faute de mieux pour l'aire de ses parois (supposé).
     s.boreM = (rotary ? static_cast<double>(e.strokeMm()) : static_cast<double>(e.boreMm)) / 1000.0;
@@ -461,7 +488,8 @@ void KnockMap::build(const Powertrain& p, const Inputs& in) {
     const EngineConfig& e = p.engine;
     valid_ = !p.electric && !e.burnsDiesel();
     if (!valid_) return;
-    sensor_ = fuelSystemOf(e) == FuelSystem::Injection;
+    // Tout calculateur a son capteur, injection directe comprise ; un carburateur n'en a pas.
+    sensor_ = !hasCarburetor(e);
     offset_ = in.advanceOffsetDeg;
     degPerCycle_ = isRotary(e) ? 1.5 : 1.0;
     idleRpm_ = idleRpmOf(p);
@@ -482,6 +510,9 @@ void KnockMap::build(const Powertrain& p, const Inputs& in) {
     stock.engine.valveTiming = ValveTiming::Fixed;
     if (stock.engine.fuelSystem == FuelSystem::Direct) stock.engine.fuelSystem = FuelSystem::Injection;
     stock.engine.ignitionOffsetDeg = 0;
+    stock.engine.prechamber = Prechamber::None;
+    stock.engine.leanLambda = 0.0f;
+    if (stock.engine.fullLoadLambda > 1.0f) stock.engine.fullLoadLambda = 0.0f;
     if (chargeAirActive(stock)) stock = chargeAirStock(stock);
     const Inputs reference;
     coolantK_ = in.coolantK;
@@ -493,7 +524,9 @@ void KnockMap::build(const Powertrain& p, const Inputs& in) {
         row.rpm = rpm;
         base.rpm = rpm;
         const EndGasSetup setup = setupAt(p, in, rpm, row.fullBoost);
-        const EndGasSetup stockSetup = setupAt(stock, reference, rpm, base.fullBoost);
+        EndGasSetup stockSetup = setupAt(stock, reference, rpm, base.fullBoost);
+        // La carte se recale au banc pour la combustion qu'a ce moteur : plus tard si elle est courte, plus tôt si elle est longue.
+        stockSetup.burnDeg = setup.burnDeg;
         EndGasSetup coldSetup = setup;
         coldSetup.coolantK = kColdTableK;
         cold = row;
@@ -629,15 +662,15 @@ double KnockMap::torqueShare(double rpm, double advanceDeg, double referenceDeg)
     return work(advanceDeg) / std::max(work(referenceDeg), 1e-9);
 }
 
-double KnockMap::steadyAdvanceDeg(double rpm) const {
-    const KnockPoint point = at(rpm, 1.0);
+double KnockMap::steadyAdvanceDeg(double rpm, double chargeShare) const {
+    const KnockPoint point = at(rpm, chargeShare);
     const double wanted = point.stockDeg + offset_;
     return sensor_ ? std::min(wanted, point.limitDeg) : wanted;
 }
 
-double KnockMap::steadyTorqueShare(double rpm) const {
-    const KnockPoint point = at(rpm, 1.0);
-    return torqueShare(rpm, steadyAdvanceDeg(rpm), point.stockDeg);
+double KnockMap::steadyTorqueShare(double rpm, double chargeShare) const {
+    const KnockPoint point = at(rpm, chargeShare);
+    return torqueShare(rpm, steadyAdvanceDeg(rpm, chargeShare), point.stockDeg);
 }
 
 // ── La carte gardée ──
@@ -666,7 +699,7 @@ bool knockConditionsStock(const Powertrain& p) {
     const EngineConfig& e = p.engine;
     // Un deux-temps garde la carte de la combustion seule : ses lumières ne sont pas une came, et son air n'est pas calibré ici.
     if (e.twoStroke()) return true;
-    return referenceAirOf(e) && camIsStock(e) && e.ignitionOffsetDeg == 0 && !directInjected(e) && !chargeAirActive(p);
+    return referenceAirOf(e) && camIsStock(e) && e.ignitionOffsetDeg == 0 && !directInjected(e) && !chargeAirActive(p) && !mixtureMapOf(e).active;
 }
 
 KnockMap::Inputs knockInputsOf(const Powertrain& p) {

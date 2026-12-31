@@ -17,6 +17,7 @@ export const fr: Record<MessageKey, string> = {
   'lang.group': 'Langue',
 
   'unit.rpm': 'tr/min',
+  'unit.kgPerH': 'kg/h',
   'unit.hp': 'ch',
   'unit.hpPerTon': 'ch/t',
   'unit.cc': 'cm³',
@@ -1122,7 +1123,7 @@ export const fr: Record<MessageKey, string> = {
   'builder.advance.help': "Décale toute la carte d'avance. Plus tôt, le couple monte jusqu'au meilleur point, puis ça cliquette ; plus tard, il baisse et l'échappement chauffe.",
   'builder.advance.value': '{deg}°',
   'builder.lambda': 'Richesse à pleine charge (lambda)',
-  'builder.lambda.help': "L'air que reçoit le moteur, sur celui qu'il faut pour brûler tout son carburant. Sous 1, le mélange est riche : la puissance maximale vient vers 0,85 à 0,9, et le surplus refroidit l'échappement.",
+  'builder.lambda.help': "L'air que reçoit le moteur, sur celui qu'il faut pour brûler tout son carburant. Sous 1, le mélange est riche : la puissance maximale vient vers 0,85 à 0,9, et le surplus refroidit l'échappement. Au-dessus de 1, il est pauvre : chaque gramme d'essence travaille mieux, mais le même air donne moins de couple.",
   'builder.lambda.value': 'λ {lambda}',
   'builder.revLimiter': 'Type de rupteur',
   'builder.idle': 'Ralenti',
@@ -1395,6 +1396,27 @@ export const fr: Record<MessageKey, string> = {
   'gauge.battery.cranking': 'Démarreur {a} A',
   'gauge.battery.preheat': 'Préchauffage · {s} s',
   'gauge.battery.failed': "Le moteur n'a pas pris",
+  // ── Mélange pauvre, préchambre, débit d'essence ──
+  'builder.prechamber': 'Allumage',
+  'prechamber.none': 'Bougie',
+  'prechamber.none.help': "Une bougie, directement dans la chambre. Elle allume des mélanges jusqu'à λ 1,4 environ : plus pauvre, la flamme s'éteint ou arrive trop tard.",
+  'prechamber.passive': 'Préchambre',
+  'prechamber.passive.help': "La bougie est dans un dé percé de petits trous. La flamme en sort en jets, qui allument toute la chambre à la fois : la combustion est plus courte, donc plus loin du cliquetis, et le mélange peut aller jusqu'à λ 1,5.",
+  'prechamber.active': 'Préchambre alimentée',
+  'prechamber.active.help': "Le dé a son propre petit injecteur : son mélange s'allume toujours, aussi pauvre que soit le reste. On va jusqu'à λ 2,3, où la combustion est la moins chaude et la plus économe, s'il y a assez d'air.",
+  'builder.lean': 'Mélange pauvre à charge partielle',
+  'builder.lean.lambda': 'Lambda',
+  'builder.lean.help': "Plus d'air que l'essence n'en demande : les gaz brûlent moins chaud, se détendent mieux, et le papillon s'ouvre davantage pour le même couple. La consommation baisse. Pied au plancher, le mélange revient à la richesse de pleine charge.",
+  'builder.fuelFlow': "Débit d'essence limité",
+  'builder.fuelFlow.most': 'Débit permis',
+  'builder.fuelFlow.help': "Un débitmètre, comme en course : quelle que soit la pression, le moteur ne peut pas brûler plus. La puissance ne dépend alors que de ce qu'on tire de chaque gramme. La Formule 1 permet 100 kg/h.",
+  'builder.fuelFlowRpm': 'Moins de débit à bas régime',
+  'builder.fuelFlowRpm.from': 'Débit entier à partir de',
+  'builder.fuelFlowRpm.help': "Sous ce régime, le débit permis baisse presque comme le régime (10 500 tr/min en Formule 1). Sans cela, le même débit est permis à tout régime.",
+  'summary.prechamber': 'préchambre',
+  'summary.prechamber.active': 'préchambre alimentée',
+  'summary.lean': 'mélange pauvre λ {lambda}',
+  'summary.fuelFlow': '{flow} kg/h au plus',
 };
 
 /** Les préréglages en français, par identifiant : l'anglais est dans `presets/presets.json`, qui reste la source unique. */
@@ -1428,7 +1450,7 @@ export const frPresets: Record<string, { name: string; description: string }> = 
   bike_four: { name: 'Superbike 1000, quatre en ligne', description: "Une sportive d'un litre : quatre cylindres en ligne, 13 500 tr/min, un vilebrequin qui ne pèse presque rien. Le pilote la tient au bord du cabrage." },
   bike_crossplane: { name: 'Superbike 1000, manetons croisés', description: 'Le même litre, manetons à 90° : elle allume à 270, 180, 90 et 180°, et gronde comme un V4.' },
   bike_supercharged: { name: '1000 à compresseur', description: "Un compresseur centrifuge, engrené sur le vilebrequin d'un quatre cylindres de 998 cm³ : il siffle de plus en plus fort jusqu'à 14 000 tr/min." },
-  formula_v6: { name: 'Formule 1 V6 turbo', description: "Un V6 à 90° de 1,6 litre, un moteur électrique sur l'arbre du turbo, des soupapes pneumatiques, et des ailerons qui appuient plus que la voiture ne pèse." },
+  formula_v6: { name: 'Formule 1 V6 turbo', description: "Un V6 à 90° de 1,6 litre et 100 kg/h d'essence, pas plus : mélange pauvre, préchambre, un moteur électrique sur l'arbre du turbo, et des ailerons qui appuient plus que la voiture ne pèse." },
   formula_v10: { name: 'Formule 1 V10', description: 'Un V10 de 3 litres du début des années 2000 : pas de turbo, 19 000 tr/min, deux sorties courtes. Le hurlement.' },
   scooter_50: { name: 'Scooter 50 deux temps', description: "Un deux-temps de 49 cm³ à pot de détente, sans aucun rapport : six galets, une courroie de caoutchouc et un embrayage centrifuge. Le moteur se cale sur une note, et la vitesse suit." },
 };

@@ -28,7 +28,7 @@
   import { cycleOf } from './lib/cycles';
   import { BOOST_CONTROLS, DIESEL_INJECTIONS, FUEL_GRADES, INTERCOOLERS, REV_LIMITERS, TRACTION_CONTROLS, TUNING_FIELDS, TURBO_LAYOUTS, VALVE_TIMINGS, tuningArgs } from './lib/config';
   import { SITE_START_TEMP, START_TEMPS } from './lib/config';
-  import { OIL_GRADES, hasMuffler, launchRpmFor } from './lib/config';
+  import { OIL_GRADES, hasMuffler, launchRpmFor, leanCapable } from './lib/config';
   import { heated, updateHeat, wallCelsius } from './lib/heat';
   import { TelemetryHistory } from './lib/history';
   import { Readings } from './lib/instruments';
@@ -580,6 +580,7 @@
         part(c.flywheelPercent !== 100 && t('summary.flywheel', { percent: c.flywheelPercent })),
         part(c.compressionRatio !== 0 && t('summary.compression', { ratio: decimal(c.compressionRatio) })),
         part(!diesel && c.fuelGrade !== 'ron95' && label(FUEL_GRADES, c.fuelGrade)),
+        part(!rotary && leanCapable(c) && c.prechamber !== 'none' && t(c.prechamber === 'active' ? 'summary.prechamber.active' : 'summary.prechamber')),
         part(valves && c.camDurationDeg !== 0 && t('summary.camDuration', { deg: c.camDurationDeg })),
         part(valves && c.camLiftMm !== 0 && t('summary.camLift', { mm: decimal(c.camLiftMm) })),
         part(valves && c.lobeSeparationDeg !== 0 && t('summary.lsa', { deg: c.lobeSeparationDeg })),
@@ -599,6 +600,8 @@
         part(!diesel && c.nitrousKw !== 0 && t('summary.nitrous', { kw: c.nitrousKw })),
         part(!diesel && c.ignitionOffsetDeg !== 0 && t('summary.advance', { deg: c.ignitionOffsetDeg > 0 ? `+${c.ignitionOffsetDeg}` : c.ignitionOffsetDeg })),
         part(!diesel && c.fullLoadLambda !== 0 && t('summary.lambda', { lambda: fixed(c.fullLoadLambda, 2) })),
+        part(leanCapable(c) && c.leanLambda !== 0 && t('summary.lean', { lambda: fixed(c.leanLambda, 2) })),
+        part(c.fuelFlowKgH !== 0 && c.cycle !== 'two_stroke' && c.fuelSystem !== 'single' && c.fuelSystem !== 'multi' && t('summary.fuelFlow', { flow: c.fuelFlowKgH })),
         part(c.idleRpm !== 0 && t('summary.idle', { rpm: c.idleRpm })),
         part(c.revLimiter !== 'stock' && t('summary.limiter', { kind: label(REV_LIMITERS, c.revLimiter) })),
         part(c.launchRpm !== 0 && t('summary.launch', { rpm: c.launchRpm })),

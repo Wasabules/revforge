@@ -94,6 +94,8 @@ enum class BoostControl { Spring, Electronic, ByGear };
 enum class Intercooler { AirToAir, AirToWater, None };
 /** Le cycle : quatre temps, ou deux (lumières, carter-pompe : voir two_stroke.hpp). Un rotatif garde le sien. */
 enum class EngineCycle { FourStroke, TwoStroke };
+/** Une préchambre d'allumage : la bougie seule, une préchambre passive (la charge y entre par ses trous), ou alimentée par son propre injecteur. */
+enum class Prechamber { None, Passive, Active };
 /**
  * L'huile, selon l'époque du moteur (SAE J300) : la 5W-30 de référence, sur laquelle le moteur chaud est calé, puis 0W-20,
  * 10W-40, 15W-40, 20W-50 et un monograde SAE 30. Elle ne change que le moteur froid : voir cold_start.hpp.
@@ -562,6 +564,15 @@ struct EngineConfig {
      * carter aspire et se referme quand il pousse, et laisse la place à plus de transferts : le moteur d'un scooter (voir « Les clapets »).
      */
     bool reedValves = false;
+    /**
+     * Combustion : une préchambre d'allumage, dont les jets allument toute la chambre à la fois ; le λ visé à charge partielle (0 : 1, au plus ce que
+     * l'allumage tient) ; le débit de carburant permis (kg/h, 0 : sans limite), entier à partir de `fuelFlowRpm` et presque proportionnel au régime
+     * au-dessous (0 : le même à tout régime). Sans effet sur un diesel, un deux-temps ou un carburateur, sauf le débit (voir lean_burn.hpp).
+     */
+    Prechamber prechamber = Prechamber::None;
+    float leanLambda = 0.0f;
+    int fuelFlowKgH = 0;
+    int fuelFlowRpm = 0;
     /** Où ranger les calculs coûteux de ce moteur (memo.hpp) : au propriétaire de la configuration. Hors de l'égalité. */
     MemoLink memo;
 
@@ -574,6 +585,12 @@ struct EngineConfig {
     /** L'inertie de ce qui tourne avec le vilebrequin, en part de celle d'origine. */
     /** Le ralenti de ce moteur, choisi ou tiré de sa cylindrée (tr/min) : `EngineProfile::idleRpm`, sans calculer tout le profil. */
     float idleSpeedRpm() const;
+    /** Un moteur de course, en part : 0 jusqu'à 9500 tr/min de zone rouge, 1 dès 12000. Là, la course est courte, et les lois en régime d'un moteur de route ne valent plus. */
+    double raceShare() const {
+        if (layout == Layout::Rotary || redlineRpm <= 9500) return 0.0;
+        const double share = (static_cast<double>(redlineRpm) - 9500.0) / (12000.0 - 9500.0);
+        return share < 1.0 ? share : 1.0;
+    }
     double flywheelShare() const { return (flywheelPercent < kFlywheelLeastPercent ? kFlywheelLeastPercent : (flywheelPercent > kFlywheelMostPercent ? kFlywheelMostPercent : flywheelPercent)) / 100.0; }
     /** Le volume du silencieux, en part de celui de sa ligne. */
     float mufflerSize() const { return static_cast<float>(mufflerPercent < kMufflerLeastPercent ? kMufflerLeastPercent : (mufflerPercent > kMufflerMostPercent ? kMufflerMostPercent : mufflerPercent)) / 100.0f; }

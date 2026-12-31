@@ -196,7 +196,7 @@ Ends endsFor(const SuperchargerSpec& spec, double chargePa, double engineFlow, d
         e.inletK = spec.ambientK;
     } else {
         // Le compresseur reste celui qui a été dimensionné sur le papier d'origine : seul change l'air qu'il reçoit.
-        const AirInlet in = airInletBehind(spec.inletFilter, spec.inletPlacement, engineFlow, spec.ratedFlow, rpm / (kSuperchargerRatedShare * spec.redlineRpm), spec.ambientPa, spec.ambientK);
+        const AirInlet in = airInletBehind(spec.inletFilter, spec.inletPlacement, engineFlow, spec.ratedFlow, rpm / (kSuperchargerRatedShare * spec.redlineRpm), spec.ambientPa, spec.ambientK, spec.inletOpenAir);
         e.inletPa = in.pressurePa;
         e.inletK = in.temperatureK;
     }

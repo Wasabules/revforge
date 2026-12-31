@@ -752,6 +752,11 @@ private:
     bool sparkEngine_ = false;
     double mapRetard_ = 0.0;
     double lambdaRatio_ = 1.0;
+    // La richesse ne s'écarte qu'à pleine charge : le couple suit la même rampe. Un mélange pauvre, lui, donne le couple que demande la pédale (lean_burn.hpp).
+    bool lambdaRamp_ = false;
+    bool leanEngine_ = false;
+    FuelFlowCap flowCap_;
+    double flowShare_ = 1.0;  // la part de la pleine charge que le débit de carburant permet
     EcuAction ecu_;
     double ecuShare_ = 1.0;
     bool fuelOnCut_ = false;

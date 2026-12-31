@@ -5,7 +5,7 @@
   import { camIsStock } from '../lib/cam';
   import { animate } from '../lib/canvas';
   import { CLUTCH_SMOKE_C } from '../lib/clutchMechanism';
-  import type { EngineConfig } from '../lib/config';
+  import { leanCapable, type EngineConfig } from '../lib/config';
   import { KW_TO_HP, type Telemetry } from '../lib/engine';
   import { fixed, t, whole } from '../lib/i18n.svelte';
   import { InstrumentClock, type Readings } from '../lib/instruments';
@@ -42,7 +42,8 @@
     const boosted = config.aspiration !== 'natural';
     const chargeAir = (boosted && config.intercooler !== 'air_to_air') || config.waterInjection || config.nitrousKw > 0;
     return config.compressionRatio !== 0 || config.fuelGrade !== 'ron95' || config.ambientC !== REFERENCE_C || config.altitudeM !== 0
-      || !camIsStock(config) || config.ignitionOffsetDeg !== 0 || config.fuelSystem === 'direct' || chargeAir;
+      || !camIsStock(config) || config.ignitionOffsetDeg !== 0 || config.fuelSystem === 'direct' || chargeAir
+      || (leanCapable(config) && (config.prechamber !== 'none' || config.leanLambda > 1 || config.fullLoadLambda > 1));
   });
   const on = (value: () => number) => () => (running() ? value() : 0);
 

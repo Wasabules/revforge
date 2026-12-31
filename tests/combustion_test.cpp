@@ -229,16 +229,19 @@ TEST_CASE("aucun préréglage ne cliquette à ses réglages : marges listées en
         for (double rpm = idle; rpm <= redline; rpm += 50.0) {
             const KnockPoint point = map.at(rpm, 1.0);
             // Même le cycle le plus rapide reste sous sa limite : pas un seul cliquetis.
-            CHECK(knockingShare(point.stockDeg - point.meanLimitDeg) == 0.0);
-            if (point.limitDeg - point.stockDeg < margin) {
-                margin = point.limitDeg - point.stockDeg;
+            // Une sportive a une avance à elle, en retrait de cette carte (`ignitionOffsetDeg`) : c'est la sienne qui compte.
+            const double mapped = point.stockDeg + map.advanceOffsetDeg();
+            CHECK(knockingShare(mapped - point.meanLimitDeg) == 0.0);
+            if (point.limitDeg - mapped < margin) {
+                margin = point.limitDeg - mapped;
                 marginRpm = rpm;
             }
             if (point.mbtDeg - point.stockDeg > retard) {
                 retard = point.mbtDeg - point.stockDeg;
                 retardRpm = rpm;
             }
-            CHECK(map.steadyTorqueShare(rpm) == doctest::Approx(1.0).epsilon(1e-12));
+            CHECK(map.steadyAdvanceDeg(rpm) == doctest::Approx(mapped).epsilon(1e-12));
+            if (map.advanceOffsetDeg() == 0.0) CHECK(map.steadyTorqueShare(rpm) == doctest::Approx(1.0).epsilon(1e-12));
         }
         MESSAGE(id << " : marge " << margin << "° à " << marginRpm << " tr/min ; la carte retarde au plus de " << retard << "° face au meilleur couple, à " << retardRpm << " tr/min");
         CHECK(margin >= kCalibrationMarginDeg - 1e-9);
@@ -379,7 +382,7 @@ TEST_CASE("le cliquetis lit l'eau réelle : froide, la limite recule ; la carte 
         for (double r = idleRpmOf(p); r <= redlineRpmOf(p); r += 250.0) {
             for (double water = 90.0; water < onset; water += 0.5) {
                 const KnockPoint point = m.at(r, 1.0, 273.15 + water);
-                if (knockingShare(point.stockDeg - point.meanLimitDeg) > 0.0) {
+                if (knockingShare(point.stockDeg + m.advanceOffsetDeg() - point.meanLimitDeg) > 0.0) {
                     onset = water;
                     break;
                 }

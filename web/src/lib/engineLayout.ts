@@ -442,10 +442,10 @@ export function starterTeeth(cylinders: number, displacementCc: number): { ring:
 }
 
 /** Ce qui fait changer les pièces du moteur : à clé égale, les mêmes maillages. */
-/** Recopie `stackLengthM` (core/src/air_filter.cpp) : accordée à 72 % du régime maximal. Une erreur ne change que le dessin. */
+/** Recopie `stackLengthM` (core/src/air_filter.cpp) : accordée à 72 % du régime maximal, sur la troisième demi-période, ou la première si le tube serait trop court. Une erreur ne change que le dessin. */
 export function stackLengthMm(boreMm: number, redlineRpm: number): number {
-  const tuned = (1.5 * 0.72 * redlineRpm) / 25;
-  const length = 343 / (4 * tuned) - 0.61 * 0.25 * (boreMm / 1000);
+  const tunedTo = (peak: number) => 343 / ((4 * peak * 0.72 * redlineRpm) / 25) - 0.61 * 0.25 * (boreMm / 1000);
+  const length = tunedTo(1.5) < 0.12 ? tunedTo(0.5) : tunedTo(1.5);
   return Math.min(Math.max(length, 0.12), 0.5) * 1000;
 }
 

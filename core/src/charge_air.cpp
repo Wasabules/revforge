@@ -6,6 +6,7 @@
 #include "portable_math.hpp"
 #include "revforge/atmosphere.hpp"
 #include "revforge/combustion.hpp"
+#include "revforge/ecu.hpp"
 #include "revforge/powertrain.hpp"
 
 namespace revforge {
@@ -641,7 +642,7 @@ ChargeAirSetup chargeAirSetupOf(const Powertrain& p) {
     s.fuel.latentJPerKg = props.vaporizationJPerG * 1000.0;
     s.fuel.stoichiometricAfr = props.stoichiometricAfr;
     s.fuel.lowerHeatingJPerKg = props.lowerHeatingJPerG * 1000.0;
-    if (e.fullLoadLambda > 0.0f) s.fuel.fullLoadLambda = static_cast<double>(e.fullLoadLambda);
+    if (e.fullLoadLambda > 0.0f) s.fuel.fullLoadLambda = fullLoadLambdaOf(e);  // bornée par ce que l'allumage enflamme
     s.turbo = e.aspiration == Aspiration::Turbo;
     s.supercharger = e.aspiration == Aspiration::Supercharger;
     if (s.turbo) s.cooler = turboSpecOf(p).cooler;

@@ -121,6 +121,7 @@ void ConsumptionModel::configure(const Powertrain& p) {
         sparkEfficiency_ = ecuAdvanceInKnockMap(p.engine) ? 1.0 : sparkTorqueShare(mapRetardDeg(p.engine));
         lambdaRatio_ = lambdaFullLoadRatio(p.engine);
     }
+    mixture_ = electric_ ? MixtureMap{} : mixtureMapOf(p.engine);
     peakNaturalNm_ = 1.0;
     peakGrossW_ = 1.0;
     ambientAirShare_ = 1.0;
@@ -289,12 +290,21 @@ double ConsumptionModel::fuelGps(double rpm, double brakeNm, double frictionNm, 
         if (!diesel_ && onPistons + throttlingNm_ <= diluted) gross = (onPistons + throttlingNm_) / (1.0 + throttlingNm_ / diluted);
         else if (!diesel_) gross = onPistons;
     }
+    // Un mélange pauvre : le même travail demande plus d'air, donc un papillon plus ouvert, comme la recirculation.
+    // Ce que rend chaque gramme d'air, à toute charge face à λ = 1 : la carte d'origine, elle, compte l'enrichissement de pleine charge dans son couple.
+    double leanAir = 1.0;
+    if (mixture_.lean && gross > 0.0) {
+        leanAir = mixture_.torqueShare(1.0 / mixture_.richness(std::min(gross / std::max(fullGrossNm, 1.0), 1.0)));
+        const double thin = unthrottled * std::min(leanAir, 1.0);
+        gross = onPistons + throttlingNm_ > thin ? onPistons : (onPistons + throttlingNm_) / (1.0 + throttlingNm_ / thin);
+    }
     // Pas de coupure sur un carburateur : le circuit de ralenti débite tant que le moteur aspire.
     const double idleCircuit = carburetor_ ? idleCircuitGps_ * std::min(rpm / idleRpm_, 1.0) : 0.0;
     // Le moteur retient autant qu'un moteur entraîné : rien ne brûle.
     if (gross <= 0.0) return idleCircuit;
     // Ce que perd une petite charge aux parois et aux gaz résiduels suit la masse enfermée, face à celle de la came d'origine, quel que soit ce qui la limite.
-    const double pressure = std::min(gross / (cam_ ? std::max(cam.stockGrossNm, 1.0) : natural), 1.0);
+    double pressure = std::min(gross / (cam_ ? std::max(cam.stockGrossNm, 1.0) : natural), 1.0);
+    if (leanAir < 1.0) pressure = std::min(pressure / leanAir, 1.0);
     const double fullGross = std::max(fullGrossNm, 1.0);
     // Un diesel n'a pas de papillon : ce qui compte est la part du carburant maximal, pas la pression.
     const double fill = diesel_ ? std::min(gross / fullGross, 1.0) : pressure;
@@ -309,7 +319,7 @@ double ConsumptionModel::fuelGps(double rpm, double brakeNm, double frictionNm, 
     // de chaque gramme d'air. C'est l'air, donc le carburant, qui ne change pas.
     if (ecuMap_) {
         const double enriched = clamp((gross / std::max(fullGrossNm, 1.0) - kEnrichFromShare) / (1.0 - kEnrichFromShare), 0.0, 1.0);
-        efficiency *= sparkEfficiency_ * (1.0 + (lambdaRatio_ - 1.0) * enriched);
+        efficiency *= sparkEfficiency_ * (mixture_.lean ? leanAir : mixture_.active ? mixture_.torqueAtLoad(std::min(gross / std::max(fullGrossNm, 1.0), 1.0)) : 1.0 + (lambdaRatio_ - 1.0) * enriched);
     }
     // Une rampe commune brûle plus vite, au même point : ce que gagne le dégagement de chaleur, face à la pompe mécanique.
     if (commonRail_) {
@@ -337,7 +347,9 @@ double ConsumptionModel::fuelGps(double rpm, double brakeNm, double frictionNm, 
         return std::max(gross * omega / efficiency * mixture / fuel_->lowerHeatingJPerG / lost, idleCircuit);
     }
     // Une carte réglée pauvre à pleine charge (λ au-dessus de 1) suit la même rampe, dans l'autre sens.
-    if (fullRichness_ != 1.0) {
+    if (mixture_.lean) {
+        richness = mixture_.richness(std::min(gross / fullGross, 1.0));
+    } else if (fullRichness_ != 1.0) {
         const double nearFull = clamp((gross / fullGross - kEnrichFromShare) / (1.0 - kEnrichFromShare), 0.0, 1.0);
         const double heat = clamp(gross * omega / peakGrossW_, 0.0, 1.0);
         richness = 1.0 + (fullRichness_ - 1.0) * nearFull * (kEnrichAtAnyPower + (1.0 - kEnrichAtAnyPower) * heat);
@@ -352,6 +364,8 @@ double ConsumptionModel::airGps(double rpm, double load, double fullGrossNm) con
     // courbe atmosphérique la pression du turbo. Un diesel n'est pas étranglé : il avale tout, quelle que soit la charge.
     const double admitted = (diesel_ ? 1.0 : clamp(load, 0.0, 1.0)) * std::max(fullGrossNm, 0.0) / peakNaturalNm_;
     double air = kAirGPerL * ambientAirShare_ * litres_ * rpm / 120.0 * kPeakVolumetric * admitted;
+    // La charge est ici une part du couple : pauvre, il a fallu plus d'air pour la donner.
+    if (mixture_.lean) air *= mixture_.airAtLoad(clamp(load, 0.0, 1.0));
     if (cam_) air /= std::max(camAt(rpm).workPerAir[static_cast<std::size_t>(camPhases_)], 0.1);
     return carburetor_ ? air * carbAirShare_ : air;
 }

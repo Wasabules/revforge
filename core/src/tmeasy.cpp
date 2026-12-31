@@ -19,6 +19,13 @@ double sign(double v) { return v < 0.0 ? -1.0 : 1.0; }
 double perLoad(double atNominal, double atDouble, double u) { return 2.0 * atNominal - atDouble - u * (atNominal - atDouble); }
 /** Un glissement : la droite de Rill (éq. 3.110). */
 double slipAt(double atNominal, double atDouble, double u) { return atNominal + (atDouble - atNominal) * (u - 1.0); }
+/** La même courbe à un autre sommet : pente et glissement franc le suivent. */
+void raise(TmeasyCurve& c, double peak) {
+    const double share = peak / c.peak;
+    c.slope *= share;
+    c.slide *= share;
+    c.peak = peak;
+}
 
 }  // namespace
 
@@ -50,6 +57,16 @@ void setTyreShape(TmeasySpec& spec, TyreShape shape) {
         spec.trailRatio[0] = spec.trailRatio[1] = 0.21;
         spec.trailZeroSlip[0] = 0.0945;
         spec.trailZeroSlip[1] = 0.090;
+    } else if (shape == TyreShape::Racing) {
+        // μ_x = 1,65 et μ_y = 1,85 à 3 kN, 0,05 de moins par kilonewton (TU München), lus à 5 et 10 kN et divisés par le λ d'un slick (1,60) : 1,55 et
+        // 1,30 en long, 1,75 et 1,50 en travers. Les pentes suivent les sommets : mêmes glissements, mêmes courbes que `LowProfile`.
+        setTyreShape(spec, TyreShape::LowProfile);
+        constexpr double kSlick = 1.60;
+        const double along[2] = {1.55 / kSlick, 1.30 / kSlick}, across[2] = {1.75 / kSlick, 1.50 / kSlick};
+        for (int k = 0; k < 2; ++k) {
+            raise(spec.x[k], along[k]);
+            raise(spec.y[k], across[k]);
+        }
     }
 }
 

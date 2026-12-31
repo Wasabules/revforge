@@ -37,6 +37,7 @@ export type TurboLayout = 'single' | 'twin_parallel' | 'twin_sequential' | 'twin
 export type BoostControl = 'spring' | 'electronic' | 'by_gear';
 export type Intercooler = 'air_to_air' | 'air_to_water' | 'none';
 export type EngineCycle = 'four_stroke' | 'two_stroke';
+export type Prechamber = 'none' | 'passive' | 'active';
 /** Le collecteur d'échappement. */
 export type Headers = 'stock' | 'equal' | 'long' | 'cast' | 'cast_center';
 export type OilGrade = '5w30' | '0w20' | '10w40' | '15w40' | '20w50' | 'sae30';
@@ -135,6 +136,14 @@ export interface EngineConfig {
   intakeClosingDeg: number;
   /** Un deux-temps aspire par des clapets, au lieu d'une lumière que découvre la jupe du piston. */
   reedValves: boolean;
+  /** La préchambre : l'étincelle y allume un petit volume, qui lance des jets de flamme dans la chambre. Elle tient un mélange plus pauvre. */
+  prechamber: Prechamber;
+  /** Le λ à charge partielle ; 0 : sans mélange pauvre. */
+  leanLambda: number;
+  /** Le débit de carburant permis (kg/h) ; 0 : sans limite. */
+  fuelFlowKgH: number;
+  /** Le régime à partir duquel ce débit est permis en entier (tr/min) ; 0 : à tout régime. */
+  fuelFlowRpm: number;
   electric: boolean;
   body: Body;
   massKg: number;
@@ -333,6 +342,11 @@ export const BOOST_CONTROLS: { value: BoostControl; label: string; help: string 
   { value: 'electronic', get label() { return t('boostControl.electronic'); }, get help() { return t('boostControl.electronic.help'); } },
   { value: 'by_gear', get label() { return t('boostControl.by_gear'); }, get help() { return t('boostControl.by_gear.help'); } },
 ];
+export const PRECHAMBERS: { value: Prechamber; label: string; help: string }[] = [
+  { value: 'none', get label() { return t('prechamber.none'); }, get help() { return t('prechamber.none.help'); } },
+  { value: 'passive', get label() { return t('prechamber.passive'); }, get help() { return t('prechamber.passive.help'); } },
+  { value: 'active', get label() { return t('prechamber.active'); }, get help() { return t('prechamber.active.help'); } },
+];
 export const INTERCOOLERS: { value: Intercooler; label: string; help: string }[] = [
   { value: 'air_to_air', get label() { return t('intercooler.air_to_air'); }, get help() { return t('intercooler.air_to_air.help'); } },
   { value: 'air_to_water', get label() { return t('intercooler.air_to_water'); }, get help() { return t('intercooler.air_to_water.help'); } },
@@ -490,7 +504,11 @@ export const LIMITS = {
   altitudeM: { min: 0, max: 4500, step: 100 },
   compressionRatio: { min: 4, max: 24, step: 0.1 },
   ignitionOffsetDeg: { min: -10, max: 10, step: 1 },
-  fullLoadLambda: { min: 0.7, max: 1.1, step: 0.01 },
+  /** Le plus pauvre dépend de l'allumage : `leanLimit`. */
+  fullLoadLambda: { min: 0.7, max: 2.3, step: 0.01 },
+  leanLambda: { min: 1.05, max: 2.3, step: 0.01 },
+  fuelFlowKgH: { min: 5, max: 300, step: 1 },
+  fuelFlowRpm: { min: 1000, max: 19000, step: 100 },
   launchRpm: { min: 2000, max: 12000, step: 100 },
   /** `kMufflerLeastPercent` et `kMufflerMostPercent` en C++. */
   mufflerPercent: { min: 30, max: 200, step: 5 },
@@ -514,6 +532,12 @@ export const rimLimits = (body: Body) => (body === 'scooter' ? LIMITS.scooterRim
 /** Le régime d'un launch control monté d'un geste : 4000 tr/min, moins sur un moteur qui ne monte pas assez haut pour s'y tenir. */
 export const launchRpmFor = (config: EngineConfig): number =>
   Math.max(LIMITS.launchRpm.min, Math.min(4000, Math.round((config.redlineRpm * 0.6) / 100) * 100));
+
+/** Le λ au-delà duquel les cycles deviennent trop irréguliers : recopie de `leanLimitLambda` (lean_burn.cpp). Un rotatif n'a pas de préchambre. */
+export const leanLimit = (c: Pick<EngineConfig, 'layout' | 'prechamber'>): number => (isRotary(c) || c.prechamber === 'none' ? 1.4 : c.prechamber === 'passive' ? 1.5 : 2.3);
+/** Un calculateur dose ce moteur : ni carburateur, ni diesel, ni deux-temps (`mixtureMapOf`). */
+export const leanCapable = (c: Pick<EngineConfig, 'layout' | 'fuel' | 'cycle' | 'fuelSystem'>): boolean =>
+  (isRotary(c) || c.fuel === 'petrol') && !isTwoStroke(c) && c.fuelSystem !== 'single' && c.fuelSystem !== 'multi';
 
 const DEFAULTS: EngineConfig = {
   cylinders: 4,
@@ -575,6 +599,10 @@ const DEFAULTS: EngineConfig = {
   electricTurboKw: 0,
   intakeClosingDeg: 0,
   reedValves: false,
+  prechamber: 'none',
+  leanLambda: 0,
+  fuelFlowKgH: 0,
+  fuelFlowRpm: 0,
   electric: false,
   body: 'city',
   massKg: 1100,
@@ -648,7 +676,7 @@ export function coherentConfig(given: EngineConfig): EngineConfig {
   // Le moteur d'une moto ou d'une monoplace a une seule place, et la roue avant n'y est pas motrice (`placementOf` en C++).
   const c = isOpenBody(given) && (given.placement !== 'mid' || given.drive !== 'rear') ? { ...given, placement: 'mid' as const, drive: 'rear' as const } : given;
   if (c.electric) return c;
-  const engine = sized(coherentEngine(c));
+  const engine = ignitable(sized(coherentEngine(c)));
   // Deux turbos, un twincharger ou des aubes : l'anti-lag et le tube déporté ne sont modélisés que sur un turbo simple (C++ : `antiLagEngine_`).
   if (!usesTwinTurbo(engine) || (engine.antiLag === DEFAULTS.antiLag && engine.turboPipeMm === DEFAULTS.turboPipeMm)) return engine;
   return { ...engine, antiLag: DEFAULTS.antiLag, turboPipeMm: DEFAULTS.turboPipeMm };
@@ -657,6 +685,13 @@ export function coherentConfig(given: EngineConfig): EngineConfig {
 /** Deux turbos, un twincharger ou des aubes : un autre modèle tient les arbres (recopie d'`usesTwinTurbo`, twin_turbo.hpp). */
 export function usesTwinTurbo(c: Pick<EngineConfig, 'aspiration' | 'turboLayout' | 'variableGeometry'>): boolean {
   return c.aspiration === 'turbo' && (c.turboLayout !== 'single' || c.variableGeometry);
+}
+
+/** Un mélange que l'allumage n'enflamme plus revient à sa limite, comme en C++. */
+function ignitable(c: EngineConfig): EngineConfig {
+  const limit = leanLimit(c);
+  if (c.fullLoadLambda <= limit && c.leanLambda <= limit) return c;
+  return { ...c, fullLoadLambda: Math.min(c.fullLoadLambda, limit), leanLambda: Math.min(c.leanLambda, limit) };
 }
 
 /** Un moteur à plusieurs cylindres n'a pas les dimensions d'un 50, ni l'inverse. */
@@ -740,7 +775,7 @@ export function configArgs(c: EngineConfig): number[] {
 
 // ── Les réglages du socle moteur : une seule table pour `rf_set_tuning` et le lien de partage ──
 
-type TuningKey = 'ambientC' | 'altitudeM' | 'startTemp' | 'compressionRatio' | 'fuelGrade' | 'ignitionOffsetDeg' | 'fullLoadLambda' | 'revLimiter' | 'launchRpm' | 'flatShift' | 'tractionControl' | 'dieselInjection' | 'egr' | 'particulateFilter' | 'camDurationDeg' | 'camLiftMm' | 'lobeSeparationDeg' | 'valveTiming' | 'valveSprings' | 'turboLayout' | 'variableGeometry' | 'boostControl' | 'intercooler' | 'waterInjection' | 'nitrousKw' | 'cycle' | 'oilGrade' | 'openWastegate' | 'sharedPins' | 'headers' | 'twinScroll' | 'mufflerPercent' | 'crossPins' | 'idleRpm' | 'flywheelPercent' | 'electricTurboKw' | 'intakeClosingDeg' | 'reedValves';
+type TuningKey = 'ambientC' | 'altitudeM' | 'startTemp' | 'compressionRatio' | 'fuelGrade' | 'ignitionOffsetDeg' | 'fullLoadLambda' | 'revLimiter' | 'launchRpm' | 'flatShift' | 'tractionControl' | 'dieselInjection' | 'egr' | 'particulateFilter' | 'camDurationDeg' | 'camLiftMm' | 'lobeSeparationDeg' | 'valveTiming' | 'valveSprings' | 'turboLayout' | 'variableGeometry' | 'boostControl' | 'intercooler' | 'waterInjection' | 'nitrousKw' | 'cycle' | 'oilGrade' | 'openWastegate' | 'sharedPins' | 'headers' | 'twinScroll' | 'mufflerPercent' | 'crossPins' | 'idleRpm' | 'flywheelPercent' | 'electricTurboKw' | 'intakeClosingDeg' | 'reedValves' | 'prechamber' | 'leanLambda' | 'fuelFlowKgH' | 'fuelFlowRpm';
 interface TuningField {
   key: TuningKey;
   /** Son nom dans le lien de partage. Ne change jamais : les liens déjà partagés en dépendent. */
@@ -793,6 +828,10 @@ export const TUNING_FIELDS: readonly TuningField[] = [
   { key: 'electricTurboKw', code: 'eturbo', limits: LIMITS.electricTurboKw },
   { key: 'intakeClosingDeg', code: 'ivc', limits: LIMITS.intakeClosingDeg },
   { key: 'reedValves', code: 'reed' },
+  { key: 'prechamber', code: 'pre', list: PRECHAMBERS },
+  { key: 'leanLambda', code: 'lean', limits: LIMITS.leanLambda, zero: true },
+  { key: 'fuelFlowKgH', code: 'flow', limits: LIMITS.fuelFlowKgH, zero: true },
+  { key: 'fuelFlowRpm', code: 'flowrpm', limits: LIMITS.fuelFlowRpm, zero: true },
 ];
 
 /** Arguments de rf_set_tuning, dans l'ordre du C : à envoyer juste avant rf_set_config ou rf_set_electric, qui les appliquent. */

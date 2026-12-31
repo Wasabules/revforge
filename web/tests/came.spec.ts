@@ -32,9 +32,9 @@ const VVT = { fixed: 0, phased: 1, two_step: 2, phased_two_step: 3 };
 /** Le calage du C++ pour cette came (`rf_cam_spec`), à 1 mm : ouverture et fermeture de l'admission, puis de l'échappement. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function native(rf: any, cam: Cam) {
-  // Les réglages du socle, dans l'ordre de `rf_set_tuning` : la came est aux places 14 à 17, la fermeture de l'admission est l'avant-dernière.
+  // Les réglages du socle, dans l'ordre de `rf_set_tuning` : la came est aux places 14 à 17, la fermeture de l'admission à la place 36.
   const tuning = [20, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, cam.camDurationDeg ?? 0, cam.camLiftMm ?? 0, cam.lobeSeparationDeg ?? 0, VVT[cam.valveTiming ?? 'fixed'], 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 100, 0, 0, 100, 0, cam.intakeClosingDeg ?? 0, 0];
+    0, 0, 0, 0, 0, 100, 0, 0, 100, 0, cam.intakeClosingDeg ?? 0, 0, 0, 0, 0, 0];
   rf.rf_set_tuning(...tuning);
   rf.rf_set_config(4, 0, 2000, 86, 7200, 1, 0, 0, 0, 0, 0, 1, 0, 1, 0, 0, 400, 0, 0, 0);
   const at = (k: number) => rf.rf_cam_spec(k);

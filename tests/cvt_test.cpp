@@ -320,7 +320,8 @@ TEST_CASE("CVT : tous les moteurs roulent, et les rapports simulés ne changent 
         }
         MESSAGE(std::string(all[i].id) << " : " << seconds[0] << " s, avec les rapports simulés " << seconds[1]);
         CHECK(seconds[0] > 0.0);
-        CHECK(seconds[1] > seconds[0] - 0.35);
+        // Un moteur qui tourne à 18 000 tr/min y perd du temps à lancer son propre vilebrequin : les rapports simulés le lui épargnent.
+        CHECK(seconds[1] > seconds[0] - (p.engine.redlineRpm > 15000 ? 0.7 : 0.35));
         CHECK(seconds[1] < seconds[0] * 1.3);
     }
 }

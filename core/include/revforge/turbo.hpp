@@ -42,6 +42,7 @@ struct TurboSpec {
     double blowOffArea = 4.5e-4;    // m²
     AirFilter inletFilter = AirFilter::Stock;  // ce qui fixe la température à l'entrée du compresseur
     EnginePlacement inletPlacement = EnginePlacement::Front;
+    bool inletOpenAir = false;  // une moto ou une monoplace : pas de compartiment moteur à respirer
     TurboPipeSpec pipe;             // le tube avant la turbine : inactif à la longueur de référence
     /**
      * L'air du jour, où le compresseur aspire, où la ligne débouche, et contre lequel la soupape à ressort tient sa pression

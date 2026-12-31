@@ -78,6 +78,8 @@ void usage() {
         "          Exhaust:      --headers stock|equal|long|cast|cast_center (the manifold: tubes of equal length, or a cast log)\n"
         "                        --muffler-size 30..200 (the rear silencer's volume, in % of the one this exhaust comes with)\n"
         "          Combustion:   --compression X (6 to 24) --grade ron95|ron98|race102|e85|methanol\n"
+        "                        --prechamber none|passive|active --lean LAMBDA (at part load; 0: none, at most 1.4, 1.5 or 2.3)\n"
+        "                        --fuel-flow KG_PER_H (0: no limit) --fuel-flow-rpm RPM (below it, the limit falls with engine speed)\n"
         "          Valvetrain:   --cam-duration DEG --cam-lift MM --lsa DEG --intake-closing DEG --vvt fixed|phased|two_step|phased_two_step\n"
         "                        --springs stock|stiff|pneumatic\n"
         "          Fueling:      --diesel-injection mechanical|common_rail --egr 0|1 --dpf 0|1\n"
@@ -1347,6 +1349,10 @@ int main(int argc, char** argv) {
             else if (arg == "--intercooler") later(&EngineConfig::intercooler, pick<Intercooler>(value, {{"air", Intercooler::AirToAir}, {"water", Intercooler::AirToWater}, {"none", Intercooler::None}}));
             else if (arg == "--water") later(&EngineConfig::waterInjection, value != "0");
             else if (arg == "--nitrous") later(&EngineConfig::nitrousKw, whole(value));
+            else if (arg == "--prechamber") later(&EngineConfig::prechamber, pick<Prechamber>(value, {{"none", Prechamber::None}, {"passive", Prechamber::Passive}, {"active", Prechamber::Active}}));
+            else if (arg == "--lean") later(&EngineConfig::leanLambda, number(value));
+            else if (arg == "--fuel-flow") later(&EngineConfig::fuelFlowKgH, whole(value));
+            else if (arg == "--fuel-flow-rpm") later(&EngineConfig::fuelFlowRpm, whole(value));
             else if (arg == "--reed") later(&EngineConfig::reedValves, whole(value) != 0);
             else if (arg == "--cycle") later(&EngineConfig::cycle, pick<EngineCycle>(value, {{"four_stroke", EngineCycle::FourStroke}, {"two_stroke", EngineCycle::TwoStroke}}));
             else if (arg == "--oil") later(&EngineConfig::oilGrade, pick<OilGrade>(value, {{"5w30", OilGrade::Sae5W30}, {"0w20", OilGrade::Sae0W20}, {"10w40", OilGrade::Sae10W40}, {"15w40", OilGrade::Sae15W40}, {"20w50", OilGrade::Sae20W50}, {"sae30", OilGrade::Sae30}}));

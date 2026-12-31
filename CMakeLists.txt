@@ -71,6 +71,7 @@ add_library(revforge_core STATIC
   core/src/open_gate.cpp
   core/src/exhaust_gas.cpp
   core/src/ecu.cpp
+  core/src/lean_burn.cpp
   core/src/injection.cpp
   core/src/injector_sound.cpp
   core/src/particulate_filter.cpp
@@ -148,7 +149,7 @@ else()
   target_link_libraries(revforge-render PRIVATE revforge_core)
 
   enable_testing()
-  add_executable(revforge_tests tests/main.cpp tests/engine_sound_test.cpp tests/engine_config_test.cpp tests/driving_model_test.cpp tests/powertrain_test.cpp tests/gearbox_test.cpp tests/cvt_test.cpp tests/acoustics_test.cpp tests/starter_test.cpp tests/shift_modes_test.cpp tests/turbo_test.cpp tests/consumption_test.cpp tests/retro_body_test.cpp tests/air_filter_test.cpp tests/turbo_pipe_test.cpp tests/anti_lag_test.cpp tests/valvetrain_test.cpp tests/supercharger_test.cpp tests/carburetor_test.cpp tests/rotary_test.cpp tests/jonctions_test.cpp tests/architecture_test.cpp tests/atmosphere_test.cpp tests/thermal_test.cpp tests/combustion_test.cpp tests/ecu_test.cpp tests/injection_test.cpp tests/cam_test.cpp tests/valve_float_test.cpp tests/boost_control_test.cpp tests/twin_turbo_test.cpp tests/charge_air_test.cpp tests/two_stroke_test.cpp tests/tyre_test.cpp tests/cold_start_test.cpp tests/depart_test.cpp tests/demarreur_test.cpp tests/roues_test.cpp tests/chassis_sound_test.cpp tests/preset_reader_test.cpp tests/library_test.cpp tests/tmeasy_test.cpp tests/vehicule_test.cpp tests/conduite_test.cpp tests/tyre_sound_test.cpp tests/boite_roues_test.cpp tests/souffle_test.cpp tests/surge_sound_test.cpp tests/open_gate_test.cpp tests/exhaust_gas_test.cpp tests/moto_test.cpp tests/moto_roule_test.cpp tests/scooter_test.cpp)
+  add_executable(revforge_tests tests/main.cpp tests/engine_sound_test.cpp tests/engine_config_test.cpp tests/driving_model_test.cpp tests/powertrain_test.cpp tests/gearbox_test.cpp tests/cvt_test.cpp tests/acoustics_test.cpp tests/starter_test.cpp tests/shift_modes_test.cpp tests/turbo_test.cpp tests/consumption_test.cpp tests/retro_body_test.cpp tests/air_filter_test.cpp tests/turbo_pipe_test.cpp tests/anti_lag_test.cpp tests/valvetrain_test.cpp tests/supercharger_test.cpp tests/carburetor_test.cpp tests/rotary_test.cpp tests/jonctions_test.cpp tests/architecture_test.cpp tests/atmosphere_test.cpp tests/thermal_test.cpp tests/combustion_test.cpp tests/ecu_test.cpp tests/injection_test.cpp tests/cam_test.cpp tests/valve_float_test.cpp tests/boost_control_test.cpp tests/twin_turbo_test.cpp tests/charge_air_test.cpp tests/two_stroke_test.cpp tests/tyre_test.cpp tests/cold_start_test.cpp tests/depart_test.cpp tests/demarreur_test.cpp tests/roues_test.cpp tests/chassis_sound_test.cpp tests/preset_reader_test.cpp tests/library_test.cpp tests/tmeasy_test.cpp tests/vehicule_test.cpp tests/conduite_test.cpp tests/tyre_sound_test.cpp tests/boite_roues_test.cpp tests/souffle_test.cpp tests/surge_sound_test.cpp tests/open_gate_test.cpp tests/exhaust_gas_test.cpp tests/moto_test.cpp tests/moto_roule_test.cpp tests/scooter_test.cpp tests/lean_burn_test.cpp)
   target_include_directories(revforge_tests PRIVATE tests/vendor core/src)
   target_link_libraries(revforge_tests PRIVATE revforge_core)
   target_compile_definitions(revforge_tests PRIVATE REVFORGE_PRESETS_JSON="${CMAKE_CURRENT_SOURCE_DIR}/presets/presets.json")
@@ -507,14 +508,16 @@ else()
   golden(steady_two_stroke_twin 941e217b --cylinders 2 --cc 595 --bore 72 --redline 4500 --cycle two_stroke --carb single --scenario steady --rpm 900 --seconds 3)
   # Les motos et les monoplaces : manetons croisés, équipage léger, ralenti à soi, turbo à moteur électrique, rappel pneumatique,
   # appui des ailerons, roue avant qui se lève, carrosserie ouverte. Nouvelles, sans rien changer aux autres.
-  golden(lap_bike_four b1cc8280 --preset bike_four --scenario lap --seconds 20)
-  golden(steady_cross_pins 22ed33e0 --preset bike_four --cross-pins 1 --scenario steady --rpm 5000 --seconds 2)
-  golden(idle_bike_crossplane 428685c4 --preset bike_crossplane --scenario idle --seconds 6)
-  golden(lap_bike_crossplane db947ff3 --preset bike_crossplane --scenario lap --seconds 20)
-  golden(launch_bike_supercharged 0738614a --preset bike_supercharged --scenario launch --seconds 12)
-  golden(lap_formula_v6 5e1291aa --preset formula_v6 --scenario lap --seconds 20)
-  golden(lap_formula_v10 f2e44d90 --preset formula_v10 --scenario lap --seconds 20)
-  golden(steady_formula_v10 917a7aac --preset formula_v10 --scenario steady --rpm 17000 --seconds 2)
+  golden(lap_bike_four b8e357e9 --preset bike_four --scenario lap --seconds 20)
+  golden(steady_cross_pins f9e72a2e --preset bike_four --cross-pins 1 --scenario steady --rpm 5000 --seconds 2)
+  golden(idle_bike_crossplane d5b7b1b9 --preset bike_crossplane --scenario idle --seconds 6)
+  golden(lap_bike_crossplane ccfa5517 --preset bike_crossplane --scenario lap --seconds 20)
+  golden(launch_bike_supercharged a221610b --preset bike_supercharged --scenario launch --seconds 12)
+  golden(lap_formula_v6 7cb87100 --preset formula_v6 --scenario lap --seconds 20)
+  golden(lap_formula_v10 30c7188a --preset formula_v10 --scenario lap --seconds 20)
+  golden(steady_formula_v10 a4ae4f73 --preset formula_v10 --scenario steady --rpm 17000 --seconds 2)
+  golden(lean_lap 90a7ce28 --preset hot_hatch_na --lean 1.4 --prechamber passive --scenario lap --seconds 15)
+  golden(lean_wltc_active 2574afe4 --preset hot_hatch_na --lean 2.2 --prechamber active --compression 13 --grade ron98 --scenario wltc --seconds 40)
   # Les roues d'un hôte (driving_wheels.cpp, driveline.cpp) : la caisse à une dimension à 60 Hz, quatre roues, leurs différentiels.
   # La traction et son différentiel libre ; l'intégrale de 16 cylindres, son central Torsen. Nouvelles, sans rien changer aux autres.
   # Les sons du châssis (chassis_sound.cpp, tyre_sound.cpp), sur leur banc (chassis_bench.cpp).
@@ -583,7 +586,7 @@ else()
   golden(vehicle_slalom_host 5d09b7e0 --preset hot_hatch_turbo --scenario slalom --host on)
   # Boîte sur les roues d'un hôte : 267297a7 -> f86d29e0. de même. Niveau −0,15 dB.
   # Suspension au son : f86d29e0 -> f42ab8a6. de même. Niveau 0,00 dB.
-  golden(vehicle_step_semislick 71990ba0 --preset flat_six --scenario step-steer --tyre semislick)
+  golden(vehicle_step_semislick 170de85c --preset flat_six --scenario step-steer --tyre semislick)
   # Boîte sur les roues d'un hôte : 8a44c1f2 -> 2a8a9bba. les rétrogradages du freinage accordent le moteur au lieu de le lancer plusieurs
   # centaines de tours trop haut. Niveau −1,04 dB.
   # Suspension au son : 2a8a9bba -> d8b1d6d9. de même. Niveau 0,00 dB.

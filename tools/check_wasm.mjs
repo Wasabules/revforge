@@ -50,6 +50,7 @@ const TURBO_LAYOUT = { single: 0, twin_parallel: 1, twin_sequential: 2, twinchar
 const BOOST_CONTROL = { spring: 0, electronic: 1, by_gear: 2 };
 const INTERCOOLER = { air: 0, water: 1, none: 2 };
 const CYCLE = { four_stroke: 0, two_stroke: 1 };
+const PRECHAMBER = { none: 0, passive: 1, active: 2 };
 const HEADERS = { stock: 0, equal: 1, long: 2, cast: 3, cast_center: 4 };
 const TYRE = { touring: 0, summer: 1, sport: 2, semislick: 3, drag: 4, slick: 5 };
 const OIL = { '5w30': 0, '0w20': 1, '10w40': 2, '15w40': 3, '20w50': 4, sae30: 5 };
@@ -60,6 +61,7 @@ const TUNING = {
   lobeSeparationDeg: 0, valveTiming: 0, valveSprings: 0, turboLayout: 0, variableGeometry: 0, boostControl: 0, intercooler: 0,
   waterInjection: 0, nitrousKw: 0, cycle: 0, oilGrade: 0, openWastegate: 0, sharedPins: 0, headers: 0, twinScroll: 0,
   mufflerPercent: 100, crossPins: 0, idleRpm: 0, flywheelPercent: 100, electricTurboKw: 0, intakeClosingDeg: 0, reedValves: 0,
+  prechamber: 0, leanLambda: 0, fuelFlowKgH: 0, fuelFlowRpm: 0,
 };
 // Les noms et l'ordre de `TUNING` sont ceux de la signature de `rf_set_tuning` : un écart décalerait tous les réglages qui suivent.
 {
@@ -903,6 +905,33 @@ const camLoad = (changes) => {
   check('cycle de Miller, tour', render(miller, 20, 128), native('--cylinders', '4', '--cc', '1500', '--bore', '74', '--redline', '6000', '--exhaust', 'stock', '--aspiration', 'turbo', '--boost', '1.3', '--turbo', 'small',
     '--body', 'compact', '--mass', '1200', '--rim', '16', '--intake-closing', '-100', '--compression', '12.5', '--scenario', 'lap', '--seconds', '20'));
 }
+// Le mélange pauvre et la préchambre, au son comme à la consommation, puis un débit d'essence limité sur un turbo.
+{
+  const active = { leanLambda: 2.2, prechamber: PRECHAMBER.active, compressionRatio: 13, fuelGrade: GRADE.ron98 };
+  const options = ['--lean', '2.2', '--prechamber', 'active', '--compression', '13', '--grade', 'ron98', '--scenario', 'lap', '--seconds', '20'];
+  const rf = camLoad(active);
+  rf.rf_set_mode(3);
+  check('mélange pauvre, préchambre alimentée, tour', render(rf, 20, 128), native(...camArgs, ...options));
+  const figures = camLoad(active);
+  figures.rf_set_mode(3);
+  driveLikeNative(figures, 20);
+  checkFigures('mélange pauvre, préchambre alimentée, consommation', figures, nativeFigures(...camArgs, ...options));
+  const flow = { fullLoadLambda: 1.4, leanLambda: 1.4, prechamber: PRECHAMBER.passive, fuelFlowKgH: 40, fuelFlowRpm: 5000 };
+  const limits = ['--lambda', '1.4', '--lean', '1.4', '--prechamber', 'passive', '--fuel-flow', '40', '--fuel-flow-rpm', '5000'];
+  const turboArgs = ['--cylinders', '4', '--cc', '2000', '--bore', '86', '--redline', '7000', '--exhaust', 'sport', '--aspiration', 'turbo', '--boost', '1.5', '--body', 'compact', '--mass', '1200', '--rim', '16'];
+  const limited = () => {
+    const turbo = load();
+    turbo.rf_set_car(BODY.compact, 1200, 16, DRIVE.front, PLACEMENT.front, INSULATION.standard);
+    tune(turbo, flow);
+    turbo.rf_set_config(4, LAYOUT.inline, 2000, 86, 7000, EXHAUST.sport, 1, 0, 0, 0, 0, 1.5, ROUTING.single, TURBO.medium, 0, 0, 400, 0, 0, 0);
+    turbo.rf_set_mode(3);
+    return turbo;
+  };
+  check("débit d'essence limité, tour de turbo", render(limited(), 20, 128), native(...turboArgs, ...limits, '--scenario', 'lap', '--seconds', '20'));
+  const metered = limited();
+  driveLikeNative(metered, 20);
+  checkFigures("débit d'essence limité, consommation", metered, nativeFigures(...turboArgs, ...limits, '--scenario', 'lap', '--seconds', '20'));
+}
 // Finitions : le cycle de la came dans l'air du jour (par 40 °C, la bascule des deux profils monte avec la vitesse du son).
 {
   const rf = camLoad({ valveTiming: VVT.two_step, ambientC: 40 });
@@ -1140,7 +1169,7 @@ for (const [cylinders, headers] of [[6, 'equal'], [10, 'long']]) {
 // Les motos et les monoplaces : leurs réglages sont ceux du fichier des préréglages, posés ici par l'interface C comme le site les pose.
 {
   const file = JSON.parse(readFileSync(new URL('../presets/presets.json', import.meta.url), 'utf-8'));
-  const CODES = { cycle: CYCLE, fuelGrade: GRADE, valveSprings: SPRINGS, tractionControl: TRACTION, intercooler: INTERCOOLER, headers: HEADERS };
+  const CODES = { cycle: CYCLE, fuelGrade: GRADE, valveSprings: SPRINGS, tractionControl: TRACTION, intercooler: INTERCOOLER, headers: HEADERS, boostControl: BOOST_CONTROL, prechamber: PRECHAMBER };
   const ASPIRATION = { natural: 0, turbo: 1, supercharger: 2 };
   const CHARGER = { roots: 0, screw: 1, centrifugal: 2 };
   const FILTER = { stock: 0, panel: 1, cone: 2, stacks: 3 };

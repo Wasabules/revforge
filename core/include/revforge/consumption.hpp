@@ -6,6 +6,7 @@
 #include "revforge/carburetor.hpp"
 #include "revforge/engine_config.hpp"
 #include "revforge/injection.hpp"
+#include "revforge/lean_burn.hpp"
 
 namespace revforge {
 
@@ -59,6 +60,7 @@ public:
     /** L'huile d'un mélange à `kPremixRatio` pour ce débit d'essence (g/s). */
     double premixOilGps(double fuelGps) const;
     const FuelSpec& fuel() const { return *fuel_; }
+    const MixtureMap& mixture() const { return mixture_; }
 
 private:
     static constexpr int kCurvePoints = 33;
@@ -114,6 +116,8 @@ private:
     bool ecuMap_ = false;
     double sparkEfficiency_ = 1.0;
     double lambdaRatio_ = 1.0;
+    // Un mélange pauvre ou une préchambre : moins de papillon, et plus de travail par gramme (lean_burn.hpp).
+    MixtureMap mixture_;
     // L'injection : une rampe commune brûle plus vite qu'une pompe mécanique, la recirculation dilue la charge partielle.
     bool commonRail_ = false;
     bool egr_ = false;

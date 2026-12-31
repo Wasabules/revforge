@@ -103,7 +103,8 @@ void rf_set_tuning(float ambientC, int altitudeM, int startTemp, float compressi
                    int particulateFilter, int camDurationDeg, float camLiftMm, int lobeSeparationDeg, int valveTiming, int valveSprings,
                    int turboLayout, int variableGeometry, int boostControl, int intercooler, int waterInjection, int nitrousKw, int cycle,
                    int oilGrade, int openWastegate, int sharedPins, int headers, int twinScroll, int mufflerPercent,
-                   int crossPins, int idleRpm, int flywheelPercent, int electricTurboKw, int intakeClosingDeg, int reedValves) {
+                   int crossPins, int idleRpm, int flywheelPercent, int electricTurboKw, int intakeClosingDeg, int reedValves,
+                   int prechamber, float leanLambda, int fuelFlowKgH, int fuelFlowRpm) {
     EngineConfig& c = g_car->powertrain().engine;
     c.ambientC = ambientC;
     c.altitudeM = altitudeM;
@@ -143,6 +144,10 @@ void rf_set_tuning(float ambientC, int altitudeM, int startTemp, float compressi
     c.electricTurboKw = electricTurboKw;
     c.intakeClosingDeg = intakeClosingDeg;
     c.reedValves = reedValves != 0;
+    c.prechamber = static_cast<Prechamber>(prechamber);
+    c.leanLambda = leanLambda;
+    c.fuelFlowKgH = fuelFlowKgH;
+    c.fuelFlowRpm = fuelFlowRpm;
 }
 
 void rf_set_electric() {

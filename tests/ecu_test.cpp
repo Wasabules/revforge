@@ -128,6 +128,8 @@ TEST_CASE("calculateur : au défaut, la carte est celle d'origine, et rien ne s'
     const Preset* all = presets(count);
     for (std::size_t i = 0; i < count; ++i) {
         const EngineConfig e = all[i].powertrain().engine;
+        // Les sportives et la monoplace ont une avance ou un mélange à elles : leur carte n'est plus celle d'origine.
+        if (e.ignitionOffsetDeg != 0 || e.fullLoadLambda != 0.0f) continue;
         CHECK(!ecuMapTuned(e));
         CHECK(ecuFullLoadShare(e) == 1.0);
         CHECK(!ecuMapExhaust(e).active());

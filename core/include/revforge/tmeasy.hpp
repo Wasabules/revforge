@@ -78,10 +78,12 @@ struct TmeasySpec {
  * des pneus toutes saisons sur route ; λ_μ le multiplie ensuite). Les jeux publics, réduits à leur propre F_N (la règle de l'indice) :
  *  - `Tno`, le 205/60R15 de l'étude, le plus ancien ;
  *  - `HighProfile`, la moyenne de trois jeux de 60 à 80 de rapport d'aspect : TNO 205/60R15, MSC PAC2002 235/60R16, Chrono « 70 » ;
- *  - `LowProfile`, 50 et moins : le Continental UC6 225/50R18 (MF 6.2, 2020), seul pneu récent dont les coefficients soient publics.
+ *  - `LowProfile`, 50 et moins : le Continental UC6 225/50R18 (MF 6.2, 2020), seul pneu récent dont les coefficients soient publics ;
+ *  - `Racing`, un slick de monoplace : les sommets et leur baisse avec la charge publiés par la TU München pour une Formule 1 (laptime-simulation,
+ *    `F1_Shanghai.ini`), qui tient plus en travers qu'en long ; la forme de la courbe reste celle de `LowProfile`, faute de mesure publiée.
  * Voir « Le pneu : TMeasy » dans docs/modele.md.
  */
-enum class TyreShape { Tno, HighProfile, LowProfile };
+enum class TyreShape { Tno, HighProfile, LowProfile, Racing };
 void setTyreShape(TmeasySpec& spec, TyreShape shape);
 
 /** Les points d'une direction à cette charge (N, absolus) et à cette adhérence λ (revêtement × pneu). */

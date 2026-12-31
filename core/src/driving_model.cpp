@@ -172,6 +172,8 @@ void DrivingModel::setPowertrain(const Powertrain& given) {
                               powertrain.car.rimInch == powertrain_.car.rimInch && powertrain.car.drive == powertrain_.car.drive;
     powertrain_ = powertrain;
     consumption_.configure(powertrain);
+    flowCap_.configure(powertrain, consumption_.model());
+    flowShare_ = 1.0;
     if (!sameConsumer) consumption_.resetTrip();
     gearing_ = gearingOf(powertrain);
     efficiency_ = gearing_.box.meshEfficiency;
@@ -305,6 +307,8 @@ void DrivingModel::setPowertrain(const Powertrain& given) {
         ecuMap_ = !powertrain.electric && ecuMapTuned(e);
         mapRetard_ = ecuMap_ ? mapRetardDeg(e) : 0.0;
         lambdaRatio_ = ecuMap_ ? lambdaFullLoadRatio(e) : 1.0;
+        leanEngine_ = !powertrain.electric && consumption_.model().mixture().lean;
+        lambdaRamp_ = lambdaRatio_ != 1.0 && !leanEngine_;
         sparkEngine_ = !powertrain.electric && !e.burnsDiesel();
         // Un diesel n'a pas d'étincelle à couper : sa coupure redevient celle de l'injection, comme à l'origine.
         limiterKind_ = powertrain.electric || (e.revLimiter == RevLimiter::IgnitionCut && !sparkEngine_) ? RevLimiter::Stock : e.revLimiter;
@@ -1969,13 +1973,23 @@ void DrivingModel::updateEngine(double throttle, bool off) {
 
     const double softness = driving::pedalSoftness(rpmNow, redline_);
     const double opened = throttle * (1.0 + softness) / (throttle + softness);
-    double wantedManifold = std::max(opened, idleOpen);
+    // Un débit de carburant limité : le plancher demande ce qu'il permet, et la course de la pédale se répartit dessous. L'air disponible et la
+    // contre-pression sont ceux du pas précédent.
+    if (flowCap_.active()) {
+        const double available = burnt_.fullGrossNm > 1.0 ? burnt_.fullGrossNm : std::max(indicated, 1.0);
+        const double back = turboEngine_ ? (twinEngine_ ? twin_.backPressureNm(manifold_) : turbo_.backPressureNm(manifold_)) : 0.0;
+        const double throttling = turboEngine_ || superchargerEngine_ ? 0.0 : pumpingTorqueNm(powertrain_, rpmNow, manifold_);
+        flowShare_ = clamp((flowCap_.grossNm(rpmNow) + back + throttling) / available, 0.05, 1.0);
+    }
+    double wantedManifold = std::max(flowCap_.active() ? opened * flowShare_ : opened, idleOpen);
     // Une moto dont la roue arrière glisserait au frein moteur : l'embrayage lâche un peu, et le calculateur garde le moteur au régime de la roue.
     if (twoWheels_ && !rollerBox_ && !off && meshed_ && gear_ > 0 && step_ == ShiftStep::None && !locked_ && inputOmega_ > omega_ && toRpm(inputOmega_) > 1.5 * idle_)
         wantedManifold = std::max(wantedManifold, clamp(balance * (1.0 + toRpm(inputOmega_ - omega_) / kHoldRevsRpm), 0.0, 0.6));
     if (antiLag_.active) wantedManifold = std::max(wantedManifold, antiLagOpening(antiLag_.kind));
     const double fillBefore = manifold_;
     manifold_ += (wantedManifold - manifold_) * std::min(1.0, kStep / manifoldTau_);
+    // Les injecteurs, eux, n'attendent pas que le collecteur se vide : un régime qui tombe au passage d'un rapport ne fait pas dépasser le débit.
+    if (flowCap_.active()) manifold_ = std::min(manifold_, std::max(flowShare_, idleOpen));
     if (camVariable_) stepCam(rpmNow);
 
     // Turbine : tout est dans `TurboCharger`. Le moteur lui donne ce qu'il rejette, et reçoit la pression qui en résulte.
@@ -1997,7 +2011,7 @@ void DrivingModel::updateEngine(double throttle, bool off) {
     if (knockEngine_) produced *= stepKnock(rpmNow);
     // Le calculateur : ce que retirent le retard et les cylindres coupés, et la richesse, qui ne s'écarte qu'à pleine charge.
     if (ecuEngine_ && ecuShare_ != 1.0) produced *= ecuShare_;
-    if (lambdaRatio_ != 1.0) produced *= lambdaLoadRatio(powertrain_.engine, manifold_) / lambdaRatio_;
+    if (lambdaRamp_) produced *= lambdaLoadRatio(powertrain_.engine, manifold_) / lambdaRatio_;
     // Un deux-temps balaie mieux à faible débit, mais il rate : ce que son air frais enfermé donne vraiment (voir docs/modele.md).
     if (twoStrokeEngine_ && !cut_) produced *= twoStrokePartLoad(powertrain_.engine, rpmNow, manifold_).torqueShare;
     antiLagLostNm_ = 0.0;
@@ -2045,6 +2059,10 @@ void DrivingModel::updateEngine(double throttle, bool off) {
         produced *= egrEfficiencyShare(diesel, egrShare_, lambda);
         if (!diesel) fresh = std::min(manifold_ / (1.0 - egrShare_), 1.0);
     }
+    // Un mélange pauvre : plus d'air pour le même couple, donc un papillon plus ouvert.
+    if (leanEngine_) fresh = std::min(fresh * consumption_.model().mixture().airAtLoad(manifold_), 1.0);
+    // Suralimenté, le calculateur tient le débit de carburant en baissant la pression, pas en fermant le papillon.
+    if (flowCap_.active() && (turboEngine_ || superchargerEngine_)) fresh = std::min(fresh / flowShare_, 1.0);
     // Le protoxyde : sa propre combustion, plein gaz seulement, en plus de ce que donne l'air.
     if (chargeAirEngine_ && chargeAir_.nitrousOn()) produced += chargeAir_.nitrousNm() * torqueScale_;
     // Rupteur : le papillon reste ouvert, donc peu de pompage. Le moteur ne redescend que sur ses frottements.
@@ -2054,7 +2072,7 @@ void DrivingModel::updateEngine(double throttle, bool off) {
     double charger = superchargerEngine_ ? supercharger_.driveNm(rpmNow) : (twinEngine_ ? twin_.chargerDriveNm() : 0.0);
     // La pompe haute pression d'une injection directe : comme le compresseur, la combustion la paie.
     if (directEngine_ && !cut_) charger += directPumpTorqueNm(powertrain_, rpmNow, manifold_, boost_);
-    const double pumping = pumpingTorqueNm(powertrain_, rpmNow, egrEngine_ ? fresh : manifold_) + (turboEngine_ ? (twinEngine_ ? twin_.backPressureNm(manifold_) : turbo_.backPressureNm(manifold_)) : 0.0) + charger;
+    const double pumping = pumpingTorqueNm(powertrain_, rpmNow, fresh) + (turboEngine_ ? (twinEngine_ ? twin_.backPressureNm(manifold_) : turbo_.backPressureNm(manifold_)) : 0.0) + charger;
     torque_ = produced - friction - pumping;
     // Le filtre à particules : le piston chasse le gaz contre lui. Une perte de plus pour le moteur, pas pour la combustion.
     if (dpfEngine_) {
@@ -2082,7 +2100,7 @@ void DrivingModel::updateEngine(double throttle, bool off) {
     }
     burnt_.brakeNm = manifold_ * indicated - friction - pumping;
     // La richesse ne s'écarte de l'origine qu'à pleine charge : le couple de cet air suit la même rampe que le moteur.
-    if (lambdaRatio_ != 1.0) burnt_.brakeNm = manifold_ * indicated * lambdaLoadRatio(powertrain_.engine, manifold_) / lambdaRatio_ - friction - pumping;
+    if (lambdaRamp_) burnt_.brakeNm = manifold_ * indicated * lambdaLoadRatio(powertrain_.engine, manifold_) / lambdaRatio_ - friction - pumping;
     // Les pistons paient aussi le compresseur : c'est de l'essence, pas du couple à la roue.
     burnt_.frictionNm = friction + charger;
     burnt_.fullGrossNm = indicated;
