@@ -385,7 +385,8 @@ void AWeighting::init(float rate) {
     constexpr double f1 = 20.598997, f2 = 107.65265, f3 = 737.86223, f4 = 12194.217;
     const double warp = 2.0 * fs;
     const double w1 = 2.0 * kPi * f1, w2 = 2.0 * kPi * f2, w3 = 2.0 * kPi * f3;
-    const double w4 = warp * std::tan(kPi * f4 / fs);
+    // À demi-cadence, ce pôle est au-delà de ce qu'elle représente, et prédéformé il ferait diverger le filtre : juste au quart de la cadence, à la place.
+    const double w4 = rate < dsp::kReducedBelow ? 8.0 * f4 : warp * std::tan(kPi * f4 / fs);
     // Bilinéaire d'une paire de pôles réels (s + a)(s + b), avec un numérateur donné.
     const auto section = [warp](double a, double b, bool highPass) {
         Section s;
@@ -963,12 +964,60 @@ float SoundField::jetWind(int side, float share) {
     return wind;
 }
 
-void SoundField::process(const std::array<float, kSources>& in, float& left, float& right) {
+const std::array<float, kSources>& SoundField::gathered(const std::array<float, kSources>& in) {
+    const float wanted = gathers_ ? 1.0f : 0.0f;
+    if (gather_ != wanted) gather_ = km::coerceIn(gather_ + (gathers_ ? 1.0f : -1.0f) / (kGatherS * rate_), 0.0f, 1.0f);
+    merged_ = in;
+    const float keep = 1.0f - gather_;
+    const auto move = [this, keep](Source from, Source to) {
+        float& x = merged_[static_cast<std::size_t>(from)];
+        merged_[static_cast<std::size_t>(to)] += x * gather_;
+        x *= keep;
+    };
+    move(Source::Underfloor, Source::Road);
+    for (int wheel = 0; wheel < kWheelSources; ++wheel) move(wheelSource(wheel), Source::Road);
+    return merged_;
+}
+
+void SoundField::follow(const SoundField& o) {
+    const float samples = rate_ / o.rate_;
+    head_ = o.head_;
+    target_ = o.target_;
+    facing_ = o.facing_;
+    facingWanted_ = o.facingWanted_;
+    facesCar_ = o.facesCar_;
+    maxSpeed_ = o.maxSpeed_;
+    inside_ = o.inside_;
+    bayOpen_ = o.bayOpen_;
+    ambient_ = o.ambient_;
+    echoShare_ = o.echoShare_;
+    outsideGain_ = o.outsideGain_;
+    outsideStep_ = 0.0f;
+    tracking_ = o.tracking_;
+    trackFrom_ = o.trackFrom_;
+    trackTo_ = o.trackTo_;
+    trackDone_ = o.trackDone_ * samples;
+    trackTotal_ = o.trackTotal_ * samples;
+    posed_ = o.posed_;
+    earGiven_ = o.earGiven_;
+    ear_ = o.ear_;
+    earFrom_ = o.earFrom_;
+    earTo_ = o.earTo_;
+    cutPending_ = o.cutPending_;
+    fadeLeft_ = 0;
+    fadeShare_ = 1.0f;
+    fadeStep_ = 0.0f;
+    snap_ = o.snap_;
+    dirty_ = true;
+}
+
+void SoundField::process(const std::array<float, kSources>& given, float& left, float& right) {
     if (fadeLeft_ > 0) {
-        processFading(in, left, right);
+        processFading(given, left, right);
         return;
     }
-    if (aroundOn_) around_ = spread(in, 1.0f);
+    if (aroundOn_) around_ = spread(given, 1.0f);
+    const std::array<float, kSources>& in = gathers_ || gather_ > 0.0f ? gathered(given) : given;
     float outL = 0.0f, outR = 0.0f, send = 0.0f;
     const int ears = stereo_ ? 2 : 1;
     for (int i = 0; i < kSources; ++i) {
@@ -986,6 +1035,15 @@ void SoundField::process(const std::array<float, kSources>& in, float& left, flo
         }
         const float shaped = e.maskHigh.process(e.maskLow.process(e.directivity.process(raw)));
         e.air += (shaped - e.air) * e.airCoef;
+        if (e.idle > 0) {
+            // Elle se tait : ses filtres s'éteignent, puis son trajet se vide.
+            if (km::abs(e.air) < Shelf::kNothing) e.air = 0.0f;
+            for (Shelf* filter : {&e.directivity, &e.maskLow, &e.maskHigh, &e.shadow}) filter->settle();
+            for (Ear& ear : e.ears) {
+                if (km::abs(ear.mirrorDamp) < Shelf::kNothing) ear.mirrorDamp = 0.0f;
+                ear.head.settle();
+            }
+        }
         const float x = e.air;
         // Le lieu renvoie ce qui part de tous les côtés : le jet n'en retient rien.
         send += x;
@@ -1043,11 +1101,12 @@ void SoundField::process(const std::array<float, kSources>& in, float& left, flo
     outsideGain_ += outsideStep_;
 }
 
-void SoundField::processFading(const std::array<float, kSources>& in, float& left, float& right) {
+void SoundField::processFading(const std::array<float, kSources>& given, float& left, float& right) {
     float outL = 0.0f, outR = 0.0f, send = 0.0f;
     const int ears = stereo_ ? 2 : 1;
     const float share = fadeShare_;
-    if (aroundOn_) around_ = spread(in, share);
+    if (aroundOn_) around_ = spread(given, share);
+    const std::array<float, kSources>& in = gathers_ || gather_ > 0.0f ? gathered(given) : given;
     for (int i = 0; i < kSources; ++i) {
         Emitter& e = emitters_[static_cast<std::size_t>(i)];
         if (!e.enabled) continue;
@@ -1129,7 +1188,7 @@ void SoundField::processFading(const std::array<float, kSources>& in, float& lef
 int CabinPath::firLengthFor(float rate) {
     // La réponse doit garder sa durée, donc sa résolution en fréquence (23 Hz) : à 192 kHz, 1024 points n'en font plus que 5 ms, et
     // tout ce qui se passe sous 200 Hz (la caisse, le plancher) se perd entre deux points.
-    int length = kFirLength;
+    int length = dsp::sameTime(kFirLength, rate);
     while (static_cast<double>(length) * 48000.0 < static_cast<double>(kFirLength) * static_cast<double>(rate)) length *= 2;
     return length;
 }
@@ -1139,7 +1198,8 @@ CabinPath::CabinPath(float rate) : rate_(rate), firLength_(firLengthFor(rate)) {
     re_.assign(static_cast<std::size_t>(firLength_) * 2, 0.0f);
     im_.assign(static_cast<std::size_t>(firLength_) * 2, 0.0f);
     fir_.assign(static_cast<std::size_t>(firLength_), 0.0f);
-    for (dsp::Convolver& filter : filters_) filter.init(128, firLength_ / 128);
+    const int partition = dsp::sameTime(128, rate);
+    for (dsp::Convolver& filter : filters_) filter.init(partition, firLength_ / partition);
     roomLeft_[0].init(rate, 0.0031f, 0.55f);
     roomLeft_[1].init(rate, 0.0073f, 0.5f);
     roomLeft_[2].init(rate, 0.0127f, 0.45f);

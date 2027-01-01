@@ -166,7 +166,7 @@ IntakePath::IntakePath(float sampleRate) : sr_(sampleRate) {
     fft_.init(kFftSize);
     re_.assign(kFftSize, 0.0f);
     im_.assign(kFftSize, 0.0f);
-    impulse_.assign(kLength, 0.0f);
+    impulse_.assign(static_cast<std::size_t>(dsp::sameTime(kLength, sampleRate)), 0.0f);
 }
 
 const std::vector<float>& IntakePath::compute(AirFilter filter, const IntakeGeometry& geometry) {
@@ -199,8 +199,9 @@ const std::vector<float>& IntakePath::compute(AirFilter filter, const IntakeGeom
         im_[static_cast<std::size_t>(k)] = static_cast<float>(magnitude * std::sin(angle));
     }
     fft_.transform(re_.data(), im_.data(), true);
-    for (int n = 0; n < kLength; ++n) {
-        const float rest = static_cast<float>(kLength - n) / (static_cast<float>(kLength) * 0.25f);
+    const int length = static_cast<int>(impulse_.size());
+    for (int n = 0; n < length; ++n) {
+        const float rest = static_cast<float>(length - n) / (static_cast<float>(length) * 0.25f);
         const float fade = rest < 1.0f ? rest * rest * (3.0f - 2.0f * rest) : 1.0f;
         impulse_[static_cast<std::size_t>(n)] = re_[static_cast<std::size_t>(n)] * scale * fade;
     }

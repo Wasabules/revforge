@@ -33,6 +33,12 @@ public:
     /** La boîte montée. Calcule la réponse du carter : à ne pas appeler à chaque bloc, seulement si la pièce change. */
     void setup(const GearboxSpec& spec);
     void setDrive(const GearboxDrive& drive);
+    /** L'état de la boîte que `o`, calculé à une autre cadence, a reçu en dernier : ses chocs passés ne se rejouent pas. */
+    void follow(const GearboxSound& o) {
+        setDrive(o.target_);
+        lastImpacts_ = o.target_.impacts;
+        lastClicks_ = o.target_.selectorClicks;
+    }
     /** `enginePhase` : position dans le cycle de 720°, de 0 à 1. Les chocs du claquement restent en phase avec les explosions. */
     float sample(float enginePhase);
     /** Où une roue folle en est dans son jeu, de -1 à 1, et la force du dernier choc. Lecture seule, pour l'affichage. */
@@ -95,6 +101,9 @@ private:
     float toothError(int tooth, int salt) const;
 
     float sr_;
+    /** Ce que garde chaque tirage d'un bruit continu (`dsp::noiseShare`), et un tel tirage. */
+    float noiseShare_;
+    float hiss() { return noise_.next() * noiseShare_; }
     float dt_;
     bool fed_ = false;
     bool ready_ = false;

@@ -386,6 +386,34 @@ void TyreSound::control(const ChassisWheel& in, bool rolling) {
     rotationRate_ = in.rollMs / (2.0f * kPi * km::max(in.radiusM, 0.1f)) * dt_;
 }
 
+void TyreSound::gatherRolling(const std::array<TyreSound*, kWheels>& tyres) {
+    const float n = static_cast<float>(kControlSamples);
+    TyreSound& first = *tyres[0];
+    const auto total = [&tyres](auto&& gainOf) {
+        float power = 0.0f;
+        for (const TyreSound* tyre : tyres) {
+            const float gain = gainOf(*tyre);
+            power += gain * gain;
+        }
+        return km::sqrt(power);
+    };
+    for (std::size_t b = 0; b < kBands; ++b) first.bandGain_[b].turn(total([b](const TyreSound& t) { return t.bandGain_[b].goal; }), n);
+    first.patternGain_.turn(total([](const TyreSound& t) { return t.patternGain_.goal / t.patternNorm_; }) * first.patternNorm_, n);
+    for (TyreSound* tyre : tyres) {
+        bool idle = true;
+        if (tyre != &first) {
+            for (Ramp& gain : tyre->bandGain_) gain.turn(0.0f, n);
+            tyre->patternGain_.turn(0.0f, n);
+        }
+        for (const Ramp& gain : tyre->bandGain_) idle = idle && gain.idle();
+        tyre->rollingIdle_ = idle && tyre->patternGain_.idle() && !ringing(tyre->dull_) && !ringing(tyre->roadTop_);
+        if (tyre->rollingIdle_) {
+            settle(tyre->dull_);
+            settle(tyre->roadTop_);
+        }
+    }
+}
+
 float TyreSound::roadSample() {
     const float noise = roadNoise_.next();
     float out = 0.0f;

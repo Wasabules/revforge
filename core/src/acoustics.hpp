@@ -99,6 +99,12 @@ struct Shelf {
         y1 = y;
         return y;
     }
+    /** Ce qui s'éteint s'éteint pour de bon : sous le plus petit nombre normal, chaque opération coûterait vingt fois son prix. */
+    void settle() {
+        if (km::abs(x1) < kNothing) x1 = 0.0f;
+        if (km::abs(y1) < kNothing) y1 = 0.0f;
+    }
+    static constexpr float kNothing = 1e-20f;
 };
 
 /** Pondération A numérique : les pôles analogiques, le plus aigu corrigé de la déformation fréquentielle. */
@@ -177,6 +183,7 @@ public:
      * allocation ; ne change rien aux oreilles.
      */
     void setAround(bool on);
+    bool givesAround() const { return aroundOn_; }
     /** Le dernier échantillon de ce rayonnement (Pa à 1 m) : toutes les sources, sans l'ombre de la caisse ni la distance, mais à l'heure où la tête les
      *  entend, donc au même Doppler. */
     float around() const { return around_; }
@@ -198,6 +205,15 @@ public:
     bool inJet() const { return jetExposed_; }
     /** La pression du vent et des bouffées dans le jet, pour chaque sortie (Pa) : à donner avant `process` si `inJet`. */
     void setJetSignal(int outlet, float pascals) { jetSignal_[static_cast<std::size_t>(outlet)] = pascals; }
+    /**
+     * De loin, des sources voisines n'en font qu'une : les roues et le plancher partent de la route, en fondu de `kGatherS`. Une source vidée de son bruit
+     * ne coûte plus rien : quatre ou cinq trajets au lieu de dix. Les deux sorties d'un échappement restent à leur place : leurs explosions alternent,
+     * et s'annuleraient en partie au même point.
+     */
+    void setGathered(bool on) { gathers_ = on; }
+    static constexpr float kGatherS = 0.05f;
+    /** Reprend l'écoute là où en est `o`, calculé à une autre cadence : la tête, son mouvement, son regard. Les trajets s'y rangent au prochain contrôle. */
+    void follow(const SoundField& o);
 
 private:
     struct Path {
@@ -244,6 +260,8 @@ private:
     float spread(const std::array<float, kSources>& in, float fade);
     /** `process` pendant le fondu d'un saut : l'ancien chemin et le nouveau, mêlés. */
     void processFading(const std::array<float, kSources>& in, float& left, float& right);
+    /** Les sources une fois regroupées (`setGathered`), et leur fondu avancé d'un échantillon. */
+    const std::array<float, kSources>& gathered(const std::array<float, kSources>& in);
     /** Le saut lui-même : les chemins d'avant figés, puis la tête à sa nouvelle place. */
     void cut(int controlSamples);
 
@@ -310,6 +328,10 @@ private:
     int fadeLeft_ = 0;
     float fadeShare_ = 1.0f;
     float fadeStep_ = 0.0f;
+    // Les sources regroupées : ce qu'on veut, et où en est le fondu.
+    bool gathers_ = false;
+    float gather_ = 0.0f;
+    std::array<float, kSources> merged_{};
 };
 
 /**
@@ -334,7 +356,7 @@ public:
     /** La réponse de la caisse : 1024 points à 48 kHz, 21 ms. À plus haute fréquence d'échantillonnage, autant de millisecondes. */
     static constexpr int kFirLength = 1024;
     static int groupOf(Source source);
-    /** Le nombre de points de la réponse à cette fréquence : une puissance de deux, au moins `kFirLength`, la même durée qu'à 48 kHz. */
+    /** Le nombre de points de la réponse à cette fréquence : une puissance de deux, la même durée qu'à 48 kHz, et `kFirLength` au moins hors de la demi-cadence. */
     static int firLengthFor(float rate);
 
 private:

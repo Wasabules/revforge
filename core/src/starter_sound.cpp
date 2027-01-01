@@ -91,7 +91,7 @@ constexpr float kModeWeightSpread = 0.5f;
 
 }  // namespace
 
-StarterSound::StarterSound(float sampleRate) : sr_(sampleRate) {
+StarterSound::StarterSound(float sampleRate) : sr_(sampleRate), noiseShare_(dsp::noiseShare(sampleRate)) {
     forceCoef_ = 1.0f - km::exp(-1.0f / (0.0015f * sr_));
     pitchFastCoef_ = 1.0f - km::exp(-1.0f / (0.012f * sr_));
     pitchSlowCoef_ = 1.0f - km::exp(-1.0f / (0.2f * sr_));
@@ -345,12 +345,12 @@ float StarterSound::sample(float rpm, bool cranking, float level) {
 
     // Trois tirages de bruit, toujours dans le même ordre : contact, balais, chocs. Chaque bande a en
     // plus son propre hasard, lent et rapide : c'est ce qui les empêche de bouger d'un bloc.
-    const float contactDraw = noise_.next();
-    const float brushDraw = noise_.next();
-    const float hitDraw = noise_.next();
+    const float contactDraw = noise_.next() * noiseShare_;
+    const float brushDraw = noise_.next() * noiseShare_;
+    const float hitDraw = noise_.next() * noiseShare_;
     for (std::size_t i = 0; i < wander_.size(); ++i) {
-        wander_[i] += (noise_.next() - wander_[i]) * wanderCoef_;
-        wanderSlow_[i] += (noise_.next() - wanderSlow_[i]) * wanderSlowCoef_;
+        wander_[i] += (noise_.next() * noiseShare_ - wander_[i]) * wanderCoef_;
+        wanderSlow_[i] += (noise_.next() * noiseShare_ - wanderSlow_[i]) * wanderSlowCoef_;
     }
     const auto moved = [this](std::size_t i) {
         const float fast = wander_[i] * kWanderDepth * 6.0f;

@@ -193,7 +193,7 @@ ChassisDrive restingChassis(const CarAcoustics& car, float loadN) {
     return d;
 }
 
-ChassisSound::ChassisSound(float sampleRate) : sr_(sampleRate), dt_(1.0f / sampleRate) {
+ChassisSound::ChassisSound(float sampleRate) : sr_(sampleRate), noiseShare_(dsp::noiseShare(sampleRate)), dt_(1.0f / sampleRate) {
     grassNorm_ = 1.0f / bandNoiseStd(kGrassHz, kGrassQ, sampleRate);
     carcassBand_.set(kCarcassHz, kCarcassQ, sampleRate);
     cavityBand_.set(kCavityHz, kCavityQ, sampleRate);
@@ -254,6 +254,16 @@ void ChassisSound::setDrive(const ChassisDrive& drive) {
     }
 }
 
+void ChassisSound::follow(const ChassisSound& o) {
+    fed_ = o.fed_;
+    if (!fed_) return;
+    for (std::size_t k = 0; k < wheels_.size(); ++k) {
+        wheels_[k].known = false;
+        wheels_[k].tyre.follow(o.wheels_[k].tyre);
+    }
+    setDrive(o.drive_);
+}
+
 float ChassisSound::reliefHz(int wheel) const {
     const Wheel& w = wheels_[static_cast<std::size_t>(wheel)];
     const Relief& r = reliefOf(w.in.ground);
@@ -266,6 +276,7 @@ void ChassisSound::control() {
         controlWheel(w);
         structure += w.tyre.structureN() * w.tyre.structureN();
     }
+    if (gathers_) TyreSound::gatherRolling({&wheels_[0].tyre, &wheels_[1].tyre, &wheels_[2].tyre, &wheels_[3].tyre});
     // Les quatre roues ne secouent pas la caisse ensemble : leurs puissances s'ajoutent, dans un seul bruit.
     structure_.aim(km::sqrt(structure), static_cast<float>(kControlSamples));
 }
@@ -335,11 +346,12 @@ void ChassisSound::controlWheel(Wheel& w) {
         // L'amplitude d'un grain pour que le crépitement ait son niveau : la puissance d'un train d'impulsions est sa cadence
         // fois le carré moyen d'une impulsion, 2 pour une loi exponentielle de moyenne 1.
         const float wanted = kCrunchPa * crunchSpeed / kCrunchRefMs * (trap ? 1.4f : 1.0f);
-        w.crunch.aim(w.grainChance > 0.0f ? wanted / km::sqrt(2.0f * w.grainChance) : 0.0f, n);
+        w.crunch.aim(w.grainChance > 0.0f ? wanted * noiseShare_ / km::sqrt(2.0f * w.grainChance) : 0.0f, n);
         const float throwing = smoothstep((rolling - kThrowFromMs) / (kThrowFullMs - kThrowFromMs));
         w.throwChance = kThrowsPerS * (trap ? 0.3f : 1.0f) * throwing * dt_;
         // Les gros cailloux d'un bac (16 à 32 mm) volent moins, mais frappent plus fort, et plus creux (supposé).
-        w.throwGain = kThrowPa * (trap ? 2.0f : 1.0f);
+        // L'impulsion tient en un échantillon : à demi-cadence, il dure deux fois plus longtemps.
+        w.throwGain = kThrowPa * (trap ? 2.0f : 1.0f) * noiseShare_ * noiseShare_;
         w.hollowShare = trap ? 1.6f : 1.0f;
     } else {
         w.grainChance = 0.0f;
@@ -398,7 +410,7 @@ float ChassisSound::reliefSample(Wheel& w, float& bodyForce) {
         edge = (km::max(up, 0.0f) + kSlapDrop * km::max(down, 0.0f)) * kEdgeArea * speed * share * relief.depthM / kEdgeDepthM * sr_;
     }
     w.slapBand.process(edge);
-    w.slapNoiseBand.process(strike * w.reliefNoise.next() * kNoiseRms);
+    w.slapNoiseBand.process(strike * w.reliefNoise.next() * noiseShare_ * kNoiseRms);
     // Sous 400 Hz, le pneu ne rayonne plus (NCHRP 1107) : ce qui reste là passe par la caisse.
     const float slap = w.slapBand.bp * w.slapBand.k + kSlapNoise * w.slapNoiseBand.bp * w.slapNoiseBand.k;
     w.slapHigh.process(slap);

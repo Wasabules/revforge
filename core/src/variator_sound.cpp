@@ -162,7 +162,7 @@ float VariatorSound::sample(float ripple) {
     if (slipForce_ > 1e-3f) {
         slipAt_ += slipHz_ * dt_;
         slipAt_ -= km::floor(slipAt_);
-        slipBand_.process(noise_.next());
+        slipBand_.process(noise_.next() * dsp::noiseShare(sr_));
         total += slipBand_.bp * slipForce_ * (1.0f + 0.7f * sine(slipAt_));
     }
     return total;

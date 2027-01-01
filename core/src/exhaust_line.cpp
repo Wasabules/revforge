@@ -323,7 +323,8 @@ ExhaustLine::ExhaustLine(float sampleRate) : sr_(sampleRate) {
     fft_.init(kFftSize);
     re_.assign(kFftSize, 0.0f);
     im_.assign(kFftSize, 0.0f);
-    impulse_.assign(kImpulseLength, 0.0f);
+    // À demi-cadence, la même durée tient en moitié moins de points.
+    impulse_.assign(static_cast<std::size_t>(dsp::sameTime(kImpulseLength, sampleRate)), 0.0f);
     outlet_.assign(kFftSize / 2 + 1, 0.0f);
     roomRe_.assign(kFftSize / 2 + 1, 0.0f);
     roomIm_.assign(kFftSize / 2 + 1, 0.0f);
@@ -617,18 +618,23 @@ const std::vector<float>& ExhaustLine::respond(const ExhaustSection* sections, s
     int start = 0;
     while (start < kFftSize - kImpulseLength && std::fabs(re_[static_cast<std::size_t>(start)]) < top * 0.002f) ++start;
     start = std::max(start - 8, 0);
+    if (startS_ >= 0.0f) start = std::min(static_cast<int>(std::lround(startS_ * sr_)), kFftSize - kImpulseLength);
+    startS_ = -1.0f;
+    skippedS_ = static_cast<float>(start) / sr_;
 
     double energy = 0.0;
     const float unscale = 1.0f / static_cast<float>(kFftSize);
-    for (int i = 0; i < kImpulseLength; ++i) {
+    const int length = static_cast<int>(impulse_.size());
+    for (int i = 0; i < length; ++i) {
         // Une fin en fondu : la réponse s'éteint sans couper net.
-        const float rest = static_cast<float>(kImpulseLength - i) / (static_cast<float>(kImpulseLength) * 0.3f);
+        const float rest = static_cast<float>(length - i) / (static_cast<float>(length) * 0.3f);
         const float fade = rest < 1.0f ? rest * rest * (3.0f - 2.0f * rest) : 1.0f;
         const float value = re_[static_cast<std::size_t>(start + i)] * fade * unscale;
         impulse_[static_cast<std::size_t>(i)] = value;
         energy += static_cast<double>(value) * value;
     }
-    gain_ = static_cast<float>(std::sqrt(energy));
+    // Deux fois moins de points portent chacun deux fois plus : le même gain à un bruit de même densité.
+    gain_ = static_cast<float>(std::sqrt(energy)) * dsp::noiseShare(sr_);
     return impulse_;
 }
 

@@ -42,7 +42,7 @@ constexpr float kRailReferenceBar = 200.0f;
 
 }  // namespace
 
-InjectorSound::InjectorSound(float sampleRate) : sr_(sampleRate) {}
+InjectorSound::InjectorSound(float sampleRate) : sr_(sampleRate), noiseShare_(dsp::noiseShare(sampleRate)) {}
 
 void InjectorSound::setup(const EngineProfile& p) {
     cylinderM3_ = 0.7854f * p.boreM * p.boreM * p.strokeM;
@@ -123,7 +123,7 @@ float InjectorSound::sample(float phase, int cylinders, const std::array<float, 
     }
     float needleIn = 0.0f;
     if (needleLeft_ > 0) {
-        needleIn = random() * needleAmp_;
+        needleIn = random() * noiseShare_ * needleAmp_;
         --needleLeft_;
     }
     float pumpIn = 0.0f;

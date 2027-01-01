@@ -41,6 +41,8 @@ private:
     void strike(float& amplitude, int& left, float level);
 
     float sr_;
+    /** Ce que garde chaque tirage d'un bruit continu (`dsp::noiseShare`). */
+    float noiseShare_;
     std::uint32_t rng_ = 0x6C8E9CF5;
     float cylinderM3_ = 0.0005f;
     float redlineRpm_ = 6000.0f;

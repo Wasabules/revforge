@@ -11,6 +11,7 @@
 #include "tyre_sound.hpp"
 #include "dsp.hpp"
 #include "exhaust_gas.hpp"
+#include "half_band.hpp"
 #include "exhaust_line.hpp"
 #include "gearbox_sound.hpp"
 #include "injector_sound.hpp"
@@ -428,6 +429,10 @@ struct GasPath {
 
 struct EngineSound::State {
     float sr;
+    /** Ce que chaque tirage d'un bruit continu garde à cette fréquence de calcul (`dsp::noiseShare`) : exactement 1, sauf à demi-cadence. */
+    float noiseShare;
+    /** Le retard moyen de la gigue, en échantillons (`kJitterDelay` à pleine cadence). */
+    float jitterDelay;
     std::uint32_t rng;
     const dsp::SineTable& sine = sineTable();
 
@@ -550,6 +555,13 @@ struct EngineSound::State {
 
     // ── Cylindres ──
     float phase = 0.0f;
+    /**
+     * Pendant le passage d'un calcul à l'autre (`setDetail`), celui qui ne s'entend pas encore cale son vilebrequin sur l'autre, `leadS` plus loin : ce qu'il
+     * sort plus tard. Nul le reste du temps.
+     */
+    const State* leader = nullptr;
+    float leadS = 0.0f;
+    float leadStep = 0.0f;
     int cylinders = 0;
     std::array<float, kMaxCylinders> pressure{};
     std::array<float, kMaxCylinders> timing{};
@@ -811,6 +823,8 @@ struct EngineSound::State {
 
     State(int sampleRate, std::int32_t seed)
         : sr(static_cast<float>(sampleRate)),
+          noiseShare(dsp::noiseShare(static_cast<float>(sampleRate))),
+          jitterDelay(static_cast<float>(dsp::sameTime(kJitterDelay, static_cast<float>(sampleRate)))),
           rng(seed == 0 ? 1u : static_cast<std::uint32_t>(seed)),
           field(static_cast<float>(sampleRate)),
           cabin(static_cast<float>(sampleRate)),
@@ -832,7 +846,7 @@ struct EngineSound::State {
             mix[k] = mixAt[k] = 1.0f;
         }
         gateCoef = 1.0f - km::exp(-1.0f / (kGateS * sr));
-        intakeResponse.init(kIntakePartition, IntakePath::kLength / kIntakePartition);
+        intakeResponse.init(dsp::sameTime(kIntakePartition, sr), IntakePath::kLength / kIntakePartition);
         valveDecay = km::exp(-1.0f / (0.0009f * sr));
         blockDecay = km::exp(-1.0f / (kStrikeS * sr));
         strikeRiseStep = 1.0f / (kStrikeRiseS * sr);
@@ -866,7 +880,7 @@ struct EngineSound::State {
         dryMeter.init(sr);
         gasNoisePitch = 1.0f;
         for (GasPath& path : gas) {
-            path.line.init(128, ExhaustLine::kImpulseLength / 128);
+            path.line.init(dsp::sameTime(128, sr), ExhaustLine::kImpulseLength / 128);
             path.highPass.set(85.0f, 0.707f, sr);
             // Un petit tube rayonne mal les très basses fréquences : deux étages, soit 24 dB par octave.
             path.highPassSecond.set(85.0f, 0.707f, sr);
@@ -1206,7 +1220,7 @@ struct EngineSound::State {
         }
         if (camPinEnv < 1e-4f) return 0.0f;
         camPinRise = km::min(camPinRise + 1.0f / (0.0002f * sr), 1.0f);
-        camPinBand.process(draw * camPinEnv * camPinRise);
+        camPinBand.process(draw * noiseShare * camPinEnv * camPinRise);
         camPinEnv *= camPinDecay;
         return camPinBand.bp;
     }
@@ -1383,7 +1397,7 @@ struct EngineSound::State {
             rockerRise = 0.0f;
         }
         rockerRise = km::min(rockerRise + 1.0f / (0.0005f * sr), 1.0f);
-        rockerBand.process(draw * rockerEnv * rockerRise);
+        rockerBand.process(draw * noiseShare * rockerEnv * rockerRise);
         rockerEnv *= rockerDecay;
         return rockerBand.bp;
     }
@@ -1425,8 +1439,14 @@ struct EngineSound::State {
             }
             strikeRise[i] = km::min(strikeRise[i] + strikeRiseStep, 1.0f);
             const float force = strikeEnv[i] * strikeRise[i];
-            own += draw(strikeRng[i]) * force;
-            shared += draw(strikeSharedRng[i]) * force;
+            if (noiseShare == 1.0f) {
+                own += draw(strikeRng[i]) * force;
+                shared += draw(strikeSharedRng[i]) * force;
+            } else {
+                // À demi-cadence, la même suite, deux tirages à la fois : lue un par un, le même coup sonnerait une octave plus bas.
+                own += 0.5f * (draw(strikeRng[i]) + draw(strikeRng[i])) * force;
+                shared += 0.5f * (draw(strikeSharedRng[i]) + draw(strikeSharedRng[i])) * force;
+            }
             strikeEnv[i] *= blockDecay;
         }
         strikeLow += (own - strikeLow) * strikeLowCoef;
@@ -1540,10 +1560,16 @@ struct EngineSound::State {
         idleShake = (1.0f - rpmFrac) * (1.0f - rpmFrac) * (1.0f - rpmFrac) * (1.0f - rpmFrac);
 
         // Le moteur ne tourne jamais rond : lente dérive, plus marquée au ralenti.
-        const float driftNoise = random();
+        const float driftNoise = random() * noiseShare;
         wobble += (driftNoise * kRpmDrift - wobble) * smoothing(kDriftTauS);
         const float drift = 1.0f + wobble * (1.0f - 0.7f * rpmFrac);
         phaseInc = km::max(rpm, 0.0f) * drift / 120.0f / sr;
+        leadStep = 0.0f;
+        if (leader != nullptr) {
+            float behind = leader->phase + leader->phaseInc * leader->sr * leadS - phase;
+            behind -= km::floor(behind + 0.5f);
+            leadStep = km::coerceIn(behind * smoothing(0.02f) / static_cast<float>(kControlSamples), -0.5f * phaseInc, phaseInc);
+        }
 
         // Pied levé, moteur lancé : l'injection se coupe, le moteur n'est plus qu'une pompe.
         // Un filet de gaz brûle encore : tenir un régime à vide ou rouler pied léger, ce n'est pas lever le pied.
@@ -2011,7 +2037,7 @@ struct EngineSound::State {
 
     /** La flamme du collecteur : un grondement, sans rythme propre. */
     float antiLagFlameSample() {
-        antiLagFlameBand.process(antiLagRandom());
+        antiLagFlameBand.process(antiLagRandom() * noiseShare);
         return antiLagFlameBand.bp * antiLagFlame * kAntiLagFlameInPipe;
     }
 
@@ -2032,7 +2058,7 @@ struct EngineSound::State {
         if (popEnv < 1e-3f && km::abs(popBody.bp) < 1e-4f) return 0.0f;
         popAttack = km::min(popAttack + 1.0f / (kPopAttackS * sr), 1.0f);
         const float envelope = popEnv * popAttack * (2.0f - popAttack);
-        const float noise = random();
+        const float noise = random() * noiseShare;
         popBlast.process(noise * envelope);
         const float pressureNow = popBlast.lp;
         popBody.process(pressureNow + envelope * kPopPush);
@@ -2045,10 +2071,10 @@ struct EngineSound::State {
     }
 
     void realTurboSample() {
-        const float whistleNoise = turboRandom();
+        const float whistleNoise = turboRandom() * noiseShare;
         whistleBand.process(whistleNoise);
         whistleLow.process(whistleNoise);
-        const float airNoise = turboRandom();
+        const float airNoise = turboRandom() * noiseShare;
         airBand.process(airNoise);
         const float shaft = turbine * turbine * kTurboWhistle * boostLevel * (0.35f + 0.65f * whistleFlow) * turboIn.levelShare;
         float out = (whistleBand.bp + kWhistleLowShare * whistleLow.bp) * shaft;
@@ -2056,14 +2082,14 @@ struct EngineSound::State {
         if (wastegate > 1e-3f) {
             flutterPhase += kWastegateRattleHz / sr;
             if (flutterPhase >= 1.0f) flutterPhase -= 1.0f;
-            const float gateNoise = turboRandom();
+            const float gateNoise = turboRandom() * noiseShare;
             wastegateBand.process(gateNoise);
             out += wastegateBand.bp * wastegate * kTurboWastegate * (0.72f + 0.28f * sinFast(flutterPhase));
         }
         // Pas d'enveloppe : le niveau suit le débit, sur quelques millisecondes pour ne pas cliquer.
         releaseEnv += (releaseGoal - releaseEnv) * releaseCoef;
         if (releaseEnv > 1e-3f) {
-            const float releaseNoise = turboRandom();
+            const float releaseNoise = turboRandom() * noiseShare;
             releaseBand.process(releaseNoise);
             releaseHorn.process(releaseNoise);
             out += (releaseBand.bp + releaseHorn.bp * kReleaseHorn) * releaseEnv * kTurboRelease;
@@ -2074,13 +2100,13 @@ struct EngineSound::State {
 
     /** Le sifflement et la soupape du second arbre, à son propre tirage : le premier n'en est pas décalé. */
     float turboSampleB() {
-        const float whistleNoise = turboRandomB();
+        const float whistleNoise = turboRandomB() * noiseShare;
         whistleBandB.process(whistleNoise);
         whistleLowB.process(whistleNoise);
         const float shaft = turbineB * turbineB * kTurboWhistle * boostLevel * (0.35f + 0.65f * whistleFlowB) * turboInB.levelShare;
         float out = (whistleBandB.bp + kWhistleLowShare * whistleLowB.bp) * shaft;
         if (wastegateB > 1e-3f) {
-            const float gateNoise = turboRandomB();
+            const float gateNoise = turboRandomB() * noiseShare;
             wastegateBandB.process(gateNoise);
             out += wastegateBandB.bp * wastegateB * kTurboWastegate * (0.72f + 0.28f * sinFast(flutterPhase));
         }
@@ -2092,21 +2118,21 @@ struct EngineSound::State {
             realTurboSample();
             return;
         }
-        const float whistleNoise = random();
+        const float whistleNoise = random() * noiseShare;
         whistleBand.process(whistleNoise);
-        const float airNoise = random();
+        const float airNoise = random() * noiseShare;
         airBand.process(airNoise);
         float out = whistleBand.bp * turbine * turbine * kTurboWhistle * boostLevel * (0.35f + 0.65f * load);
         out += airBand.bp * boost * boost * kTurboAir;
         if (wastegate > 1e-3f) {
             flutterPhase += kWastegateRattleHz / sr;
-            const float gateNoise = random();
+            const float gateNoise = random() * noiseShare;
             wastegateBand.process(gateNoise);
             out += wastegateBand.bp * wastegate * kTurboWastegate * (0.72f + 0.28f * sinFast(flutterPhase));
         }
         if (releaseEnv > 1e-3f) {
             releaseRise = km::min(releaseRise + kReleaseAttack, 1.0f);
-            const float releaseNoise = random();
+            const float releaseNoise = random() * noiseShare;
             releaseBand.process(releaseNoise);
             float shape = 1.0f;
             if (active.turboRelease == TurboRelease::Flutter) {
@@ -2133,7 +2159,7 @@ struct EngineSound::State {
             phaseStep *= 1.0f + camLope;
             camLope *= camLopeDecay;
         }
-        phase += phaseStep;
+        phase += phaseStep + leadStep;
         if (phase >= 1.0f) phase -= 1.0f;
         const float exhaustFromPhase = exhaustGas.opens(), exhaustToPhase = exhaustGas.closes();
 
@@ -2304,7 +2330,7 @@ struct EngineSound::State {
         }
 
         // Grondement : gaz et carrosserie, sans rythme propre. Il suit le niveau de la ligne.
-        const float rumbleNoise = random();
+        const float rumbleNoise = random() * noiseShare;
         rumble.process(rumbleNoise);
         const float rumbled = rumble.lp * kRumbleLevel * (0.4f + 0.6f * load) * (0.5f + 0.5f * rpmFrac) * crankHush * cutGate * lineGain * linePressure * exhaustLaw;
         const float rumbleShare = (twoPaths || active.routing != ExhaustRouting::Single) ? 0.5f : 1.0f;
@@ -2312,7 +2338,7 @@ struct EngineSound::State {
         const float gasA = exhaustA + rumbled * rumbleShare;
         const float gasB = exhaustB + rumbled * rumbleShare;
 
-        const float intakeNoise = random();
+        const float intakeNoise = random() * noiseShare;
         intakeBand.process(intakeNoise);
         // Pied levé, seul le bas du bruit reste ; les aigus reviennent avec la charge.
         const float bright = km::max(km::min(load * load, 1.0f), noiseOpen);
@@ -2322,7 +2348,7 @@ struct EngineSound::State {
 
         // Mécanique : souffle aigu du moteur, et claquements de soupapes.
         const float struck = strikeSample();
-        const float hashNoise = random();
+        const float hashNoise = random() * noiseShare;
         hashBand.process(hashNoise * strikeRest + struck * strikeBeat);
         // Petits cylindres, pièces légères et rapides : la mécanique s'entend plus haut et plus fort.
         const float metal = km::coerceIn(jetShape, 0.45f, 1.3f);
@@ -2336,7 +2362,7 @@ struct EngineSound::State {
             valveRise = 0.0f;
         }
         valveRise = km::min(valveRise + 1.0f / (0.0005f * sr), 1.0f);
-        const float tick = random() * valveEnv * valveRise;
+        const float tick = random() * noiseShare * valveEnv * valveRise;
         valveBand.process(tick);
         valveBandHigh.process(tick);
         const float seatTick = (valveBand.bp + 0.35f * valveBandHigh.bp) * kValveLevel * (0.5f + 0.5f * rpmFrac) * metal;
@@ -2354,7 +2380,7 @@ struct EngineSound::State {
         }
 
         if (p.diesel) {
-            const float knockNoise = random();
+            const float knockNoise = random() * noiseShare;
             knockBand.process(knockNoise);
             // Sans combustion, plus de claquement.
             float knock = knockBand.bp * knockEnv * kDieselKnock * (1.0f - 0.5f * load) * (1.0f - overrun) * p.dieselKnockScale;
@@ -2374,7 +2400,7 @@ struct EngineSound::State {
         // Ce que le bloc rayonne : la combustion, et un fond mécanique large.
         // Le reste sans rythme suit les explosions de loin ; les coups, eux, portent déjà leur enveloppe.
         const float blockSwell = 0.55f + 1.65f * km::min(blockEnv, 1.5f);
-        blockBand.process(addedRandom() * strikeRest * blockSwell + struck * strikeBeat * blockSteady);
+        blockBand.process(addedRandom() * noiseShare * strikeRest * blockSwell + struck * strikeBeat * blockSteady);
         blockBody.process(collector[0] + collector[1]);
         // Il suit les explosions, plus qu'un fond continu, et perd ses aigus : les parois du bloc en rayonnent peu.
         // Plus continu et sans cette coupure, il sonnait comme un bruit blanc sous le capot : 4 à 8 dB au-dessus de vrais compartiments, de 2 à 8 kHz.
@@ -2389,7 +2415,7 @@ struct EngineSound::State {
         inletTone.process(inletRate);
 
         // Le souffle du silencieux, à la sortie.
-        const float tailNoise = addedRandom();
+        const float tailNoise = addedRandom() * noiseShare;
         tailBand.process(tailNoise);
         // La bouche ne rayonne plus en (ka)² dans les aigus : ce souffle tombe vite au-dessus de quelques kilohertz.
         tailTop += (tailBand.bp - tailTop) * tailTopCoef;
@@ -2458,7 +2484,7 @@ struct EngineSound::State {
      * et la turbulence, à spectre plat sous 300 Hz, de 116 dB à 12 m/s (Korhonen, 2021) et en U².
      */
     void jetSample(int) {
-        const float noise = addedRandom();
+        const float noise = addedRandom() * noiseShare;
         jetLow.process(noise);
         jetLower.process(jetLow.lp);
         const float turbulence = jetLower.lp * 2.4f;
@@ -2484,7 +2510,7 @@ struct EngineSound::State {
         const float jitterDraw = second ? bankRandom() : random();
         path.jitterFirst += (jitterDraw * kNoiseRmsInverse - path.jitterFirst) * jitterCoef;
         path.jitterState += (path.jitterFirst - path.jitterState) * jitterCoef;
-        const float readAt = static_cast<float>(path.jitterAt) - static_cast<float>(kJitterDelay) - path.jitterState * jitterNow;
+        const float readAt = static_cast<float>(path.jitterAt) - jitterDelay - path.jitterState * jitterNow;
         const float shaken = dsp::readRing(path.jitterLine, readAt);
         path.jitterAt = path.jitterAt + 1 == static_cast<int>(path.jitterLine.size()) ? 0 : path.jitterAt + 1;
 
@@ -2521,7 +2547,7 @@ struct EngineSound::State {
         const float second = sinFast(phase * 8.0f);
         const float inverter = sinFast(phase * 12.0f);
         const float body = 0.42f * pole + 0.16f * second + (0.05f + 0.12f * load) * inverter;
-        const float noise = random();
+        const float noise = random() * noiseShare;
         turbulence.process(noise);
         tone.process((body * (0.5f + 0.5f * load) + turbulence.lp * 0.03f * (0.4f + 0.6f * load)) * kEvLevel);
         put(Source::Bay, tone.lp * kElectricPa * gain, MixPart::Engine);
@@ -2577,9 +2603,9 @@ struct EngineSound::State {
         const float tyreMix = mixOf(MixPart::Tyres);
         put(Source::Underfloor, underfloorSample() * kUnderfloorPa * eventGain, MixPart::Transmission);
         if (roadLevel > 1e-3f) {
-            const float windDraw = roadRandom();
+            const float windDraw = roadRandom() * noiseShare;
             windBand.process(windDraw);
-            const float tyreDraw = roadRandom();
+            const float tyreDraw = roadRandom() * noiseShare;
             tyreBand.process(tyreDraw);
             // Le pneu suit 34·lg(v) (CNOSSOS, à 7,5 m : 72 dB(A) à 70 km/h sur revêtement d'essai), l'air 60·lg(v) : il passe devant vers 130 km/h.
             // Peu d'énergie vers le haut (CNOSSOS : 13 dB de moins à 4 kHz qu'à 1 kHz, 23 dB à 8 kHz). Trop riche en aigus,
@@ -2692,6 +2718,261 @@ struct EngineSound::State {
         outGain += outGainStep;
         limit(left, right);
     }
+
+    // ── Ce qu'on règle : chaque réglage vaut pour le calcul complet et pour le réduit ──
+
+    void setProfile(const EngineProfile& profile) {
+        // Même moteur : pas de fondu inutile.
+        if (profile == wanted) return;
+        const bool live = wantedGeneration == activeGeneration && sameParts(profile, active);
+        wanted = profile;
+        if (live) {
+            // Seule l'isolation a changé ? L'habitacle se recalcule à part.
+            if (!(profile.car == active.car)) {
+                cabinCar = profile.car;
+                cabinPending = true;
+            }
+            active = profile;
+            applyDimensions(profile);
+        } else {
+            ++wantedGeneration;
+        }
+    }
+
+    void setChassis(const ChassisDrive& drive) {
+        chassisOn = true;
+        chassis.setDrive(drive);
+        placeWheels(drive);
+    }
+
+    void placeWheels(const ChassisDrive& drive) {
+        // Chaque roue rayonne là où l'hôte la met. Le contact bouge de quelques millimètres à chaque pas, avec la suspension : la
+        // source ne suit qu'au-delà de 2 cm, sans refaire sa géométrie à chaque pas.
+        for (int k = 0; k < kWheels; ++k) {
+            const Point3& at = drive.wheels[static_cast<std::size_t>(k)].at;
+            const Point3 wantedAt{at.x, at.y, at.z + kWheelSourceHeightM};
+            const Point3& now = field.placeOf(wheelSource(k));
+            const float dx = wantedAt.x - now.x, dy = wantedAt.y - now.y, dz = wantedAt.z - now.z;
+            if (dx * dx + dy * dy + dz * dz > 0.02f * 0.02f) field.movePlace(wheelSource(k), wantedAt);
+        }
+    }
+
+    void setGearbox(const GearboxSpec& spec, const GearboxDrive& drive) {
+        if (!gearboxKnown || !(spec == gearboxSpec)) {
+            gearboxSpec = spec;
+            gearboxKnown = true;
+            gearbox.setup(spec);
+        }
+        gearbox.setDrive(drive);
+    }
+
+    void setStereo(bool on) {
+        if (stereo == on) return;
+        stereo = on;
+        field.setStereo(on);
+    }
+
+    /** De loin : les sources voisines et les quatre pneus n'en font qu'un. */
+    void setGathered(bool on) {
+        field.setGathered(on);
+        chassis.setGathered(on);
+    }
+
+    /**
+     * Reprend là où en est `o`, le même moteur calculé à une autre cadence : ses réglages, son vilebrequin, ses cylindres, son écoute. Les filtres, les
+     * lignes à retard et tout ce qui se remet en moins de quelques dixièmes de seconde se remplissent ensuite, avant qu'on l'entende. Ne fait appel à
+     * aucune mémoire nouvelle ; un autre moteur y recalcule sa ligne, comme à tout changement de moteur.
+     */
+    void follow(const State& o) {
+        wanted = o.wanted;
+        if (!(wanted == active) || wantedGeneration != activeGeneration) {
+            if (o.active == wanted && !wanted.electric) line.startWith(o.line);
+            applyProfile(wanted);
+        }
+        activeGeneration = wantedGeneration;
+        cabinPending = false;
+        cabinFade = 1.0f;
+
+        driven = o.driven;
+        driveLoad = o.driveLoad;
+        driveThrottle = o.driveThrottle;
+        driveBoost = o.driveBoost;
+        driveCut = o.driveCut;
+        driveCrank = o.driveCrank;
+        chargeFill = o.chargeFill;
+        roadSpeed = o.roadSpeed;
+        roadSlip = o.roadSlip;
+        superchargerDriven = o.superchargerDriven;
+        superchargerIn = o.superchargerIn;
+        turboDriven = o.turboDriven;
+        turboIn = o.turboIn;
+        turboDrivenB = o.turboDrivenB;
+        turboInB = o.turboInB;
+        camIn = o.camIn;
+        ecuIn = o.ecuIn;
+        knockIn = o.knockIn;
+        startIn = o.startIn;
+        starter.follow(o.starter);
+        if (o.gearboxKnown) {
+            setGearbox(o.gearboxSpec, GearboxDrive{});
+            gearbox.follow(o.gearbox);
+        }
+        chassisOn = o.chassisOn;
+        chassis.follow(o.chassis);
+
+        // Le mélange et la route, en fondu chez l'autre.
+        windWanted = o.windWanted;
+        rollWanted = o.rollWanted;
+        windMix = o.windMix;
+        rollMix = o.rollMix;
+        for (std::size_t k = 0; k < mix.size(); ++k) mix[k] = mixAt[k] = o.mixAt[k];
+        perspective = o.perspective;
+        roadLevel = o.roadLevel;
+        roadRolling = o.roadRolling;
+
+        // Le moteur, là où il tourne.
+        phase = o.phase;
+        rpm = o.rpm;
+        rpmInput = o.rpmInput;
+        slowRpm = o.slowRpm;
+        load = o.load;
+        wobble = o.wobble;
+        overrun = o.overrun;
+        overrunSeconds = o.overrunSeconds;
+        cutGate = o.cutGate;
+        wasCut = o.wasCut;
+        wasCranking = o.wasCranking;
+        starterLevel = o.starterLevel;
+        gain = o.gain;
+        eventGain = o.eventGain;
+        gainStep = eventGainStep = 0.0f;
+        noiseOpen = o.noiseOpen;
+        pressure = o.pressure;
+        timing = o.timing;
+        nextTiming = o.nextTiming;
+        exhaustOpen = o.exhaustOpen;
+        intakeOpen = o.intakeOpen;
+        rotorFace = o.rotorFace;
+        burnMemory = o.burnMemory;
+        purity = o.purity;
+        camLope = 0.0f;
+        boost = o.boost;
+        turbine = o.turbine;
+        whistleFlow = o.whistleFlow;
+        wastegate = o.wastegate;
+        releaseEnv = o.releaseEnv;
+        releaseRise = o.releaseRise;
+        turbineB = o.turbineB;
+        whistleFlowB = o.whistleFlowB;
+        wastegateB = o.wastegateB;
+        gateShare[0] = o.gateShare[0];
+        gateShare[1] = o.gateShare[1];
+        antiLagFlame = o.antiLagFlame;
+        popHeat = o.popHeat;
+        popCooldown = o.popCooldown;
+        poppedThisLift = o.poppedThisLift;
+        volleyWait = 0.0f;
+        volleyLeft = 0;
+        popEnv = 0.0f;
+
+        // Qui écoute, et d'où.
+        listener = o.listener;
+        presetPosition = o.presetPosition;
+        setStereo(o.stereo);
+        field.setAround(o.field.givesAround());
+        field.follow(o.field);
+        // L'autre n'a pas encore monté son moteur : sa tête est à la place que lui donnait une autre voiture.
+        if (presetPosition && !(o.active == wanted)) applyListenerPreset();
+        if (chassisOn) placeWheels(chassis.drive());
+        cabinLevel = o.cabinLevel;
+        cabinStep = 0.0f;
+        cabinActive = false;
+        controlLeft = 0;
+        followLevels(o);
+    }
+
+    /** Le niveau de sortie suit ce qui s'entendait : sans cela, un calcul qui sort du silence arriverait trop fort. */
+    void followLevels(const State& o) {
+        toneDb = o.toneDb;
+        toneLoudDb = o.toneLoudDb;
+        outputEnergy = o.outputEnergy;
+        dryDb = o.dryDb;
+        dryLoudDb = o.dryLoudDb;
+        dryEnergy = o.dryEnergy;
+        outGain = o.outGain;
+        outGainStep = 0.0f;
+        limiterGain = o.limiterGain;
+        limiterPeak = o.limiterPeak;
+        popCount = o.popCount;
+        popLast = o.popLast;
+        popHeard = o.popHeard;
+        misfireCount = o.misfireCount;
+        twoStrokeEvents = o.twoStrokeEvents;
+    }
+};
+
+/**
+ * Le même moteur à demi-cadence, et le passage de l'un à l'autre. Le nouveau calcul tourne d'abord `kWarmS` sans s'entendre, le temps que ses lignes à
+ * retard (un trajet de 110 m), sa ligne d'échappement et ses filtres se remplissent ; puis un fondu de `kFadeS`, et l'ancien s'arrête.
+ */
+struct EngineSound::Reduced {
+    static constexpr float kWarmS = 0.45f;
+    static constexpr float kFadeS = 0.06f;
+
+    Reduced(float fullRate, std::int32_t seed) : state(static_cast<int>(fullRate) / 2, seed), fadeStep(1.0f / (kFadeS * fullRate)), warmSamples(static_cast<int>(kWarmS * fullRate)) {
+        later = static_cast<float>(dsp::HalfBandUp::kDelay) / fullRate;
+    }
+
+    State state;
+    std::array<dsp::HalfBandUp, 3> up;
+    /** Le second des deux échantillons que donne chaque pas : le résultat ne dépend pas de la taille des blocs. */
+    std::array<float, 3> spare{};
+    bool spared = false;
+    /** Lequel tourne. */
+    bool runs = false, fullRuns = true;
+    /** Vers quoi l'on va, et où l'on en est : 0, le complet seul ; 1, le réduit seul. */
+    bool down = false;
+    float share = 0.0f;
+    float fadeStep;
+    int warm = 0;
+    int warmSamples;
+    float later = 0.0f;  // le retard du réduit sur le complet, celui du suréchantillonnage (s)
+
+    void next(float rpm, float volume, std::array<float, 3>& out) {
+        if (spared) {
+            out = spare;
+            spared = false;
+            return;
+        }
+        std::array<float, 3> at{};
+        state.nextFrame(rpm, volume, at[0], at[1]);
+        at[2] = state.around;
+        if (!state.stereo) at[1] = 0.0f;
+        for (std::size_t k = 0; k < up.size(); ++k) up[k].push(at[k], out[k], spare[k]);
+        spared = true;
+    }
+
+    /** Un échantillon de plus : la part du réduit dans celui-ci. */
+    float advance(State& full) {
+        const float goal = down ? 1.0f : 0.0f;
+        if (warm > 0) {
+            if (--warm == 0) (down ? state : full).followLevels(down ? full : state);
+        } else if (share != goal) {
+            const float before = share;
+            share = km::coerceIn(share + (down ? fadeStep : -fadeStep), 0.0f, 1.0f);
+            // Celui qui s'entend compte les détonations : le compte ne recule pas quand on passe de l'un à l'autre.
+            if ((before < 0.5f) != (share < 0.5f)) {
+                State& to = down ? state : full;
+                const State& from = down ? full : state;
+                if (static_cast<std::int32_t>(from.popCount - to.popCount) > 0) to.popCount = from.popCount;
+            }
+        }
+        if (share == goal && warm == 0 && runs && fullRuns) {
+            (down ? fullRuns : runs) = false;
+            state.leader = full.leader = nullptr;
+        }
+        return share * share * (3.0f - 2.0f * share);
+    }
 };
 
 float toneGainOf(float heardDb) { return toneGain(heardDb, heardDb + kToneBassDb); }
@@ -2700,34 +2981,105 @@ EngineSound::EngineSound(int sampleRate, std::int32_t seed) : s_(std::make_uniqu
 
 EngineSound::~EngineSound() = default;
 
-void EngineSound::setProfile(const EngineProfile& profile) {
-    // Même moteur : pas de fondu inutile.
-    if (profile == s_->wanted) return;
-    const bool live = s_->wantedGeneration == s_->activeGeneration && State::sameParts(profile, s_->active);
-    s_->wanted = profile;
-    if (live) {
-        // Seule l'isolation a changé ? L'habitacle se recalcule à part.
-        if (!(profile.car == s_->active.car)) {
-            s_->cabinCar = profile.car;
-            s_->cabinPending = true;
-        }
-        s_->active = profile;
-        s_->applyDimensions(profile);
-    } else {
-        ++s_->wantedGeneration;
+const EngineSound::State& EngineSound::heard() const {
+    const Reduced* reduced = reduced_.load(std::memory_order_acquire);
+    return reduced != nullptr && reduced->share >= 0.5f ? reduced->state : *s_;
+}
+
+template <typename Setting>
+void EngineSound::each(Setting&& setting) {
+    setting(*s_);
+    Reduced* reduced = reduced_.load(std::memory_order_acquire);
+    if (reduced != nullptr && reduced->runs) setting(reduced->state);
+}
+
+void EngineSound::setDetail(Detail detail) {
+    if (s_->sr < dsp::kReducedBelow) return;
+    if (detail != Detail::Full && held_ == nullptr) {
+        held_ = std::make_unique<Reduced>(s_->sr, 0x3A51C7D);
+        for (std::size_t k = 0; k < kMixParts; ++k) held_->state.mixWanted[k].store(s_->mixWanted[k].load(std::memory_order_relaxed), std::memory_order_relaxed);
+        held_->state.perspectiveWanted.store(s_->perspectiveWanted.load(std::memory_order_relaxed), std::memory_order_relaxed);
+        reduced_.store(held_.get(), std::memory_order_release);
     }
+    detail_.store(static_cast<int>(detail), std::memory_order_release);
+}
+
+float EngineSound::reducedShare() const {
+    const Reduced* reduced = reduced_.load(std::memory_order_acquire);
+    return reduced != nullptr ? reduced->share : 0.0f;
+}
+
+void EngineSound::engage(Reduced& h) {
+    const Detail wanted = static_cast<Detail>(detail_.load(std::memory_order_acquire));
+    const bool down = wanted != Detail::Full;
+    if (down) h.state.setGathered(wanted == Detail::Distant);
+    if (down == h.down) return;
+    h.down = down;
+    if (h.runs && h.fullRuns) {
+        // Un demi-tour en plein passage : les deux tournent déjà. Si rien ne s'entendait encore du nouveau, il s'arrête.
+        h.warm = 0;
+        return;
+    }
+    State& to = down ? h.state : *s_;
+    State& from = down ? *s_ : h.state;
+    to.follow(from);
+    (down ? h.runs : h.fullRuns) = true;
+    if (down) h.spared = false;
+    if (!started_) {
+        // Rien ne s'est encore entendu : pas de passage, et l'autre n'a pas à tourner.
+        h.share = down ? 1.0f : 0.0f;
+        (down ? h.fullRuns : h.runs) = false;
+        return;
+    }
+    h.warm = h.warmSamples;
+    to.leader = &from;
+    from.leader = nullptr;
+    to.leadS = down ? h.later : -h.later;
+}
+
+void EngineSound::renderBoth(Reduced& h, float* left, float* right, float* around, int count) {
+    const bool stereo = right != nullptr;
+    if (h.runs) {
+        h.state.setStereo(stereo);
+        h.state.field.setAround(around != nullptr);
+    }
+    for (int i = 0; i < count; ++i) {
+        const float rpm = targetRpm_.load(std::memory_order_relaxed), volume = volume_.load(std::memory_order_relaxed);
+        std::array<float, 3> full{}, reduced{};
+        if (h.fullRuns) {
+            s_->nextFrame(rpm, volume, full[0], full[1]);
+            full[2] = s_->around;
+        }
+        if (h.runs) h.next(rpm, volume, reduced);
+        const float share = h.advance(*s_);
+        const auto mixed = [&](std::size_t k) { return share <= 0.0f ? full[k] : (share >= 1.0f ? reduced[k] : full[k] + (reduced[k] - full[k]) * share); };
+        left[i] = mixed(0);
+        if (stereo) right[i] = mixed(1);
+        if (around != nullptr) around[i] = mixed(2);
+    }
+}
+
+void EngineSound::setProfile(const EngineProfile& profile) {
+    each([&](State& s) { s.setProfile(profile); });
 }
 
 bool EngineSound::isSilent() const {
-    if (volume_.load(std::memory_order_relaxed) == 0.0f && s_->outGain < kSilenceGain) return true;
-    return s_->gain < kSilenceGain && targetRpm() < kMinRpm;
+    const State& s = heard();
+    if (volume_.load(std::memory_order_relaxed) == 0.0f && s.outGain < kSilenceGain) return true;
+    return s.gain < kSilenceGain && targetRpm() < kMinRpm;
 }
 
 void EngineSound::render(float* out, int count) {
-    if (s_->stereo) {
-        s_->stereo = false;
-        s_->field.setStereo(false);
+    s_->setStereo(false);
+    if (Reduced* reduced = reduced_.load(std::memory_order_acquire)) {
+        engage(*reduced);
+        if (reduced->runs) {
+            renderBoth(*reduced, out, nullptr, nullptr, count);
+            started_ = started_ || count > 0;
+            return;
+        }
     }
+    started_ = started_ || count > 0;
     float unused = 0.0f;
     for (int i = 0; i < count; ++i) {
         s_->nextFrame(targetRpm_.load(std::memory_order_relaxed), volume_.load(std::memory_order_relaxed), out[i], unused);
@@ -2736,10 +3088,16 @@ void EngineSound::render(float* out, int count) {
 
 void EngineSound::renderStereo(float* left, float* right, int count, float* around) {
     s_->field.setAround(around != nullptr);
-    if (!s_->stereo) {
-        s_->stereo = true;
-        s_->field.setStereo(true);
+    s_->setStereo(true);
+    if (Reduced* reduced = reduced_.load(std::memory_order_acquire)) {
+        engage(*reduced);
+        if (reduced->runs) {
+            renderBoth(*reduced, left, right, around, count);
+            started_ = started_ || count > 0;
+            return;
+        }
     }
+    started_ = started_ || count > 0;
     for (int i = 0; i < count; ++i) {
         s_->nextFrame(targetRpm_.load(std::memory_order_relaxed), volume_.load(std::memory_order_relaxed), left[i], right[i]);
         if (around != nullptr) around[i] = s_->around;
@@ -2756,91 +3114,102 @@ void EngineSound::renderSources(float* const* out, int count) {
 }
 
 void EngineSound::setDrive(float load, float boost, bool cut, bool cranking, float throttle) {
-    s_->driven = true;
-    s_->driveThrottle = throttle;
-    s_->driveLoad = load;
-    s_->driveBoost = boost;
-    s_->driveCut = cut;
-    s_->driveCrank = cranking;
+    each([&](State& s) {
+        s.driven = true;
+        s.driveThrottle = throttle;
+        s.driveLoad = load;
+        s.driveBoost = boost;
+        s.driveCut = cut;
+        s.driveCrank = cranking;
+    });
 }
 
 void EngineSound::setTurbo(const TurboDrive& drive) {
-    s_->turboDriven = true;
-    s_->turboIn = drive;
+    each([&](State& s) {
+        s.turboDriven = true;
+        s.turboIn = drive;
+    });
 }
 
 void EngineSound::setTurboB(const TurboDrive& drive) {
-    s_->turboDrivenB = true;
-    s_->turboInB = drive;
+    each([&](State& s) {
+        s.turboDrivenB = true;
+        s.turboInB = drive;
+    });
 }
 
 void EngineSound::setSupercharger(const SuperchargerDrive& drive) {
-    s_->superchargerDriven = true;
-    s_->superchargerIn = drive;
+    each([&](State& s) {
+        s.superchargerDriven = true;
+        s.superchargerIn = drive;
+    });
 }
 
-void EngineSound::setKnock(const KnockDrive& drive) { s_->knockIn = drive; }
+void EngineSound::setKnock(const KnockDrive& drive) {
+    each([&](State& s) { s.knockIn = drive; });
+}
 
-std::uint32_t EngineSound::knocks() const { return s_->knock.knocks(); }
+std::uint32_t EngineSound::knocks() const { return heard().knock.knocks(); }
 
-void EngineSound::setEcu(const EcuDrive& drive) { s_->ecuIn = drive; }
+void EngineSound::setEcu(const EcuDrive& drive) {
+    each([&](State& s) { s.ecuIn = drive; });
+}
 
-void EngineSound::setCam(const CamDrive& drive) { s_->camIn = drive; }
-void EngineSound::setCharge(float fill) { s_->chargeFill = fill; }
+void EngineSound::setCam(const CamDrive& drive) {
+    each([&](State& s) { s.camIn = drive; });
+}
+
+void EngineSound::setCharge(float fill) {
+    each([&](State& s) { s.chargeFill = fill; });
+}
 
 void EngineSound::setStarter(bool powered, bool meshed, float load, float supply) {
-    s_->starter.setState(powered, meshed, load, supply);
+    each([&](State& s) { s.starter.setState(powered, meshed, load, supply); });
 }
 
-void EngineSound::setStart(const StartDrive& drive) { s_->startIn = drive; }
+void EngineSound::setStart(const StartDrive& drive) {
+    each([&](State& s) { s.startIn = drive; });
+}
 
 void EngineSound::setRoadNoise(bool wind, bool tyres) {
-    s_->windWanted = wind ? 1.0f : 0.0f;
-    s_->rollWanted = tyres ? 1.0f : 0.0f;
+    each([&](State& s) {
+        s.windWanted = wind ? 1.0f : 0.0f;
+        s.rollWanted = tyres ? 1.0f : 0.0f;
+    });
 }
 
 void EngineSound::setMix(MixPart part, float gain) {
     if (part < MixPart::Exhaust || part >= MixPart::Count || !(gain >= 0.0f)) return;
-    s_->mixWanted[static_cast<std::size_t>(part)].store(km::min(gain, 4.0f), std::memory_order_relaxed);
+    const auto at = static_cast<std::size_t>(part);
+    s_->mixWanted[at].store(km::min(gain, 4.0f), std::memory_order_relaxed);
+    // De n'importe quel fil : au réduit aussi, qu'il tourne ou non.
+    if (Reduced* reduced = reduced_.load(std::memory_order_acquire)) reduced->state.mixWanted[at].store(km::min(gain, 4.0f), std::memory_order_relaxed);
 }
 
 void EngineSound::setPerspective(float share) {
-    if (share >= 0.0f) s_->perspectiveWanted.store(km::min(share, 1.0f), std::memory_order_relaxed);
+    if (!(share >= 0.0f)) return;
+    s_->perspectiveWanted.store(km::min(share, 1.0f), std::memory_order_relaxed);
+    if (Reduced* reduced = reduced_.load(std::memory_order_acquire)) reduced->state.perspectiveWanted.store(km::min(share, 1.0f), std::memory_order_relaxed);
 }
 
-void EngineSound::setDetail(Detail) {}
-
 void EngineSound::setRoad(float speedMs, float slipMs) {
-    s_->roadSpeed = speedMs;
-    s_->roadSlip = slipMs;
+    each([&](State& s) {
+        s.roadSpeed = speedMs;
+        s.roadSlip = slipMs;
+    });
 }
 
 void EngineSound::setChassis(const ChassisDrive& drive) {
-    s_->chassisOn = true;
-    s_->chassis.setDrive(drive);
-    // Chaque roue rayonne là où l'hôte la met. Le contact bouge de quelques millimètres à chaque pas, avec la suspension : la
-    // source ne suit qu'au-delà de 2 cm, sans refaire sa géométrie à chaque pas.
-    for (int k = 0; k < kWheels; ++k) {
-        const Point3& at = drive.wheels[static_cast<std::size_t>(k)].at;
-        const Point3 wanted{at.x, at.y, at.z + kWheelSourceHeightM};
-        const Point3& now = s_->field.placeOf(wheelSource(k));
-        const float dx = wanted.x - now.x, dy = wanted.y - now.y, dz = wanted.z - now.z;
-        if (dx * dx + dy * dy + dz * dz > 0.02f * 0.02f) s_->field.movePlace(wheelSource(k), wanted);
-    }
+    each([&](State& s) { s.setChassis(drive); });
 }
 
-float EngineSound::chassisSquealHz(int wheel) const { return s_->chassis.squealHz(wheel); }
-float EngineSound::chassisSquealShare(int wheel) const { return s_->chassis.squealShare(wheel); }
-float EngineSound::chassisReliefHz(int wheel) const { return s_->chassis.reliefHz(wheel); }
-std::uint32_t EngineSound::chassisStones() const { return s_->chassis.stones(); }
+float EngineSound::chassisSquealHz(int wheel) const { return heard().chassis.squealHz(wheel); }
+float EngineSound::chassisSquealShare(int wheel) const { return heard().chassis.squealShare(wheel); }
+float EngineSound::chassisReliefHz(int wheel) const { return heard().chassis.reliefHz(wheel); }
+std::uint32_t EngineSound::chassisStones() const { return heard().chassis.stones(); }
 
 void EngineSound::setGearbox(const GearboxSpec& spec, const GearboxDrive& drive) {
-    if (!s_->gearboxKnown || !(spec == s_->gearboxSpec)) {
-        s_->gearboxSpec = spec;
-        s_->gearboxKnown = true;
-        s_->gearbox.setup(spec);
-    }
-    s_->gearbox.setDrive(drive);
+    each([&](State& s) { s.setGearbox(spec, drive); });
 }
 
 void EngineSound::apply(const SoundDrive& d, const GearboxSpec* box) {
@@ -2868,52 +3237,58 @@ void EngineSound::apply(const SoundDrive& d, const GearboxSpec* box) {
 }
 
 void EngineSound::setListener(Listener listener) {
-    s_->listener = listener;
-    s_->presetPosition = true;
-    s_->applyListenerPreset();
+    each([&](State& s) {
+        s.listener = listener;
+        s.presetPosition = true;
+        s.applyListenerPreset();
+    });
 }
 
 void EngineSound::setListenerPosition(float x, float y, float z, float maxSpeed) {
-    s_->presetPosition = false;
-    s_->field.setTarget({x, y, z}, std::numeric_limits<float>::quiet_NaN(), maxSpeed);
+    each([&](State& s) {
+        s.presetPosition = false;
+        s.field.setTarget({x, y, z}, std::numeric_limits<float>::quiet_NaN(), maxSpeed);
+    });
 }
 
 void EngineSound::setListenerPose(const ListenerPose& pose) {
-    s_->presetPosition = false;
     // L'axe des oreilles, vers la gauche : le haut vectoriel le regard (x avant, y gauche, z haut).
     const Point3 up = pose.up.x == 0.0f && pose.up.y == 0.0f && pose.up.z == 0.0f ? Point3{0.0f, 0.0f, 1.0f} : pose.up;
     const Point3& f = pose.forward;
     const Point3 left{up.y * f.z - up.z * f.y, up.z * f.x - up.x * f.z, up.x * f.y - up.y * f.x};
-    s_->field.setPose(pose.at, left, pose.seconds);
+    each([&](State& s) {
+        s.presetPosition = false;
+        s.field.setPose(pose.at, left, pose.seconds);
+    });
 }
 
-float EngineSound::listenerX() const { return s_->field.position().x; }
+float EngineSound::listenerX() const { return heard().field.position().x; }
 
-float EngineSound::gearboxLoose(int index) const { return s_->gearbox.looseShare(index); }
-float EngineSound::gearboxStrike() const { return s_->gearbox.strike(); }
-float EngineSound::listenerY() const { return s_->field.position().y; }
+float EngineSound::gearboxLoose(int index) const { return heard().gearbox.looseShare(index); }
+float EngineSound::gearboxStrike() const { return heard().gearbox.strike(); }
+float EngineSound::listenerY() const { return heard().field.position().y; }
 
-float EngineSound::listenerZ() const { return s_->field.position().z; }
+float EngineSound::listenerZ() const { return heard().field.position().z; }
 
-float EngineSound::levelDbA() const { return s_->meter.db(); }
+float EngineSound::levelDbA() const { return heard().meter.db(); }
 
-float EngineSound::limiterGain() const { return s_->limiterGain; }
+float EngineSound::limiterGain() const { return heard().limiterGain; }
 
-std::uint32_t EngineSound::pops() const { return s_->popCount; }
-float EngineSound::lastPopForce() const { return km::min(s_->popLast / kPopStrong, 1.0f); }
+std::uint32_t EngineSound::pops() const { return heard().popCount; }
+float EngineSound::lastPopForce() const { return km::min(heard().popLast / kPopStrong, 1.0f); }
 
 float EngineSound::misfireShare() const {
-    return s_->twoStrokeEvents == 0 ? 0.0f : static_cast<float>(s_->misfireCount) / static_cast<float>(s_->twoStrokeEvents);
+    return heard().twoStrokeEvents == 0 ? 0.0f : static_cast<float>(heard().misfireCount) / static_cast<float>(heard().twoStrokeEvents);
 }
 
-std::uint32_t EngineSound::twoStrokeEvents() const { return s_->twoStrokeEvents; }
+std::uint32_t EngineSound::twoStrokeEvents() const { return heard().twoStrokeEvents; }
 
-float EngineSound::turbine() const { return s_->turbine; }
+float EngineSound::turbine() const { return heard().turbine; }
 
-float EngineSound::turboRelease() const { return s_->releaseEnv; }
+float EngineSound::turboRelease() const { return heard().releaseEnv; }
 
-float EngineSound::load() const { return s_->load; }
+float EngineSound::load() const { return heard().load; }
 
-float EngineSound::boost() const { return s_->boost; }
+float EngineSound::boost() const { return heard().boost; }
 
 }  // namespace revforge

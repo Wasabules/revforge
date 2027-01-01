@@ -135,8 +135,14 @@ public:
      * où plusieurs voitures se mêlent. Les gains de `setMix` n'y entrent pas : baisser une famille ne remonte pas les autres.
      */
     void setPerspective(float share);
-    /** Le détail du calcul (`Detail`), en fondu ; de n'importe quel fil. Le premier passage sous `Full` alloue, dans le fil appelant. */
+    /**
+     * Le détail du calcul (`Detail`) : sous `Full`, le même moteur se calcule à demi-cadence (rien au-dessus de 11 kHz), et `Distant` regroupe en plus ses
+     * sources. Le passage est un fondu : les deux calculs tournent ensemble une demi-seconde, vilebrequins en phase. De n'importe quel fil, un à la
+     * fois ; le premier passage sous `Full` alloue, dans le fil appelant, jamais le rendu. Sans effet sous 32 kHz, ni sur les pistes sèches.
+     */
     void setDetail(Detail detail);
+    /** La part du calcul réduit dans ce qui s'entend : 0, le calcul complet seul ; 1, le réduit seul. */
+    float reducedShare() const;
     /** La boîte et son état : ses dents sifflent et ses roues folles claquent. Sans cet appel, elle reste muette et ne coûte rien. */
     void setGearbox(const GearboxSpec& spec, const GearboxDrive& drive);
     /** Le claquement, pour l'affichage : position d'une roue folle dans son jeu (-1 à 1), force du dernier choc. Ne change rien au son. */
@@ -220,7 +226,23 @@ public:
 
 private:
     struct State;
+    struct Reduced;
+    /** Le passage demandé d'un calcul à l'autre, à prendre en compte au début d'un rendu. */
+    void engage(Reduced& reduced);
+    /** Un bloc pendant que le calcul réduit tourne, seul ou avec le complet. `right` nul : en mono. */
+    void renderBoth(Reduced& reduced, float* left, float* right, float* around, int count);
+    /** Le calcul qui s'entend en ce moment. */
+    const State& heard() const;
+    /** Un réglage : au calcul complet, qui les garde toujours tous, et au réduit s'il tourne. */
+    template <typename Setting>
+    void each(Setting&& setting);
+
     std::unique_ptr<State> s_;
+    std::unique_ptr<Reduced> held_;
+    // Le calcul réduit, une fois construit : publié d'un fil à l'autre.
+    std::atomic<Reduced*> reduced_{nullptr};
+    std::atomic<int> detail_{0};
+    bool started_ = false;
     std::atomic<float> targetRpm_{0.0f};
     std::atomic<float> volume_{0.7f};
 };

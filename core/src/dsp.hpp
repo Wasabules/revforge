@@ -101,6 +101,23 @@ struct AllPass {
     }
 };
 
+/** La cadence à laquelle les bruits du son ont été réglés à l'oreille (Hz), et celle sous laquelle on calcule à demi-cadence. */
+constexpr float kTunedRate = 48000.0f;
+constexpr float kReducedBelow = 32000.0f;
+
+/**
+ * Un bruit tiré à chaque échantillon garde sa variance quelle que soit la fréquence : à demi-cadence, la même énergie tient dans deux fois moins de
+ * hertz, et il sonne 3 dB trop fort. Ce que chaque tirage d'un bruit continu garde alors, pour la même densité qu'à 48 kHz ; exactement 1 aux
+ * fréquences ordinaires. Un tirage qui décide (une force, un instant, une chance) ne le prend pas.
+ */
+/**
+ * Une taille de partition ou un retard donnés en échantillons à pleine cadence : moitié moins à demi-cadence, pour le même temps. Toutes les sources d'une
+ * voiture gardent ainsi entre elles les mêmes retards, quelle que soit la cadence du calcul.
+ */
+inline int sameTime(int samples, float rate) { return rate < kReducedBelow ? samples / 2 : samples; }
+
+inline float noiseShare(float rate) { return rate < kReducedBelow ? km::sqrt(rate / kTunedRate) : 1.0f; }
+
 /** Générateur déterministe, dans [-1, 1[. */
 struct Noise {
     std::uint32_t state = 0x51A7E;

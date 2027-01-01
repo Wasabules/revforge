@@ -22,6 +22,8 @@ public:
     void setup(const StarterSpec& spec, float sizeScale);
     /** Alimenté ; pignon engagé dans la couronne ; couple transmis par les dents, rapporté au calage. */
     void setState(bool powered, bool meshed, float load, float supply = 0.0f);
+    /** Le même état que `o`, calculé à une autre cadence. */
+    void follow(const StarterSound& o) { setState(o.powered_, o.meshed_, o.load_, o.supply_); }
     /** `cranking` : le moteur ne brûle encore rien. `rpm` : régime du vilebrequin. */
     float sample(float rpm, bool cranking, float level);
 
@@ -34,6 +36,8 @@ private:
     void strikeWith(float force);
 
     float sr_;
+    /** Ce que garde chaque tirage d'un bruit continu (`dsp::noiseShare`). */
+    float noiseShare_;
     dsp::Noise noise_;
     StarterSpec spec_;
     bool powered_ = false;

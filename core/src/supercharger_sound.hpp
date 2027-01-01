@@ -36,6 +36,8 @@ private:
     void setBands(float hz);
 
     float sr_;
+    /** Ce que garde chaque tirage d'un bruit continu (`dsp::noiseShare`). */
+    float drawShare_;
     std::uint32_t rng_ = 0x2545F491;
     SuperchargerKind kind_ = SuperchargerKind::Roots;
     int pulses_ = 6;

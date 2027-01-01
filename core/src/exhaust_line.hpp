@@ -69,6 +69,8 @@ public:
 
     /** Énergie de la dernière réponse (racine de la somme des carrés) : sert à ce qui doit suivre son niveau. */
     float gain() const { return gain_; }
+    /** Le prochain calcul part du même instant que celui de `o`, à une autre cadence : chacune trouverait le premier front un peu ailleurs. */
+    void startWith(const ExhaustLine& o) { startS_ = o.skippedS_; }
     /** Atténuation (dB) par rapport au tube seul, moyennée dans cette bande : ce que la ligne retire. */
     double lossDb(double fromHz, double toHz) const;
 
@@ -93,6 +95,8 @@ private:
     std::vector<float> outlet_;  // |débit de sortie / débit d'entrée| de la dernière ligne, par case de FFT
     std::vector<float> roomRe_, roomIm_;  // ce que ses chambres font de l'aigu, de même : elles l'étalent
     float gain_ = 1.0f;
+    float skippedS_ = 0.0f;  // ce que la réponse laisse de côté avant son premier front (s)
+    float startS_ = -1.0f;   // ce qu'on lui demande de laisser, une fois ; négatif : à elle de trouver
 };
 
 }  // namespace revforge

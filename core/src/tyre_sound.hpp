@@ -56,6 +56,16 @@ public:
     void control(const ChassisWheel& in, bool rolling);
     /** Un échantillon : la pression à 1 m (Pa). */
     float sample();
+    /**
+     * De loin, quatre pneus qui roulent n'en font qu'un : le premier prend la puissance des quatre, bande par bande, et les autres ne roulent plus. Leur
+     * frottement et leur cri restent à chacun. Après leurs quatre `control`, à chaque contrôle.
+     */
+    static void gatherRolling(const std::array<TyreSound*, kWheels>& tyres);
+    /** Reprend ce qui dure : la chaleur de la gomme, et le chemin roulé. */
+    void follow(const TyreSound& o) {
+        heatK_ = o.heatK_;
+        path_ = o.path_;
+    }
     /** Ce que la route fait passer au moyeu en roulant (N, efficace) : la caisse l'entend (chassis_sound.cpp). */
     float structureN() const { return structureN_; }
 
@@ -94,6 +104,11 @@ private:
         float goal = 0.0f;
         void aim(float to, float samples) {
             now = goal;
+            goal = to;
+            step = (to - now) / samples;
+        }
+        /** Une autre cible pour le contrôle en cours. */
+        void turn(float to, float samples) {
             goal = to;
             step = (to - now) / samples;
         }
