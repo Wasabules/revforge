@@ -378,7 +378,7 @@ private:
     int firLength_ = kFirLength;
     dsp::MinimumPhase design_;
     std::array<std::vector<float>, kGroups> firs_;
-    /** La voiture que l'on prépare, et le groupe où l'on en est : `kGroups`, c'est prêt. */
+    /** La voiture que l'on prépare, et le groupe où l'on en est : `kGroups`, c'est prêt ; négatif, rien n'est commencé. */
     CarAcoustics next_;
     int group_ = -1;
     std::array<dsp::Convolver, kGroups> filters_;

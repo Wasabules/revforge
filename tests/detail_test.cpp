@@ -327,3 +327,39 @@ TEST_CASE("détail : un moteur préparé par morceaux a les mêmes filtres, au b
         }
     }
 }
+
+TEST_CASE("changer d'isolation puis de moteur : l'habitacle qu'on préparait laisse la place à celui qui arrive") {
+    // Sans rien de commencé, il n'y a rien à préparer : un pas de trop écrivait avant le premier filtre.
+    acoustics::CabinPath cabin(static_cast<float>(kRate));
+    const EngineProfile city = findPreset("city_14")->profile();
+    CHECK(cabin.prepare(48));
+    cabin.setCar(city.car);
+    CHECK(cabin.prepare(48));
+
+    // Une autre isolation sous le même moteur (l'habitacle se recalcule à part), puis un autre moteur, tout de suite ou plus tard : ce que fait le site
+    // entre deux voitures presque pareilles.
+    const EngineProfile truck = findPreset("iron_six_warhorse")->profile();
+    EngineProfile between = city;
+    between.car.insulation = truck.car.insulation == Insulation::Stripped ? Insulation::Luxury : Insulation::Stripped;
+    const auto levelAfter = [&](bool inTwo, int apart) {
+        EngineSound sound(kRate, 7);
+        sound.setListener(Listener::Cabin);
+        sound.setProfile(city);
+        sound.setTargetRpm(1500.0f);
+        std::vector<float> out(static_cast<std::size_t>(kRate / 2));
+        sound.render(out.data(), kRate / 2);
+        if (inTwo) sound.setProfile(between);
+        if (apart > 0) sound.render(out.data(), apart);
+        sound.setProfile(truck);
+        for (int i = 0; i < 3; ++i) sound.render(out.data(), kRate / 2);
+        double energy = 0.0;
+        for (const float v : out) energy += static_cast<double>(v) * v;
+        return 10.0 * std::log10(energy / out.size() + 1e-20);
+    };
+    const double straight = levelAfter(false, 0);
+    CHECK(straight > -80.0);
+    for (const int apart : {0, 240, 1200, 2400, 4800, 24000}) {
+        CAPTURE(apart);
+        CHECK(levelAfter(true, apart) == doctest::Approx(straight).epsilon(0.02));
+    }
+}

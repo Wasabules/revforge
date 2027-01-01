@@ -1179,7 +1179,8 @@ void CabinPath::begin(const CarAcoustics& car) {
 }
 
 bool CabinPath::prepare(int bins) {
-    if (group_ >= kGroups) return true;
+    // Rien de commencé, ou tout est prêt.
+    if (group_ < 0 || group_ >= kGroups) return true;
     const Source source = group_ == 0 ? Source::ExhaustA : (group_ == 1 ? Source::Bay : Source::Road);
     const auto logGain = [&](double hz) { return std::log(std::max(cabinTransfer(std::max(hz, 15.0), next_, source), 1e-7)); };
     if (design_.step(bins, firs_[static_cast<std::size_t>(group_)].data(), logGain)) {

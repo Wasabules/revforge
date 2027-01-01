@@ -1338,6 +1338,7 @@ struct EngineSound::State {
         field.setCar(p.car, !p.electric);
         if (presetPosition) applyListenerPreset();
         cabin.setCar(p.car);
+        cabinPending = false;
         phase = 0.0f;
         cylinders = p.firingCount;
         pieces = p.rotary ? p.rotors : (p.twoStroke ? p.pistons : cylinders);
@@ -1789,7 +1790,8 @@ struct EngineSound::State {
         } else if (inside <= 0.0f && cabinLevel <= 0.0f) {
             cabinActive = false;
         }
-        if (cabinPending) {
+        // Un moteur qui arrive monte son habitacle avec lui, et le prépare déjà : celui qu'on attendait lui laisse la place.
+        if (cabinPending && wantedGeneration == activeGeneration) {
             cabinFade += (0.0f - cabinFade) * cabinCoef;
             if (cabinFade < 0.01f) {
                 cabin.setCar(cabinCar);
