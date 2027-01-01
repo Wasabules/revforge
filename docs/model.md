@@ -541,6 +541,12 @@ Known to be out of range: under the hood, from 1 to 8 kHz, still 4 to 6 dB above
 missing there (A−Z of −0.2 versus −3.5); sport 4-cylinder, at idle: 6 dB too much at 125 Hz, 6 dB too little at 500 Hz. The
 perceptual comparator (`tools/perceptual_compare.py`) says so too.
 
+**What the car sends all around it** (`SoundField::around`, for a game) is the sum of its sources at 1 m, without the body or the distance. Averaged
+over all directions, the mouth of a pipe gives back within 1 dB what it receives (the Levine and Schwinger poles and zeros, weighted by solid angle): no
+directivity is left in it, only what the jet scatters beyond ka ≈ 5, and the closed bonnet. This sum keeps the delay of the path, hence the Doppler. It is
+what the walls of a tunnel receive: six metres in front of a V8 at full load, the head hears 16 dB less than six metres behind, the walls receive the
+same.
+
 ## The cabin
 
 Three groups of sources (exhaust, engine, road and underfloor) each go through a 1024-point minimum-phase filter at 48 kHz (21 ms,

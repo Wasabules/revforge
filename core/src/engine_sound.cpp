@@ -2661,6 +2661,9 @@ struct EngineSound::State {
         return 0.5f * (a * a + b * b);
     }
 
+    /** Ce que la voiture envoie tout autour d'elle, à cet échantillon (`SoundField::around`) : zéro si personne ne le demande. */
+    float around = 0.0f;
+
     void nextFrame(float wantedRpm, float volume, float& left, float& right) {
         generateFrame(wantedRpm, volume);
         float l = 0.0f, r = 0.0f;
@@ -2678,6 +2681,7 @@ struct EngineSound::State {
         outputEnergy += (loudness(l, r) - outputEnergy) * outputCoef;
         left = l * outGain;
         right = r * outGain;
+        around = field.around() * outGain;
         outGain += outGainStep;
         limit(left, right);
     }
@@ -2723,13 +2727,15 @@ void EngineSound::render(float* out, int count) {
     }
 }
 
-void EngineSound::renderStereo(float* left, float* right, int count) {
+void EngineSound::renderStereo(float* left, float* right, int count, float* around) {
+    s_->field.setAround(around != nullptr);
     if (!s_->stereo) {
         s_->stereo = true;
         s_->field.setStereo(true);
     }
     for (int i = 0; i < count; ++i) {
         s_->nextFrame(targetRpm_.load(std::memory_order_relaxed), volume_.load(std::memory_order_relaxed), left[i], right[i]);
+        if (around != nullptr) around[i] = s_->around;
     }
 }
 

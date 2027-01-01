@@ -708,6 +708,71 @@ double powerOf(const std::vector<float>& x) {
 
 }  // namespace
 
+TEST_CASE("ce que la voiture envoie tout autour : le même devant et derrière, à l'heure du trajet, sans rien changer aux oreilles") {
+    struct Heard {
+        std::vector<float> left, right, around;
+    };
+    // Plein gaz à 5000 tr/min, la caméra à `x` mètres devant (ou derrière) ; la perspective entière laisse à la sortie le même gain partout.
+    const auto listen = [](float x, bool around) {
+        revforge_sound* sound = revforge_sound_create("v8_cross_plane", kRate, nullptr);
+        revforge_sound_set_perspective(sound, 1.0f);
+        revforge_listener_pose pose{};
+        pose.size = sizeof(pose);
+        pose.position[0] = x;
+        pose.position[2] = 1.2f;
+        pose.forward[0] = x > 0.0f ? -1.0f : 1.0f;
+        revforge_sound_set_listener_pose(sound, &pose);
+        Heard h;
+        std::vector<float> l(kBlock), r(kBlock), a(kBlock);
+        long allocations = 0;
+        const int blocks = 2 * kRate / kBlock;
+        for (int i = 0; i < blocks; ++i) {
+            revforge_sound_input in{};
+            in.size = sizeof(in);
+            in.time_s = static_cast<double>((i + 1) * kBlock) / kRate;
+            in.rpm = 5000.0f;
+            in.throttle = in.load = 1.0f;
+            in.gear = 3;
+            in.clutch = 1.0f;
+            revforge_sound_set_input(sound, &in);
+            const long before = g_allocations.load();
+            if (around) revforge_sound_render_around(sound, l.data(), r.data(), a.data(), kBlock);
+            else revforge_sound_render(sound, l.data(), r.data(), kBlock);
+            if (i > 20) allocations += g_allocations.load() - before;
+            h.left.insert(h.left.end(), l.begin(), l.end());
+            h.right.insert(h.right.end(), r.begin(), r.end());
+            h.around.insert(h.around.end(), a.begin(), a.end());
+        }
+        CHECK(allocations == 0);
+        revforge_sound_destroy(sound);
+        return h;
+    };
+    const Heard front = listen(6.0f, true), plain = listen(6.0f, false), rear = listen(-6.0f, true), far = listen(16.0f, true);
+    CHECK(front.left == plain.left);
+    CHECK(front.right == plain.right);
+    // La caisse cache l'échappement à qui est devant ; les parois, elles, reçoivent tout.
+    const std::size_t from = kRate, to = 2 * kRate - kBlock;
+    const auto db = [&](const std::vector<float>& a, const std::vector<float>& b) { return 10.0 * std::log10(energyOf(a, from, to) / energyOf(b, from, to)); };
+    CAPTURE(db(rear.left, front.left));
+    CAPTURE(db(rear.around, front.around));
+    CHECK(db(rear.left, front.left) > 4.0);
+    // À la marge de la sortie près (`kOutputRmsMax`), qui baisse un peu la voiture entendue de derrière, pleins gaz.
+    CHECK(std::abs(db(rear.around, front.around)) < 2.0);
+    // Dix mètres de plus : le même signal, 29 ms plus tard.
+    const int late = static_cast<int>(std::lround(10.0 / 343.0 * kRate));
+    double best = -1.0;
+    int lag = 0;
+    for (int d = late - 300; d <= late + 300; ++d) {
+        double sum = 0.0;
+        for (std::size_t i = from; i < from + 8000; ++i) sum += static_cast<double>(front.around[i - static_cast<std::size_t>(d)]) * static_cast<double>(far.around[i]);
+        if (sum > best) {
+            best = sum;
+            lag = d;
+        }
+    }
+    CHECK(std::abs(lag - late) <= 25);
+}
+
 TEST_CASE("le mélange : chaque famille se règle seule, et leur somme refait le son du modèle") {
     for (const bool chassis : {false, true}) {
         CAPTURE(chassis);

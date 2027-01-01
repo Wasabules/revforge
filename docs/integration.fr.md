@@ -339,6 +339,15 @@ après le sonomètre (`revforge_tone_gain`) ramène le niveau réel vers la sort
 rien ne change : l'écoute par défaut est celle du site, et les empreintes sont inchangées. Limite : les retards cessent de croître
 au-delà de 65 m environ (0,2 s).
 
+## Un tunnel
+
+`revforge_sound_render` donne ce que la tête entend : devant la voiture, la caisse lui cache l'échappement. Les parois d'un tunnel, elles, le reçoivent, et
+le renvoient. Une réverbération nourrie du son déjà entendu perdrait donc une détonation dès que la caméra passe devant. `revforge_sound_render_around` rend
+les deux mêmes oreilles, au bit près, et un troisième canal : ce que la voiture envoie tout autour d'elle, toutes ses sources à 1 m, au gain de la sortie,
+sans l'ombre de la caisse ni la distance, mais au Doppler de ce point d'écoute. Il se donne à la réverbération du jeu, dont le niveau ne dépend alors que du
+tunnel. Dans un navigateur : `createRevforgeNode(context, { mode: 'sound', around: true })`, puis `node.node.connect(echo, 1)`. Une caméra dans l'habitacle
+l'entend à travers la caisse : au jeu de l'assourdir.
+
 ## Les pistes sèches par source
 
 Pour un jeu qui spatialise lui-même (FMOD, Wwise, Unity) : `revforge_sound_render_sources` rend les dix sources de la voiture,
@@ -473,7 +482,7 @@ dans le navigateur (Playwright, sans écran, rendu logiciel) : la physique de 0,
 par image, et le son du worklet de 10 % (Firefox) à 26 % (Chromium) du temps réel, gonflé par le rendu logiciel qui partage les
 cœurs. Un véhicule prend environ 54 ko du module, son son les 1,4 Mo de tout son.
 
-Mémoire par voiture : environ 1,4 Mo avec son son (les lignes à retard des dix sources et de l'écho prennent 704 ko à 48 kHz, les convolutions
+Mémoire par voiture : environ 1,4 Mo avec son son (les lignes à retard des dix sources, de l'écho et du rayonnement tout autour prennent 768 ko à 48 kHz, les convolutions
 de l'habitacle et de l'échappement l'essentiel du reste), environ 30 ko sans son (la physique seule), plus son mémo quand le moteur
 a des tables coûteuses (de quelques ko à quelques dizaines). Le module WebAssembly de la bibliothèque a une mémoire fixe de 16 Mo,
 sans croissance : onze voitures avec son, ou des centaines sans (`REVFORGE_LIBRARY_MEMORY_MB` à la configuration pour

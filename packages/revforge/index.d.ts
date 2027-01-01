@@ -383,6 +383,8 @@ declare abstract class Voice {
   /** Les détonations à l'échappement depuis le début, et la force de la dernière (0 à 1 à peu près). */
   readonly pops: { count: number; force: number };
   sourcePosition(source: SourceName | number): Vec3;
+  /** `[left, right, around]` : les oreilles, et ce que la voiture envoie tout autour d'elle (pour la réverbération d'un tunnel). */
+  renderAround(frames: number): Float32Array[];
   /** Les pistes sèches (Pa à 1 m), dans l'ordre de `SOURCES` : vues valables jusqu'au rendu suivant. */
   renderSources(frames: number): Float32Array[];
 }
@@ -438,6 +440,8 @@ export interface NodeOptions {
   wasm?: string | URL | ArrayBuffer | Uint8Array;
   worklet?: string | URL;
   telemetryHz?: number;
+  /** Une seconde sortie, un canal : ce que la voiture envoie tout autour d'elle (mode 'sound'), à donner à la réverbération d'un tunnel. */
+  around?: boolean;
   /** Une fois par seconde, ce que coûte le rendu dans le worklet (`RevforgeNode.stats`). */
   measure?: boolean;
 }

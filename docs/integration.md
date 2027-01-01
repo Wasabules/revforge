@@ -335,6 +335,15 @@ after the level meter (`revforge_tone_gain`) brings the real level towards the o
 these calls, nothing changes: the default listening is that of the site and the fingerprints are unchanged. Limit: delays
 stop growing beyond about 65 m (0.2 s).
 
+## A tunnel
+
+`revforge_sound_render` gives what the head hears: in front of the car, the body hides the exhaust from it. The walls of a tunnel do receive it, and send it
+back. A reverb fed with the sound already heard would thus lose a bang as soon as the camera is in front. `revforge_sound_render_around` renders the same two
+ears, to the bit, and a third channel: what the car sends all around it, all its sources at 1 m, at the gain of the output, without the body's shadow or the
+distance, but with the Doppler of this listening point. Feed it to the game's reverb, whose level then depends on the tunnel alone. In a browser:
+`createRevforgeNode(context, { mode: 'sound', around: true })`, then `node.node.connect(echo, 1)`. A camera in the cabin hears it through the body: muffling
+it is up to the game.
+
 ## Dry tracks per source
 
 For a game that spatializes itself (FMOD, Wwise, Unity): `revforge_sound_render_sources` renders the ten sources of the car,
@@ -462,7 +471,7 @@ to 12.7 % of one core at 48 kHz in stereo (the car's sound alone, 5.5 to 8 %). T
 worklet's sound 10 % (Firefox) to 26 % (Chromium) of real time, inflated by the software renderer sharing the cores. A vehicle
 takes about 54 KB of the module, its sound the 1.4 MB of any sound.
 
-Memory per car: about 1.4 MB with its sound (the delay lines of the ten sources and of the echo take 704 KB at 48 kHz; the cabin and exhaust
+Memory per car: about 1.4 MB with its sound (the delay lines of the ten sources, of the echo and of the all-round output take 768 KB at 48 kHz; the cabin and exhaust
 convolutions most of the rest), about 30 KB without sound (physics only), plus its memo when the engine has expensive tables
 (a few to a few tens of kilobytes). The library's WebAssembly module has a fixed memory of 16 MB, without growth: eleven
 cars with sound, or hundreds without (`REVFORGE_LIBRARY_MEMORY_MB` at configure time to change it). Configuring a car (creating

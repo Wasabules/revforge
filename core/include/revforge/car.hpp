@@ -106,8 +106,8 @@ public:
     float sampleRate() const { return sampleRate_; }
     /** La physique avance de `frames` échantillons, puis le son les rend. `right` nul : un seul canal. */
     void process(float* left, float* right, int frames);
-    /** Le son seul, sans avancer la physique : les états de `step` rejoints en ligne droite. `right` nul : un seul canal. */
-    void render(float* left, float* right, int frames);
+    /** Le son seul, sans avancer la physique : les états de `step` rejoints en ligne droite. `right` nul : un seul canal. `around` : voir `EngineSound::renderStereo`. */
+    void render(float* left, float* right, int frames, float* around = nullptr);
     /** Les pistes sèches (`EngineSound::renderSources`), comme `render` : `out` a `kSources` pointeurs. */
     void renderSources(float* const* out, int frames);
 

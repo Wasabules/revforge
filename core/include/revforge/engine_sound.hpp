@@ -197,8 +197,12 @@ public:
 
     /** Un seul canal : un micro au centre de la tête. Sert aux tests et aux empreintes. */
     void render(float* out, int count);
-    /** Les deux oreilles : retards et ombre de la tête. */
-    void renderStereo(float* left, float* right, int count);
+    /**
+     * Les deux oreilles : retards et ombre de la tête. `around`, s'il est donné, reçoit en plus ce que la voiture envoie tout autour d'elle, au gain de la
+     * sortie : toutes ses sources à 1 m, sans l'ombre de la caisse, au Doppler de ce point d'écoute. Un jeu le donne aux parois d'un tunnel. Les oreilles
+     * reçoivent le même son, au bit près, avec ou sans lui.
+     */
+    void renderStereo(float* left, float* right, int count, float* around = nullptr);
     /**
      * Les pistes sèches, pour un jeu qui spatialise lui-même (FMOD, Wwise, Unity…) : chaque `Source` en pascals à 1 m d'elle,
      * dans l'air du jour, comme les reçoit `stem` dans le mélange, avant tout trajet jusqu'à l'oreille (directivité, caisse,

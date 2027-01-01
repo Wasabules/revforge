@@ -546,6 +546,12 @@ prises, mêmes voitures, mêmes micros : BBC, La Sonothèque, Mercedes 190E, Sat
 Hors plage, connu : sous le capot, de 1 à 8 kHz, encore 4 à 6 dB au-dessus du gabarit, et les graves y manquent (A−Z de −0,2 pour −3,5) ; 4 cylindres
 en sport, ralenti : 6 dB de trop à 125 Hz, 6 dB de moins à 500 Hz. Le comparateur perceptif (`tools/perceptual_compare.py`) le dit aussi.
 
+**Ce que la voiture envoie tout autour** (`SoundField::around`, pour un jeu) est la somme de ses sources à 1 m, sans la caisse ni la distance. En
+moyenne sur toutes les directions, la bouche d'un tube rend à 1 dB près ce qu'elle reçoit (les pôles et zéros de Levine et Schwinger, pondérés par
+l'angle solide) : aucune directivité n'y reste, seulement ce que le jet diffuse au-delà de ka ≈ 5, et le capot fermé. Cette somme garde le retard du
+trajet, donc le Doppler. C'est ce que reçoivent les parois d'un tunnel : six mètres devant un V8 à pleine charge, la tête entend 16 dB de moins que
+six mètres derrière, les parois reçoivent la même chose.
+
 ## L'habitacle
 
 Trois groupes de sources (échappement, moteur, route et plancher) traversent chacun un filtre à phase minimale de 1024 points à 48 kHz (21 ms, et autant de
