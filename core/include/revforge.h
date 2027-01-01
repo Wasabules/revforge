@@ -391,6 +391,17 @@ REVFORGE_API void revforge_sound_set_mix(revforge_sound* sound, int32_t part, fl
  * la caméra bouge et où plusieurs voitures se mêlent, prend 0,7 à 1.
  */
 REVFORGE_API void revforge_sound_set_perspective(revforge_sound* sound, float share);
+/* Ce que le calcul d'un son détaille (`revforge_sound_set_detail`), du plus cher au moins cher. */
+#define REVFORGE_DETAIL_FULL 0    /* tout, à la fréquence demandée : le son du modèle, au bit près */
+#define REVFORGE_DETAIL_REDUCED 1 /* les mêmes causes, calculées à la moitié de la fréquence : rien au-dessus de 11 kHz environ, moitié moins de calcul */
+#define REVFORGE_DETAIL_DISTANT 2 /* pour une voiture qui n'est pas celle qu'on conduit : en plus, ses sources regroupées et un seul pneu pour quatre */
+#define REVFORGE_DETAILS 3
+/**
+ * Le détail du calcul (`REVFORGE_DETAIL_*`), pour un appareil qui peine ou une voiture lointaine ; agit de n'importe quel fil. Le passage se fait en fondu,
+ * moteur en phase : les deux calculs tournent ensemble une demi-seconde. Le premier passage sous `REVFORGE_DETAIL_FULL` alloue, dans le fil appelant ;
+ * le rendu, jamais. Hors de portée, sans effet.
+ */
+REVFORGE_API void revforge_sound_set_detail(revforge_sound* sound, int32_t detail);
 /** `REVFORGE_LISTENER_*` : une position toute prête, rejointe en glissant. */
 REVFORGE_API void revforge_sound_set_listener(revforge_sound* sound, int32_t listener);
 

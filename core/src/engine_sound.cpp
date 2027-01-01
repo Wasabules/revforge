@@ -2808,6 +2808,8 @@ void EngineSound::setPerspective(float share) {
     if (share >= 0.0f) s_->perspectiveWanted.store(km::min(share, 1.0f), std::memory_order_relaxed);
 }
 
+void EngineSound::setDetail(Detail) {}
+
 void EngineSound::setRoad(float speedMs, float slipMs) {
     s_->roadSpeed = speedMs;
     s_->roadSlip = slipMs;

@@ -135,6 +135,8 @@ public:
      * où plusieurs voitures se mêlent. Les gains de `setMix` n'y entrent pas : baisser une famille ne remonte pas les autres.
      */
     void setPerspective(float share);
+    /** Le détail du calcul (`Detail`), en fondu ; de n'importe quel fil. Le premier passage sous `Full` alloue, dans le fil appelant. */
+    void setDetail(Detail detail);
     /** La boîte et son état : ses dents sifflent et ses roues folles claquent. Sans cet appel, elle reste muette et ne coûte rien. */
     void setGearbox(const GearboxSpec& spec, const GearboxDrive& drive);
     /** Le claquement, pour l'affichage : position d'une roue folle dans son jeu (-1 à 1), force du dernier choc. Ne change rien au son. */
