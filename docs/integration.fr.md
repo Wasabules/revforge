@@ -407,6 +407,7 @@ celui de la table.
   choix au constructeur.
 - `tyre` (`touring`, `summer`, `sport`, `semislick`, `drag`) : l'adhérence des pneus. Absent, ceux de tourisme pour la voiture seule,
   ceux de la carrosserie pour la brique véhicule.
+- `dragArea` et `downforceArea` (m²) : ce que l'air retient et ce qu'il appuie. Absents ou à 0, ceux de la carrosserie.
 - Pour la brique véhicule seulement (`revforge_vehicle_create_json`) : `abs`, `tcs` (l'antipatinage par les freins), `esp` (des
   booléens ; absents, en marche). Ni les préréglages compilés, ni la voiture et son son n'en dépendent.
 - Les clés inconnues sont ignorées. Un champ entier refuse un nombre à virgule ; les nombres se lisent sans locale et s'arrondissent

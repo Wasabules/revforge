@@ -1193,6 +1193,20 @@ Against published figures: 8.3 s and 217 km/h with a manual (E30 325i, seen quot
 
 **What is missing:** rolling resistance (0.0095) and grip are those of recent tyres, for every car. The engine has no carburettor or period ignition: it is the same torque model, and its consumption keeps the gap of the "Against published figures" table.
 
+## The nineties sedan
+
+`Body::Sedan` is a mass-market family hatchback, front-wheel drive, its engine across the car ahead of the axle. Like the previous one, it adds no calculation: `BodySpec` and `chassisChoiceOf` give its figures.
+
+| Quantity | Chosen | Where it comes from |
+|---|---:|---|
+| Cd, area, CdA | 0.30, 2.03 m², 0.61 m² | Published Cd; the area is **assumed**, 0.84 × width × height |
+| Dimensions | 4.44 × 1.755 × 1.38 m, 2.74 m wheelbase, 1.485 m track | Published dimensions of a car of this class |
+| Mass, rims | 1300 kg, 15 inches | Published |
+| Weight on the front, centre of gravity | 61 %, 0.54 m | **Assumed** |
+| Suspension | 1.05 Hz front, 1.15 Hz rear, 5.8 °/g of roll | **Assumed**, set for comfort: steel springs, not a hydraulic suspension |
+
+The `sedan_16v` preset is a 2.0 l sixteen-valve, 86 mm bore, 10.4:1, 6300 rpm. Nothing in it is tuned to match a published figure: the model gives 165 N·m and 85 kW against 97 to 99 kW published, and 11.05 s from 0 to 100 km/h against 10 to 11.4 s.
+
 ## The air filter
 
 Four filters (`AirFilter`, `core/src/air_filter.cpp`): stock paper in its airbox, a sport panel in the same box, an open cone, velocity stacks. Paper is the reference: the torques are calibrated on it, and with it none of these calculations runs. Everything else is written relative to it. The setting does nothing on an electric motor, which has no filter.
@@ -1516,6 +1530,23 @@ The presets, against published figures; nothing is tuned to match:
 - Friction does not depend on the architecture: a VR6's seven main bearings cost the same as a V6's four.
 - One line per head: a Veyron's four turbos, two per head, each on four cylinders, are not modelled.
 - Listening is still to be done, especially the W16 and the VR6 against real recordings.
+
+## Adjustable drag and downforce
+
+`CarConfig::dragArea` (drag coefficient times frontal area, m²) and `downforceArea` (downforce, m²) replace those of the body; 0, the default, keeps them, and nothing changes to the last bit. Both driving models read them through `dragAreaOf` and `downforceAreaOf`. The vehicle brick shares the downforce between the axles like the wings of the body if it has any, otherwise like its weight. Keys `dragArea` and `downforceArea` of a preset, `--drag-area` and `--downforce-area` on the command line, two settings in the site's car panel.
+
+The `sedan_record` preset uses them: the nineties sedan rebuilt for a straight line. **Everything in it is a plausible choice**; no real car gave its figures: a 7.0 l twin-turbo V8 on E85, 2.4 bar, 2271 N·m at 4350 rpm and 1656 kW at 7400, a six-speed sequential, four-wheel drive, 1500 kg, `dragArea` 0.46 m² (a Cd of 0.24 over 1.9 m²), `downforceArea` 0.30 m². Measured on the vehicle brick, on the flat, flat out from a standstill:
+
+| What changes | 400 km/h | 500 km/h | After 70 s |
+|---|---|---|---|
+| the preset | 14.3 s, 795 m | 26.9 s, 2431 m | 520 km/h |
+| `dragArea` 0.43 | 14.2 s, 785 m | 25.5 s, 2246 m | 525 km/h |
+| 1650 kg | 15.3 s, 863 m | 30.6 s, 2849 m | 515 km/h |
+| rear-wheel drive | 19.9 s, 1114 m | 32.8 s, 2771 m | 516 km/h |
+
+It stops from its top speed in 10.1 s and 691 m. With the drag and the lack of downforce of the stock sedan, the same engine does not pass 500 km/h in 30 s (`tests/aero_test.cpp`). On summer E85, it starts at 15 °C and not at −20 °C.
+
+**Limits.** Lift depends neither on pitch nor on ride height; tyres have no speed limit and no heating: no road tyre is made for 500 km/h. The sound of this engine has not been judged by ear.
 
 ## Ambient air
 
@@ -3083,6 +3114,8 @@ Measured by `measurePerformance`: `revforge-render --out none --preset X --scena
 | `bike_crossplane` (151 kW, 276 kg, rear) | — | 3.29 | 3.29 | 3.29 | 3.29 | 4.41 | 4.58 | — |
 | `bike_supercharged` (183 kW, 313 kg, rear) | — | 3.53 | 3.53 | 3.53 | 3.53 | 4.32 | 4.48 | 2.9 to 3 s (from memory) |
 | `formula_v6` (459 kW, 800 kg, rear-wheel drive) | — | 3.31 | 3.68 | 3.31 | 3.68 | 4.11 | 3.70 | 2.6 s (from memory) |
+| `sedan_16v` (85 kW, 1300 kg, front-wheel drive) | — | 11.05 | — | 10.92 | 11.05 | 10.96 | 10.81 | 10 to 11.4 s (2.0 16V family cars of 97 to 99 kW) |
+| `sedan_record` (1656 kW, 1500 kg, all-wheel drive; launch at 4500) | — | 4.65 | — | 4.66 | 4.66 | 3.27 | 3.23 | — |
 | `formula_v10` (685 kW, 605 kg, rear-wheel drive) | — | 3.19 | 3.74 | 3.19 | 3.71 | 4.01 | 3.41 | — |
 
 What it shows:

@@ -44,6 +44,7 @@ Powertrain bodyCar(Body body, int massKg = 0) {
         case Body::Supercar: id = "flat_six", mass = 1600; break;
         case Body::Van: id = "diesel_four", mass = 1950; break;
         case Body::Retro: id = "retro_coupe", mass = 1100; break;
+        case Body::Sedan: id = "sedan_16v", mass = 1400; break;
         case Body::City: break;
     }
     Powertrain p = preset(id);
@@ -832,7 +833,7 @@ TEST_CASE("véhicule : skidpad de 30,48 m du coupé des années 80 (essai 8)") {
 TEST_CASE("véhicule : gradient de sous-virage à rayon constant, roulis et dérive nulle (essais 9, 14 et 15)") {
     // Essai 9 : 3,0 ± 1,0 °/g et K > 0 (Outback, Malibu, GM do Brasil) ; essai 14 : 5,5 ± 1,5 °/g de roulis, de 0,1 à 0,4 g (GM do
     // Brasil 4,93 et 6,62) ; essai 15 : dérive nulle vers 51 ± 10 km/h sur la citadine (Hamblin et al. 2007, Mercury Tracer).
-    for (Body body : {Body::City, Body::Compact, Body::Van, Body::Retro}) {
+    for (Body body : {Body::City, Body::Compact, Body::Van, Body::Retro, Body::Sedan}) {
         const Powertrain p = bodyCar(body);
         const ChassisSpec c = chassisSpecOf(p);
         const std::vector<Steady> points = constantRadius(p, c, 40.0, 0.45);

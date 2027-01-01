@@ -163,13 +163,14 @@ Powertrain bodyCar(Body body) {
         case Body::Supercar: id = "flat_six"; break;
         case Body::Van: id = "diesel_four"; break;
         case Body::Retro: id = "retro_coupe"; break;
+        case Body::Sedan: id = "sedan_16v"; break;
         case Body::City: break;
     }
     return findPreset(id)->powertrain();
 }
 
-constexpr std::array<Body, 6> kBodies{Body::City, Body::Compact, Body::Coupe, Body::Supercar, Body::Van, Body::Retro};
-const char* const kBodyNames[] = {"citadine", "compacte", "coupé", "supercar", "fourgon", "années 80"};
+constexpr std::array<Body, 7> kBodies{Body::City, Body::Compact, Body::Coupe, Body::Supercar, Body::Van, Body::Retro, Body::Sedan};
+const char* const kBodyNames[] = {"citadine", "compacte", "coupé", "supercar", "fourgon", "années 80", "berline"};
 
 /** Une voiture sur la vraie brique véhicule, et ce que ses pneus font entendre : aucun moteur, les quatre roues seules. */
 struct Course {

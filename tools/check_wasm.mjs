@@ -1166,10 +1166,11 @@ for (const [cylinders, headers] of [[6, 'equal'], [10, 'long']]) {
   check(`V${cylinders} à manetons communs, clapets ouverts`, render(rf, 15, 128), native('--cylinders', String(cylinders), '--layout', 'v', '--cc', String(cylinders * 500), '--bore', '88', '--redline', '8000', '--exhaust', 'valved', '--routing', 'dual',
     '--shared-pins', '1', '--headers', headers, '--body', 'supercar', '--mass', '1500', '--rim', '20', '--drive', 'rear', '--placement', 'mid', '--insulation', 'light', '--tyre', 'semislick', '--scenario', 'lap', '--seconds', '15'));
 }
-// Les motos et les monoplaces : leurs réglages sont ceux du fichier des préréglages, posés ici par l'interface C comme le site les pose.
+// Les motos, les monoplaces et la berline de record : leurs réglages sont ceux du fichier des préréglages, posés ici par l'interface C comme le site les pose.
 {
   const file = JSON.parse(readFileSync(new URL('../presets/presets.json', import.meta.url), 'utf-8'));
-  const CODES = { cycle: CYCLE, fuelGrade: GRADE, valveSprings: SPRINGS, tractionControl: TRACTION, intercooler: INTERCOOLER, headers: HEADERS, boostControl: BOOST_CONTROL, prechamber: PRECHAMBER };
+  const CODES = { cycle: CYCLE, fuelGrade: GRADE, valveSprings: SPRINGS, tractionControl: TRACTION, intercooler: { ...INTERCOOLER, air_to_water: INTERCOOLER.water }, headers: HEADERS, boostControl: BOOST_CONTROL, prechamber: PRECHAMBER,
+    revLimiter: LIMITER, turboLayout: TURBO_LAYOUT };
   const ASPIRATION = { natural: 0, turbo: 1, supercharger: 2 };
   const CHARGER = { roots: 0, screw: 1, centrifugal: 2 };
   const FILTER = { stock: 0, panel: 1, cone: 2, stacks: 3 };
@@ -1185,12 +1186,15 @@ for (const [cylinders, headers] of [[6, 'equal'], [10, 'long']]) {
     rf.rf_set_mode(3);
     return rf;
   };
-  for (const id of ['bike_four', 'bike_crossplane', 'bike_supercharged', 'formula_v6', 'formula_v10', 'scooter_50']) {
+  for (const id of ['bike_four', 'bike_crossplane', 'bike_supercharged', 'formula_v6', 'formula_v10', 'scooter_50', 'sedan_record']) {
     check(`${id}, tour`, render(presetOf(id), 15, 128), native('--preset', id, '--scenario', 'lap', '--seconds', '15'));
     const rf = presetOf(id);
     driveLikeNative(rf, 15);
     checkFigures(`${id}, consommation`, rf, nativeFigures('--preset', id, '--scenario', 'lap', '--seconds', '15'));
   }
+  // La traînée et l'appui réglés par-dessus un préréglage.
+  check('berline lissée, tour', render(presetOf('sedan_record', { dragArea: 0.8, downforceArea: 1.5 }), 15, 128),
+    native('--preset', 'sedan_record', '--drag-area', '0.8', '--downforce-area', '1.5', '--scenario', 'lap', '--seconds', '15'));
   // Un variateur à galets préparé : d'autres galets, un embrayage et un ressort plus durs. Et le même moteur à jupe de piston, sans clapets.
   check('scooter préparé, tour', render(presetOf('scooter_50', { boxRollerG: 4.5, boxClutchIn: 4000, boxContraSpring: 140, reedValves: false }), 15, 128),
     native('--preset', 'scooter_50', '--gearbox', 'rollers', '--ratios', '2.493,0.789', '--final', '11.93', '--roller-mass', '4.5', '--clutch-in', '4000', '--contra-spring', '140', '--reed', '0', '--scenario', 'lap', '--seconds', '15'));
