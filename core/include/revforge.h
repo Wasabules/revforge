@@ -231,12 +231,19 @@ REVFORGE_API void revforge_car_set_controls(revforge_car* car, float throttle, f
 REVFORGE_API void revforge_car_set_transmission(revforge_car* car, int32_t transmission);
 /** Boîte manuelle : +1 monte, -1 descend ; sous le point mort, la marche arrière. Refusé s'il ferait sur-régimer le moteur. */
 REVFORGE_API void revforge_car_shift(revforge_car* car, int32_t direction);
+/** Le levier d'une grille en H : droit à ce rapport ; 0 le point mort, -1 la marche arrière. Les mêmes refus ; pendant un passage, il attend son tour. */
+REVFORGE_API void revforge_car_select_gear(revforge_car* car, int32_t gear);
 /** `REVFORGE_SHIFT_*`. */
 REVFORGE_API void revforge_car_set_shift_mode(revforge_car* car, int32_t mode);
 /** `REVFORGE_SCENARIO_*`, pour `REVFORGE_DRIVER_AUTOPILOT`. */
 REVFORGE_API void revforge_car_set_scenario(revforge_car* car, int32_t scenario);
 /** Assisté (par défaut) : passer un rapport actionne aussi l'embrayage. */
 REVFORGE_API void revforge_car_set_clutch_assist(revforge_car* car, int32_t assisted);
+/**
+ * L'embrayage tout au pied, en manuelle : rien ne le dose à la place du conducteur, pas même le départ. Lâché trop vite, le moteur cale ; sans l'enfoncer,
+ * un rapport gratte. Une séquentielle n'en a besoin que pour partir. Sans effet sur une boîte sans pédale. 0 par défaut.
+ */
+REVFORGE_API void revforge_car_set_clutch_foot(revforge_car* car, int32_t foot);
 /**
  * Tourne la clé et la tient : le démarreur lance le moteur, qui prend aussitôt s'il est chaud, après quelques tours s'il est
  * froid. `revforge_car_release_key` la relâche : sans moteur qui a pris, le calculateur tient encore le démarreur 10 s au plus.
@@ -772,6 +779,8 @@ REVFORGE_API void revforge_vehicle_release_key(revforge_vehicle* vehicle);
 REVFORGE_API void revforge_vehicle_set_transmission(revforge_vehicle* vehicle, int32_t transmission);
 /** Manuelle : +1 monte, −1 descend ; sous le point mort, la marche arrière, presque arrêté. */
 REVFORGE_API void revforge_vehicle_shift(revforge_vehicle* vehicle, int32_t direction);
+/** Comme `revforge_car_select_gear` : le levier d'une grille en H. */
+REVFORGE_API void revforge_vehicle_select_gear(revforge_vehicle* vehicle, int32_t gear);
 /** `REVFORGE_SELECTOR_*`, pour une automatique ou une électrique. */
 REVFORGE_API void revforge_vehicle_set_selector(revforge_vehicle* vehicle, int32_t selector);
 /**
@@ -782,6 +791,8 @@ REVFORGE_API void revforge_vehicle_set_counter_engage(revforge_vehicle* vehicle,
 /** La pédale d'embrayage, 0 relâchée à 1 enfoncée : manuelle sans assistance. */
 REVFORGE_API void revforge_vehicle_set_clutch(revforge_vehicle* vehicle, float pedal);
 REVFORGE_API void revforge_vehicle_set_clutch_assist(revforge_vehicle* vehicle, int32_t assisted);
+/** Comme `revforge_car_set_clutch_foot` : l'embrayage tout au pied. */
+REVFORGE_API void revforge_vehicle_set_clutch_foot(revforge_vehicle* vehicle, int32_t foot);
 /** `REVFORGE_SHIFT_*`. */
 REVFORGE_API void revforge_vehicle_set_shift_mode(revforge_vehicle* vehicle, int32_t mode);
 

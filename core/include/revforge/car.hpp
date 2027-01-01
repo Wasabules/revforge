@@ -64,11 +64,15 @@ public:
     void setManual(bool manual);
     bool manual() const { return manualGearbox_; }
     void shift(int direction);
+    /** Le levier d'une grille en H : −1 la marche arrière, 0 le point mort, puis les rapports. */
+    void selectGear(int gear);
     void setShiftMode(ShiftMode mode);
     ShiftMode shiftMode() const { return shiftMode_; }
     void setScenario(DriveScenario scenario);
     DriveScenario scenario() const { return scenario_; }
     void setClutchAssist(bool assisted);
+    /** L'embrayage tout au pied, départ compris (`DrivingModel::setClutchFoot`). */
+    void setClutchFoot(bool foot);
     void repairGearbox();
     /** Tourne la clé et la tient ; `releaseKey` la relâche. */
     void crank();
@@ -131,6 +135,7 @@ private:
     float externalRpm_ = 0.0f;
     bool manualGearbox_ = false;
     bool clutchAssist_ = true;
+    bool clutchFoot_ = false;
     ShiftMode shiftMode_ = ShiftMode::Normal;
     DriveScenario scenario_ = DriveScenario::City;
     WheelLink wheelLink_ = WheelLink::Tyre;

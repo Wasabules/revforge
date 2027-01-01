@@ -228,7 +228,7 @@ add_torque(body, out.torque);
 | `body` | the game's body at the start of its step. Revforge integrates a copy of it at 1 ms, re-synchronised at each step: its tyres see the body move. If a wall hits the body, the copy is wrong for one step, then catches up |
 | `gravity` | the copy applies it; zero means (0, 0, −9.81). The game applies it alone to its body |
 | `ground[i]` | `hit`, the plane under the wheel during the step (`point`, `normal`), its `velocity` (a moving platform), `surface` (`REVFORGE_GROUND_*`: its grip, rolling resistance and relief: the wheel follows a kerb's waves), a grip factor of the game's; `distance_m` is informative |
-| `controls` | steering wheel angle (left positive), throttle, brake, handbrake, ignition. The lever and gears by `revforge_vehicle_set_selector`, `revforge_vehicle_shift`, the clutch by `revforge_vehicle_set_clutch`. A gearbox refuses a gear against the motion above 2.5 km/h; `revforge_vehicle_set_counter_engage` raises that limit, to engage reverse while rolling forward |
+| `controls` | steering wheel angle (left positive), throttle, brake, handbrake, ignition. The lever and gears by `revforge_vehicle_set_selector`, `revforge_vehicle_shift` (or `revforge_vehicle_select_gear`, an H-pattern lever: straight to that gear), the clutch by `revforge_vehicle_set_clutch` (`revforge_vehicle_set_clutch_foot`: nothing eases it for the driver any more, the engine can stall). A gearbox refuses a gear against the motion above 2.5 km/h; `revforge_vehicle_set_counter_engage` raises that limit, to engage reverse while rolling forward |
 | `wind` | optional, world frame |
 
 | Output (`revforge_vehicle_output`) | Note |

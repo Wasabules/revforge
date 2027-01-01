@@ -1017,6 +1017,13 @@ l'embrayage relie le moteur aux roues, il cale : plus de combustion, et il faut 
 Enfoncer l'embrayage l'évite. Seule exception, pour pouvoir partir au clavier : en première, l'embrayage
 reste assisté tant qu'il n'a pas collé. L'embrayage piloté d'une boîte automatique s'ouvre à temps.
 
+**Avec un vrai pédalier** (`setClutchFoot`, `revforge_vehicle_set_clutch_foot`), cette aide s'en va : la pédale seule ferme l'embrayage, départ compris.
+Le disque mord du quart aux 85 % de la course relâchée, selon le carré de ce qui reste, et le plateau suit un pied qui lâche tout en 60 ms (supposés).
+Lâché d'un coup sans gaz, tout moteur cale ; une citadine part en dosant une seconde et demie à mi-gaz ; une F1, au ralenti à 3 800 tr/min et au premier rapport long,
+cale encore en deux secondes et demie et demande d'en patiner cinq. Passer un rapport sans débrayer gratte, sauf si le régime tombe juste. Une séquentielle ne demande la pédale
+que pour partir, son calculateur coupant l'allumage en roulant ; une boîte sans pédale n'y change rien. Le levier d'une grille en H (`requestGear`) va droit au
+rapport demandé, avec les refus de l'autre : pas de sur-régime, pas de marche arrière en roulant. Essais : `tests/levier_test.cpp`.
+
 ## Le rupteur
 
 Un test le protège : sans la coupure, le son ne varie que de 4 à 6 dB et ressemble à une note tenue.

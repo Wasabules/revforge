@@ -420,6 +420,14 @@ export class Car extends Voice {
   shift(direction) {
     this.revforge.rf.revforge_car_shift(this.handle, direction);
   }
+  /** Le levier d'une grille en H : droit à ce rapport ; 0 le point mort, −1 la marche arrière. */
+  selectGear(gear) {
+    this.revforge.rf.revforge_car_select_gear(this.handle, gear);
+  }
+  /** L'embrayage tout au pied, en manuelle, départ compris : lâché trop vite, le moteur cale. */
+  setClutchFoot(foot) {
+    this.revforge.rf.revforge_car_set_clutch_foot(this.handle, foot ? 1 : 0);
+  }
   setShiftMode(mode) {
     this.revforge.rf.revforge_car_set_shift_mode(this.handle, typeof mode === 'string' ? SHIFT_MODE[mode] : mode);
   }
@@ -1055,6 +1063,10 @@ export class RevforgeVehicle {
   shift(direction) {
     this.revforge.rf.revforge_vehicle_shift(this.handle, direction);
   }
+  /** Le levier d'une grille en H : droit à ce rapport ; 0 le point mort, −1 la marche arrière. Pendant un passage, le dernier demandé attend son tour. */
+  selectGear(gear) {
+    this.revforge.rf.revforge_vehicle_select_gear(this.handle, gear);
+  }
   /** Automatique ou électrique : `SELECTOR`. */
   setSelector(selector) {
     this.revforge.rf.revforge_vehicle_set_selector(this.handle, typeof selector === 'string' ? SELECTOR[selector] : selector);
@@ -1068,6 +1080,10 @@ export class RevforgeVehicle {
   }
   setClutchAssist(assisted) {
     this.revforge.rf.revforge_vehicle_set_clutch_assist(this.handle, assisted ? 1 : 0);
+  }
+  /** L'embrayage tout au pied, en manuelle, départ compris : lâché trop vite, le moteur cale ; sans l'enfoncer, un rapport gratte. */
+  setClutchFoot(foot) {
+    this.revforge.rf.revforge_vehicle_set_clutch_foot(this.handle, foot ? 1 : 0);
   }
   setShiftMode(mode) {
     this.revforge.rf.revforge_vehicle_set_shift_mode(this.handle, typeof mode === 'string' ? SHIFT_MODE[mode] : mode);
