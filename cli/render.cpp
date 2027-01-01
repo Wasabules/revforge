@@ -96,7 +96,7 @@ void usage() {
         "          Starting:     --oil 5w30|0w20|10w40|15w40|20w50|sae30 (the preset's oil otherwise)\n"
         "                        --battery PCT (state of charge, 100) --crank-max S (key held at most, 10)\n"
         "                        --attempts N (with --scenario start: retries after 30 s, 1) --crank FILE (CSV every 10 ms)\n"
-        "Car:      --body city|compact|coupe|supercar|van|retro|motorcycle|formula|scooter --mass KG --rim INCHES --drive front|rear|all\n"
+        "Car:      --body city|compact|coupe|supercar|van|retro|motorcycle|formula|scooter|sedan --mass KG --rim INCHES --drive front|rear|all\n"
         "          --placement front|mid|rear --insulation stripped|light|standard|comfort|luxury --windows open|closed\n"
         "          --front-diff|--rear-diff|--center-diff open|locked|clutch|torsen|viscous --center-split FRONT_SHARE (0.5)\n"
         "          (the differentials: read only by the wheels of a host, --scenario host)\n"
@@ -1244,7 +1244,7 @@ int main(int argc, char** argv) {
         else if (arg == "--placement") { car.placement = pick<EnginePlacement>(value, {{"front", EnginePlacement::Front}, {"mid", EnginePlacement::Mid}, {"rear", EnginePlacement::Rear}}); customCar = true; }
         else if (arg == "--insulation") { car.insulation = pick<Insulation>(value, {{"stripped", Insulation::Stripped}, {"light", Insulation::Light}, {"standard", Insulation::Standard}, {"comfort", Insulation::Comfort}, {"luxury", Insulation::Luxury}}); customCar = true; }
         else if (arg == "--windows") { car.windowsOpen = value == "open"; customCar = true; }
-        else if (arg == "--body") { car.body = pick<Body>(value, {{"city", Body::City}, {"compact", Body::Compact}, {"coupe", Body::Coupe}, {"supercar", Body::Supercar}, {"van", Body::Van}, {"retro", Body::Retro}, {"motorcycle", Body::Motorcycle}, {"formula", Body::Formula}, {"scooter", Body::Scooter}}); customCar = true; }
+        else if (arg == "--body") { car.body = pick<Body>(value, {{"city", Body::City}, {"compact", Body::Compact}, {"coupe", Body::Coupe}, {"supercar", Body::Supercar}, {"van", Body::Van}, {"retro", Body::Retro}, {"motorcycle", Body::Motorcycle}, {"formula", Body::Formula}, {"scooter", Body::Scooter}, {"sedan", Body::Sedan}}); customCar = true; }
         else if (arg == "--mass") { car.massKg = std::atoi(value.c_str()); customCar = true; }
         else if (arg == "--rim") { car.rimInch = std::atoi(value.c_str()); customCar = true; }
         else if (arg == "--drive") { car.drive = pick<Drive>(value, {{"front", Drive::Front}, {"rear", Drive::Rear}, {"all", Drive::All}}); customCar = true; }

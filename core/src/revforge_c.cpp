@@ -104,7 +104,7 @@ static_assert(REVFORGE_BODY_CITY == static_cast<int>(Body::City) && REVFORGE_BOD
               REVFORGE_BODY_COUPE == static_cast<int>(Body::Coupe) && REVFORGE_BODY_SUPERCAR == static_cast<int>(Body::Supercar) &&
               REVFORGE_BODY_VAN == static_cast<int>(Body::Van) && REVFORGE_BODY_RETRO == static_cast<int>(Body::Retro) &&
               REVFORGE_BODY_MOTORCYCLE == static_cast<int>(Body::Motorcycle) && REVFORGE_BODY_FORMULA == static_cast<int>(Body::Formula) &&
-              REVFORGE_BODY_SCOOTER == static_cast<int>(Body::Scooter));
+              REVFORGE_BODY_SCOOTER == static_cast<int>(Body::Scooter) && REVFORGE_BODY_SEDAN == static_cast<int>(Body::Sedan));
 static_assert(REVFORGE_TYRE_TOURING == static_cast<int>(TyreGrade::Touring) && REVFORGE_TYRE_SUMMER == static_cast<int>(TyreGrade::Summer) &&
               REVFORGE_TYRE_SPORT == static_cast<int>(TyreGrade::Sport) && REVFORGE_TYRE_SEMISLICK == static_cast<int>(TyreGrade::SemiSlick) &&
               REVFORGE_TYRE_DRAG == static_cast<int>(TyreGrade::Drag) && REVFORGE_TYRE_SLICK == static_cast<int>(TyreGrade::Slick));

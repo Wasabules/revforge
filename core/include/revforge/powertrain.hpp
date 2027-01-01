@@ -15,7 +15,7 @@ namespace revforge {
  * `Motorcycle` et `Formula` sont à ciel ouvert (`BodySpec::open`) : la tête est dehors, le moteur n'a pas de capot. L'ordre compte : la position est la
  * valeur envoyée par le site.
  */
-enum class Body { City, Compact, Coupe, Supercar, Van, Retro, Motorcycle, Formula, Scooter };
+enum class Body { City, Compact, Coupe, Supercar, Van, Retro, Motorcycle, Formula, Scooter, Sedan };
 enum class Drive { Front, Rear, All };
 /**
  * Ce qui relie les deux sorties d'un différentiel, en plus de ses satellites : rien (libre), tout (bloqué), des disques serrés

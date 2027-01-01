@@ -40,7 +40,7 @@ PRECHAMBER = {"none": "None", "passive": "Passive", "active": "Active"}
 OIL_GRADE = {"5w30": "Sae5W30", "0w20": "Sae0W20", "10w40": "Sae10W40", "15w40": "Sae15W40", "20w50": "Sae20W50", "sae30": "Sae30"}
 # Le collecteur d'échappement : mêmes valeurs que HEADERS de web/src/lib/config.ts.
 HEADERS = {"stock": "Stock", "equal": "Equal", "long": "Long", "cast": "Cast", "cast_center": "CastCenter"}
-BODY = {"city": "City", "compact": "Compact", "coupe": "Coupe", "supercar": "Supercar", "van": "Van", "retro": "Retro", "motorcycle": "Motorcycle", "formula": "Formula", "scooter": "Scooter"}
+BODY = {"city": "City", "compact": "Compact", "coupe": "Coupe", "supercar": "Supercar", "van": "Van", "retro": "Retro", "motorcycle": "Motorcycle", "formula": "Formula", "scooter": "Scooter", "sedan": "Sedan"}
 DRIVE = {"front": "Front", "rear": "Rear", "all": "All"}
 # Les différentiels, que lisent seulement les roues d'un hôte : mêmes noms que --front-diff, --rear-diff et --center-diff de la CLI.
 TYRE = {"touring": "Touring", "summer": "Summer", "sport": "Sport", "semislick": "SemiSlick", "drag": "Drag", "slick": "Slick"}

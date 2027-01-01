@@ -828,5 +828,25 @@
     "boxRatios": "2.493,0.789",
     "boxFamily": "custom",
     "boxFinal": 11.93
+  },
+  {
+    "id": "sedan_16v",
+    "name": "90s sedan, 2.0 16V",
+    "description": "A quiet family hatchback from the nineties: front-wheel drive, soft springs, a 16-valve four that stays out of the way.",
+    "category": "everyday",
+    "cylinders": 4,
+    "layout": "inline",
+    "displacementCc": 1998,
+    "boreMm": 86,
+    "redlineRpm": 6300,
+    "oilGrade": "10w40",
+    "compressionRatio": 10.4,
+    "exhaust": "stock",
+    "body": "sedan",
+    "massKg": 1300,
+    "rimInch": 15,
+    "drive": "front",
+    "placement": "front",
+    "insulation": "standard"
   }
 ]

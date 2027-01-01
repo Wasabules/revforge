@@ -392,6 +392,36 @@ ChassisChoice chassisChoiceOf(Body body) {
             c.liftRear = 0.10;
             c.rearSuspension = Suspension::RigidAxle;
             break;
+        // Une berline familiale des années 90, réglée pour le confort : des ressorts souples et un long débattement. Les voies, l'empattement, la masse et
+        // les pneus sont publiés ; le reste est supposé, entre la citadine et la compacte (« La berline des années 90 », docs/modele.md).
+        case Body::Sedan:
+            c.trackM = 1.485;
+            c.rideHzFront = 1.05;
+            c.rideHzRear = 1.15;
+            c.damping = 0.42;
+            c.dampingHighShare = 0.35;
+            c.frictionFrontN = 110.0;
+            c.frictionRearN = 70.0;
+            c.antiDive = 0.25;
+            c.antiLift = 0.55;
+            c.rollShareFront = 0.64;
+            c.rollGradientDegPerG = 5.8;
+            c.rollCenterFrontM = 0.07;
+            c.rollCenterRearM = 0.12;
+            c.bumpTravelM = 0.100;
+            c.reboundTravelM = 0.110;
+            c.unsprungFrontKg = 40.0;
+            c.unsprungRearKg = 36.0;
+            c.tyreVerticalFront = c.tyreVerticalRear = 205000.0;
+            c.tyreLoadFront = c.tyreLoadRear = tyreLoad(615.0);
+            c.steeringRatio = 15.5;
+            c.maxRoadAngleDeg = 37.0;
+            c.brakeFrontShare = 0.75;
+            c.handbrakeNmAtReference = 1030.0;
+            c.referenceMassKg = 1300.0;
+            c.liftFront = 0.08;
+            c.liftRear = 0.11;
+            break;
         case Body::City:
             c.tyreLoadFront = c.tyreLoadRear = tyreLoad(560.0);
             break;
