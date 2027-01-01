@@ -228,7 +228,7 @@ const BodySpec& bodySpec(Body body) {
                                   {true, true, 0.45f, 0.30f, 0.33f, 1.45f, -0.20f, -0.20f, 0.48f, 0.42f, 0.72f}, 0.1};
     // Une berline familiale à hayon des années 90 : Cx de 0,30 sur 2,03 m², une traction au moteur en travers devant l'essieu. Voir « La berline des années
     // 90 » dans docs/modele.md.
-    static const BodySpec sedan{0.61, 2.74, 0.54, 0.61, 1.05f, 0.34, 5, 4.444f, 1.755f, 1.38f, 0.76f, 0.3f, EnginePlacement::Front};
+    static const BodySpec sedan{0.61, 2.74, 0.54, 0.61, 1.05f, 0.34, 5, 4.444f, 1.755f, 1.38f, 0.76f, 0.235f, EnginePlacement::Front};
     switch (body) {
         case Body::Sedan: return sedan;
         case Body::Scooter: return scooter;
