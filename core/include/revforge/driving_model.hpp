@@ -102,10 +102,21 @@ public:
     /** Boîte manuelle : +1 ou -1. Refusé s'il ferait sur-régimer le moteur. Sous le point mort : la marche arrière. */
     void requestShift(int direction);
     /**
+     * Le levier d'une grille en H : droit au rapport demandé (−1 la marche arrière, 0 le point mort), sans passer par ceux d'entre. Les mêmes refus que
+     * `requestShift`. Pendant un passage, la dernière demande attend son tour. Sur une CVT, les rapports simulés.
+     */
+    void requestGear(int gear);
+    /**
      * Assisté (par défaut) : passer un rapport actionne aussi l'embrayage. Sinon, seule la pédale l'ouvre : passer
      * sans débrayer gratte, sauf si le régime est déjà au bon niveau.
      */
     void setClutchAssist(bool assisted) { clutchAssist_ = assisted; }
+    /**
+     * L'embrayage tout au pied, en manuelle : rien ne le dose à la place du conducteur, pas même le départ. Lâché trop vite, le moteur cale ; sans
+     * l'enfoncer, un rapport gratte. Une séquentielle n'en a besoin que pour partir : en roulant, son calculateur coupe l'allumage. Sans effet sur une boîte
+     * qui n'a pas de pédale (double embrayage, convertisseur, variateur).
+     */
+    void setClutchFoot(bool foot) { clutchFoot_ = foot; }
     /** La boîte a cédé : la remplacer. */
     void repairGearbox();
 
@@ -505,7 +516,10 @@ private:
     void rollerWheels();
     bool coupled() const;
     bool settled() const;
-    bool assisted() const { return !manual_ || clutchAssist_; }
+    bool byFoot() const { return manual_ && clutchFoot_ && !powerShift() && !rollerBox_ && !powertrain_.electric; }
+    bool assisted() const { return !manual_ || (clutchAssist_ && !(byFoot() && gearing_.box.kind != GearboxKind::Sequential)); }
+    /** Ce rapport peut-il s'engager à cette vitesse ? */
+    bool admits(int next) const;
     bool dogBox() const { return gearing_.box.kind == GearboxKind::Dog || gearing_.box.kind == GearboxKind::Sequential; }
     /** Un convertisseur de couple entre le moteur et la boîte : une automatique, une CVT. */
     bool converterBox() const { return gearing_.box.kind == GearboxKind::Converter || cvtBox_; }
@@ -674,6 +688,8 @@ private:
     int gear_ = 0;
     int pendingGear_ = 0;
     int queuedShift_ = 0;
+    static constexpr int kNoGear = -99;
+    int queuedGear_ = kNoGear;  // ce que demande le levier d'une grille en H, pendant un passage
     ShiftStep step_ = ShiftStep::None;
     double stepLeft_ = 0.0;
     double stepHeld_ = 0.0;
@@ -708,6 +724,7 @@ private:
     double wear_ = 0.0;
     bool broken_ = false;
     bool clutchAssist_ = true;
+    bool clutchFoot_ = false;
     double sinceShift_ = 100.0;
     double clutch_ = 0.0;
     double clutchPedal_ = 0.0;

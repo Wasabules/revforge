@@ -981,7 +981,7 @@
   .pages a:hover { color: var(--text); }
   .pages a[aria-current] { color: var(--text); box-shadow: inset 0 -2px 0 var(--heat-text); }
   .config { flex: 1; min-width: 0; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; }
-  .config button { display: flex; flex-direction: column; justify-content: space-between; gap: 4px; min-width: 0; min-height: clamp(72px, 9.5vh, 92px); padding: 10px 14px; color: var(--text); text-align: left; cursor: pointer; --cut: 16px; }
+  .config button { display: flex; flex-direction: column; justify-content: space-between; gap: 4px; min-width: 0; min-height: clamp(72px, 9.5vh, 92px); padding: 10px clamp(10px, 0.97vw, 14px); color: var(--text); text-align: left; cursor: pointer; --cut: 16px; }
   .config button:hover { --plate: var(--surface-high); }
   .config button.open, .config button.open:hover { --plate: var(--heat); color: var(--on-heat); }
   .name { font-family: var(--display); font-size: clamp(1.25rem, 1.65vw, 1.875rem); font-weight: 800; line-height: 1; text-transform: uppercase; }

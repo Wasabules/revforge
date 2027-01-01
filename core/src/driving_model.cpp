@@ -60,6 +60,11 @@ constexpr double kCaughtOverCrank = 1.5;
 constexpr double kCaughtMinRpm = 150.0;
 // Sous ce régime, en prise, la combustion ne suit plus : le moteur cale.
 constexpr double kStallShare = 0.68;
+// L'embrayage au pied (`setClutchFoot`) : la course où le disque mord, et le temps que met le plateau à suivre un pied qui lâche tout (60 ms). Supposés :
+// une pédale de série mord vers le milieu de sa course, et un embrayage lâché d'un coup claque en moins d'un dixième de seconde.
+constexpr double kFootBiteFrom = 0.25;
+constexpr double kFootBiteTo = 0.85;
+constexpr double kFootClutchPerS = 16.0;
 /** Sous cette part du ralenti, l'anticalage : l'embrayage piloté d'une boîte automatique s'ouvre en entier, et les gaz s'ouvrent davantage. */
 constexpr double kAntiStallShare = 0.7;
 /** Jusqu'où l'embrayage patine au départ, en première (km/h) ; plus loin sur un moteur de course. */
@@ -398,6 +403,7 @@ void DrivingModel::requestShift(int direction) {
     // Le levier bouge encore : la demande attend la fin du passage, au lieu de se perdre.
     if (step_ != ShiftStep::None) {
         queuedShift_ = direction;
+        queuedGear_ = kNoGear;
         return;
     }
     if (cvtBox_ && gear_ > 0) {
@@ -417,12 +423,32 @@ void DrivingModel::requestShift(int direction) {
     if (gear_ == 0 && direction > 0) {
         while (!cvtBox_ && next < gearing_.gears && rpmInGear(next) > redline_ * 0.8) ++next;
     }
-    if (next > 0 && rpmInGear(next) > redline_ * 0.98) return;
+    if (admits(next)) beginShift(next);
+}
+
+bool DrivingModel::admits(int next) const {
+    if (next > 0 && rpmInGear(next) > redline_ * 0.98) return false;
     // La marche arrière ne s'engage qu'à l'arrêt : assisté, le levier refuse ; au pied, elle craque (pignon droit, sans synchro).
-    if (next < 0 && speedMs_ > (wheels_ ? counterEngageMs_ : 0.7) && assisted()) return;
+    if (next < 0 && speedMs_ > (wheels_ ? counterEngageMs_ : 0.7) && assisted()) return false;
     // Les roues d'un hôte peuvent reculer : un rapport de marche avant attend, de même, qu'elles ne reculent plus.
-    if (wheels_ && next > 0 && carMs_ < -counterEngageMs_ && assisted()) return;
-    beginShift(next);
+    return !(wheels_ && next > 0 && carMs_ < -counterEngageMs_ && assisted());
+}
+
+void DrivingModel::requestGear(int gear) {
+    if (powertrain_.electric || broken_ || rollerBox_ || gear < -1 || gear > gearing_.gears) return;
+    if (step_ != ShiftStep::None) {
+        queuedShift_ = 0;
+        queuedGear_ = gear == pendingGear_ ? kNoGear : gear;
+        return;
+    }
+    if (cvtBox_ && gear > 0) {
+        if (gear_ > 0) {
+            if (cvtStep_ != 0 && gear != cvtStep_ && toRpm(speedMs_ / radius_ * cvtStepOverall(gear)) <= redline_ * 0.98) setCvtStep(gear);
+            return;
+        }
+        gear = 1;
+    }
+    if (gear != gear_ && admits(gear)) beginShift(gear);
 }
 
 void DrivingModel::repairGearbox() {
@@ -667,6 +693,7 @@ void DrivingModel::substep(Driver driver, double pedal, double brakePedal) {
             ignitionCut_ = false;
             torqueScale_ = 1.0;
             queuedShift_ = 0;
+            queuedGear_ = kNoGear;
         }
         brakePedal = speedMs_ > 0.0 ? 0.4 : 0.0;
     } else if (!powertrain_.electric) {
@@ -825,6 +852,12 @@ void DrivingModel::selectGear(bool wantsToMove) {
         const int direction = queuedShift_;
         queuedShift_ = 0;
         requestShift(direction);
+        return;
+    }
+    if (queuedGear_ != kNoGear) {
+        const int gear = queuedGear_;
+        queuedGear_ = kNoGear;
+        requestGear(gear);
         return;
     }
     if (!manual_) autoGear(wantsToMove);
@@ -1300,6 +1333,14 @@ void DrivingModel::updateClutch(bool wantsToMove) {
         rate = 4.0;
         clutch_ = approach(clutch_, wanted, rate * kStep);
         if (clutch_ <= 0.5) locked_ = false;
+        return;
+    }
+    if (byFoot()) {
+        // Le disque mord au milieu de la course, et de plus en plus : sa progressivité, sous laquelle on dose.
+        const double bite = clamp((1.0 - clutchPedal_ - kFootBiteFrom) / (kFootBiteTo - kFootBiteFrom), 0.0, 1.0);
+        clutch_ = approach(clutch_, bite * bite, kFootClutchPerS * kStep);
+        if (slipperClutch_ > 0.0) clutch_ = std::min(clutch_, 1.0 - slipperClutch_);
+        if (clutch_ <= 0.01) locked_ = false;
         return;
     }
     if (step_ == ShiftStep::Handover) {
@@ -2466,8 +2507,8 @@ void DrivingModel::guardStall() {
         toRpm(omega_) < idle_ * (manual_ ? kStallShare : 0.8)) {
         if (manual_) {
             // En manuelle, rien ne protège le moteur : si l'embrayage le relie aux roues, il cale.
-            // La première reste assistée au démarrage, pour pouvoir partir au clavier.
-            if (locked_ || (std::abs(gear_) >= 2 && clutch_ > 0.25)) stalled_ = true;
+            // La première reste assistée au démarrage, pour pouvoir partir au clavier ; sauf si l'embrayage est tout au pied.
+            if (locked_ || ((byFoot() || std::abs(gear_) >= 2) && clutch_ > 0.25)) stalled_ = true;
         } else {
             // L'embrayage piloté d'une boîte automatique s'ouvre avant que le moteur ne cale.
             locked_ = false;

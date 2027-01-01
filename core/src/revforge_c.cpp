@@ -499,6 +499,7 @@ struct revforge_vehicle {
     std::uint32_t aids = REVFORGE_AIDS_ALL;
     bool manual = false;
     bool clutchAssist = true;
+    bool clutchFoot = false;
     ShiftMode shiftMode = ShiftMode::Normal;
     Selector selector = Selector::Drive;
     double counterEngageMs = 0.0;
@@ -527,6 +528,7 @@ struct revforge_vehicle {
         DrivingModel& m = vehicle->model();
         m.setManual(manual);
         m.setClutchAssist(clutchAssist);
+        m.setClutchFoot(clutchFoot);
         m.setShiftMode(shiftMode);
         m.setSelector(selector);
         m.setCounterEngage(counterEngageMs);
@@ -723,6 +725,14 @@ void revforge_car_set_transmission(revforge_car* car, int32_t transmission) {
 
 void revforge_car_shift(revforge_car* car, int32_t direction) {
     if (car != nullptr && direction != 0) car->car.shift(direction > 0 ? 1 : -1);
+}
+
+void revforge_car_select_gear(revforge_car* car, int32_t gear) {
+    if (car != nullptr) car->car.selectGear(gear);
+}
+
+void revforge_car_set_clutch_foot(revforge_car* car, int32_t foot) {
+    if (car != nullptr) car->car.setClutchFoot(foot != 0);
 }
 
 void revforge_car_set_shift_mode(revforge_car* car, int32_t mode) {
@@ -1375,6 +1385,10 @@ void revforge_vehicle_shift(revforge_vehicle* vehicle, int32_t direction) {
     if (vehicle != nullptr && direction != 0) vehicle->vehicle->model().requestShift(direction > 0 ? 1 : -1);
 }
 
+void revforge_vehicle_select_gear(revforge_vehicle* vehicle, int32_t gear) {
+    if (vehicle != nullptr) vehicle->vehicle->model().requestGear(gear);
+}
+
 void revforge_vehicle_set_selector(revforge_vehicle* vehicle, int32_t selector) {
     if (vehicle == nullptr || selector < REVFORGE_SELECTOR_DRIVE || selector > REVFORGE_SELECTOR_REVERSE) return;
     vehicle->selector = static_cast<Selector>(selector);
@@ -1395,6 +1409,12 @@ void revforge_vehicle_set_clutch_assist(revforge_vehicle* vehicle, int32_t assis
     if (vehicle == nullptr) return;
     vehicle->clutchAssist = assisted != 0;
     vehicle->vehicle->model().setClutchAssist(vehicle->clutchAssist);
+}
+
+void revforge_vehicle_set_clutch_foot(revforge_vehicle* vehicle, int32_t foot) {
+    if (vehicle == nullptr) return;
+    vehicle->clutchFoot = foot != 0;
+    vehicle->vehicle->model().setClutchFoot(vehicle->clutchFoot);
 }
 
 void revforge_vehicle_set_shift_mode(revforge_vehicle* vehicle, int32_t mode) {

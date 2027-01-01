@@ -407,6 +407,10 @@ export declare class Car extends Voice {
   setShiftMode(mode: ShiftModeName | number): void;
   setScenario(scenario: ScenarioName | number): void;
   setClutchAssist(assisted: boolean): void;
+  /** L'embrayage tout au pied, en manuelle, départ compris : lâché trop vite, le moteur cale. */
+  setClutchFoot(foot: boolean): void;
+  /** Le levier d'une grille en H : droit à ce rapport ; 0 le point mort, −1 la marche arrière. */
+  selectGear(gear: number): void;
   crank(): void;
   releaseKey(): void;
   repairGearbox(): void;
@@ -489,6 +493,10 @@ export declare class RevforgeVehicle {
   setCounterEngage(metresPerSecond: number): void;
   setClutch(pedal: number): void;
   setClutchAssist(assisted: boolean): void;
+  /** L'embrayage tout au pied, en manuelle, départ compris : lâché trop vite, le moteur cale. */
+  setClutchFoot(foot: boolean): void;
+  /** Le levier d'une grille en H : droit à ce rapport ; 0 le point mort, −1 la marche arrière. */
+  selectGear(gear: number): void;
   setShiftMode(mode: ShiftModeName | number): void;
   soundFrame(): Uint8Array;
   soundSetup(): Uint8Array;

@@ -322,8 +322,8 @@ test.describe('le thème dans la page', () => {
     // Une bande juste à gauche de la plaque, là où seul le contour peut dessiner.
     const strip = { x: box.x - 4, y: box.y + box.height / 2 - 10, width: 3, height: 20 };
     const before = await page.screenshot({ clip: strip });
-    // Au clavier depuis le haut de la page : la première plaque vient juste après les liens des pages et du dépôt.
-    for (let i = 0; i < 4 && !(await plate.evaluate((node) => node === document.activeElement)); i++) await page.keyboard.press('Tab');
+    // Au clavier depuis le haut de la page : la première plaque vient juste après les liens des pages, du jeu et du dépôt.
+    for (let i = 0; i < 5 && !(await plate.evaluate((node) => node === document.activeElement)); i++) await page.keyboard.press('Tab');
     await expect(plate).toBeFocused();
     expect(await plate.evaluate((node) => node.matches(':focus-visible'))).toBe(true);
     const style = await plate.evaluate((node) => {

@@ -50,6 +50,7 @@ void Car::rebuildModel() {
     // Le pilote automatique ne sait conduire qu'une automatique : le choix de la manuelle attend qu'on reprenne le volant.
     model_->setManual(manualGearbox_ && driver_ != Driver::Autopilot);
     model_->setClutchAssist(clutchAssist_);
+    model_->setClutchFoot(clutchFoot_);
     model_->setShiftMode(shiftMode_);
     model_->setDriveScenario(scenario_);
 }
@@ -89,6 +90,8 @@ void Car::setManual(bool manual) {
 
 void Car::shift(int direction) { model_->requestShift(direction); }
 
+void Car::selectGear(int gear) { model_->requestGear(gear); }
+
 void Car::setShiftMode(ShiftMode mode) {
     shiftMode_ = mode;
     model_->setShiftMode(mode);
@@ -97,6 +100,11 @@ void Car::setShiftMode(ShiftMode mode) {
 void Car::setScenario(DriveScenario scenario) {
     scenario_ = scenario;
     model_->setDriveScenario(scenario);
+}
+
+void Car::setClutchFoot(bool foot) {
+    clutchFoot_ = foot;
+    model_->setClutchFoot(foot);
 }
 
 void Car::setClutchAssist(bool assisted) {

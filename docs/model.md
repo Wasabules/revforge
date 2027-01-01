@@ -1015,6 +1015,13 @@ gives a jolt: the car judders. Below 68% of idle, if the clutch connects the eng
 has to be run again. Pressing the clutch avoids it. The only exception, to make it possible to pull away on the keyboard: in first gear, the clutch
 stays assisted until it has gripped. The controlled clutch of an automatic gearbox opens in time.
 
+**With real pedals** (`setClutchFoot`, `revforge_vehicle_set_clutch_foot`), that help goes away: the pedal alone closes the clutch, pulling away included.
+The disc bites from a quarter to 85% of the released travel, as the square of what is left, and the plate follows a foot that lets go of everything in 60 ms (assumed).
+Dropped at once without throttle, every engine stalls; a city car pulls away when eased out over a second and a half at half throttle; a Formula 1 car, idling at 3,800 rpm
+with a tall first gear, still stalls in two and a half seconds and needs five of slip. Shifting without the clutch grinds, unless the revs happen to match. A sequential gearbox only
+needs the pedal to pull away, its control unit cutting the ignition on the move; a gearbox without a pedal is unchanged. The lever of an H pattern (`requestGear`) goes straight to
+the gear asked for, with the other's refusals: no over-revving, no reverse while rolling. Tests: `tests/levier_test.cpp`.
+
 ## The rev limiter
 
 A test protects it: without the cut, the sound only varies by 4 to 6 dB and resembles a held note.

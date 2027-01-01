@@ -327,6 +327,7 @@ void DrivingModel::wheelSubstep(const WheelControls& controls, const std::array<
             ignitionCut_ = false;
             torqueScale_ = 1.0;
             queuedShift_ = 0;
+            queuedGear_ = kNoGear;
             matching_ = false;
         } else {
             selectGear(pedal > 0.02);
