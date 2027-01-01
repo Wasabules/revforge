@@ -466,6 +466,7 @@ SoundField::SoundField(float rate) : rate_(rate) {
     mask_ = size - 1;
     for (Emitter& emitter : emitters_) emitter.ring.assign(static_cast<std::size_t>(size), 0.0f);
     echoRing_.assign(static_cast<std::size_t>(size), 0.0f);
+    aroundRing_.assign(static_cast<std::size_t>(size), 0.0f);
     airPerMetre8k_ = static_cast<float>(airAbsorptionDbPerM(8000.0));
     // Mêmes retards que l'ancienne pièce à gauche, d'autres à droite : les deux oreilles ne se ressemblent plus.
     ambientLeft_[0].init(rate, 0.0031f, 0.55f);
@@ -483,6 +484,13 @@ void SoundField::setCar(const CarAcoustics& car, bool hasExhaust) {
     // Dans l'air de référence, exactement les valeurs du constructeur.
     soundSpeed_ = car.air.soundSpeedMs;
     airPerMetre8k_ = static_cast<float>(airAbsorptionDbPerM(8000.0, car.air.celsius, kReferenceHumidityPercent, car.air.kilopascal));
+    // Ce qui part tout autour : en moyenne sur toutes les directions, la bouche d'un tube (Levine et Schwinger) rend à 1 dB près ce qu'elle reçoit, jusqu'à
+    // ce que le jet en diffuse les aigus ; le compartiment moteur, lui, garde les siens.
+    mouthCoef_ = 1.0f - poleOf(kOutletTopKa * soundSpeed_ / (2.0f * static_cast<float>(kPi) * km::max(car.outletRadiusM, 1e-3f)), rate_);
+    const bool open = openAir(car);
+    bayLevel_ = open ? 1.0f : kBayClosedLevel;
+    bayShut_.set(kBayClosedPoleHz, open ? 1.0f : kBayClosedHigh, rate_);
+    bayTop_.set(kBayTopHz, open ? 1.0f : kBayClosedHigh, rate_);
     for (int i = 0; i < kSources; ++i) {
         Emitter& emitter = emitters_[static_cast<std::size_t>(i)];
         emitter.place = car.sources[static_cast<std::size_t>(i)];
@@ -871,23 +879,56 @@ void SoundField::updateEcho(int controlSamples, bool snap) {
     if (fadeLeft_ == 0) echoShare_ = posed_ ? 1.0f : 0.0f;
 }
 
+/** Une ligne à retard lue `delay` échantillons plus tôt : Lagrange d'ordre 3. */
+static float readBack(const std::vector<float>& ring, int at, int mask, float delay) {
+    const int whole = static_cast<int>(delay);
+    const float t = delay - static_cast<float>(whole);
+    const int newest = at - whole + 1;
+    const float xm1 = ring[static_cast<std::size_t>(newest & mask)];
+    const float x0 = ring[static_cast<std::size_t>((newest - 1) & mask)];
+    const float x1 = ring[static_cast<std::size_t>((newest - 2) & mask)];
+    const float x2 = ring[static_cast<std::size_t>((newest - 3) & mask)];
+    const float a = t - 1.0f, b = t - 2.0f, c = t + 1.0f;
+    return (-t * a * b / 6.0f) * xm1 + (c * a * b / 2.0f) * x0 + (-c * t * b / 2.0f) * x1 + (c * t * a / 6.0f) * x2;
+}
+
+void SoundField::setAround(bool on) {
+    if (on == aroundOn_) return;
+    aroundOn_ = on;
+    around_ = mouth_ = 0.0f;
+    std::fill(aroundRing_.begin(), aroundRing_.end(), 0.0f);
+}
+
+float SoundField::spread(const std::array<float, kSources>& in, float fade) {
+    float all = 0.0f, mouths = 0.0f;
+    for (int i = 0; i < kSources; ++i) {
+        if (!emitters_[static_cast<std::size_t>(i)].enabled) continue;
+        const float raw = in[static_cast<std::size_t>(i)];
+        if (i <= static_cast<int>(Source::ExhaustB)) mouths += raw;
+        else if (i == static_cast<int>(Source::Bay)) all += bayTop_.process(bayShut_.process(raw)) * bayLevel_;
+        else all += raw;
+    }
+    mouth_ += (mouths - mouth_) * mouthCoef_;
+    all += mouth_;
+    aroundAt_ = (aroundAt_ + 1) & mask_;
+    aroundRing_[static_cast<std::size_t>(aroundAt_)] = all;
+    // Sans caméra (`setPose`), pas de trajet : comme l'écho du lieu, dont il suit le retard.
+    if (echoShare_ == 0.0f) return all;
+    float y = readBack(aroundRing_, aroundAt_, mask_, echo_.delay);
+    if (fade < 1.0f) {
+        const float old = readBack(aroundRing_, aroundAt_, mask_, oldEcho_.delay);
+        y = old + (y - old) * fade;
+    }
+    return all + (y - all) * echoShare_;
+}
+
 float SoundField::placeEcho(float sent, float fade) {
     echoAt_ = (echoAt_ + 1) & mask_;
     echoRing_[static_cast<std::size_t>(echoAt_)] = sent;
     const float wanted = posed_ ? 1.0f : 0.0f;
     if (echoShare_ == 0.0f && !posed_) return sent * ambient_;
     if (echoShare_ != wanted) echoShare_ = km::coerceIn(echoShare_ + (posed_ ? 1.0f : -1.0f) / (kEchoGlideS * rate_), 0.0f, 1.0f);
-    const auto tap = [this](float delay) {
-        const int whole = static_cast<int>(delay);
-        const float t = delay - static_cast<float>(whole);
-        const int newest = echoAt_ - whole + 1;
-        const float xm1 = echoRing_[static_cast<std::size_t>(newest & mask_)];
-        const float x0 = echoRing_[static_cast<std::size_t>((newest - 1) & mask_)];
-        const float x1 = echoRing_[static_cast<std::size_t>((newest - 2) & mask_)];
-        const float x2 = echoRing_[static_cast<std::size_t>((newest - 3) & mask_)];
-        const float a = t - 1.0f, b = t - 2.0f, c = t + 1.0f;
-        return (-t * a * b / 6.0f) * xm1 + (c * a * b / 2.0f) * x0 + (-c * t * b / 2.0f) * x1 + (c * t * a / 6.0f) * x2;
-    };
+    const auto tap = [this](float delay) { return readBack(echoRing_, echoAt_, mask_, delay); };
     float y = tap(echo_.delay) * echo_.gain;
     if (fade < 1.0f) {
         const float old = tap(oldEcho_.delay) * oldEcho_.gain;
@@ -927,6 +968,7 @@ void SoundField::process(const std::array<float, kSources>& in, float& left, flo
         processFading(in, left, right);
         return;
     }
+    if (aroundOn_) around_ = spread(in, 1.0f);
     float outL = 0.0f, outR = 0.0f, send = 0.0f;
     const int ears = stereo_ ? 2 : 1;
     for (int i = 0; i < kSources; ++i) {
@@ -1005,6 +1047,7 @@ void SoundField::processFading(const std::array<float, kSources>& in, float& lef
     float outL = 0.0f, outR = 0.0f, send = 0.0f;
     const int ears = stereo_ ? 2 : 1;
     const float share = fadeShare_;
+    if (aroundOn_) around_ = spread(in, share);
     for (int i = 0; i < kSources; ++i) {
         Emitter& e = emitters_[static_cast<std::size_t>(i)];
         if (!e.enabled) continue;

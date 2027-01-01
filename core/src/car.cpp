@@ -155,12 +155,12 @@ void Car::follow(int frames) {
     sound_->apply(follower_.advance(static_cast<double>(frames) / static_cast<double>(sampleRate_)), &model_->box());
 }
 
-void Car::render(float* left, float* right, int frames) {
+void Car::render(float* left, float* right, int frames, float* around) {
     if (!sound_) return;
     for (int done = 0; done < frames;) {
         const int n = frames - done < kRenderSlice ? frames - done : kRenderSlice;
         follow(n);
-        if (right != nullptr) sound_->renderStereo(left + done, right + done, n);
+        if (right != nullptr) sound_->renderStereo(left + done, right + done, n, around != nullptr ? around + done : nullptr);
         else sound_->render(left + done, n);
         done += n;
     }

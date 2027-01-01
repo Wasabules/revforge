@@ -264,6 +264,96 @@ TEST_CASE("une pétarade claque, large et par rafales, au lieu de sonner comme u
     CHECK(bangs.at.size() < 80u);
 }
 
+// Dix-huit vraies retombées : un coup ordinaire y dépasse le moteur de 10 à 20 dB entre 1 et 8 kHz, à tout régime. À force égale, il le faisait à mi-régime et s'y
+// noyait près du rupteur, où un moteur entraîné fait dix fois plus de bruit : 1 dB sur un flat-six ou une moto. Ici, des coups francs, ceux qu'on règle pour les
+// entendre. Contre-épreuve : `kFlameExponent` à 0.
+TEST_CASE("une pétarade franche s'entend encore près du rupteur") {
+    for (const char* id : {"hot_hatch_na", "flat_six", "v10_open", "bike_four"}) {
+        Powertrain car = findPreset(id)->powertrain();
+        car.engine.pops = PopLevel::Strong;
+        const EngineProfile p = car.profile();
+        EngineSound core(kFast);
+        core.setProfile(p);
+        core.setVolume(0.7f);
+        core.setTargetRpm(0.85f * p.redlineRpm);
+        constexpr int kStep = kFast / 1000, kWindow = 20 * kStep;
+        std::vector<float> out(kFast * 10), other(out.size());
+        std::array<float*, static_cast<std::size_t>(kSources)> lines{};
+        std::vector<int> bangs;
+        unsigned seen = 0;
+        const auto sinceLift = [](int at) { return std::fmod(static_cast<double>(at) / kFast, 1.2) - 0.2; };
+        for (int at = 0; at + kStep <= static_cast<int>(out.size()); at += kStep) {
+            const float pedal = sinceLift(at) < 0.0 ? 0.6f : 0.0f;
+            core.setDrive(pedal, 0.0f, false, false, pedal);
+            lines[static_cast<std::size_t>(Source::ExhaustA)] = out.data() + at;
+            lines[static_cast<std::size_t>(Source::ExhaustB)] = other.data() + at;
+            core.renderSources(lines.data(), kStep);
+            if (core.pops() != seen) bangs.push_back(at);
+            seen = core.pops();
+        }
+        dsp::Svf high;
+        high.set(1000.0f, 0.707f, static_cast<float>(kFast));
+        for (std::size_t i = 0; i < out.size(); ++i) {
+            const float x = out[i] + other[i];
+            high.process(x);
+            out[i] = x - high.k * high.bp - high.lp;
+        }
+        const auto level = [&](int from) {
+            double e = 1e-12;
+            for (int i = from; i < from + kWindow && i < static_cast<int>(out.size()); ++i) e += static_cast<double>(out[static_cast<std::size_t>(i)]) * out[static_cast<std::size_t>(i)];
+            return 10.0 * std::log10(e);
+        };
+        // Le moteur, entre les coups.
+        std::vector<double> engine, over;
+        for (int at = 0; at + kWindow <= static_cast<int>(out.size()); at += kWindow) {
+            const bool near = std::any_of(bangs.begin(), bangs.end(), [&](int b) { return at + kWindow > b - kWindow && at < b + 7 * kWindow; });
+            if (!near && sinceLift(at) > 0.15) engine.push_back(level(at));
+        }
+        REQUIRE(engine.size() > 5u);
+        REQUIRE(bangs.size() > 5u);
+        std::sort(engine.begin(), engine.end());
+        for (const int b : bangs) over.push_back(std::max(level(b), level(b + kWindow / 2)) - engine[engine.size() / 2]);
+        std::sort(over.begin(), over.end());
+        MESSAGE(std::string(id) << " : " << bangs.size() << " coups, " << over[over.size() / 2] << " dB au-dessus du moteur (médiane)");
+        CHECK(over[over.size() / 2] > 6.0);
+        CHECK(over[over.size() / 2] < 30.0);
+    }
+}
+
+// Le gain de sortie suit le moteur, pas ses coups : il les prenait pour un coup de gaz, et baissait tout le reste de 3 à 4 dB pendant deux secondes.
+// Contre-épreuve : `kToneBangS` à 0,25.
+TEST_CASE("une pétarade ne fait pas baisser le moteur qui la suit") {
+    const auto after = [](PopLevel pops) {
+        Powertrain car = findPreset("v8_cross_plane")->powertrain();
+        car.engine.pops = pops;
+        EngineProfile p = car.profile();
+        EngineSound core(kFast);
+        core.setProfile(p);
+        core.setVolume(0.7f);
+        core.setListener(Listener::Microphone);
+        core.setTargetRpm(3000.0f);
+        std::vector<float> out(kFast * 3);
+        const auto run = [&](float pedal, float seconds) {
+            core.setDrive(pedal, 0.0f, false, false, pedal);
+            const int count = static_cast<int>(seconds * kFast);
+            core.render(out.data(), count);
+            return count;
+        };
+        run(0.0f, 3.0f);
+        run(0.5f, 0.3f);
+        run(0.0f, 0.9f);
+        // Ce que le moteur donne ensuite, sous une charge qui n'en fait plus naître.
+        const int count = run(0.3f, 0.5f);
+        double e = 0.0;
+        for (int i = count / 2; i < count; ++i) e += static_cast<double>(out[static_cast<std::size_t>(i)]) * out[static_cast<std::size_t>(i)];
+        CHECK((core.pops() > 2u) == (pops == PopLevel::Strong));
+        return 10.0 * std::log10(e);
+    };
+    const double quiet = after(PopLevel::Off), loud = after(PopLevel::Strong);
+    MESSAGE("le moteur, après ses coups : " << loud - quiet << " dB");
+    CHECK(loud - quiet > -1.5);
+}
+
 // Dix-neuf vrais ralentis pris à l'échappement : l'octave de 2 kHz est de 6 à 28 dB sous le total en dB(A), 19 en médiane, 10,5 pour neuf sur dix ; celle de
 // 4 kHz de 7 à 36 dB, 26,5 en médiane, 14 pour neuf sur dix. Le gaz n'y file qu'à quelques mètres par seconde : son souffle est sourd. Coupé à 5 kHz quelle que
 // soit cette vitesse, il faisait grésiller tous les ralentis, 2 kHz à -9 et 4 kHz à -13 en médiane. Les bornes par voiture sont 1,5 dB

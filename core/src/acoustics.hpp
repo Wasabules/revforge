@@ -172,6 +172,14 @@ public:
     /** Un échantillon : `in` en pascals à 1 m de chaque source. Sortie : pression aux oreilles, ou au centre de la tête en mono. */
     void process(const std::array<float, kSources>& in, float& left, float& right);
     void setStereo(bool stereo);
+    /**
+     * Ce que la voiture envoie tout autour d'elle, calculé en plus de ce qu'entend la tête : pour un jeu qui le donne aux parois d'un tunnel. Sans
+     * allocation ; ne change rien aux oreilles.
+     */
+    void setAround(bool on);
+    /** Le dernier échantillon de ce rayonnement (Pa à 1 m) : toutes les sources, sans l'ombre de la caisse ni la distance, mais à l'heure où la tête les
+     *  entend, donc au même Doppler. */
+    float around() const { return around_; }
 
     /** 0 dehors, 1 dans l'habitacle : le fondu entre les deux chemins. */
     float inside() const { return inside_; }
@@ -232,6 +240,8 @@ private:
     void updateEcho(int controlSamples, bool snap);
     /** Ce que le lieu renvoie de `sent` ; `fade` : la part du nouveau point d'écoute, pendant un saut. */
     float placeEcho(float sent, float fade);
+    /** Ce que la voiture envoie tout autour (`around`) ; `fade` : la part du nouveau point d'écoute, pendant un saut. */
+    float spread(const std::array<float, kSources>& in, float fade);
     /** `process` pendant le fondu d'un saut : l'ancien chemin et le nouveau, mêlés. */
     void processFading(const std::array<float, kSources>& in, float& left, float& right);
     /** Le saut lui-même : les chemins d'avant figés, puis la tête à sa nouvelle place. */
@@ -262,6 +272,13 @@ private:
     int echoAt_ = 0;
     Path echo_, oldEcho_;
     float echoShare_ = 0.0f;
+    /** Le rayonnement tout autour (`setAround`) : sa ligne à retard, la bouche des sorties et le compartiment moteur, tels qu'ils sont fermés. */
+    bool aroundOn_ = false;
+    float around_ = 0.0f;
+    std::vector<float> aroundRing_;
+    int aroundAt_ = 0;
+    float mouth_ = 0.0f, mouthCoef_ = 1.0f, bayLevel_ = 1.0f;
+    Shelf bayShut_, bayTop_;
     float outsideGain_ = 1.0f;
     float outsideStep_ = 0.0f;
     float jetSpeed_ = 0.0f;

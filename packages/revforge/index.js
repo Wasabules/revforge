@@ -319,6 +319,16 @@ class Voice {
     if (status !== 0) throw new RevforgeError(status, `revforge: source ${source}`);
     return Array.from(new Float32Array(this.revforge.memory, this.revforge.scratch, 3));
   }
+  /**
+   * `frames` échantillons : `[left, right, around]`. Les deux oreilles de `render`, et ce que la voiture envoie tout autour d'elle, à donner à la
+   * réverbération d'un tunnel : toutes ses sources à 1 m, sans l'ombre de la caisse, au Doppler de ce point d'écoute.
+   */
+  renderAround(frames) {
+    checkFrames(frames);
+    this.rounds ??= new Buffers(this.revforge, 3);
+    this.revforge.rf.revforge_sound_render_around(this.voice, ...this.rounds.pointers, frames);
+    return this.rounds.views(frames);
+  }
   /** Les pistes sèches (Pa à 1 m), dans l'ordre de `SOURCES`. Les vues restent valables jusqu'au rendu suivant. */
   renderSources(frames) {
     checkFrames(frames);
@@ -523,6 +533,7 @@ export class Car extends Voice {
   destroy() {
     this.buffers?.free();
     this.sources?.free();
+    this.rounds?.free();
     this.revforge.free(this.sourceTable);
     this.revforge.free(this.wheelBlock);
     this.revforge.rf.revforge_car_destroy(this.handle);
@@ -606,6 +617,7 @@ export class Sound extends Voice {
   destroy() {
     this.buffers.free();
     this.sources?.free();
+    this.rounds?.free();
     this.revforge.free(this.sourceTable);
     this.revforge.rf.revforge_sound_destroy(this.voice);
     this.voice = 0;
@@ -617,15 +629,16 @@ export class Sound extends Voice {
 /**
  * Le nœud audio : `mode` 'car' (toute la voiture dans le worklet, comme le site ; la page l'envoie en commandes) ou 'sound'
  * (le son seul ; la page garde sa physique et lui passe ses états, `follow`). `wasm` : URL, octets ou rien (revforge.wasm à
- * côté de ce script). Rend un `RevforgeNode`, déjà prêt, à connecter (`node.connect(context.destination)`).
+ * côté de ce script). `around` : une seconde sortie, un canal, ce que la voiture envoie tout autour d'elle (mode 'sound' seulement ;
+ * `node.node.connect(echo, 1)`). Rend un `RevforgeNode`, déjà prêt, à connecter (`node.connect(context.destination)`).
  */
 export async function createRevforgeNode(context, options = {}) {
   const bytes = await wasmBytes(options.wasm);
   await context.audioWorklet.addModule(options.worklet ?? new URL('./worklet.js', import.meta.url));
   const node = new AudioWorkletNode(context, 'revforge', {
     numberOfInputs: 0,
-    numberOfOutputs: 1,
-    outputChannelCount: [2],
+    numberOfOutputs: options.around ? 2 : 1,
+    outputChannelCount: options.around ? [2, 1] : [2],
     processorOptions: {
       wasm: bytes,
       mode: options.mode ?? 'car',

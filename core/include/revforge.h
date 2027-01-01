@@ -416,6 +416,13 @@ REVFORGE_API void revforge_sound_set_listener_pose(revforge_sound* sound, const 
 /** Fil audio : `frames` échantillons dans les tampons de l'appelant. `right` NULL : un seul canal. N'alloue rien. */
 REVFORGE_API void revforge_sound_render(revforge_sound* sound, float* left, float* right, int32_t frames);
 /**
+ * Le même rendu, au bit près, et en plus ce que la voiture envoie tout autour d'elle : un canal, toutes ses sources à 1 m, au gain de la sortie, sans
+ * l'ombre de la caisse ni la distance, mais au Doppler de ce point d'écoute. C'est ce que reçoivent les parois d'un tunnel, à donner à la réverbération du
+ * jeu : nourrie du son déjà entendu, elle perdrait ce que la caisse cache, une détonation à l'arrière quand la caméra est devant. Les trois tampons sont
+ * obligatoires.
+ */
+REVFORGE_API void revforge_sound_render_around(revforge_sound* sound, float* left, float* right, float* around, int32_t frames);
+/**
  * Fil audio, pour un jeu qui spatialise lui-même (FMOD, Wwise, Unity…) : les sources (`REVFORGE_SOURCE_*`), chacune en
  * pascals à 1 m d'elle, avant tout trajet jusqu'à l'oreille. `sources` : `REVFORGE_SOURCES` tampons de `frames` échantillons
  * (NULL saute une source). 1,0 vaut 1 Pa (94 dB SPL) ; voir docs/integration.md pour le gain conseillé et la place de chaque

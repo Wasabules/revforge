@@ -150,4 +150,6 @@ test("les erreurs remontent avec leur code et leur place dans le JSON ; l'état 
   const sources = car.renderSources(BLOCK);
   assert.equal(sources.length, 10);
   assert.ok(sources[0].some((x) => x !== 0));
+  const [, , around] = car.renderAround(BLOCK);
+  assert.ok(around.some((x) => x !== 0));
 });

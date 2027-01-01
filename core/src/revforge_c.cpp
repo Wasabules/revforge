@@ -971,10 +971,10 @@ void revforge_sound_set_listener_pose(revforge_sound* sound, const revforge_list
     if (converted.seconds <= 0.0f) sound->cuts.fetch_add(1, std::memory_order_acq_rel);
 }
 
-void revforge_sound_render(revforge_sound* sound, float* left, float* right, int32_t frames) {
+static void renderSound(revforge_sound* sound, float* left, float* right, float* around, int32_t frames) {
     if (sound == nullptr || left == nullptr || frames <= 0) return;
     if (sound->car != nullptr) {
-        sound->car->render(left, right, frames);
+        sound->car->render(left, right, frames, around);
         sound->publish(*sound->sound);
         return;
     }
@@ -982,11 +982,17 @@ void revforge_sound_render(revforge_sound* sound, float* left, float* right, int
     for (int done = 0; done < frames;) {
         const int n = frames - done < kRenderSlice ? frames - done : kRenderSlice;
         sound->follow(n);
-        if (right != nullptr) sound->sound->renderStereo(left + done, right + done, n);
+        if (right != nullptr) sound->sound->renderStereo(left + done, right + done, n, around != nullptr ? around + done : nullptr);
         else sound->sound->render(left + done, n);
         done += n;
     }
     sound->publish(*sound->sound);
+}
+
+void revforge_sound_render(revforge_sound* sound, float* left, float* right, int32_t frames) { renderSound(sound, left, right, nullptr, frames); }
+
+void revforge_sound_render_around(revforge_sound* sound, float* left, float* right, float* around, int32_t frames) {
+    if (right != nullptr && around != nullptr) renderSound(sound, left, right, around, frames);
 }
 
 void revforge_sound_render_sources(revforge_sound* sound, float* const* sources, int32_t frames) {

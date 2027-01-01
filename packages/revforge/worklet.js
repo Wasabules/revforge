@@ -44,6 +44,7 @@ class RevforgeProcessor extends AudioWorkletProcessor {
     }
     this.left = this.rf.revforge_wasm_alloc(128 * 4);
     this.right = this.rf.revforge_wasm_alloc(128 * 4);
+    this.around = options.numberOfOutputs > 1 && this.mode === 'sound' ? this.rf.revforge_wasm_alloc(128 * 4) : 0;
     this.every = Math.round(sampleRate / (o.telemetryHz || 30));
     // Le coût du rendu : `performance` n'existe pas dans un AudioWorklet, et `Date.now()` compte en millisecondes ; sommé sur une
     // seconde de blocs dont la phase ne suit pas l'horloge, il donne pourtant la bonne moyenne.
@@ -165,10 +166,12 @@ class RevforgeProcessor extends AudioWorkletProcessor {
     const frames = output[0].length;
     const started = this.measure ? Date.now() : 0;
     if (this.mode === 'car') rf.revforge_car_process(this.handle, this.left, this.right, frames);
+    else if (this.around) rf.revforge_sound_render_around(this.voice, this.left, this.right, this.around, frames);
     else rf.revforge_sound_render(this.voice, this.left, this.right, frames);
     if (this.measure) this.account(Date.now() - started, frames);
     output[0].set(new Float32Array(rf.memory.buffer, this.left, frames));
     output[1]?.set(new Float32Array(rf.memory.buffer, this.right, frames));
+    if (this.around) outputs[1][0].set(new Float32Array(rf.memory.buffer, this.around, frames));
     const pops = rf.revforge_sound_pops(this.voice, this.scratch) >>> 0;
     if (pops !== this.pops) {
       this.pops = pops;
