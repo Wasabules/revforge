@@ -1,0 +1,255 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Les réglages et les mesures défilent ; ce qui se tient sous le pouce reste en bas, à sa place. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/surface"
+    android:keepScreenOn="true"
+    android:orientation="vertical">
+
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingStart="16dp"
+            android:paddingTop="8dp"
+            android:paddingEnd="16dp"
+            android:paddingBottom="12dp">
+
+            <LinearLayout style="@style/Row">
+
+                <Button
+                    android:id="@+id/car"
+                    style="@style/Control"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:ellipsize="end"
+                    android:gravity="start|center_vertical"
+                    android:maxLines="1"
+                    android:paddingStart="16dp"
+                    android:paddingEnd="16dp"
+                    android:textSize="17sp" />
+            </LinearLayout>
+
+            <LinearLayout style="@style/Row">
+
+                <TextView
+                    style="@style/Label"
+                    android:text="@string/cars" />
+
+                <Button
+                    android:id="@+id/fewer"
+                    style="@style/Control"
+                    android:layout_width="64dp"
+                    android:layout_height="wrap_content"
+                    android:contentDescription="@string/fewer"
+                    android:text="−"
+                    android:textSize="20sp" />
+
+                <TextView
+                    android:id="@+id/car_count"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:gravity="center"
+                    android:textColor="@color/text"
+                    android:textSize="20sp" />
+
+                <Button
+                    android:id="@+id/more"
+                    style="@style/Control"
+                    android:layout_width="64dp"
+                    android:layout_height="wrap_content"
+                    android:contentDescription="@string/more"
+                    android:text="+"
+                    android:textSize="20sp" />
+            </LinearLayout>
+
+            <LinearLayout style="@style/Row">
+
+                <TextView
+                    style="@style/Label"
+                    android:text="@string/threads" />
+
+                <RadioGroup
+                    android:id="@+id/threads"
+                    style="@style/Segments"
+                    android:checkedButton="@+id/threads_each">
+
+                    <RadioButton
+                        android:id="@id/threads_each"
+                        style="@style/Segment"
+                        android:text="@string/threads_each" />
+
+                    <RadioButton
+                        android:id="@+id/threads_one"
+                        style="@style/Segment"
+                        android:text="@string/threads_one" />
+                </RadioGroup>
+            </LinearLayout>
+
+            <LinearLayout style="@style/Row">
+
+                <TextView
+                    style="@style/Label"
+                    android:text="@string/my_detail" />
+
+                <RadioGroup
+                    android:id="@+id/my_detail"
+                    style="@style/Segments"
+                    android:checkedButton="@+id/detail_full">
+
+                    <RadioButton
+                        android:id="@id/detail_full"
+                        style="@style/Segment"
+                        android:text="@string/detail_full" />
+
+                    <RadioButton
+                        android:id="@+id/detail_half"
+                        style="@style/Segment"
+                        android:text="@string/detail_half" />
+
+                    <RadioButton
+                        android:id="@+id/detail_distant"
+                        style="@style/Segment"
+                        android:text="@string/detail_distant" />
+                </RadioGroup>
+            </LinearLayout>
+
+            <LinearLayout style="@style/Row">
+
+                <TextView
+                    style="@style/Label"
+                    android:text="@string/others_detail" />
+
+                <RadioGroup
+                    android:id="@+id/others_detail"
+                    style="@style/Segments"
+                    android:checkedButton="@+id/others_full">
+
+                    <RadioButton
+                        android:id="@id/others_full"
+                        style="@style/Segment"
+                        android:text="@string/detail_full" />
+
+                    <RadioButton
+                        android:id="@+id/others_half"
+                        style="@style/Segment"
+                        android:text="@string/detail_half" />
+
+                    <RadioButton
+                        android:id="@+id/others_distant"
+                        style="@style/Segment"
+                        android:text="@string/detail_distant" />
+                </RadioGroup>
+            </LinearLayout>
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="16dp"
+                android:layout_marginBottom="4dp"
+                android:text="@string/loads"
+                android:textColor="@color/text_dim"
+                android:textSize="13sp" />
+
+            <io.github.wasabules.revforge.voices.LoadView
+                android:id="@+id/loads"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content" />
+
+            <TextView
+                android:id="@+id/summary"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:fontFeatureSettings="tnum"
+                android:lineSpacingExtra="3dp"
+                android:minLines="4"
+                android:textColor="@color/text"
+                android:textSize="14sp" />
+
+            <Button
+                android:id="@+id/bench"
+                style="@style/Control"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:text="@string/bench" />
+        </LinearLayout>
+    </ScrollView>
+
+    <LinearLayout
+        style="@style/Row"
+        android:paddingStart="16dp"
+        android:paddingEnd="16dp">
+
+        <TextView
+            android:id="@+id/rpm"
+            style="@style/Dial"
+            android:layout_weight="1.3"
+            android:textSize="24sp" />
+
+        <TextView
+            android:id="@+id/speed"
+            style="@style/Dial"
+            android:gravity="end" />
+
+        <TextView
+            android:id="@+id/gear"
+            style="@style/Dial"
+            android:layout_weight="0.4"
+            android:gravity="end"
+            android:textColor="@color/accent"
+            android:textSize="24sp" />
+    </LinearLayout>
+
+    <!-- À droite, sous le pouce, l'accélérateur ; à sa gauche, la clé et le frein. -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="220dp"
+        android:baselineAligned="false"
+        android:orientation="horizontal"
+        android:padding="12dp">
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_marginEnd="12dp"
+            android:layout_weight="2"
+            android:orientation="vertical">
+
+            <Button
+                android:id="@+id/start"
+                style="@style/Control"
+                android:layout_width="match_parent"
+                android:layout_height="56dp"
+                android:layout_marginBottom="12dp"
+                android:text="@string/start" />
+
+            <io.github.wasabules.revforge.voices.PedalView
+                android:id="@+id/brake"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                app:pedalColor="@color/brake"
+                app:pedalLabel="@string/brake" />
+        </LinearLayout>
+
+        <io.github.wasabules.revforge.voices.PedalView
+            android:id="@+id/throttle"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="3"
+            app:pedalColor="@color/accent"
+            app:pedalLabel="@string/throttle" />
+    </LinearLayout>
+</LinearLayout>

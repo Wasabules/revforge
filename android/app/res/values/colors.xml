@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="surface">#141312</color>
+    <color name="control">#2B2826</color>
+    <color name="control_on">#4A3A2E</color>
+    <color name="text">#F2EDE8</color>
+    <color name="text_dim">#A79E96</color>
+    <color name="accent">#FF8A3D</color>
+    <color name="on_accent">#24140A</color>
+    <color name="alarm">#FF5A4F</color>
+    <color name="brake">#B9B0A8</color>
+</resources>
