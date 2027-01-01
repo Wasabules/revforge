@@ -12,23 +12,31 @@ const shown = async (page: Page, testId: string) => {
   const text = (await page.getByTestId(testId).textContent())!;
   return Number(text.replace(/[^\d,.\-−+]/g, '').replace('−', '-').replace(',', '.'));
 };
-/** Le modèle du gaz, moyenné sur quelques images : c'est ce que les jauges disent lire. */
-const gasModel = (page: Page) => page.evaluate(async () => {
+/**
+ * Le modèle du gaz, moyenné sur quelques images : c'est ce que les jauges disent lire. Les jauges `gauges` se lisent sur les mêmes images : sur une
+ * machine lente, soixante images durent plus de 8 s, et une température qui monte n'est plus la même au début et à la fin.
+ */
+const gasModel = (page: Page, gauges: string[] = []) => page.evaluate(async (ids) => {
   const net = (window as any).__revforge.motion.gas.net;
   let plenum = 0;
   let collector = 0;
   let join = 0;
   let exit = 0;
   const frames = 60;
+  const read = ids.map(() => 0);
   for (let i = 0; i < frames; i++) {
     await new Promise((resolve) => requestAnimationFrame(resolve));
+    ids.forEach((id, k) => {
+      const text = document.querySelector(`[data-testid="${id}"]`)!.textContent!;
+      read[k] += Number(text.replace(/[^\d,.\-−+]/g, '').replace('−', '-').replace(',', '.')) / frames;
+    });
     plenum += net.zP[net.zonePlenum];
     join += net.zP[net.zoneJoin];
     collector += net.zT[net.zoneJoin];
     exit += net.exitT;
   }
-  return { plenum: plenum / frames / 1e5 - 1.01325, join: join / frames / 1e5 - 1.01325, collector: collector / frames - 273.15, exit: exit / frames - 273.15 };
-});
+  return { plenum: plenum / frames / 1e5 - 1.01325, join: join / frames / 1e5 - 1.01325, collector: collector / frames - 273.15, exit: exit / frames - 273.15, read };
+}, gauges);
 
 async function open(page: Page, hash = '') {
   const errors: string[] = [];
@@ -308,10 +316,8 @@ test.describe('les jauges lisent la simulation', () => {
     await page.keyboard.down('Space');
     await expect.poll(() => shown(page, 'gauge-collector-value'), { timeout: 15_000 }).toBeGreaterThan(cold + 80);
     await page.waitForTimeout(1000);
-    const model = await gasModel(page);
-    const collector = await shown(page, 'gauge-collector-value');
-    const back = await shown(page, 'gauge-back-value');
-    const tailpipe = await shown(page, 'gauge-tailpipe');
+    const model = await gasModel(page, ['gauge-collector-value', 'gauge-back-value', 'gauge-tailpipe']);
+    const [collector, back, tailpipe] = model.read;
     await page.keyboard.up('Space');
     expect(Math.abs(collector - model.collector)).toBeLessThan(80);
     expect(Math.abs(tailpipe - model.exit)).toBeLessThan(80);
