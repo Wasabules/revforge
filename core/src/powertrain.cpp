@@ -228,7 +228,7 @@ const BodySpec& bodySpec(Body body) {
                                   {true, true, 0.45f, 0.30f, 0.33f, 1.45f, -0.20f, -0.20f, 0.48f, 0.42f, 0.72f}, 0.1};
     // Une berline familiale à hayon des années 90 : Cx de 0,30 sur 2,03 m², une traction au moteur en travers devant l'essieu. Voir « La berline des années
     // 90 » dans docs/modele.md.
-    static const BodySpec sedan{0.61, 2.74, 0.54, 0.61, 1.05f, 0.34, 5, 4.444f, 1.755f, 1.38f, 0.76f, 0.235f, EnginePlacement::Front};
+    static const BodySpec sedan{0.61, 2.74, 0.54, 0.61, 1.05f, 0.34, 5, 4.444f, 1.755f, 1.38f, 0.76f, 0.235f, EnginePlacement::Front, 0.0, 0.0, {}, 0.0, 1.52f};
     switch (body) {
         case Body::Sedan: return sedan;
         case Body::Scooter: return scooter;
@@ -312,7 +312,7 @@ CarAcoustics carAcousticsOf(const CarConfig& car, const EngineProfile& profile) 
     const float engineX = rearAxle + static_cast<float>(engineFromRearAxle(body, placement));
     a.engine = {engineX, 0.0f, 0.6f};
     // La tête du conducteur : assis loin du train avant, sauf si un moteur central l'en rapproche.
-    const float seatX = placement == EnginePlacement::Mid ? rearAxle + 1.45f : frontAxle - 1.7f;
+    const float seatX = placement == EnginePlacement::Mid ? rearAxle + 1.45f : frontAxle - body.seatBehindFrontM;
     a.seat = {seatX, 0.37f, body.heightM - 0.22f};
     a.cabinFrontM = placement == EnginePlacement::Mid ? 0.95f : 0.85f;
     a.cabinBackM = placement == EnginePlacement::Mid ? 0.25f : 0.95f;

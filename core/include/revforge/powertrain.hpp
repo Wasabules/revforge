@@ -85,6 +85,8 @@ struct BodySpec {
     OpenBody open{};
     // La roue motrice et ce qui tourne avec elle (kg·m²) ; 0 : deux roues de voiture et leur pont.
     double wheelInertia = 0.0;
+    // La tête du conducteur, derrière l'essieu avant (m), moteur à l'avant ou à l'arrière.
+    float seatBehindFrontM = 1.7f;
 };
 
 const BodySpec& bodySpec(Body body);
