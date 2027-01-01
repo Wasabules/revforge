@@ -128,15 +128,24 @@ if(EMSCRIPTEN)
     string(REPLACE "(" "" name "${name}")
     string(APPEND REVFORGE_LIBRARY_EXPORTS ",_${name}")
   endforeach()
-  add_executable(revforge_lib_wasm wasm/library.cpp)
-  target_link_libraries(revforge_lib_wasm PRIVATE revforge_core)
-  set_target_properties(revforge_lib_wasm PROPERTIES OUTPUT_NAME revforge-lib SUFFIX .wasm)
-  target_compile_options(revforge_lib_wasm PRIVATE -fno-exceptions -fno-rtti)
-  target_link_options(revforge_lib_wasm PRIVATE
-    --no-entry -O3 -sSTANDALONE_WASM -sFILESYSTEM=0 -sMALLOC=emmalloc
-    -sALLOW_MEMORY_GROWTH=0 -sINITIAL_MEMORY=${REVFORGE_LIBRARY_MEMORY_MB}MB -sSTACK_SIZE=256KB
-    -sERROR_ON_UNDEFINED_SYMBOLS=1
-    "-sEXPORTED_FUNCTIONS=${REVFORGE_LIBRARY_EXPORTS}")
+  # Deux fois le même module, qui rend le même son au bit près : l'un se charge partout, l'autre demande les instructions vectorielles du
+  # WebAssembly (core/src/simd.hpp ; Chrome 91, Firefox 89, Safari 16.4) et coûte un tiers de moins. Le paquet choisit (`supportsSimd`).
+  get_target_property(REVFORGE_CORE_SOURCES revforge_core SOURCES)
+  add_library(revforge_core_simd STATIC ${REVFORGE_CORE_SOURCES})
+  target_include_directories(revforge_core_simd PUBLIC core/include PRIVATE core/src ${GENERATED_DIR})
+  target_compile_options(revforge_core_simd PUBLIC -msimd128 -ffp-contract=off -fno-fast-math -fno-exceptions -fno-rtti)
+  foreach(variant "" "_simd")
+    string(REPLACE "_" "-" suffix "${variant}")
+    add_executable(revforge_lib${variant}_wasm wasm/library.cpp)
+    target_link_libraries(revforge_lib${variant}_wasm PRIVATE revforge_core${variant})
+    set_target_properties(revforge_lib${variant}_wasm PROPERTIES OUTPUT_NAME revforge-lib${suffix} SUFFIX .wasm)
+    target_compile_options(revforge_lib${variant}_wasm PRIVATE -fno-exceptions -fno-rtti)
+    target_link_options(revforge_lib${variant}_wasm PRIVATE
+      --no-entry -O3 -sSTANDALONE_WASM -sFILESYSTEM=0 -sMALLOC=emmalloc
+      -sALLOW_MEMORY_GROWTH=0 -sINITIAL_MEMORY=${REVFORGE_LIBRARY_MEMORY_MB}MB -sSTACK_SIZE=256KB
+      -sERROR_ON_UNDEFINED_SYMBOLS=1
+      "-sEXPORTED_FUNCTIONS=${REVFORGE_LIBRARY_EXPORTS}")
+  endforeach()
   # La ligne de commande en WebAssembly, pour les essais seulement (tools/check_library.mjs, sous le WASI de node) : les empreintes
   # golden_vehicle_* et golden_host_* rejouées dans le WebAssembly. Elle importe le WASI : elle n'est ni livrée ni chargée par une page.
   add_executable(revforge_render_wasm cli/render.cpp)

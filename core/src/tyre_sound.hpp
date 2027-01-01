@@ -95,7 +95,7 @@ public:
     static float estimatedSaturation(const ChassisWheel& in);
 
 private:
-    static constexpr int kBands = 6;
+    static constexpr int kBands = 6, kPattern = kBands;
 
     /** Une grandeur qui suit sa cible en ligne droite d'un contrôle au suivant, et la rejoint exactement. */
     struct Ramp {
@@ -115,9 +115,25 @@ private:
         void next() { now += step; }
         bool idle() const { return now == 0.0f && goal == 0.0f; }
     };
-    struct Voice {
-        float re = 0.0f, im = 0.0f;  // l'amplitude complexe, dans le repère qui tourne à la note
-        double phase = 0.0;          // en tours
+    /** Huit `Ramp` de front. */
+    struct Ramps {
+        std::array<simd::F4, 2> now{}, step{}, goal{};
+        void aim(int i, float to, float samples) {
+            now[slot(i)][i % 4] = goal[slot(i)][i % 4];
+            turn(i, to, samples);
+        }
+        void turn(int i, float to, float samples) {
+            goal[slot(i)][i % 4] = to;
+            step[slot(i)][i % 4] = (to - now[slot(i)][i % 4]) / samples;
+        }
+        float goalOf(int i) const { return goal[slot(i)][i % 4]; }
+        bool idle() const {
+            for (int i = 0; i < 8; ++i) {
+                if (now[slot(i)][i % 4] != 0.0f || goal[slot(i)][i % 4] != 0.0f) return false;
+            }
+            return true;
+        }
+        static std::size_t slot(int i) { return static_cast<std::size_t>(i / 4); }
     };
     float roadSample();
     float squealSample();
@@ -127,11 +143,9 @@ private:
     float note_ = 1.0f;
 
     // Le roulement.
-    std::array<dsp::Svf, kBands> bands_{};
+    std::array<dsp::Svf4, 2> bands_{};  // les bandes, puis les pains de la bande de roulement (`kPattern`)
     std::array<float, kBands> bandNorm_{};
-    std::array<Ramp, kBands> bandGain_{};
-    dsp::Svf patternBand_;
-    Ramp patternGain_;
+    Ramps bandGain_;
     float patternNorm_ = 1.0f;
     dsp::Svf roadTop_, dull_;
     float dullHz_ = 0.0f;
@@ -153,7 +167,8 @@ private:
     float sliding_ = 0.0f;     // la part de l'aire qui glisse, lissée
 
     // Le cri.
-    std::array<Voice, kVoices> voices_{};
+    simd::F4 re_{}, im_{};                     // l'amplitude complexe de chaque voix, dans le repère qui tourne à la note
+    std::array<double, kVoices> phases_{};     // en tours
     Ramp growthRamp_, level_, pitch_, fm_, am_;
     float add_ = 0.0f;         // bruit ajouté par échantillon
     float smear_ = 0.0f;       // brouillage de phase par échantillon

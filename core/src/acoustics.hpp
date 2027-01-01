@@ -4,6 +4,7 @@
 #include <vector>
 
 #include "dsp.hpp"
+#include "simd.hpp"
 #include "revforge/engine_config.hpp"
 
 /**
@@ -222,18 +223,19 @@ private:
         float gain = 0.0f;
         float gainStep = 0.0f;
     };
-    struct Ear {
-        Path direct, mirror;
-        float mirrorDamp = 0.0f;
-        float mirrorCoef = 1.0f;
-        Shelf head;
-        // L'ancien point d'écoute, le temps du fondu d'un saut : ses chemins figés, ses filtres.
-        Path oldDirect, oldMirror;
-        float oldMirrorDamp = 0.0f;
-        Shelf oldHead;
+    /**
+     * Les quatre trajets d'une source, calculés ensemble (`simd.hpp`) : vers l'oreille gauche et la droite, direct (cases 0 et 1) et par le sol (2 et 3).
+     * L'amorti du sol et l'ombre de la tête n'ont que deux cases utiles.
+     */
+    struct Paths {
+        simd::F4 delay = simd::all(1.0f), delayStep{}, gain{}, gainStep{};
+        simd::F4 damp{};                                        // ce que le sol renvoie en ordre (0 et 1)
+        simd::F4 b0{1.0f, 1.0f, 0.0f, 0.0f}, b1{}, a1{}, x1{}, y1{};  // l'ombre de la tête, un `Shelf` par oreille (0 et 1)
+        static int lane(int side, bool mirror) { return side + (mirror ? 2 : 0); }
+        void still() { delayStep = gainStep = simd::F4{}; }
     };
     struct Emitter {
-        std::vector<float> ring;
+        std::vector<float> ring;  // un tour, puis ses trois premières cases : quatre voisines se lisent d'un coup
         int at = 0;
         int idle = 0;
         Shelf directivity, maskLow, maskHigh;
@@ -242,7 +244,7 @@ private:
         float excess = 0.0f;       // le détour autour de la caisse (m), en train de rejoindre celui de la géométrie
         float air = 0.0f;
         float airCoef = 1.0f;
-        std::array<Ear, 2> ears{};
+        Paths paths, oldPaths;  // `oldPaths` : l'ancien point d'écoute, figé, le temps du fondu d'un saut
         SourcePlace place{};
         bool enabled = true;
         bool moved = false;
@@ -250,6 +252,14 @@ private:
         float mirrorCoherence = 1.0f;
     };
 
+    /** Range `x` au bout de la ligne d'une source. */
+    void push(Emitter& e, float x) const {
+        e.at = (e.at + 1) & mask_;
+        e.ring[static_cast<std::size_t>(e.at)] = x;
+        if (e.at < 3) e.ring[static_cast<std::size_t>(e.at + mask_ + 1)] = x;
+    }
+    /** Ce qui arrive à chaque oreille (cases 0 et 1), et les trajets avancés d'un échantillon. */
+    simd::F4 hear(const Emitter& e, Paths& p) const;
     void updateGeometry(int controlSamples, bool snap, bool cut = false);
     void updateEmitter(Emitter& emitter, int index, int controlSamples, bool snap);
     void updateShadow(Emitter& emitter);
@@ -271,6 +281,7 @@ private:
     bool dirty_ = true;
     bool snap_ = true;
     bool movedAny_ = false;
+    float mirrorCoef_ = 1.0f;
     CarAcoustics car_;
     std::array<Emitter, kSources> emitters_;
     Point3 head_{}, target_{};

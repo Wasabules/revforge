@@ -46,14 +46,18 @@ target_link_libraries(mon_jeu PRIVATE revforge::revforge)
 La bibliothèque est statique, en C++20, sans exception dans son interface et sans dépendance. Elle est compilée avec
 `-ffp-contract=off -fno-fast-math` (transmis à qui l'utilise) : le même son au bit près sur toutes les plateformes.
 
-**En WebAssembly, avec npm.** `packages/revforge/build.sh` (Emscripten) construit `revforge.wasm` dans le paquet ; `npm test`
-lance ses essais sous node. Le paquet est préparé, marqué `private`, et pas publié.
+**En WebAssembly, avec npm.** `packages/revforge/build.sh` (Emscripten) construit `revforge.wasm` et `revforge-simd.wasm` dans le
+paquet ; `npm test` lance ses essais sous node. Le paquet est préparé, marqué `private`, et pas publié.
 
 ```js
 import { loadRevforge, createRevforgeNode } from 'revforge';
-const revforge = await loadRevforge();                 // revforge.wasm à côté de index.js
+const revforge = await loadRevforge();                 // revforge-simd.wasm ou revforge.wasm, à côté de index.js
 const car = revforge.createCar({ preset: 'hot_hatch_turbo', sampleRate: 48000 });
 ```
+
+Les deux modules rendent le même son, au bit près. `revforge-simd.wasm` emploie les instructions vectorielles du WebAssembly
+(Chrome 91, Firefox 89, Safari 16.4) : une voix y coûte environ un tiers de moins. Sans argument, `loadRevforge`, `wasmBytes` et
+`createRevforgeNode` prennent celui que le navigateur sait lire ; avec vos propres adresses, `supportsSimd()` vous le dit.
 
 Des exemples : `examples/cpp/minimal.cpp` (une voiture qui démarre, monte en régime et roule, dans un WAV) et `examples/web`
 (`index.html` : une voiture conduite au clavier, tout dans l'AudioWorklet comme le site ; `decoupled.html` : la physique dans la

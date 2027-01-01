@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { DETAIL, DRIVER, Revforge, RevforgeError, START, compileRevforge, loadRevforge } from '../index.js';
+import { DETAIL, DRIVER, Revforge, RevforgeError, START, compileRevforge, loadRevforge, supportsSimd } from '../index.js';
 
 const RATE = 48000;
 const BLOCK = 128;
@@ -74,6 +74,28 @@ test("le rendu est déterministe : le même d'une instance à l'autre, avec ou s
     for (const other of others) other.process(BLOCK);
   });
   assert.equal(crowded, alone);
+});
+
+test('le module vectoriel et le module simple rendent le même son, au bit près', async () => {
+  assert.ok(supportsSimd(), 'node lit les instructions vectorielles');
+  const hashes = [];
+  for (const file of ['revforge.wasm', 'revforge-simd.wasm']) {
+    const lib = await loadRevforge(new URL(`../${file}`, import.meta.url)), ground = lib.createFlatTerrain(), car = lib.createVehicle({ preset: 'hot_hatch_turbo' });
+    for (const detail of Object.keys(DETAIL)) {
+      const sound = lib.createSound({ sampleRate: RATE });
+      sound.setDetail(detail);
+      sound.setListenerPose({ position: [-6, 1, 1.5], forward: [1, 0, 0], up: [0, 0, 1], seconds: 0 });
+      let hash = 0xcbf29ce484222325n;
+      for (let i = 0; i < 3 * 120; i++) {
+        car.stepAlone(1 / 120, { steeringWheelRad: Math.sin(i / 60), throttle: i % 120 < 90 ? 1 : 0, brake: 0 }, ground);
+        sound.pushVehicle(car);
+        for (const channel of sound.renderAround(RATE / 120)) hash = fnv(hash, channel);
+      }
+      hashes.push(hash);
+    }
+  }
+  assert.equal(new Set(hashes).size, 3);
+  assert.deepEqual(hashes.slice(0, 3), hashes.slice(3));
 });
 
 test('le mode découplé, une physique sans son et un son à part, rend le son de la voiture au bit près', () => {

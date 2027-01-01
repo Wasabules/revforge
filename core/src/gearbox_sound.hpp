@@ -46,7 +46,7 @@ public:
     float strike() const { return strike_; }
 
 private:
-    static constexpr int kHarmonics = 6;
+    static constexpr int kHarmonics = 6, kLanes = (kHarmonics + 3) / 4;
     static constexpr int kStages = 3;
     static constexpr int kHousingModes = 6;
     static constexpr int kHousingEchoes = 3;
@@ -84,8 +84,8 @@ private:
         float pitchTo = 0.0f;
         float forceNow = 0.0f;
         float forceStep = 0.0f;
-        std::array<float, kHarmonics> gain{};
-        std::array<float, kHarmonics> offset{};
+        std::array<simd::F4, kLanes> gain{};    // par rang ; zéro au-delà du dernier
+        std::array<simd::F4, kLanes> offset{};
         int harmonics = 0;
     };
 

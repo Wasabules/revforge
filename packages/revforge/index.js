@@ -62,9 +62,19 @@ export class RevforgeError extends Error {
   }
 }
 
+// Le plus petit module qui emploie une instruction vectorielle (`i8x16.popcnt`).
+const SIMD_PROBE = new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 10, 1, 8, 0, 65, 0, 253, 15, 253, 98, 11]);
+/**
+ * Ce navigateur a-t-il les instructions vectorielles du WebAssembly (Chrome 91, Firefox 89, Safari 16.4) ? Alors `revforge-simd.wasm` rend le même son
+ * que `revforge.wasm`, au bit près, pour un tiers de calcul en moins.
+ */
+export function supportsSimd() {
+  return WebAssembly.validate(SIMD_PROBE);
+}
+
 /**
  * Charge le module : `source` est une URL, des octets (ArrayBuffer, Uint8Array), un `WebAssembly.Module`, ou rien (le
- * fichier revforge.wasm à côté de ce script). Rend un `Revforge` : une instance, sa mémoire, ses voitures et ses sons.
+ * fichier revforge-simd.wasm ou revforge.wasm à côté de ce script, selon `supportsSimd`). Rend un `Revforge` : une instance, sa mémoire, ses voitures et ses sons.
  */
 export async function loadRevforge(source) {
   const module = await compileRevforge(source);
@@ -81,7 +91,7 @@ export async function compileRevforge(source) {
 export async function wasmBytes(source) {
   if (source instanceof ArrayBuffer) return source;
   if (ArrayBuffer.isView(source)) return source.buffer.slice(source.byteOffset, source.byteOffset + source.byteLength);
-  const url = source ?? new URL('./revforge.wasm', import.meta.url);
+  const url = source ?? (supportsSimd() ? new URL('./revforge-simd.wasm', import.meta.url) : new URL('./revforge.wasm', import.meta.url));
   if (typeof process !== 'undefined' && process.versions?.node && String(url).startsWith('file:')) {
     const { readFile } = await import('node:fs/promises');
     const bytes = await readFile(new URL(url));
@@ -641,7 +651,7 @@ export class Sound extends Voice {
 
 /**
  * Le nœud audio : `mode` 'car' (toute la voiture dans le worklet, comme le site ; la page l'envoie en commandes) ou 'sound'
- * (le son seul ; la page garde sa physique et lui passe ses états, `follow`). `wasm` : URL, octets ou rien (revforge.wasm à
+ * (le son seul ; la page garde sa physique et lui passe ses états, `follow`). `wasm` : URL, octets ou rien (le module que lit ce navigateur, à
  * côté de ce script). `around` : une seconde sortie, un canal, ce que la voiture envoie tout autour d'elle (mode 'sound' seulement ;
  * `node.node.connect(echo, 1)`). Rend un `RevforgeNode`, déjà prêt, à connecter (`node.connect(context.destination)`).
  */

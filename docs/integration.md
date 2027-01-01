@@ -45,14 +45,18 @@ target_link_libraries(my_game PRIVATE revforge::revforge)
 The library is static, C++20, without exceptions in its interface and without dependencies. It is compiled with
 `-ffp-contract=off -fno-fast-math` (propagated to its users): the same sound to the bit on every platform.
 
-**WebAssembly, npm.** `packages/revforge/build.sh` (Emscripten) builds `revforge.wasm` into the package; `npm test` runs its
-checks under node. The package is prepared, marked `private`, and not published.
+**WebAssembly, npm.** `packages/revforge/build.sh` (Emscripten) builds `revforge.wasm` and `revforge-simd.wasm` into the package;
+`npm test` runs its checks under node. The package is prepared, marked `private`, and not published.
 
 ```js
 import { loadRevforge, createRevforgeNode } from 'revforge';
-const revforge = await loadRevforge();                 // revforge.wasm next to index.js
+const revforge = await loadRevforge();                 // revforge-simd.wasm or revforge.wasm, next to index.js
 const car = revforge.createCar({ preset: 'hot_hatch_turbo', sampleRate: 48000 });
 ```
+
+Both modules give the same sound, bit for bit. `revforge-simd.wasm` uses WebAssembly's vector instructions (Chrome 91, Firefox 89,
+Safari 16.4): a voice costs about a third less there. Without an argument, `loadRevforge`, `wasmBytes` and `createRevforgeNode` take
+the one the browser can read; with your own addresses, `supportsSimd()` tells you.
 
 Examples: `examples/cpp/minimal.cpp` (a car that starts, revs and drives, written to a WAV) and `examples/web`
 (`index.html`: a car driven with the keyboard, everything in the AudioWorklet like the site; `decoupled.html`: physics in the

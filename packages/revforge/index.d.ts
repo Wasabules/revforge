@@ -356,6 +356,8 @@ export interface PresetInfo {
   description: string;
 }
 
+/** Ce navigateur a les instructions vectorielles du WebAssembly : `revforge-simd.wasm` y rend le même son que `revforge.wasm`, pour un tiers de calcul en moins. */
+export declare function supportsSimd(): boolean;
 export declare function loadRevforge(source?: WasmSource): Promise<Revforge>;
 export declare function compileRevforge(source?: WasmSource): Promise<WebAssembly.Module>;
 export declare function wasmBytes(source?: string | URL | ArrayBuffer | Uint8Array): Promise<ArrayBuffer>;

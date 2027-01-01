@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "kotlin_math.hpp"
+#include "simd.hpp"
 
 // Les briques communes aux sons du moteur et du démarreur.
 namespace revforge::dsp {
@@ -33,6 +34,19 @@ inline float sinTurns(float turns) {
     const int index = static_cast<int>(position);
     const float t = position - static_cast<float>(index);
     return sine[index] + (sine[index + 1] - sine[index]) * t;
+}
+
+/** La même lecture de la table pour quatre positions, déjà en cases : `at` entre 0 et `kSineSize`. */
+inline simd::F4 sineBetween(const SineTable& sine, simd::I4 at, simd::F4 t) {
+    const simd::F4 from{sine[static_cast<std::size_t>(at[0])], sine[static_cast<std::size_t>(at[1])], sine[static_cast<std::size_t>(at[2])], sine[static_cast<std::size_t>(at[3])]};
+    const simd::F4 to{sine[static_cast<std::size_t>(at[0]) + 1], sine[static_cast<std::size_t>(at[1]) + 1], sine[static_cast<std::size_t>(at[2]) + 1], sine[static_cast<std::size_t>(at[3]) + 1]};
+    return from + (to - from) * t;
+}
+/** `sinTurns` de quatre phases. */
+inline simd::F4 sinTurns(simd::F4 turns) {
+    const simd::F4 position = (turns - simd::floor(turns)) * static_cast<float>(kSineSize);
+    const simd::I4 index = simd::toInt(position);
+    return sineBetween(sineTable(), index, position - simd::toFloat(index));
 }
 
 /**
@@ -68,6 +82,28 @@ struct Svf {
         const float v3 = x - ic2;
         const float v1 = a1 * (ic1 + g * v3);
         const float v2 = ic2 + g * v1;
+        ic1 = 2.0f * v1 - ic1;
+        ic2 = 2.0f * v2 - ic2;
+        bp = v1;
+        lp = v2;
+    }
+};
+
+/** Quatre `Svf` à la fois, chacun son réglage ; les mêmes sorties, au bit près. Une case jamais réglée rend zéro. */
+struct Svf4 {
+    simd::F4 lp{}, bp{}, k{}, g{}, a1{}, ic1{}, ic2{};
+
+    void set(int lane, float hz, float q, float sampleRate) {
+        Svf one;
+        one.set(hz, q, sampleRate);
+        k[lane] = one.k;
+        g[lane] = one.g;
+        a1[lane] = one.a1;
+    }
+    void process(simd::F4 x) {
+        const simd::F4 v3 = x - ic2;
+        const simd::F4 v1 = a1 * (ic1 + g * v3);
+        const simd::F4 v2 = ic2 + g * v1;
         ic1 = 2.0f * v1 - ic1;
         ic2 = 2.0f * v2 - ic2;
         bp = v1;
@@ -137,8 +173,8 @@ class Fft {
 public:
     void init(int size) {
         size_ = size;
-        cosine_.resize(static_cast<std::size_t>(size / 2));
-        sine_.resize(static_cast<std::size_t>(size / 2));
+        cosine_.resize(static_cast<std::size_t>(size));
+        sine_.resize(static_cast<std::size_t>(size));
         reversed_.resize(static_cast<std::size_t>(size));
         int bits = 0;
         while ((1 << bits) < size) ++bits;
@@ -149,10 +185,14 @@ public:
             }
             reversed_[static_cast<std::size_t>(i)] = r;
         }
-        for (int i = 0; i < size / 2; ++i) {
-            const double angle = -2.0 * km::kPi * i / size;
-            cosine_[static_cast<std::size_t>(i)] = static_cast<float>(std::cos(angle));
-            sine_[static_cast<std::size_t>(i)] = static_cast<float>(std::sin(angle));
+        // Étage par étage, les facteurs à la suite : quatre se lisent d'un coup.
+        for (int half = 1; half < size; half *= 2) {
+            const int step = size / (2 * half);
+            for (int k = 0; k < half; ++k) {
+                const double angle = -2.0 * km::kPi * (k * step) / size;
+                cosine_[static_cast<std::size_t>(half - 1 + k)] = static_cast<float>(std::cos(angle));
+                sine_[static_cast<std::size_t>(half - 1 + k)] = static_cast<float>(std::sin(angle));
+            }
         }
     }
 
@@ -169,19 +209,28 @@ public:
         }
         const float sign = inverse ? -1.0f : 1.0f;
         for (int half = 1; half < size_; half *= 2) {
-            const int step = size_ / (2 * half);
+            const float* cosine = cosine_.data() + half - 1;
+            const float* sine = sine_.data() + half - 1;
             for (int start = 0; start < size_; start += 2 * half) {
-                for (int k = 0; k < half; ++k) {
-                    const float wr = cosine_[static_cast<std::size_t>(k * step)];
-                    const float wi = sign * sine_[static_cast<std::size_t>(k * step)];
-                    const int a = start + k;
-                    const int b = a + half;
-                    const float tr = re[b] * wr - im[b] * wi;
-                    const float ti = re[b] * wi + im[b] * wr;
-                    re[b] = re[a] - tr;
-                    im[b] = im[a] - ti;
-                    re[a] += tr;
-                    im[a] += ti;
+                float *ra = re + start, *ia = im + start, *rb = ra + half, *ib = ia + half;
+                int k = 0;
+                for (; k + 4 <= half; k += 4) {
+                    const simd::F4 wr = simd::load(cosine + k), wi = sign * simd::load(sine + k);
+                    const simd::F4 br = simd::load(rb + k), bi = simd::load(ib + k), ar = simd::load(ra + k), ai = simd::load(ia + k);
+                    const simd::F4 tr = br * wr - bi * wi, ti = br * wi + bi * wr;
+                    simd::store(rb + k, ar - tr);
+                    simd::store(ib + k, ai - ti);
+                    simd::store(ra + k, ar + tr);
+                    simd::store(ia + k, ai + ti);
+                }
+                for (; k < half; ++k) {
+                    const float wr = cosine[k], wi = sign * sine[k];
+                    const float tr = rb[k] * wr - ib[k] * wi;
+                    const float ti = rb[k] * wi + ib[k] * wr;
+                    rb[k] = ra[k] - tr;
+                    ib[k] = ia[k] - ti;
+                    ra[k] += tr;
+                    ia[k] += ti;
                 }
             }
         }
@@ -350,7 +399,13 @@ private:
             const float* bi = irIm_.data() + p * bins_;
             float* wr = workRe_.data();
             float* wi = workIm_.data();
-            for (int b = 0; b < bins_; ++b) {
+            int b = 0;
+            for (; b + 4 <= bins_; b += 4) {
+                const simd::F4 a = simd::load(ar + b), ia = simd::load(ai + b), h = simd::load(br + b), ih = simd::load(bi + b);
+                simd::store(wr + b, simd::load(wr + b) + (a * h - ia * ih));
+                simd::store(wi + b, simd::load(wi + b) + (a * ih + ia * h));
+            }
+            for (; b < bins_; ++b) {
                 wr[b] += ar[b] * br[b] - ai[b] * bi[b];
                 wi[b] += ar[b] * bi[b] + ai[b] * br[b];
             }

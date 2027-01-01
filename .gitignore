@@ -9,3 +9,4 @@ web/test-results/
 web/playwright-report/
 .DS_Store
 packages/revforge/revforge.wasm
+packages/revforge/revforge-simd.wasm

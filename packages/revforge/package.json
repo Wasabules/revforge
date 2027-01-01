@@ -12,13 +12,15 @@
       "default": "./index.js"
     },
     "./worklet.js": "./worklet.js",
-    "./revforge.wasm": "./revforge.wasm"
+    "./revforge.wasm": "./revforge.wasm",
+    "./revforge-simd.wasm": "./revforge-simd.wasm"
   },
   "files": [
     "index.js",
     "index.d.ts",
     "worklet.js",
-    "revforge.wasm"
+    "revforge.wasm",
+    "revforge-simd.wasm"
   ],
   "scripts": {
     "build": "./build.sh",

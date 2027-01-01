@@ -354,10 +354,11 @@ void GearboxSound::control() {
             const float fade = km::coerceIn((nyquist - hz) / (0.1f * nyquist), 0.0f, 1.0f);
             const std::size_t w = (k + static_cast<std::size_t>(i) * 2u) % wander_.size();
             const float swing = km::max(1.0f + kWanderDepth * wander_[w] + kWanderSlowDepth * wanderSlow_[w], 0.12f);
-            s.gain[k] = force * fade * swing * swing;
+            s.gain[k / 4][h % 4] = force * fade * swing * swing;
             if (fade > 0.0f) count = h + 1;
-            s.offset[k] = v.phase[k] + (v.phaseCoast[k] - v.phase[k]) * flank_;
+            s.offset[k / 4][h % 4] = v.phase[k] + (v.phaseCoast[k] - v.phase[k]) * flank_;
         }
+        for (int h = v.harmonics; h < 4 * kLanes; ++h) s.gain[static_cast<std::size_t>(h / 4)][h % 4] = 0.0f;
         s.harmonics = count;
         s.forceStep = (bearing * speed * v.weight - s.forceNow) / static_cast<float>(kControlSamples);
     }
@@ -412,9 +413,12 @@ float GearboxSound::whine() {
         const float pitch = s.pitchFrom + (s.pitchTo - s.pitchFrom) * within;
         const float at = within + pitch + 1.0f;
         float sum = 0.0f;
-        for (int h = 0; h < s.harmonics; ++h) {
-            const std::size_t k = static_cast<std::size_t>(h);
-            sum += s.gain[k] * fastSin(at * static_cast<float>(h + 1) + s.offset[k]);
+        for (int h = 0; h < s.harmonics; h += 4) {
+            const std::size_t k = static_cast<std::size_t>(h / 4);
+            const simd::F4 rank = simd::F4{1.0f, 2.0f, 3.0f, 4.0f} + static_cast<float>(h);
+            const simd::F4 position = (at * rank + s.offset[k]) * static_cast<float>(dsp::kSineSize);
+            const simd::I4 whole = simd::toInt(position);
+            sum = simd::sum(sum, s.gain[k] * dsp::sineBetween(sine_, whole & (dsp::kSineSize - 1), position - simd::toFloat(whole)));
         }
         total += sum * amp * wiggle * s.forceNow;
     }

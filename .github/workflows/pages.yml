@@ -41,6 +41,7 @@ jobs:
         run: |
           mkdir -p web/dist/example/revforge web/dist/example/three web/dist/example/track
           cp build-wasm/revforge-lib.wasm web/dist/example/revforge/revforge.wasm
+          cp build-wasm/revforge-lib-simd.wasm web/dist/example/revforge/revforge-simd.wasm
           cp packages/revforge/index.js packages/revforge/worklet.js web/dist/example/revforge/
           cp web/node_modules/three/build/three.module.js web/node_modules/three/build/three.core.js web/node_modules/three/LICENSE web/dist/example/three/
           cp examples/web/*.html web/dist/example/
