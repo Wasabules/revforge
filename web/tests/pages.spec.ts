@@ -122,6 +122,17 @@ test('le dépôt est à un clic, en haut et en bas de page, sans rien dire d’o
   }
 });
 
+test('le jeu en 3D est à un clic, en haut et en bas de page, dans la langue de la page', async ({ page }) => {
+  await open(page);
+  for (const id of ['game-link', 'game-footer']) {
+    const link = page.getByTestId(id);
+    await expect(link).toBeVisible();
+    await expect(link).toHaveAttribute('href', 'https://wasabules.github.io/revforge-circuit/?lang=fr');
+    await expect(link).toHaveAttribute('target', '_blank');
+    await expect(link).toHaveAttribute('rel', /noopener/);
+  }
+});
+
 test('à la largeur d’un téléphone, ni les mesures ni la galerie ne débordent', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 780 });
   await open(page);
