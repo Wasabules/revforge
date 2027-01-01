@@ -186,15 +186,15 @@ else()
   # host60_hot_hatch. La caméra d'un jeu : l'écho du lieu part de la voiture, avec sa distance et son Doppler ;
   # le son de host60_hot_hatch, seul essai à en poser une (e107bdd4 avant), ses états restent.
   library_trial(alone_city_cabin 9b2755c9 27403abd)
-  library_trial(alone_supercar_noaids 23ad5e90 4fc734e7)
+  library_trial(alone_supercar_noaids dacadf5b 4fc734e7)
   # Une moto et son pilote, par l'interface C : le cabré du départ, puis couchée sur le vibreur, le gravier et l'herbe.
   library_trial(alone_bike_wheelie b66ad688 13ee69c1)
-  library_trial(host60_hot_hatch 5bb0924a 8357573c)
+  library_trial(host60_hot_hatch ff2eba97 8357573c)
   # Pneu de TNO : 7f5415df b28e2bb9 -> 3a98b594 33b85ecc. Les roues de l'hôte sont sur le pneu de Revforge (tyre.hpp).
   library_trial(wheels_tyre_city 16b58078 5ec27bf9)
   # Pneu de TNO : 7f5ca3b2 415ea4bd -> e9d37d72 1f354562. Les pneus sont ceux de l'hôte, mais les freins de Revforge se dimensionnent
   # sur l'adhérence de son pneu (`drivelineSpecOf`, −0,7 %).
-  library_trial(wheels_torque_hot_hatch 2d670357 232aece1)
+  library_trial(wheels_torque_hot_hatch b4b032d4 283ecf12)
   # La reprise de la CLI : elle passait la troisième pendant que l'embrayage patinait encore au départ, et le moteur calait
   # (« Tip-in from 0 rpm ») avec --advance 6. Elle lit maintenant la vitesse de la voiture : le moteur tient ses 1500 tr/min.
   add_test(NAME tipin_advance COMMAND revforge-render --out none --preset hot_hatch_na --scenario tipin --rpm 1500 --advance 6)
