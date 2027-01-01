@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Revforge voices</string>
+    <string name="choose_car">Your car</string>
+    <string name="cars">Cars</string>
+    <string name="fewer">One car less</string>
+    <string name="more">One more car</string>
+    <string name="threads">Threads</string>
+    <string name="threads_each">One per car</string>
+    <string name="threads_one">A single one</string>
+    <string name="my_detail">Your car</string>
+    <string name="others_detail">The others</string>
+    <string name="detail_full">Full</string>
+    <string name="detail_half">Reduced</string>
+    <string name="detail_distant">Distant</string>
+    <string name="loads">Share of a core, worst block, core</string>
+    <string name="load_share">%1$.1f %%</string>
+    <string name="load_worst">%1$.1f ms, c%2$s</string>
+    <string name="summary">Total %1$.0f %% of a core, mixing %2$.1f %%\nMissed blocks %3$d, output gaps %4$d\nBuffer %5$.0f ms, threads %6$.0f ms ahead\nOutput block %7$d samples, priority %8$d</string>
+    <string name="rpm">%1$d rpm</string>
+    <string name="speed">%1$d km/h</string>
+    <string name="start">Start</string>
+    <string name="stop">Stop</string>
+    <string name="restart">Restart</string>
+    <string name="throttle">Throttle</string>
+    <string name="brake">Brake</string>
+    <string name="no_audio">No audio output opens on this device.</string>
+    <string name="bench">Measure this device</string>
+    <string name="bench_note">The bench measures what a voice costs, then looks for how many cars hold. It is silent and takes under a minute. Leave the app in front: the system slows down whatever runs in the background.</string>
+    <string name="bench_interrupted">The bench stopped before the end. Start it again and leave the app in front.</string>
+    <string name="copy">Copy</string>
+    <string name="copied">Copied</string>
+    <string name="share">Share</string>
+    <string name="close">Close</string>
+    <string name="power_save">Power saving is on</string>
+</resources>
