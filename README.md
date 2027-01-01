@@ -6,7 +6,7 @@
 
 **[Try it in your browser](https://wasabules.github.io/revforge/)** (sound on, ideally with headphones).
 
-**[Drive it in 3D](https://wasabules.github.io/revforge-circuit/)**: [Revforge Circuit](https://github.com/Wasabules/revforge-circuit), a small driving game, is the technical demo of the library. Its physics and every engine and tyre sound come from this simulator.
+**[Drive it in 3D](https://wasabules.github.io/revforge-circuit/)**: [Revforge Circuit](https://github.com/Wasabules/revforge-circuit), a small driving game, is the technical demo of the library. Its physics and every engine and tyre sound come from this simulator, and the car you build on the site opens in it in one click (“Presets & share”).
 
 There are no audio samples. Everything you hear is computed sample by sample from the same model that makes the car move: the torque comes from the engine you built, the engine speed from the clutch and gearbox you chose, and the sound from what the gas does on its way out.
 

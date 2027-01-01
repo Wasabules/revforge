@@ -34,8 +34,8 @@
 
   /** Le dépôt d'origine : le code du simulateur, sa bibliothèque et ses documents. */
   const REPOSITORY = 'https://github.com/Wasabules/revforge';
-  /** Le jeu construit sur ce simulateur, dans la langue de la page. */
-  const GAME = $derived(`https://wasabules.github.io/revforge-circuit/?lang=${lang()}`);
+  /** Le jeu construit sur ce simulateur, dans la langue de la page ; `VITE_GAME_URL` en montre un autre, pour l'essayer chez soi. */
+  const GAME = $derived(`${import.meta.env.VITE_GAME_URL ?? 'https://wasabules.github.io/revforge-circuit/'}?lang=${lang()}`);
 
   /** Pendant un glissé, ce qui coûte attend que le curseur reste immobile ce temps-là : la fiche, le son, les pièces de la vue du moteur. */
   const PAUSE_MS = 150;
@@ -935,6 +935,10 @@
         <small>{preset?.description ?? t('builder.customHelp')}</small>
       </div>
       <div class="actions">
+        <!-- Le jeu lit ce lien de partage (`src/cars/link.ts` de son dépôt) ; il n'a pas de voiture électrique. -->
+        {#if !config.electric}
+          <a href={`${GAME}#m=${encodeConfig(config)}`} target="_blank" rel="noopener" title={t('builder.playCar.title')} data-testid="play-car">{t('builder.playCar')}</a>
+        {/if}
         <button type="button" onclick={copyLink} data-testid="share">{t('builder.copyLink')}</button>
         <button type="button" disabled={!loaded} onclick={() => exportWav('blips')} data-testid="export-blips">{t('builder.wavBlips')}</button>
         <button type="button" disabled={!loaded} onclick={() => exportWav('lap')} data-testid="export-lap">{t('builder.wavLap')}</button>
@@ -1066,8 +1070,9 @@
   .preset strong { font-family: var(--display); font-size: 1.5rem; font-weight: 700; line-height: 1.05; }
   .preset small { color: var(--text-dim); font-size: var(--type-body); }
   .actions { display: flex; flex-wrap: wrap; gap: 8px; }
-  .actions button { min-height: 44px; padding: 0 14px; border: 0; background: var(--surface-raised); color: var(--text); font-size: var(--type-body); cursor: pointer; }
-  .actions button:hover:not(:disabled) { background: var(--surface-high); }
+  .actions button, .actions a { min-height: 44px; padding: 0 14px; border: 0; background: var(--surface-raised); color: var(--text); font-size: var(--type-body); cursor: pointer; }
+  .actions a { display: inline-flex; align-items: center; text-decoration: none; }
+  .actions button:hover:not(:disabled), .actions a:hover { background: var(--surface-high); }
   .actions button:disabled { opacity: 0.45; cursor: not-allowed; }
   .group { margin: 0; padding: 0; border: 0; min-width: 0; }
   legend { padding: 0; margin-bottom: 8px; color: var(--text-dim); font-size: 0.85rem; }

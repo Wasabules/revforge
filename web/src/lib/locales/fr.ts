@@ -260,6 +260,8 @@ export const fr: Record<MessageKey, string> = {
   'builder.starter.straight': 'droite',
   'builder.gearing': 'Démultiplication totale : {ratios}.',
   'builder.gearing.auto': "Le pont s'adapte au moteur pour atteindre la vitesse de pointe au régime de puissance maximale.",
+  'builder.playCar': 'Conduire dans le jeu 3D',
+  'builder.playCar.title': "Ouvre Revforge Circuit avec cette voiture-là. Le lien, copié, s'y colle aussi.",
   'builder.copyLink': 'Copier le lien',
   'builder.wavBlips': 'WAV coups de gaz',
   'builder.wavLap': 'WAV balade',

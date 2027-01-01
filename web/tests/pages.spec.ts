@@ -134,6 +134,40 @@ test('le jeu en 3D est à un clic, en haut et en bas de page, dans la langue de 
   }
 });
 
+test('la voiture montée se conduit dans le jeu en 3D, par son lien de partage, qui la rend telle quelle', async ({ page }) => {
+  await open(page);
+  await ouvrir(page, 'share');
+  const play = page.getByTestId('play-car'), link = async () => new URL((await play.getAttribute('href'))!);
+  for (const id of ['v12', 'iron_six_warhorse']) {
+    await page.getByTestId(`preset-${id}`).click();
+    await expect(page.getByTestId('preset')).toHaveAttribute('data-preset', id);
+    const { origin, pathname, search, hash } = await link();
+    expect(origin + pathname + search).toBe('https://wasabules.github.io/revforge-circuit/?lang=fr');
+    expect(hash).toBe(new URL(page.url()).hash);
+    expect(hash).toMatch(/^#m=\d+\./);
+  }
+  await expect(play).toHaveAttribute('target', '_blank');
+  await expect(play).toHaveAttribute('rel', /noopener/);
+  // Le jeu n'a pas de voiture électrique.
+  await page.getByTestId('preset-electric').click();
+  await expect(play).toHaveCount(0);
+});
+
+test('le lien de partage d’un préréglage garde tout ce qu’il écrit', async ({ page }) => {
+  await open(page);
+  // Un préréglage qui dépasse les bornes des curseurs y serait ramené à la relecture : il ne se reconnaîtrait plus.
+  const lost = await page.evaluate((presets) => {
+    const { encodeConfig, decodeConfig } = (window as any).__revforge;
+    const base = decodeConfig('4.inline.2000.84.6800.stock.natural.petrol.0.off.dump_valve');
+    return presets.flatMap(({ id, name, description, inspiredBy, category, frontDiff, rearDiff, centerDiff, ...car }: any) => {
+      void [name, description, inspiredBy, category, frontDiff, rearDiff, centerDiff];
+      const back = decodeConfig(encodeConfig({ ...base, ...car }));
+      return Object.keys(car).filter((key) => back[key] !== car[key]).map((key) => `${id}.${key} : ${car[key]} → ${back[key]}`);
+    });
+  }, PRESETS as any[]);
+  expect(lost).toEqual([]);
+});
+
 test('à la largeur d’un téléphone, ni les mesures ni la galerie ne débordent', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 780 });
   await open(page);

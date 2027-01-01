@@ -261,6 +261,8 @@ export const en = {
   'builder.starter.straight': 'straight-cut',
   'builder.gearing': 'Overall ratios: {ratios}.',
   'builder.gearing.auto': 'The final drive adapts to the engine to reach top speed at peak-power rpm.',
+  'builder.playCar': 'Drive it in the 3D game',
+  'builder.playCar.title': 'Opens Revforge Circuit with this very car. The link, copied, can also be pasted there.',
   'builder.copyLink': 'Copy link',
   'builder.wavBlips': 'WAV: throttle blips',
   'builder.wavLap': 'WAV: cruise',

@@ -133,7 +133,8 @@ TEST_CASE("au défaut, rien du biturbo ne s'exécute") {
     int twins = 0;
     for (std::size_t i = 0; i < count; ++i) {
         const Powertrain p = all[i].powertrain();
-        // Le W12 et le W16 (architectures) choisissent leurs deux turbos : une turbine par culasse. Le six en ligne fonte a les siens en séquence.
+        // Le W12 et le W16 (architectures) choisissent leurs deux turbos : une turbine par culasse. Le six en ligne fonte a les siens en séquence, la
+        // berline de record en parallèle.
         if (p.engine.turboLayout != TurboLayout::Single || p.engine.variableGeometry) {
             ++twins;
             CHECK(usesTwinTurbo(p.engine));
@@ -145,7 +146,7 @@ TEST_CASE("au défaut, rien du biturbo ne s'exécute") {
         CHECK_FALSE(model.twinTurbo());
     }
     // Un turbo simple à soupape reste `TurboCharger` ; les aubes seules suffisent à passer par le nouveau modèle.
-    CHECK(twins == 3);
+    CHECK(twins == 4);
     CHECK_FALSE(usesTwinTurbo(six(TurboLayout::Single).engine));
     CHECK(usesTwinTurbo(six(TurboLayout::Single, true).engine));
     Powertrain natural = six(TurboLayout::TwinParallel);

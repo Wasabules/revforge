@@ -156,9 +156,9 @@ TEST_CASE("au défaut, la combustion garde son chemin d'origine : aucune carte d
         const std::string id = all[i].id;
         CAPTURE(id);
         // Intégration : la Cadillac prend son taux publié (5,35, Old Cars Weekly), les deux six en ligne fonte les leurs (8,5 et 10), les motos et les
-        // Formule 1 ceux de la course ; leur combustion n'est plus au défaut. Eux seuls.
+        // Formule 1 ceux de la course, les deux berlines les leurs (10,4, sa fiche, et 9,5) ; leur combustion n'est plus au défaut. Eux seuls.
         if (p.engine.compressionRatio != 0.0f) {
-            CHECK((id == "v16_cadillac" || id == "iron_six_biturbo" || id == "iron_six_warhorse" || bodySpec(p.car.body).open.open));
+            CHECK((id == "v16_cadillac" || id == "iron_six_biturbo" || id == "iron_six_warhorse" || id == "sedan_16v" || id == "sedan_record" || bodySpec(p.car.body).open.open));
             continue;
         }
         CHECK(combustionStock(p.engine));

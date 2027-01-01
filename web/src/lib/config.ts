@@ -488,7 +488,7 @@ export const LIMITS = {
   strokeMm: STROKE_LIMITS,
   /** Jusqu'à 20 000 : un V10 de Formule 1 des années 2000 en prenait 19 000. */
   redlineRpm: { min: 3000, max: 20000, step: 100 },
-  boostBar: { min: 0.3, max: 3.5, step: 0.1 },
+  boostBar: { min: 0.3, max: 3.6, step: 0.1 },
   turboPipeMm: { min: 150, max: 3000, step: 50 },
   /** Depuis 100 kg : un scooter et un pilote léger. */
   massKg: { min: 100, max: 3000, step: 25 },
