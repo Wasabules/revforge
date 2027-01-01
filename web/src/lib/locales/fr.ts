@@ -356,6 +356,7 @@ export const fr: Record<MessageKey, string> = {
   'body.formula.help': "Un poste de pilotage ouvert, le moteur juste derrière, et des ailerons : à haute vitesse, l'air appuie plus que la voiture ne pèse.",
   'body.scooter': 'Scooter',
   'body.scooter.help': "Deux petites roues, et un moteur qui bouge avec celle de derrière. Ni rapports ni levier d'embrayage : on ouvre les gaz et ça part. La masse compte le pilote.",
+  'body.sedan': 'Berline années 90',
   'drive.front': 'Traction',
   'drive.rear': 'Propulsion',
   'drive.all': 'Intégrale',
@@ -1534,4 +1535,5 @@ export const frPresets: Record<string, { name: string; description: string }> = 
   formula_v6: { name: 'Formule 1 V6 turbo', description: "Un V6 à 90° de 1,6 litre et 100 kg/h d'essence, pas plus : mélange pauvre, préchambre, un moteur électrique sur l'arbre du turbo, et des ailerons qui appuient plus que la voiture ne pèse." },
   formula_v10: { name: 'Formule 1 V10', description: 'Un V10 de 3 litres du début des années 2000 : pas de turbo, 19 000 tr/min, deux sorties courtes. Le hurlement.' },
   scooter_50: { name: 'Scooter 50 deux temps', description: "Un deux-temps de 49 cm³ à pot de détente, sans aucun rapport : six galets, une courroie de caoutchouc et un embrayage centrifuge. Le moteur se cale sur une note, et la vitesse suit." },
+  sedan_16v: { name: 'Berline 2.0 16V des années 90', description: "Une familiale à hayon des années 90 : traction, suspension souple, et un quatre cylindres 16 soupapes qui sait se faire oublier." },
 };

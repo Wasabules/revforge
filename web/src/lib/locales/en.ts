@@ -357,6 +357,7 @@ export const en = {
   'body.formula.help': 'An open cockpit, the engine right behind the driver and wings: at speed, the air presses harder than the car weighs.',
   'body.scooter': 'Scooter',
   'body.scooter.help': 'Two small wheels, and an engine that swings with the rear one. No gears and no clutch lever: open the throttle and off it goes. The mass includes the rider.',
+  'body.sedan': '90s sedan',
   'drive.front': 'FWD',
   'drive.rear': 'RWD',
   'drive.all': 'AWD',

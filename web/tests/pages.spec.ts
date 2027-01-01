@@ -7,7 +7,7 @@ import { choisir, mesures, ouvrir } from './aide';
 
 /** Les deux pages (le tableau de bord et les mesures), la galerie des préréglages et le lien vers le dépôt. */
 
-const PRESETS: { id: string; inspiredBy: string; category: string }[] = JSON.parse(readFileSync(new URL('../../presets/presets.json', import.meta.url), 'utf-8'));
+const PRESETS: { id: string; inspiredBy?: string; category: string }[] = JSON.parse(readFileSync(new URL('../../presets/presets.json', import.meta.url), 'utf-8'));
 const PRESET_CATEGORIES = [...readFileSync(new URL('../src/lib/config.ts', import.meta.url), 'utf-8').match(/PRESET_CATEGORIES = \[([^\]]*)\]/)![1].matchAll(/'(\w+)'/g)].map((found) => found[1]);
 const REPOSITORY = 'https://github.com/Wasabules/revforge';
 const telemetry = (page: Page) => page.evaluate(() => (window as any).__revforge.telemetry());
@@ -87,9 +87,9 @@ test('la fiche technique dit le moteur monté, et ne montre que ce qu’il a', a
   await expect(sheet).not.toContainText(/NaN|undefined|Infinity/);
 });
 
-test('la galerie : une carte par préréglage, rangée, avec la voiture connue dont il s’inspire', async ({ page }) => {
+test('la galerie : une carte par préréglage, rangée, avec la voiture connue dont il s’inspire s’il en cite une', async ({ page }) => {
   for (const preset of PRESETS) {
-    expect(preset.inspiredBy, preset.id).toBeTruthy();
+    if (preset.inspiredBy !== undefined) expect(preset.inspiredBy, preset.id).toBeTruthy();
     expect(PRESET_CATEGORIES, preset.id).toContain(preset.category);
   }
   await open(page);
@@ -100,7 +100,8 @@ test('la galerie : une carte par préréglage, rangée, avec la voiture connue d
   for (const preset of PRESETS) {
     const card = page.getByTestId(`preset-${preset.id}`);
     await expect(card).toContainText(frPresets[preset.id].name);
-    await expect(card).toContainText(`Inspiré de : ${preset.inspiredBy}`);
+    if (preset.inspiredBy) await expect(card).toContainText(`Inspiré de : ${preset.inspiredBy}`);
+    else await expect(card).not.toContainText('Inspiré de');
   }
   // Un clic monte la voiture ; le volet reste ouvert, pour en écouter une autre.
   await page.getByTestId('preset-v12').click();

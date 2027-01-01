@@ -9,7 +9,7 @@ import { fr, frPresets } from '../src/lib/locales/fr';
 // Un visiteur neuf dont le navigateur est en français : c'est lui que le choix de l'anglais par défaut concerne.
 test.use({ storageState: { cookies: [], origins: [] }, locale: 'fr-FR' });
 
-const PRESETS: { id: string; name: string; description: string; inspiredBy: string }[] = JSON.parse(readFileSync(new URL('../../presets/presets.json', import.meta.url), 'utf-8'));
+const PRESETS: { id: string; name: string; description: string; inspiredBy?: string }[] = JSON.parse(readFileSync(new URL('../../presets/presets.json', import.meta.url), 'utf-8'));
 
 // ── Ce qui trahit du français : accents, élisions, ponctuation espacée, virgule décimale, unités, mots courants ──
 const FRENCH_WORDS = [
@@ -363,10 +363,10 @@ test('un préréglage se choisit en anglais, et la physique ne dépend pas de la
   const errors = await open(page);
   await ouvrir(page, 'share');
   const chosen = page.getByTestId('preset');
-  // Une carte par préréglage, à son nom, avec la voiture connue dont il s'inspire.
+  // Une carte par préréglage, à son nom, avec la voiture connue dont il s'inspire s'il en cite une.
   for (const preset of PRESETS) {
     await expect(page.getByTestId(`preset-${preset.id}`)).toContainText(preset.name);
-    await expect(page.getByTestId(`preset-${preset.id}`)).toContainText(`Inspired by: ${preset.inspiredBy}`);
+    if (preset.inspiredBy) await expect(page.getByTestId(`preset-${preset.id}`)).toContainText(`Inspired by: ${preset.inspiredBy}`);
   }
   await page.getByTestId('presets').getByRole('button', { name: 'Cross-plane V8' }).click();
   await expect(chosen).toHaveAttribute('data-preset', 'v8_cross_plane');

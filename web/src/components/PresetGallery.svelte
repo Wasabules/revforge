@@ -34,7 +34,7 @@
             <button type="button" class="plate" aria-pressed={chosen === item.id} onclick={() => onchoose(item.id)} data-testid="preset-{item.id}">
               <span class="car"><CarGlyph config={item.config} /></span>
               <strong>{item.name}</strong>
-              <span class="like">{t('gallery.inspiredBy', { car: item.inspiredBy })}</span>
+              {#if item.inspiredBy}<span class="like">{t('gallery.inspiredBy', { car: item.inspiredBy })}</span>{/if}
               <span class="figures">{figures(item)}</span>
             </button>
           </li>

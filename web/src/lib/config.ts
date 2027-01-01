@@ -41,7 +41,7 @@ export type Prechamber = 'none' | 'passive' | 'active';
 /** Le collecteur d'échappement. */
 export type Headers = 'stock' | 'equal' | 'long' | 'cast' | 'cast_center';
 export type OilGrade = '5w30' | '0w20' | '10w40' | '15w40' | '20w50' | 'sae30';
-export type Body = 'city' | 'compact' | 'coupe' | 'supercar' | 'van' | 'retro' | 'motorcycle' | 'formula' | 'scooter';
+export type Body = 'city' | 'compact' | 'coupe' | 'supercar' | 'van' | 'retro' | 'motorcycle' | 'formula' | 'scooter' | 'sedan';
 export type Drive = 'front' | 'rear' | 'all';
 export type BoxKind = 'synchro' | 'dog' | 'sequential' | 'dual_clutch' | 'converter' | 'cvt' | 'rollers';
 export type BoxFamily = 'matched' | 'short' | 'close' | 'long' | 'custom';
@@ -185,8 +185,8 @@ export interface Preset {
   id: string;
   name: string;
   description: string;
-  /** Une voiture connue dont il s'inspire : une référence pour s'y retrouver, jamais une promesse de lui ressembler en tout. */
-  inspiredBy: string;
+  /** Une voiture connue dont il s'inspire : une référence pour s'y retrouver, jamais une promesse de lui ressembler en tout. Absente s'il n'en cite pas. */
+  inspiredBy?: string;
   category: PresetCategory;
   config: EngineConfig;
 }
@@ -398,6 +398,7 @@ export const BODIES: { value: Body; label: string; massKg: number; rimInch: numb
   { value: 'formula', get label() { return t('body.formula'); }, massKg: 800, rimInch: 18, drive: 'rear', placement: 'mid', insulation: 'light', tyre: 'slick', open: true },
   // 75 kg de scooter et 75 kg de pilote.
   { value: 'scooter', get label() { return t('body.scooter'); }, massKg: 150, rimInch: 10, drive: 'rear', placement: 'mid', insulation: 'light', open: true },
+  { value: 'sedan', get label() { return t('body.sedan'); }, massKg: 1300, rimInch: 15, drive: 'front', placement: 'front' },
 ];
 /** Une moto, un scooter ou une monoplace : la tête est dehors, l'isolation et la place du moteur ne se choisissent pas. */
 export const isOpenBody = (c: Pick<EngineConfig, 'body'>): boolean => BODIES.find((item) => item.value === c.body)?.open === true;
@@ -641,7 +642,7 @@ export const PRESETS: Preset[] = (presetData as Record<string, unknown>[]).map((
   const { id, name, description, inspiredBy, category, ...config } = entry;
   return {
     id: id as string,
-    inspiredBy: inspiredBy as string,
+    inspiredBy: inspiredBy as string | undefined,
     category: category as PresetCategory,
     // L'anglais vient du fichier, le français du dictionnaire : relus à chaque affichage, ils suivent la langue.
     get name() { return presetText(id as string, 'name', name as string); },
