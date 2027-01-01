@@ -625,7 +625,9 @@ bilinéaire), constante de temps « fast » de 125 ms. C'est le chiffre affiché
 Une oreille à 118 dB(A) et un haut-parleur à 70 dB ne peuvent rien avoir en commun : `toneGain` resserre le niveau réel, par morceaux et sans jamais inverser l'ordre, vers un niveau
 de sortie : 40 dB(A) vers −31 dB, 60 vers −24,5, 80 vers −19, 100 vers −14,5, 120 vers −11. Ce que l'on pose en sortie est une sonie, pas un dB(A) : tout compte à partir de 40 Hz
 (UIT-R BS.1770, sans son relief d'aigus). Réglée en dB(A), qui oublie les graves, une voiture pied léger, faite de graves, sortait aussi fort que plein gaz. Le gain se pose en 0,25 s
-quand le son monte, 0,04 s quand la tête se déplace, et ne remonte qu'en 2 s : au lever de pied, le son tombe de tout son écart, et les détonations en sortent. Le volume reste à part.
+quand le son monte, 0,04 s quand la tête se déplace, et ne remonte qu'en 2 s : au lever de pied, le son tombe de tout son écart, et les détonations en sortent. Une
+détonation n'est pas un moteur qui monte : le temps qu'elle sonne, le gain ne se pose qu'en 4 s. Il la prenait pour un coup de gaz, et le moteur sortait 6 dB plus bas
+pendant deux secondes. Le volume reste à part.
 Un plafond d'efficace à 0,25, puis le limiteur, gardent la forme d'onde : à plein gaz, son gain moyen est de 0,9999 (un essai le tient).
 
 **Lois** : la charge agit surtout sur l'échappement, comme sur de vraies prises (Saturn : +15 à +22 dB au-dessus de 500 Hz au micro d'échappement, rien au micro moteur). Le bloc ne perd que 5 dB à vide, 2 dB sur un diesel.
@@ -1020,6 +1022,11 @@ Un test le protège : sans la coupure, le son ne varie que de 4 à 6 dB et resse
 - **Leur force** suit la racine de leur énergie : une poche ordinaire, 90 J ; ou, réglées sur
   « fortes », la charge entière d'un cylindre qu'on laisse passer, 1,2 kJ dans un demi-litre,
   et davantage si le compresseur souffle encore.
+- **Plus fort à haut régime :** une flamme dans un tube est turbulente, et avance comme l'agitation du gaz à la puissance
+  0,7. La sortie rayonne la variation du débit qu'elle pousse : elle compte deux fois, d'où la vitesse du piston à la
+  puissance 1,4, à partir de 9 m/s. À force égale, un coup dépassait le moteur de 15 à 20 dB à mi-régime et s'y noyait
+  près du rupteur ; dix-huit vraies retombées sont de 10 à 20 dB entre 1 et 8 kHz. Un coup franc y est maintenant de 8 dB
+  (flat-six) à 19 (V10) au-dessus, à 85 % du régime maximal.
 - **Par rafales :** près d'une fois sur deux, le tube encore chaud allume la charge suivante, de
   deux à quatre coups espacés de 42 à 64 ms.
 - **Leur couleur** est celle de trente-quatre pétarades enregistrées : les octaves de 500 Hz à

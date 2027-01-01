@@ -634,7 +634,9 @@ without ever reversing the order, toward an output level: 40 dB(A) to −31 dB, 
 What is set at the output is a loudness, not a dB(A) figure: everything counts from 40 Hz up (ITU-R BS.1770, without its treble
 shelf). Set in dB(A), which overlooks the bass, a car on a light throttle, all bass, came out as loud as at full throttle. The
 gain settles in 0.25 s when the sound rises, 0.04 s when the head moves, and only comes back up in 2 s: on lift-off, the sound
-drops by its whole difference, and the pops stand out of it. The volume stays separate. An RMS ceiling at 0.25, then the
+drops by its whole difference, and the pops stand out of it. A bang
+is not an engine picking up: while it sounds, the gain only settles in 4 s. It used to take it for a blip, and the engine came out 6 dB lower for two
+seconds. The volume stays separate. An RMS ceiling at 0.25, then the
 limiter, preserve the waveform: at full throttle, its average gain is 0.9999 (a test holds it).
 
 **Laws**: load only acts on the exhaust, as on real recordings (Saturn: +15 to +22 dB above 500 Hz at the exhaust microphone,
@@ -1016,6 +1018,11 @@ A test protects it: without the cut, the sound only varies by 4 to 6 dB and rese
   using white-noise cracks sounded like "a pebble on the underbody" (« un caillou sur le fond de caisse »).
 - **Their strength** follows the square root of their energy: an ordinary pocket, 90 J; or, set to "strong", the whole charge of a cylinder let through,
   1.2 kJ in half a litre, and more if the compressor is still blowing.
+- **Louder at high revs:** a flame in a pipe is turbulent, and travels as the gas's agitation to the power 0.7. The
+  outlet radiates the variation of the flow it pushes: it counts twice, hence piston speed to the power 1.4, from
+  9 m/s. At equal strength, a bang stood 15 to 20 dB above the engine at mid revs and drowned in it near the limiter;
+  eighteen real overruns are at 10 to 20 dB between 1 and 8 kHz. A strong bang now stands 8 dB (flat-six) to 19 (V10)
+  above it, at 85 % of the maximum engine speed.
 - **In volleys:** nearly one time in two, the still-hot pipe lights the next charge, two to four cracks 42 to 64 ms apart.
 - **Their colour** is that of thirty-four recorded pops: the octaves from 500 Hz to 2 kHz 5 to 8 dB below the total, still −13 dB at 4 kHz and −17 at 8 kHz,
   in dB(A), all fading together in 30 to 40 ms. A sharp, broad crack, not a rumble.

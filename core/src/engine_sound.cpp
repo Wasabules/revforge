@@ -194,6 +194,12 @@ constexpr float kPopAttackS = 0.0005f;
 constexpr float kPopLight = 0.55f;
 constexpr float kPopStrong = 2.0f;
 constexpr float kPopPush = 0.5f;
+// Une flamme dans un tube est turbulente : elle avance comme l'agitation du gaz à la puissance 0,7 (Damköhler, Bradley). Le débit qu'elle pousse va avec elle, et
+// la sortie en rayonne la variation : plus vive, elle compte deux fois, d'où 1,4. Le gaz d'un collecteur suit le piston : une poche claque plus fort à haut
+// régime. Le niveau de `kPopPa` vaut à cette vitesse, 3000 tr/min sur une course de 90 mm. Sans cela, un coup gardait sa force quand le moteur entraîné monte de
+// 10 à 20 dB : à 15 ou 20 dB au-dessus de lui à mi-régime, il s'y noyait près du rupteur, et une moto n'en laissait rien entendre.
+constexpr float kFlameExponent = 1.4f;
+constexpr float kFlamePistonMs = 9.0f;
 constexpr float kPopBodyQ = 3.0f;
 constexpr float kPopBodyHighQ = 1.5f;
 constexpr float kPopBody = 0.35f;
@@ -365,6 +371,10 @@ constexpr float kToneMovingS = 0.04f;
 // Vers une position toute prête, la tête va vite sans faire chanter le Doppler.
 constexpr float kPresetSpeed = 6.0f;
 constexpr float kToneReleaseS = 2.0f;
+// Un coup n'est pas un moteur qui monte : le temps qu'il sonne, le gain ne se pose qu'en quatre secondes. Il le prenait pour un coup de gaz, et baissait le
+// moteur et les coups suivants de 3 à 4 dB pendant deux secondes.
+constexpr float kToneBangS = 4.0f;
+constexpr float kBangHeardS = 0.25f;
 constexpr float kOutFadeS = 0.008f;
 // Une partition courte : le retard de la convolution ne doit pas décaler l'admission face au reste du moteur.
 constexpr int kIntakePartition = 32;
@@ -437,6 +447,7 @@ struct EngineSound::State {
     float chargeFill = 0.0f;
     std::uint32_t popCount = 0;
     float popLast = 0.0f;
+    float popHeard = 0.0f;         // ce qui reste de temps à un coup pour sonner (s), pour le gain de sortie
 
     // ── Écoute et route ──
     Listener listener = Listener::Outside;
@@ -1546,14 +1557,11 @@ struct EngineSound::State {
         overrun += (overrunTarget - overrun) * smoothing(kOverrunTauS);
         popHeat *= km::exp(-controlDt / kPopHeatTauS);
         popCooldown = km::max(popCooldown - controlDt, 0.0f);
+        popHeard = km::max(popHeard - controlDt, 0.0f);
         if (volleyWait > 0.0f) {
             volleyWait -= controlDt;
             if (volleyWait <= 0.0f && engineOn) {
-                popEnv = volleyForce;
-                popAttack = 0.0f;
-                ++popCount;
-                popLast = popEnv;
-                popCooldown = kPopMinGapS;
+                ignite(volleyForce);
                 planVolley();
             }
         }
@@ -1674,13 +1682,13 @@ struct EngineSound::State {
         // Ce qui sort des haut-parleurs : le niveau réel, resserré. Figé moteur coupé, pour ne pas tout amplifier au démarrage.
         if (engineOn) {
             const float heardDb = meter.db();
-            const float attack = field.moving() ? kToneMovingS : kToneAttackS;
+            const float attack = popHeard > 0.0f ? kToneBangS : (field.moving() ? kToneMovingS : kToneAttackS);
             const float follow = smoothing(heardDb > toneDb ? attack : kToneReleaseS);
             toneDb += (heardDb - toneDb) * follow;
             toneLoudDb += (94.0f + 10.0f * km::log10(km::max(outputEnergy, 1e-10f)) - toneLoudDb) * follow;
             if (perspective > 0.0f) {
                 const float carDb = dryMeter.db();
-                const float carFollow = smoothing(carDb > dryDb ? kToneAttackS : kToneReleaseS);
+                const float carFollow = smoothing(carDb > dryDb ? (popHeard > 0.0f ? kToneBangS : kToneAttackS) : kToneReleaseS);
                 dryDb += (carDb - dryDb) * carFollow;
                 dryLoudDb += (94.0f + 10.0f * km::log10(km::max(dryEnergy, 1e-10f)) - dryLoudDb) * carFollow;
             }
@@ -1946,17 +1954,24 @@ struct EngineSound::State {
         volleyForce = popLast * (0.45f + 0.6f * popRandom());
     }
 
+    /** Une poche s'enflamme : sa force suit son énergie (`popLast`, la taille de sa flamme), et son claquement, l'agitation du gaz en plus. */
+    void ignite(float force) {
+        const float pistonMs = km::max(rpm, 0.0f) * active.strokeM / 30.0f;
+        popEnv = force * km::pow(km::coerceIn(pistonMs / kFlamePistonMs, 0.3f, 4.0f), kFlameExponent);
+        popAttack = 0.0f;
+        popHeard = kBangHeardS;
+        ++popCount;
+        popLast = force;
+        popCooldown = kPopMinGapS;
+    }
+
     void firePop(float draw) {
         const EngineProfile& p = active;
         float strength = kPopLight;
         if (p.pops == PopLevel::Strong) strength = kPopStrong * km::sqrt(1.0f + (driven && (p.turbo || p.supercharged) ? km::max(driveBoost, 0.0f) * p.boostBar : 0.0f));
-        popEnv = (0.55f + 0.45f * draw * draw) * strength * p.popForce;
-        popAttack = 0.0f;
+        ignite((0.55f + 0.45f * draw * draw) * strength * p.popForce);
         popDecay = km::exp(-1.0f / ((kPopDecayShare * spec.popDecayS * (0.7f + 0.6f * draw)) * sr));
         popHeat = km::min(popHeat + 0.5f, 1.0f);
-        ++popCount;
-        popLast = popEnv;
-        popCooldown = kPopMinGapS;
         volleyLeft = kPopVolleyMax;
         planVolley();
     }
@@ -1973,12 +1988,8 @@ struct EngineSound::State {
         const float roll = antiLagRandom() * 0.5f + 0.5f;
         const float draw = antiLagRandom() * 0.5f + 0.5f;
         if (popCooldown > 0.0f || roll >= chance * turboIn.antiLag.ignition) return;
-        popEnv = (0.55f + 0.45f * draw * draw) * kAntiLagBangForce * size * active.popForce;
-        popAttack = 0.0f;
+        ignite((0.55f + 0.45f * draw * draw) * kAntiLagBangForce * size * active.popForce);
         popDecay = km::exp(-1.0f / ((kPopDecayShare * spec.popDecayS * (0.7f + 0.6f * draw)) * sr));
-        ++popCount;
-        popLast = popEnv;
-        popCooldown = kPopMinGapS;
         // Ni rafale : le modèle donne déjà sa cadence, ouverture par ouverture.
         volleyWait = 0.0f;
     }
@@ -1992,12 +2003,8 @@ struct EngineSound::State {
         const float draw = ecuRandom() * 0.5f + 0.5f;
         if (popCooldown > 0.0f || roll >= kAntiLagBangCut * ecuIn.ignition) return;
         const float size = km::sqrt(km::max(ecuIn.unburntJoules * ecuIn.ignition, 0.0f) * kAntiLagSlugCut / kAntiLagPopJoules);
-        popEnv = (0.55f + 0.45f * draw * draw) * kAntiLagBangForce * size * active.popForce;
-        popAttack = 0.0f;
+        ignite((0.55f + 0.45f * draw * draw) * kAntiLagBangForce * size * active.popForce);
         popDecay = km::exp(-1.0f / ((kPopDecayShare * spec.popDecayS * (0.7f + 0.6f * draw)) * sr));
-        ++popCount;
-        popLast = popEnv;
-        popCooldown = kPopMinGapS;
         // Ni rafale : le modèle donne déjà sa cadence, ouverture par ouverture.
         volleyWait = 0.0f;
     }
