@@ -38,6 +38,10 @@ namespace {
 constexpr int kControlSamples = 32;
 constexpr float kMinRpm = 100.0f;
 constexpr float kSilenceGain = 1e-4f;
+/** Un moteur qui vient se prépare par morceaux, un toutes les `kPreparedEvery` fois : tant de fréquences de sa ligne, tant de ses filtres. */
+constexpr int kPreparedEvery = 4;
+constexpr int kPreparedLineBins = 256;
+constexpr int kPreparedBins = 128;
 constexpr float kRpmTauS = 0.035f;
 constexpr float kSlopeTauS = 0.12f;
 constexpr float kGainTauS = 0.05f;
@@ -440,6 +444,11 @@ struct EngineSound::State {
     EngineProfile active;
     std::uint64_t wantedGeneration = 0;
     std::uint64_t activeGeneration = 0;
+    /** Un moteur est monté ; et celui qu'on prépare d'avance, s'il y en a un (`prepare`). */
+    bool mounted = false;
+    bool preparing = false;
+    std::uint64_t preparedFor = 0;
+    int prepareWait = 0;
     ExhaustSpec spec{};
 
     // ── Contrôle (tous les kControlSamples) ──
@@ -821,7 +830,8 @@ struct EngineSound::State {
     std::uint32_t ecuRng = 0x27D4EB2F;
     float ecuFiring = 0.0f;
 
-    State(int sampleRate, std::int32_t seed)
+    /** `mount` : avec un moteur de départ. Sans lui, il attend celui de l'autre calcul de cette voiture (`follow`). */
+    State(int sampleRate, std::int32_t seed, bool mount = true)
         : sr(static_cast<float>(sampleRate)),
           noiseShare(dsp::noiseShare(static_cast<float>(sampleRate))),
           jitterDelay(static_cast<float>(dsp::sameTime(kJitterDelay, static_cast<float>(sampleRate)))),
@@ -920,6 +930,7 @@ struct EngineSound::State {
         }
         roadPeakSlip = static_cast<float>(tyrePeakSlip());
 
+        if (!mount) return;
         // Moteur de départ tant qu'aucun n'a été choisi.
         EngineConfig start;
         start.boreMm = 86;
@@ -1263,7 +1274,45 @@ struct EngineSound::State {
         return heard * carbPa * now * now * now;
     }
 
+    static IntakeGeometry intakeGeometryOf(const EngineProfile& p) {
+        IntakeGeometry geometry;
+        geometry.displacementM3 = 0.7854 * static_cast<double>(p.boreM) * p.boreM * p.strokeM * p.cylinders;
+        geometry.stackM = static_cast<double>(p.stackM);
+        geometry.stackRadiusM = static_cast<double>(p.stackRadiusM);
+        // L'air du jour : exactement 343 m/s et 1,2 kg/m³ dans l'air de référence.
+        geometry.soundSpeedMs = geometry.soundSpeedMs * static_cast<double>(p.car.air.soundSpeedRatio);
+        geometry.densityKgM3 = geometry.densityKgM3 * static_cast<double>(p.car.air.densityRatio);
+        return geometry;
+    }
+    static bool filtersIntake(const EngineProfile& p) { return !p.electric && p.airFilter != AirFilter::Stock; }
+
+    /**
+     * Un pas vers ce que `applyProfile` a de long pour ce moteur (sa ligne, son entrée d'air, sa caisse), sans rien changer à ce qui joue. Rend vrai quand
+     * c'est prêt. `like` : le même moteur à l'autre cadence, dont la ligne part du même instant.
+     */
+    bool prepare(const EngineProfile& p, std::uint64_t generation, const ExhaustLine* like = nullptr) {
+        if (!preparing || preparedFor != generation) {
+            preparing = true;
+            preparedFor = generation;
+            if (!p.electric) {
+                if (like != nullptr) line.startWith(*like);
+                line.begin(p);
+            }
+            if (filtersIntake(p)) intakePath.begin(p.airFilter, intakeGeometryOf(p));
+            cabin.begin(p.car);
+            prepareWait = 0;
+            return false;
+        }
+        if (++prepareWait < kPreparedEvery) return false;
+        prepareWait = 0;
+        if (!p.electric && !line.prepare(kPreparedLineBins)) return false;
+        if (filtersIntake(p) && !intakePath.prepare(kPreparedBins)) return false;
+        return cabin.prepare(kPreparedBins);
+    }
+
     void applyProfile(const EngineProfile& p) {
+        preparing = false;
+        mounted = true;
         active = p;
         activeGeneration = wantedGeneration;
         spec = exhaustSpec(p.exhaust);
@@ -1279,16 +1328,9 @@ struct EngineSound::State {
             // Ce qui détone dans le tube sort par la ligne : autant retenu que le reste de ses médiums.
             spec.popOpening = km::pow(10.0f, static_cast<float>(-line.lossDb(100.0, 800.0)) / 20.0f);
         }
-        otherFilter = !p.electric && p.airFilter != AirFilter::Stock;
+        otherFilter = filtersIntake(p);
         if (otherFilter) {
-            IntakeGeometry geometry;
-            geometry.displacementM3 = 0.7854 * static_cast<double>(p.boreM) * p.boreM * p.strokeM * p.cylinders;
-            geometry.stackM = static_cast<double>(p.stackM);
-            geometry.stackRadiusM = static_cast<double>(p.stackRadiusM);
-            // L'air du jour : exactement 343 m/s et 1,2 kg/m³ dans l'air de référence.
-            geometry.soundSpeedMs = geometry.soundSpeedMs * static_cast<double>(p.car.air.soundSpeedRatio);
-            geometry.densityKgM3 = geometry.densityKgM3 * static_cast<double>(p.car.air.densityRatio);
-            const std::vector<float>& inlet = intakePath.compute(p.airFilter, geometry);
+            const std::vector<float>& inlet = intakePath.compute(p.airFilter, intakeGeometryOf(p));
             intakeResponse.setImpulse(inlet.data(), static_cast<int>(inlet.size()));
             // Sans boîte, il s'ouvre dans le compartiment moteur, et en sort avec lui.
             intakeOut = airFilterSpec(p.airFilter).underBonnet ? Source::Bay : Source::Intake;
@@ -1529,7 +1571,14 @@ struct EngineSound::State {
 
         // Changement de profil : silence bref, pour ne pas mélanger deux états.
         const bool switching = wantedGeneration != activeGeneration;
-        if (switching && gain < kSilenceGain) applyProfile(wanted);
+        if (switching) {
+            // Le moteur d'avant finit de se taire : de quoi préparer les filtres du suivant par morceaux, au lieu d'un seul bloc dix fois trop long.
+            if (gain < kSilenceGain) {
+                applyProfile(wanted);
+            } else {
+                prepare(wanted, wantedGeneration);
+            }
+        }
 
         // Moteur qui démarre : directement au ralenti, sans montée parasite depuis zéro.
         if (rpm < kMinRpm && engineOn) {
@@ -1745,6 +1794,8 @@ struct EngineSound::State {
             if (cabinFade < 0.01f) {
                 cabin.setCar(cabinCar);
                 cabinPending = false;
+            } else {
+                cabin.prepare(kPreparedBins);
             }
         } else {
             cabinFade += (1.0f - cabinFade) * cabinCoef;
@@ -2731,6 +2782,7 @@ struct EngineSound::State {
             if (!(profile.car == active.car)) {
                 cabinCar = profile.car;
                 cabinPending = true;
+                cabin.begin(cabinCar);
             }
             active = profile;
             applyDimensions(profile);
@@ -2785,9 +2837,12 @@ struct EngineSound::State {
      */
     void follow(const State& o) {
         wanted = o.wanted;
-        if (!(wanted == active) || wantedGeneration != activeGeneration) {
-            if (o.active == wanted && !wanted.electric) line.startWith(o.line);
+        if (!mounted || !(wanted == active)) {
+            if (!preparing && o.active == wanted && !wanted.electric) line.startWith(o.line);
             applyProfile(wanted);
+        } else if (cabinPending) {
+            // Une isolation changée pendant qu'il ne tournait pas.
+            cabin.setCar(wanted.car);
         }
         activeGeneration = wantedGeneration;
         cabinPending = false;
@@ -2891,6 +2946,12 @@ struct EngineSound::State {
         followLevels(o);
     }
 
+    /** Un pas vers `follow` : vrai quand le moteur de `o` est monté ici, ou prêt à l'être d'un coup. */
+    bool mounts(const State& o) {
+        if (!preparing && mounted && o.wanted == active) return true;
+        return prepare(o.wanted, o.wantedGeneration, o.active == o.wanted ? &o.line : nullptr);
+    }
+
     /** Le niveau de sortie suit ce qui s'entendait : sans cela, un calcul qui sort du silence arriverait trop fort. */
     void followLevels(const State& o) {
         toneDb = o.toneDb;
@@ -2919,7 +2980,7 @@ struct EngineSound::Reduced {
     static constexpr float kWarmS = 0.45f;
     static constexpr float kFadeS = 0.06f;
 
-    Reduced(float fullRate, std::int32_t seed) : state(static_cast<int>(fullRate) / 2, seed), fadeStep(1.0f / (kFadeS * fullRate)), warmSamples(static_cast<int>(kWarmS * fullRate)) {
+    Reduced(float fullRate, std::int32_t seed) : state(static_cast<int>(fullRate) / 2, seed, false), fadeStep(1.0f / (kFadeS * fullRate)), warmSamples(static_cast<int>(kWarmS * fullRate)) {
         later = static_cast<float>(dsp::HalfBandUp::kDelay) / fullRate;
     }
 
@@ -2933,6 +2994,9 @@ struct EngineSound::Reduced {
     /** Vers quoi l'on va, et où l'on en est : 0, le complet seul ; 1, le réduit seul. */
     bool down = false;
     float share = 0.0f;
+    /** Celui qui vient n'a pas encore ce moteur : il se prépare, par morceaux, tous les `kControlSamples` échantillons. */
+    bool preparing = false;
+    int nextStep = 0;
     float fadeStep;
     int warm = 0;
     int warmSamples;
@@ -3015,11 +3079,26 @@ void EngineSound::engage(Reduced& h) {
     if (down) h.state.setGathered(wanted == Detail::Distant);
     if (down == h.down) return;
     h.down = down;
+    if (h.preparing) {
+        // On change d'avis avant même qu'il ait commencé : l'autre n'a pas cessé de jouer.
+        h.preparing = false;
+        return;
+    }
     if (h.runs && h.fullRuns) {
         // Un demi-tour en plein passage : les deux tournent déjà. Si rien ne s'entendait encore du nouveau, il s'arrête.
         h.warm = 0;
         return;
     }
+    if (started_) {
+        h.preparing = true;
+        h.nextStep = 0;
+    } else {
+        join(h);
+    }
+}
+
+void EngineSound::join(Reduced& h) {
+    const bool down = h.down;
     State& to = down ? h.state : *s_;
     State& from = down ? *s_ : h.state;
     to.follow(from);
@@ -3051,7 +3130,16 @@ void EngineSound::renderBoth(Reduced& h, float* left, float* right, float* aroun
             full[2] = s_->around;
         }
         if (h.runs) h.next(rpm, volume, reduced);
-        const float share = h.advance(*s_);
+        if (h.preparing && --h.nextStep <= 0) {
+            h.nextStep = kControlSamples;
+            State& to = h.down ? h.state : *s_;
+            const State& from = h.down ? *s_ : h.state;
+            if (to.mounts(from)) {
+                h.preparing = false;
+                join(h);
+            }
+        }
+        const float share = h.preparing ? h.share : h.advance(*s_);
         const auto mixed = [&](std::size_t k) { return share <= 0.0f ? full[k] : (share >= 1.0f ? reduced[k] : full[k] + (reduced[k] - full[k]) * share); };
         left[i] = mixed(0);
         if (stereo) right[i] = mixed(1);

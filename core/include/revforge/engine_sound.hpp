@@ -229,6 +229,8 @@ private:
     struct Reduced;
     /** Le passage demandé d'un calcul à l'autre, à prendre en compte au début d'un rendu. */
     void engage(Reduced& reduced);
+    /** Le calcul qui vient a son moteur : il reprend là où en est l'autre, et le passage commence. */
+    void join(Reduced& reduced);
     /** Un bloc pendant que le calcul réduit tourne, seul ou avec le complet. `right` nul : en mono. */
     void renderBoth(Reduced& reduced, float* left, float* right, float* around, int count);
     /** Le calcul qui s'entend en ce moment. */

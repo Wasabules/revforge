@@ -11,6 +11,8 @@ export const START = Object.freeze({ warm: 0, cold: 1, half_hour: 2, two_hours: 
 export const LISTENER = Object.freeze({ outside: 0, cabin: 1, bay: 2, front: 3, side: 4, far: 5, pipe: 6, mic: 7 });
 export const SOURCES = Object.freeze(['exhaustA', 'exhaustB', 'intake', 'bay', 'underfloor', 'road', 'wheelFrontLeft', 'wheelFrontRight', 'wheelRearLeft', 'wheelRearRight']);
 /** Les familles de sons d'un mélange (`setMix`), par cause : chacune à 1 par défaut, le son du modèle. */
+/** Le détail du calcul d'un son (`setDetail`) : complet ; réduit, la moitié du coût ; lointain, pour une voiture à plus de quelques dizaines de mètres. */
+export const DETAIL = Object.freeze({ full: 0, reduced: 1, distant: 2 });
 export const MIX = Object.freeze({ exhaust: 0, intake: 1, turbo: 2, engine: 3, transmission: 4, tyres: 5, wind: 6 });
 export const STATE_FLAGS = Object.freeze({
   running: 0x1, cranking: 0x2, stalled: 0x4, cut: 0x8, shifting: 0x10, electric: 0x20, boxBroken: 0x40, startFailed: 0x80, lugging: 0x100,
@@ -275,6 +277,13 @@ function mixOf(mix) {
   });
 }
 
+/** Un détail donné par son nom ou son numéro ; un inconnu se dit. */
+function detailOf(detail) {
+  const value = typeof detail === 'string' ? DETAIL[detail] : detail;
+  if (!Object.values(DETAIL).includes(value)) throw new RangeError(`revforge: detail ${detail}`);
+  return value;
+}
+
 /** L'écoute, le volume et le niveau : communs à la voiture et au son. */
 class Voice {
   /** 0 à 1 (0,7 par défaut). */
@@ -291,6 +300,10 @@ class Voice {
    */
   setPerspective(share) {
     this.revforge.rf.revforge_sound_set_perspective(this.voice, share);
+  }
+  /** Le détail du calcul : `'full'`, `'reduced'` ou `'distant'`. En fondu, à tout moment ; le premier passage sous `'full'` prépare le second calcul. */
+  setDetail(detail) {
+    this.revforge.rf.revforge_sound_set_detail(this.voice, detailOf(detail));
   }
   /** Une position toute prête : `LISTENER.outside`, `'cabin'`… */
   setListener(listener) {
@@ -708,6 +721,8 @@ export class RevforgeNode {
   setVolume(volume) { this.send({ type: 'volume', volume }); }
   setMix(mix) { this.send({ type: 'mix', mix: mixOf(mix) }); }
   setPerspective(share) { this.send({ type: 'perspective', share }); }
+  /** Le détail du calcul : `'full'`, `'reduced'` ou `'distant'`. Le mieux est de le dire avant le premier son d'une voiture qui n'est pas celle du joueur. */
+  setDetail(detail) { this.send({ type: 'detail', detail: detailOf(detail) }); }
   setListener(listener) { this.send({ type: 'listener', listener: typeof listener === 'string' ? LISTENER[listener] : listener }); }
   setListenerPose(pose) { this.send({ type: 'pose', pose }); }
 

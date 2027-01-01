@@ -94,8 +94,9 @@ V unrotate(const double q[4], V v) {
     return rotate(c, v);
 }
 
-/** Le véhicule seul, sur la piste des essais : le châssis de référence, son son à part, écouté de l'habitacle ou de derrière. */
-void alone(const char* name, const char* preset, int32_t body, int32_t tyre, uint32_t aids, int listener, double seconds, double steer = 1.2, double shift = 0.0) {
+/** Le véhicule seul, sur la piste des essais : le châssis de référence, son son à part, écouté de l'habitacle ou de derrière. `detail` : son son passe au
+ *  lointain, revient au complet, puis passe au réduit, en roulant. */
+void alone(const char* name, const char* preset, int32_t body, int32_t tyre, uint32_t aids, int listener, double seconds, double steer = 1.2, double shift = 0.0, bool detail = false) {
     // Une moto rend aussi son pilote, à la fin de la structure ; une voiture garde les octets d'avant.
     const std::size_t bytes = shift != 0.0 ? sizeof(revforge_vehicle_output) : kCarOutputBytes;
     revforge_vehicle* v = revforge_vehicle_create(preset, body, tyre, nullptr);
@@ -128,6 +129,9 @@ void alone(const char* name, const char* preset, int32_t body, int32_t tyre, uin
         if (shift != 0.0) revforge_vehicle_set_rider_shift(v, t < 2.5 ? shift : 0.0);
         revforge_vehicle_step_alone(v, 1.0 / hz, &c, terrain);
         revforge_sound_push_vehicle(sound, v);
+        if (detail && i == 120) revforge_sound_set_detail(sound, REVFORGE_DETAIL_DISTANT);
+        if (detail && i == 360) revforge_sound_set_detail(sound, REVFORGE_DETAIL_FULL);
+        if (detail && i == 540) revforge_sound_set_detail(sound, REVFORGE_DETAIL_REDUCED);
         revforge_sound_render(sound, left, right, frames);
         heard.sound(left, right, frames);
         out.size = static_cast<uint32_t>(bytes);
@@ -310,6 +314,7 @@ int main(int argc, char** argv) {
     if (wanted("alone_supercar_noaids")) alone("alone_supercar_noaids", "v8_cross_plane", REVFORGE_BODY_SUPERCAR, REVFORGE_TYRE_SPORT, 0u, REVFORGE_LISTENER_OUTSIDE, 9.0);
     // Une moto, son pilote en arrière au départ (elle cabre), puis couchée d'un bord et de l'autre sur les revêtements de la piste.
     if (wanted("alone_bike_wheelie")) alone("alone_bike_wheelie", "bike_four", REVFORGE_BODY_CAR, REVFORGE_TYRE_BODY, REVFORGE_AIDS_ALL, REVFORGE_LISTENER_OUTSIDE, 9.0, 0.5, 1.0);
+    if (wanted("alone_hatch_detail")) alone("alone_hatch_detail", "hot_hatch_turbo", REVFORGE_BODY_CAR, REVFORGE_TYRE_BODY, REVFORGE_AIDS_ALL, REVFORGE_LISTENER_OUTSIDE, 6.5, 1.2, 0.0, true);
     if (wanted("host60_hot_hatch")) hosted("host60_hot_hatch", "hot_hatch_turbo", 60, 9.0);
     if (wanted("wheels_tyre_city")) wheels("wheels_tyre_city", "city_14", REVFORGE_WHEEL_LINK_TYRE, 1100.0, 0.61, 60, 10.0);
     if (wanted("wheels_torque_hot_hatch")) wheels("wheels_torque_hot_hatch", "hot_hatch_turbo", REVFORGE_WHEEL_LINK_TORQUE, 1400.0, 0.6, 120, 10.0);

@@ -1194,10 +1194,8 @@ int CabinPath::firLengthFor(float rate) {
 }
 
 CabinPath::CabinPath(float rate) : rate_(rate), firLength_(firLengthFor(rate)) {
-    fft_.init(firLength_ * 2);
-    re_.assign(static_cast<std::size_t>(firLength_) * 2, 0.0f);
-    im_.assign(static_cast<std::size_t>(firLength_) * 2, 0.0f);
-    fir_.assign(static_cast<std::size_t>(firLength_), 0.0f);
+    design_.init(firLength_, firLength_, rate);
+    for (std::vector<float>& fir : firs_) fir.assign(static_cast<std::size_t>(firLength_), 0.0f);
     const int partition = dsp::sameTime(128, rate);
     for (dsp::Convolver& filter : filters_) filter.init(partition, firLength_ / partition);
     roomLeft_[0].init(rate, 0.0031f, 0.55f);
@@ -1220,42 +1218,22 @@ int CabinPath::groupOf(Source source) {
     }
 }
 
-void CabinPath::design(int group, const CarAcoustics& car) {
-    const Source source = group == 0 ? Source::ExhaustA : (group == 1 ? Source::Bay : Source::Road);
-    const int size = firLength_ * 2;
-    const int half = firLength_;
-    // Module voulu, en log : le filtre à phase minimale s'en déduit par le cepstre réel.
-    for (int k = 0; k <= half; ++k) {
-        const double hz = std::max(static_cast<double>(k) * static_cast<double>(rate_) / size, 15.0);
-        const float value = static_cast<float>(std::log(std::max(cabinTransfer(hz, car, source), 1e-7)));
-        re_[static_cast<std::size_t>(k)] = value;
-        im_[static_cast<std::size_t>(k)] = 0.0f;
-        if (k > 0 && k < half) {
-            re_[static_cast<std::size_t>(size - k)] = value;
-            im_[static_cast<std::size_t>(size - k)] = 0.0f;
-        }
+void CabinPath::begin(const CarAcoustics& car) {
+    next_ = car;
+    // Pas de parois, donc rien à calculer : la tête n'y entre jamais.
+    group_ = openAir(car) ? kGroups : 0;
+    design_.begin();
+}
+
+bool CabinPath::prepare(int bins) {
+    if (group_ >= kGroups) return true;
+    const Source source = group_ == 0 ? Source::ExhaustA : (group_ == 1 ? Source::Bay : Source::Road);
+    const auto logGain = [&](double hz) { return std::log(std::max(cabinTransfer(std::max(hz, 15.0), next_, source), 1e-7)); };
+    if (design_.step(bins, firs_[static_cast<std::size_t>(group_)].data(), logGain)) {
+        ++group_;
+        design_.begin();
     }
-    fft_.transform(re_.data(), im_.data(), true);
-    const float scale = 1.0f / static_cast<float>(size);
-    for (int n = 0; n < size; ++n) {
-        const float folded = n == 0 || n == half ? 1.0f : (n < half ? 2.0f : 0.0f);
-        re_[static_cast<std::size_t>(n)] *= scale * folded;
-        im_[static_cast<std::size_t>(n)] = 0.0f;
-    }
-    fft_.transform(re_.data(), im_.data(), false);
-    for (int k = 0; k < size; ++k) {
-        const double magnitude = std::exp(static_cast<double>(re_[static_cast<std::size_t>(k)]));
-        const double angle = static_cast<double>(im_[static_cast<std::size_t>(k)]);
-        re_[static_cast<std::size_t>(k)] = static_cast<float>(magnitude * std::cos(angle));
-        im_[static_cast<std::size_t>(k)] = static_cast<float>(magnitude * std::sin(angle));
-    }
-    fft_.transform(re_.data(), im_.data(), true);
-    for (int n = 0; n < firLength_; ++n) {
-        const float rest = static_cast<float>(firLength_ - n) / (static_cast<float>(firLength_) * 0.25f);
-        const float fade = rest < 1.0f ? rest * rest * (3.0f - 2.0f * rest) : 1.0f;
-        fir_[static_cast<std::size_t>(n)] = re_[static_cast<std::size_t>(n)] * scale * fade;
-    }
-    filters_[static_cast<std::size_t>(group)].setImpulse(fir_.data(), firLength_);
+    return group_ >= kGroups;
 }
 
 void CabinPath::setCar(const CarAcoustics& car) {
@@ -1264,7 +1242,10 @@ void CabinPath::setCar(const CarAcoustics& car) {
         reset();
         return;
     }
-    for (int group = 0; group < kGroups; ++group) design(group, car);
+    if (group_ < 0 || !(next_ == car)) begin(car);
+    while (!prepare(firLength_ + 1)) {}
+    group_ = -1;
+    for (std::size_t group = 0; group < filters_.size(); ++group) filters_[group].setImpulse(firs_[group].data(), firLength_);
     const CabinSpec& spec = cabinSpec(car.insulation);
     // Les modes de la caisse : c/2L dans chaque direction, plus francs quand rien n'absorbe.
     const float depth = car.cabinBackM + car.cabinFrontM;

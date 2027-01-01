@@ -122,6 +122,7 @@ class RevforgeProcessor extends AudioWorkletProcessor {
       case 'volume': rf.revforge_sound_set_volume(this.voice, m.volume); break;
       case 'mix': for (const [part, gain] of m.mix) rf.revforge_sound_set_mix(this.voice, part, gain); break;
       case 'perspective': rf.revforge_sound_set_perspective(this.voice, m.share); break;
+      case 'detail': rf.revforge_sound_set_detail(this.voice, m.detail); break;
       case 'listener': rf.revforge_sound_set_listener(this.voice, m.listener); break;
       case 'pose': {
         const view = new DataView(rf.memory.buffer, this.scratch, POSE_BYTES);

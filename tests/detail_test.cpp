@@ -11,7 +11,10 @@
 #include <vector>
 
 #include "doctest.h"
+#include "acoustics.hpp"
 #include "dsp.hpp"
+#include "exhaust_line.hpp"
+#include "intake_path.hpp"
 #include "revforge.h"
 #include "revforge/engine_sound.hpp"
 #include "revforge/presets.hpp"
@@ -275,4 +278,52 @@ TEST_CASE("détail : le compte des détonations ne recule jamais") {
 TEST_CASE("détail : sous 32 kHz, il n'y a plus rien à réduire") {
     const Heard plain = listen("city_14", 0.5, {}, false, 400, 24000), asked = listen("city_14", 0.5, {{0, REVFORGE_DETAIL_DISTANT}}, false, 400, 24000);
     CHECK(std::memcmp(plain.left.data(), asked.left.data(), plain.left.size() * sizeof(float)) == 0);
+}
+
+TEST_CASE("détail : un moteur préparé par morceaux a les mêmes filtres, au bit près, que calculé d'un coup") {
+    const auto same = [](const std::vector<float>& a, const std::vector<float>& b) {
+        return a.size() == b.size() && std::memcmp(a.data(), b.data(), a.size() * sizeof(float)) == 0;
+    };
+    for (const char* id : {"city_14", "w16_hypercar", "v8_cross_plane"}) {
+        const Preset* preset = findPreset(id);
+        REQUIRE(preset != nullptr);
+        EngineProfile profile = preset->profile();
+        for (const float rate : {48000.0f, 24000.0f}) {
+            CAPTURE(id);
+            CAPTURE(rate);
+            ExhaustLine once(rate), pieces(rate);
+            // Un autre moteur avant : rien de lui ne doit rester.
+            pieces.begin(findPreset("hot_hatch_turbo")->profile());
+            for (int i = 0; i < 9; ++i) pieces.prepare(96);
+            pieces.begin(profile);
+            int steps = 0;
+            while (!pieces.prepare(96)) ++steps;
+            CHECK(steps > 30);
+            CHECK(same(once.compute(profile), pieces.compute(profile)));
+            CHECK(once.gain() == pieces.gain());
+            CHECK(once.lossDb(100.0, 800.0) == pieces.lossDb(100.0, 800.0));
+
+            const IntakeGeometry geometry;
+            IntakePath inlet(rate), inletPieces(rate);
+            inletPieces.begin(AirFilter::Cone, geometry);
+            while (!inletPieces.prepare(48)) {}
+            CHECK(same(inlet.compute(AirFilter::Cone, geometry), inletPieces.compute(AirFilter::Cone, geometry)));
+
+            acoustics::CabinPath cabin(rate), cabinPieces(rate);
+            cabin.setCar(profile.car);
+            cabinPieces.begin(profile.car);
+            for (int i = 0; i < 20; ++i) cabinPieces.prepare(48);
+            cabinPieces.setCar(profile.car);  // pris avant la fin : il finit ce qui reste
+            bool equal = true;
+            std::array<float, kSources> in{};
+            for (int i = 0; i < 4000; ++i) {
+                in.fill(i % 701 == 0 ? 1.0f : 0.0f);
+                float a = 0.0f, b = 0.0f, c = 0.0f, d = 0.0f;
+                cabin.process(in, 0.1f, a, b, true);
+                cabinPieces.process(in, 0.1f, c, d, true);
+                equal = equal && a == c && b == d;
+            }
+            CHECK(equal);
+        }
+    }
 }

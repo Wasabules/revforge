@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { DRIVER, Revforge, RevforgeError, START, compileRevforge, loadRevforge } from '../index.js';
+import { DETAIL, DRIVER, Revforge, RevforgeError, START, compileRevforge, loadRevforge } from '../index.js';
 
 const RATE = 48000;
 const BLOCK = 128;
@@ -152,4 +152,30 @@ test("les erreurs remontent avec leur code et leur place dans le JSON ; l'état 
   assert.ok(sources[0].some((x) => x !== 0));
   const [, , around] = car.renderAround(BLOCK);
   assert.ok(around.some((x) => x !== 0));
+});
+
+test('le détail du calcul : complet, rien ne change ; réduit ou lointain, le même niveau pour bien moins cher', () => {
+  const play = (detail) => {
+    const sound = new Revforge(module).createSound({ preset: 'hot_hatch_turbo', sampleRate: RATE });
+    if (detail !== undefined) sound.setDetail(detail);
+    let hash = 0xcbf29ce484222325n, energy = 0;
+    for (let i = 0; i < 750; i++) {
+      const t = (i * BLOCK) / RATE;
+      sound.setInput({ time: t, rpm: 3000, throttle: 0.6, load: 0.6, boost: 0.5, gear: 3, clutch: 1, speedMs: 20 });
+      const [left, right] = sound.render(BLOCK);
+      hash = fnv(fnv(hash, left), right);
+      if (i >= 375) for (const x of left) energy += x * x;
+    }
+    return { hash, db: 10 * Math.log10(energy / (375 * BLOCK)) };
+  };
+  const full = play();
+  assert.equal(play('full').hash, full.hash);
+  for (const detail of ['reduced', 'distant', DETAIL.distant]) {
+    const less = play(detail);
+    assert.notEqual(less.hash, full.hash);
+    assert.ok(Math.abs(less.db - full.db) < 1.5, `${detail} : ${less.db.toFixed(1)} dB au lieu de ${full.db.toFixed(1)}`);
+  }
+  const sound = new Revforge(module).createSound({ preset: 'city_14', sampleRate: RATE });
+  assert.throws(() => sound.setDetail('blurry'), RangeError);
+  assert.throws(() => sound.setDetail(3), RangeError);
 });

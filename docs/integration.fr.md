@@ -331,6 +331,12 @@ z vers le haut. Une caméra du monde s'y ramène par l'inverse de la pose de la 
   17 m derrière la voiture perd 7 dB(A) en vrai, et 2 à la sortie. À 1, elle resserre ce que fait la voiture, à 1 m d'elle : la
   distance, le côté et la caisse s'entendent en entier, plusieurs voitures gardent leurs niveaux entre elles, et baisser une famille
   ne remonte pas les autres. Un jeu prend 0,7 à 1.
+- **Le détail du calcul** (`revforge_sound_set_detail`, `setDetail`), pour un appareil qui peine ou une voiture lointaine : `full`, le défaut,
+  le son du modèle au bit près ; `reduced`, les mêmes causes calculées à la moitié de la fréquence, sans rien au-dessus de 11 kHz environ,
+  pour à peu près la moitié du coût ; `distant`, en plus un seul pneu pour quatre, pour une voiture qui n'est pas celle qu'on conduit. On en
+  change en roulant, de n'importe quel fil : la ligne et l'habitacle du second calcul se préparent par morceaux, il rattrape le premier, moteur en
+  phase, puis un fondu de 60 ms les échange. Environ 0,7 s en tout, pendant laquelle les deux tournent ensemble : passer au réduit
+  coûte d'abord un peu plus. Demandé avant le premier rendu, il vaut tout de suite. Sous 32 kHz, sans effet.
 - **Un saut de caméra** (`seconds` à 0) : un fondu enchaîné de 30 ms entre l'ancien point d'écoute et le nouveau, sans clic ;
   entrer dans l'habitacle prend les mêmes 30 ms. Un saut ne se perd jamais, même si une autre pose le suit avant le rendu.
 
@@ -483,7 +489,7 @@ par image, et le son du worklet de 10 % (Firefox) à 26 % (Chromium) du temps r�
 cœurs. Un véhicule prend environ 54 ko du module, son son les 1,4 Mo de tout son.
 
 Mémoire par voiture : environ 1,4 Mo avec son son (les lignes à retard des dix sources, de l'écho et du rayonnement tout autour prennent 768 ko à 48 kHz, les convolutions
-de l'habitacle et de l'échappement l'essentiel du reste), environ 30 ko sans son (la physique seule), plus son mémo quand le moteur
+de l'habitacle et de l'échappement l'essentiel du reste), 1 Mo de plus dès qu'on en a demandé un calcul réduit, environ 30 ko sans son (la physique seule), plus son mémo quand le moteur
 a des tables coûteuses (de quelques ko à quelques dizaines). Le module WebAssembly de la bibliothèque a une mémoire fixe de 16 Mo,
 sans croissance : onze voitures avec son, ou des centaines sans (`REVFORGE_LIBRARY_MEMORY_MB` à la configuration pour
 la changer). Configurer une voiture (la créer, changer son moteur) coûte de moins d'une milliseconde à quelques dizaines (une

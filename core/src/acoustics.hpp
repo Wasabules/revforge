@@ -343,8 +343,11 @@ class CabinPath {
 public:
     explicit CabinPath(float rate);
 
-    /** Calcule les filtres de cette voiture : long, à faire pendant un silence. */
+    /** Calcule les filtres de cette voiture, ou ce qu'il en reste après `prepare` : long, à faire pendant un silence. */
     void setCar(const CarAcoustics& car);
+    /** Les calcule d'avance, sans toucher à ceux qui servent : `begin`, puis `prepare` tant qu'il rend faux, `bins` fréquences à la fois. */
+    void begin(const CarAcoustics& car);
+    bool prepare(int bins);
     /**
      * `structure` : force dans les supports moteur, en unités de pression à la tête. `chassis` : ce que les suspensions font
      * entrer par la caisse (vibreur, bosse, talonnement), déjà en pascals à la tête (`ChassisSound`) : 0 sans sons du châssis.
@@ -360,12 +363,13 @@ public:
     static int firLengthFor(float rate);
 
 private:
-    void design(int group, const CarAcoustics& car);
-
     float rate_;
     int firLength_ = kFirLength;
-    dsp::Fft fft_;
-    std::vector<float> re_, im_, fir_;
+    dsp::MinimumPhase design_;
+    std::array<std::vector<float>, kGroups> firs_;
+    /** La voiture que l'on prépare, et le groupe où l'on en est : `kGroups`, c'est prêt. */
+    CarAcoustics next_;
+    int group_ = -1;
     std::array<dsp::Convolver, kGroups> filters_;
     std::array<dsp::AllPass, 3> roomLeft_, roomRight_;
     std::array<dsp::Svf, 3> modes_;

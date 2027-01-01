@@ -190,6 +190,8 @@ else()
   # Une moto et son pilote, par l'interface C : le cabré du départ, puis couchée sur le vibreur, le gravier et l'herbe.
   library_trial(alone_bike_wheelie b66ad688 13ee69c1)
   library_trial(host60_hot_hatch ff2eba97 8357573c)
+  # Le détail du calcul, en roulant : au lointain à 1 s, au complet à 3 s, au réduit à 4,5 s.
+  library_trial(alone_hatch_detail ab538050 caefb675)
   # Pneu de TNO : 7f5415df b28e2bb9 -> 3a98b594 33b85ecc. Les roues de l'hôte sont sur le pneu de Revforge (tyre.hpp).
   library_trial(wheels_tyre_city 16b58078 5ec27bf9)
   # Pneu de TNO : 7f5ca3b2 415ea4bd -> e9d37d72 1f354562. Les pneus sont ceux de l'hôte, mais les freins de Revforge se dimensionnent

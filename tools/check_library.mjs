@@ -165,7 +165,7 @@ function hashSound(rf, hash, buffers) {
   return fnv(hash, new Float32Array(rf.memory.buffer, buffers.left, buffers.frames), new Float32Array(rf.memory.buffer, buffers.right, buffers.frames));
 }
 
-function aloneTrial(preset, body, tyre, aids, listener, seconds, steer = 1.2, shift = 0) {
+function aloneTrial(preset, body, tyre, aids, listener, seconds, steer = 1.2, shift = 0, detail = false) {
   const bytes = shift !== 0 ? 1368 : 1280;
   const rf = instance(library);
   const id = cText(rf, preset);
@@ -196,6 +196,7 @@ function aloneTrial(preset, body, tyre, aids, listener, seconds, steer = 1.2, sh
     c.setFloat64(16, t >= 7.5 ? 0.9 : 0.0, true);
     rf.revforge_vehicle_step_alone(vehicle, 1.0 / hz, controls.pointer, terrain);
     rf.revforge_sound_push_vehicle(sound, vehicle);
+    if (detail && (i === 120 || i === 360 || i === 540)) rf.revforge_sound_set_detail(sound, { 120: 2, 360: 0, 540: 1 }[i]);
     rf.revforge_sound_render(sound, buffers.left, buffers.right, buffers.frames);
     heard = hashSound(rf, heard, buffers);
     out.view().setUint32(0, bytes, true);
@@ -371,6 +372,7 @@ if (trialsPath && existsSync(trialsPath)) {
     alone_city_cabin: () => aloneTrial('city_14', -1, -1, 7, 1, 10.0),
     alone_supercar_noaids: () => aloneTrial('v8_cross_plane', 3, 2, 0, 0, 9.0),
     alone_bike_wheelie: () => aloneTrial('bike_four', -1, -1, 7, 0, 9.0, 0.5, 1.0),
+    alone_hatch_detail: () => aloneTrial('hot_hatch_turbo', -1, -1, 7, 0, 6.5, 1.2, 0, true),
     host60_hot_hatch: () => hostedTrial('hot_hatch_turbo', 60, 9.0),
     wheels_tyre_city: () => wheelsTrial('city_14', 0, 1100.0, 0.61, 60, 10.0),
     wheels_torque_hot_hatch: () => wheelsTrial('hot_hatch_turbo', 1, 1400.0, 0.6, 120, 10.0),

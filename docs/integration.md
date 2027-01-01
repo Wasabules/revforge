@@ -327,6 +327,12 @@ camera of the world gets there by the inverse of the car's pose.
   17 m behind the car loses 7 dB(A) in reality, and 2 at the output. At 1, it narrows what the car makes, 1 m from it: distance,
   side and body are heard in full, several cars keep their levels relative to each other, and lowering a family does not raise the
   others. A game takes 0.7 to 1.
+- **Level of detail** (`revforge_sound_set_detail`, `setDetail`), for a device that struggles or a distant car: `full`, the default, the
+  model's sound bit for bit; `reduced`, the same causes computed at half the rate, with nothing above about 11 kHz, for about half the
+  cost; `distant`, one tyre standing for four on top of that, for a car that is not the one being driven. It can change while driving,
+  from any thread: the second computation prepares its exhaust line and cabin in small pieces, catches up with the first one, engines in
+  phase, then a 60 ms crossfade swaps them. About 0.7 s in all, during which both run: going down first costs a little more. Asked before the
+  first render, it applies at once. Below 32 kHz, no effect.
 - **A camera cut** (`seconds` 0): a 30 ms crossfade between the former listening point and the new one, without a click;
   crossing into the cabin takes the same 30 ms. A cut is never lost, even if another pose follows it before the render.
 
@@ -472,7 +478,7 @@ worklet's sound 10 % (Firefox) to 26 % (Chromium) of real time, inflated by the 
 takes about 54 KB of the module, its sound the 1.4 MB of any sound.
 
 Memory per car: about 1.4 MB with its sound (the delay lines of the ten sources, of the echo and of the all-round output take 768 KB at 48 kHz; the cabin and exhaust
-convolutions most of the rest), about 30 KB without sound (physics only), plus its memo when the engine has expensive tables
+convolutions most of the rest), 1 MB more once a reduced computation has been asked for, about 30 KB without sound (physics only), plus its memo when the engine has expensive tables
 (a few to a few tens of kilobytes). The library's WebAssembly module has a fixed memory of 16 MB, without growth: eleven
 cars with sound, or hundreds without (`REVFORGE_LIBRARY_MEMORY_MB` at configure time to change it). Configuring a car (creating
 it, changing its engine) costs from under a millisecond to some tens of milliseconds (a calibrated boost control): do it outside

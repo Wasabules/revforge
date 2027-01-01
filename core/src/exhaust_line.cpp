@@ -319,17 +319,6 @@ double ExhaustLine::chamberLossDb(double hz, double length, double areaRatio) {
     return 20.0 * std::log10(0.5 * std::sqrt(sum.re * sum.re + sum.im * sum.im));
 }
 
-ExhaustLine::ExhaustLine(float sampleRate) : sr_(sampleRate) {
-    fft_.init(kFftSize);
-    re_.assign(kFftSize, 0.0f);
-    im_.assign(kFftSize, 0.0f);
-    // À demi-cadence, la même durée tient en moitié moins de points.
-    impulse_.assign(static_cast<std::size_t>(dsp::sameTime(kImpulseLength, sampleRate)), 0.0f);
-    outlet_.assign(kFftSize / 2 + 1, 0.0f);
-    roomRe_.assign(kFftSize / 2 + 1, 0.0f);
-    roomIm_.assign(kFftSize / 2 + 1, 0.0f);
-}
-
 double ExhaustLine::lossDb(double fromHz, double toHz) const {
     double sum = 0.0;
     int count = 0;
@@ -420,34 +409,134 @@ double plainRunM(Exhaust exhaust, float scale) {
     return longest;
 }
 
-const std::vector<float>& ExhaustLine::compute(Exhaust exhaust, float scale, double pipeM, int cylinders, double filterResistance, double mufflerSize) {
-    std::array<Section, kMostSections> resized{};
-    const auto [sections, count] = withMuffler(sectionsOf(exhaust), mufflerSize, resized);
-    const double baseArea = kPi * pipeM * pipeM / 4.0;
-    // Un résonateur vise le bourdonnement de la croisière : la cadence d'allumage à 2500 tr/min.
-    const double branchHz = std::clamp(static_cast<double>(cylinders) / 2.0 * 2500.0 / 60.0, 60.0, 260.0);
-    const double branchOmega = 2.0 * kPi * branchHz;
-    // Le filtre suit le catalyseur ; sans catalyseur, le premier tube.
-    const std::size_t filterAfter = count > 1 && sections[1].wallLoss > kWall ? 1 : 0;
-    return respond(sections, count, scale, baseArea, branchOmega, filterResistance, filterAfter);
+struct ExhaustLine::Work {
+    std::array<Section, std::max<std::size_t>(kMostSections, static_cast<std::size_t>(kMaxChamberSections))> sections{};
+    std::size_t count = 0;
+    float scale = 1.0f;
+    double baseArea = 0.0, branchOmega = 0.0;
+    /** Le filtre à particules après ce tronçon (0 : pas de filtre, voir `compute`). */
+    double filterResistance = 0.0;
+    std::size_t filterAfter = 0;
+    /** Les chambres où l'aigu se brouille. */
+    std::array<Diffuser, kMaxDiffusers> rooms{};
+    std::size_t roomCount = 0;
+    double spreadGain = 0.0;
+    enum class Stage { None, Scatter, Flatten, Gather, Transfer, ToTime, Done } stage = Stage::None;
+    int bin = 0;
+    /** Le moteur préparé d'avance. */
+    bool ahead = false;
+    EngineProfile profile;
+
+    void start() {
+        roomCount = 0;
+        for (std::size_t i = 0; i < count && roomCount < rooms.size(); ++i) {
+            const Diffuser room = diffuserOf(sections[i], baseArea, tubeAfterM(sections.data(), count, i, baseArea));
+            if (room.share > 0.0) rooms[roomCount++] = room;
+        }
+        bin = 0;
+        stage = roomCount > 0 ? Stage::Scatter : Stage::Transfer;
+        ahead = false;
+    }
+};
+
+ExhaustLine::ExhaustLine(float sampleRate) : sr_(sampleRate), work_(std::make_unique<Work>()) {
+    fft_.init(kFftSize);
+    re_.assign(kFftSize, 0.0f);
+    im_.assign(kFftSize, 0.0f);
+    // À demi-cadence, la même durée tient en moitié moins de points.
+    impulse_.assign(static_cast<std::size_t>(dsp::sameTime(kImpulseLength, sampleRate)), 0.0f);
+    outlet_.assign(kFftSize / 2 + 1, 0.0f);
+    roomRe_.assign(kFftSize / 2 + 1, 0.0f);
+    roomIm_.assign(kFftSize / 2 + 1, 0.0f);
 }
 
-const std::vector<float>& ExhaustLine::compute(const EngineProfile& p) {
-    // Deux rangées séparées : chacune son tube, de section moitié.
-    const int lines = p.twoBanks ? 2 : 1;
-    if (p.exhaust != Exhaust::Expansion) return compute(p.exhaust, p.exhaustScale, exhaustPipeM(p, lines), p.cylinders / lines, p.filterResistance, p.mufflerSize);
-    // La chambre de détente a ses propres pièces, accordées sur ce moteur : une par cylindre, en parallèle.
-    const double displacement = 0.7854 * static_cast<double>(p.boreM) * p.boreM * p.strokeM * p.cylinders;
-    return computeExpansion(p.chamber, (p.twoStroke ? p.pistons : p.cylinders) / lines, p.exhaustScale, displacement / lines);
+ExhaustLine::~ExhaustLine() = default;
+
+const std::vector<float>& ExhaustLine::compute(Exhaust exhaust, float scale, double pipeM, int cylinders, double filterResistance, double mufflerSize) {
+    beginLine(exhaust, scale, pipeM, cylinders, filterResistance, mufflerSize);
+    return finish();
 }
 
 const std::vector<float>& ExhaustLine::computeExpansion(const ExpansionChamber& chamber, int chambers, float scale, double displacementM3) {
+    beginExpansion(chamber, chambers, scale, displacementM3);
+    return finish();
+}
+
+const std::vector<float>& ExhaustLine::compute(const EngineProfile& p) {
+    if (!work_->ahead || !(work_->profile == p)) begin(p);
+    return finish();
+}
+
+const std::vector<float>& ExhaustLine::finish() {
+    while (!prepare(kFftSize)) {}
+    work_->stage = Work::Stage::None;
+    work_->ahead = false;
+    startS_ = -1.0f;
+    return impulse_;
+}
+
+bool ExhaustLine::prepare(int bins) {
+    Work& w = *work_;
+    switch (w.stage) {
+        case Work::Stage::Scatter: scatterRooms(); w.stage = Work::Stage::Flatten; break;
+        case Work::Stage::Flatten: flattenRooms(); w.stage = Work::Stage::Gather; break;
+        case Work::Stage::Gather: gatherRooms(); w.stage = Work::Stage::Transfer; break;
+        case Work::Stage::Transfer:
+            transfer(bins);
+            if (w.bin > kFftSize / 2) w.stage = Work::Stage::ToTime;
+            break;
+        case Work::Stage::ToTime: toTime(); w.stage = Work::Stage::Done; break;
+        case Work::Stage::None:
+        case Work::Stage::Done: break;
+    }
+    return w.stage == Work::Stage::Done || w.stage == Work::Stage::None;
+}
+
+void ExhaustLine::beginLine(Exhaust exhaust, float scale, double pipeM, int cylinders, double filterResistance, double mufflerSize) {
+    Work& w = *work_;
+    std::array<Section, kMostSections> resized{};
+    const auto [sections, count] = withMuffler(sectionsOf(exhaust), mufflerSize, resized);
+    std::copy(sections, sections + count, w.sections.begin());
+    w.count = count;
+    w.scale = scale;
+    w.baseArea = kPi * pipeM * pipeM / 4.0;
+    // Un résonateur vise le bourdonnement de la croisière : la cadence d'allumage à 2500 tr/min.
+    const double branchHz = std::clamp(static_cast<double>(cylinders) / 2.0 * 2500.0 / 60.0, 60.0, 260.0);
+    w.branchOmega = 2.0 * kPi * branchHz;
+    // Le filtre suit le catalyseur ; sans catalyseur, le premier tube.
+    w.filterAfter = count > 1 && sections[1].wallLoss > kWall ? 1 : 0;
+    w.filterResistance = filterResistance;
+    w.start();
+}
+
+void ExhaustLine::begin(const EngineProfile& p) {
+    // Deux rangées séparées : chacune son tube, de section moitié.
+    const int lines = p.twoBanks ? 2 : 1;
+    if (p.exhaust != Exhaust::Expansion) {
+        beginLine(p.exhaust, p.exhaustScale, exhaustPipeM(p, lines), p.cylinders / lines, p.filterResistance, p.mufflerSize);
+    } else {
+        // La chambre de détente a ses propres pièces, accordées sur ce moteur : une par cylindre, en parallèle.
+        const double displacement = 0.7854 * static_cast<double>(p.boreM) * p.boreM * p.strokeM * p.cylinders;
+        beginExpansion(p.chamber, (p.twoStroke ? p.pistons : p.cylinders) / lines, p.exhaustScale, displacement / lines);
+    }
+    work_->profile = p;
+    work_->ahead = true;
+}
+
+void ExhaustLine::beginExpansion(const ExpansionChamber& chamber, int chambers, float scale, double displacementM3) {
+    Work& w = *work_;
     const double diameter = pipeForDisplacement(displacementM3);
-    const double baseArea = kPi * diameter * diameter / 4.0;
+    w.baseArea = kPi * diameter * diameter / 4.0;
     std::array<ExhaustSection, kMaxChamberSections> sections{};
-    const int count = expansionSections(chamber, chambers, baseArea, sections);
+    const int count = expansionSections(chamber, chambers, w.baseArea, sections);
+    std::copy(sections.begin(), sections.begin() + count, w.sections.begin());
+    w.count = static_cast<std::size_t>(count);
+    w.scale = scale;
     // Pas de résonateur greffé : la pulsation de la branche ne sert à rien.
-    return respond(sections.data(), static_cast<std::size_t>(count), scale, baseArea, 2.0 * kPi * 100.0, 0.0, 0);
+    w.branchOmega = 2.0 * kPi * 100.0;
+    w.filterResistance = 0.0;
+    w.filterAfter = 0;
+    w.start();
 }
 
 int lineStretches(Exhaust exhaust, float scale, double displacementM3, const ExpansionChamber& chamber, int chambers, double mufflerSize, LineStretch* out, int capacity) {
@@ -472,78 +561,90 @@ int lineStretches(Exhaust exhaust, float scale, double displacementM3, const Exp
     return written;
 }
 
-const std::vector<float>& ExhaustLine::respond(const ExhaustSection* sections, std::size_t count, float scale, double baseArea, double branchOmega,
-                                               double filterResistance, std::size_t filterAfter) {
-    const int half = kFftSize / 2;
-    // Les aigus dans les chambres. Leur énergie décroît d'une chambre à l'autre, et leurs phases sont celles d'une salle : tirées au
-    // hasard, une fois pour toutes. Puis le filtre à phase minimale qui en aplatit le spectre (`kDeepestNotch`) : causal, il n'avance rien.
-    std::array<Diffuser, kMaxDiffusers> rooms{};
-    std::size_t roomCount = 0;
-    for (std::size_t i = 0; i < count && roomCount < rooms.size(); ++i) {
-        const Diffuser room = diffuserOf(sections[i], baseArea, tubeAfterM(sections, count, i, baseArea));
-        if (room.share > 0.0) rooms[roomCount++] = room;
-    }
-    double spreadGain = 0.0;
-    if (roomCount > 0) {
-        std::array<double, kMaxDiffusers> held{};
-        std::uint32_t seed = 0x2545F491u;
-        double sum = 0.0;
-        for (int i = 0; i < kFftSize; ++i) {
-            double value = 0.0;
-            if (i < kImpulseLength) {
-                double energy = i == 0 ? 1.0 : 0.0, direct = energy;
-                for (std::size_t r = 0; r < roomCount; ++r) {
-                    held[r] += (energy - held[r]) * (1.0 - std::exp(-1.0 / (rooms[r].decayS * static_cast<double>(sr_))));
-                    energy = energy * (1.0 - rooms[r].share) + held[r] * rooms[r].share;
-                    direct *= 1.0 - rooms[r].share;
-                }
-                seed ^= seed << 13;
-                seed ^= seed >> 17;
-                seed ^= seed << 5;
-                value = static_cast<double>(static_cast<std::int32_t>(seed)) * 4.656612873077393e-10 * std::sqrt(std::max(energy - direct, 0.0));
-            }
-            re_[static_cast<std::size_t>(i)] = static_cast<float>(value);
-            im_[static_cast<std::size_t>(i)] = 0.0f;
-            sum += value * value;
-        }
-        fft_.transform(re_.data(), im_.data(), false);
-        spreadGain = 1.0 / std::sqrt(std::max(sum, 1e-20));
-        for (int k = 0; k <= half; ++k) {
-            const std::size_t at = static_cast<std::size_t>(k);
-            const double hz = static_cast<double>(k) * static_cast<double>(sr_) / kFftSize;
-            // Ce qui file droit garde sa forme ; le reste prend celle de la traînée, à la même énergie.
-            double straight = 1.0;
+// Les aigus dans les chambres. Leur énergie décroît d'une chambre à l'autre, et leurs phases sont celles d'une salle : tirées au
+// hasard, une fois pour toutes. Puis le filtre à phase minimale qui en aplatit le spectre (`kDeepestNotch`) : causal, il n'avance rien.
+void ExhaustLine::scatterRooms() {
+    const std::array<Diffuser, kMaxDiffusers>& rooms = work_->rooms;
+    const std::size_t roomCount = work_->roomCount;
+    std::array<double, kMaxDiffusers> held{};
+    std::uint32_t seed = 0x2545F491u;
+    double sum = 0.0;
+    for (int i = 0; i < kFftSize; ++i) {
+        double value = 0.0;
+        if (i < kImpulseLength) {
+            double energy = i == 0 ? 1.0 : 0.0, direct = energy;
             for (std::size_t r = 0; r < roomCount; ++r) {
-                const double y = hz / rooms[r].fromHz, y4 = y * y * y * y;
-                straight *= 1.0 - rooms[r].share * y4 / (1.0 + y4);
+                held[r] += (energy - held[r]) * (1.0 - std::exp(-1.0 / (rooms[r].decayS * static_cast<double>(sr_))));
+                energy = energy * (1.0 - rooms[r].share) + held[r] * rooms[r].share;
+                direct *= 1.0 - rooms[r].share;
             }
-            const double spread = std::sqrt(1.0 - straight) * spreadGain;
-            const double re = std::sqrt(straight) + spread * static_cast<double>(re_[at]), im = spread * static_cast<double>(im_[at]);
-            roomRe_[at] = static_cast<float>(re);
-            roomIm_[at] = static_cast<float>(im);
-            const float flatten = static_cast<float>(-std::log(std::max(std::sqrt(re * re + im * im), kDeepestNotch)));
-            re_[at] = flatten;
-            if (k > 0 && k < half) re_[static_cast<std::size_t>(kFftSize - k)] = flatten;
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            value = static_cast<double>(static_cast<std::int32_t>(seed)) * 4.656612873077393e-10 * std::sqrt(std::max(energy - direct, 0.0));
         }
-        std::fill(im_.begin(), im_.end(), 0.0f);
-        fft_.transform(re_.data(), im_.data(), true);
-        // Le cepstre replié sur les temps positifs : de ce seul module, sa phase minimale.
-        const float share = 1.0f / static_cast<float>(kFftSize);
-        for (int i = 0; i < kFftSize; ++i) {
-            const std::size_t at = static_cast<std::size_t>(i);
-            re_[at] *= i == 0 || i == half ? share : (i < half ? 2.0f * share : 0.0f);
-            im_[at] = 0.0f;
-        }
-        fft_.transform(re_.data(), im_.data(), false);
-        for (int k = 0; k <= half; ++k) {
-            const std::size_t at = static_cast<std::size_t>(k);
-            const double gain = std::exp(static_cast<double>(re_[at])), turn = static_cast<double>(im_[at]);
-            const Complex flat = Complex{static_cast<double>(roomRe_[at]), static_cast<double>(roomIm_[at])} * Complex{gain * std::cos(turn), gain * std::sin(turn)};
-            roomRe_[at] = static_cast<float>(flat.re);
-            roomIm_[at] = static_cast<float>(flat.im);
-        }
+        re_[static_cast<std::size_t>(i)] = static_cast<float>(value);
+        im_[static_cast<std::size_t>(i)] = 0.0f;
+        sum += value * value;
     }
+    fft_.transform(re_.data(), im_.data(), false);
+    work_->spreadGain = 1.0 / std::sqrt(std::max(sum, 1e-20));
+}
+
+void ExhaustLine::flattenRooms() {
+    const int half = kFftSize / 2;
+    const std::array<Diffuser, kMaxDiffusers>& rooms = work_->rooms;
+    const std::size_t roomCount = work_->roomCount;
+    const double spreadGain = work_->spreadGain;
     for (int k = 0; k <= half; ++k) {
+        const std::size_t at = static_cast<std::size_t>(k);
+        const double hz = static_cast<double>(k) * static_cast<double>(sr_) / kFftSize;
+        // Ce qui file droit garde sa forme ; le reste prend celle de la traînée, à la même énergie.
+        double straight = 1.0;
+        for (std::size_t r = 0; r < roomCount; ++r) {
+            const double y = hz / rooms[r].fromHz, y4 = y * y * y * y;
+            straight *= 1.0 - rooms[r].share * y4 / (1.0 + y4);
+        }
+        const double spread = std::sqrt(1.0 - straight) * spreadGain;
+        const double re = std::sqrt(straight) + spread * static_cast<double>(re_[at]), im = spread * static_cast<double>(im_[at]);
+        roomRe_[at] = static_cast<float>(re);
+        roomIm_[at] = static_cast<float>(im);
+        const float flatten = static_cast<float>(-std::log(std::max(std::sqrt(re * re + im * im), kDeepestNotch)));
+        re_[at] = flatten;
+        if (k > 0 && k < half) re_[static_cast<std::size_t>(kFftSize - k)] = flatten;
+    }
+    std::fill(im_.begin(), im_.end(), 0.0f);
+    fft_.transform(re_.data(), im_.data(), true);
+}
+
+void ExhaustLine::gatherRooms() {
+    const int half = kFftSize / 2;
+    // Le cepstre replié sur les temps positifs : de ce seul module, sa phase minimale.
+    const float share = 1.0f / static_cast<float>(kFftSize);
+    for (int i = 0; i < kFftSize; ++i) {
+        const std::size_t at = static_cast<std::size_t>(i);
+        re_[at] *= i == 0 || i == half ? share : (i < half ? 2.0f * share : 0.0f);
+        im_[at] = 0.0f;
+    }
+    fft_.transform(re_.data(), im_.data(), false);
+    for (int k = 0; k <= half; ++k) {
+        const std::size_t at = static_cast<std::size_t>(k);
+        const double gain = std::exp(static_cast<double>(re_[at])), turn = static_cast<double>(im_[at]);
+        const Complex flat = Complex{static_cast<double>(roomRe_[at]), static_cast<double>(roomIm_[at])} * Complex{gain * std::cos(turn), gain * std::sin(turn)};
+        roomRe_[at] = static_cast<float>(flat.re);
+        roomIm_[at] = static_cast<float>(flat.im);
+    }
+}
+
+void ExhaustLine::transfer(int bins) {
+    Work& w = *work_;
+    const int half = kFftSize / 2;
+    const Section* const sections = w.sections.data();
+    const std::size_t count = w.count, roomCount = w.roomCount, filterAfter = w.filterAfter;
+    const float scale = w.scale;
+    const double baseArea = w.baseArea, branchOmega = w.branchOmega, filterResistance = w.filterResistance;
+    for (const int end = std::min(w.bin + bins, half + 1); w.bin < end; ++w.bin) {
+        const int k = w.bin;
         const double hz = static_cast<double>(k) * static_cast<double>(sr_) / kFftSize;
         const double omega = 2.0 * kPi * hz;
         const double root = std::sqrt(hz);
@@ -608,6 +709,10 @@ const std::vector<float>& ExhaustLine::respond(const ExhaustSection* sections, s
             im_[static_cast<std::size_t>(kFftSize - k)] = static_cast<float>(-radiated.im);
         }
     }
+}
+
+void ExhaustLine::toTime() {
+    const int half = kFftSize / 2;
     im_[0] = 0.0f;
     im_[static_cast<std::size_t>(half)] = 0.0f;
     fft_.transform(re_.data(), im_.data(), true);
@@ -619,7 +724,6 @@ const std::vector<float>& ExhaustLine::respond(const ExhaustSection* sections, s
     while (start < kFftSize - kImpulseLength && std::fabs(re_[static_cast<std::size_t>(start)]) < top * 0.002f) ++start;
     start = std::max(start - 8, 0);
     if (startS_ >= 0.0f) start = std::min(static_cast<int>(std::lround(startS_ * sr_)), kFftSize - kImpulseLength);
-    startS_ = -1.0f;
     skippedS_ = static_cast<float>(start) / sr_;
 
     double energy = 0.0;
@@ -635,7 +739,6 @@ const std::vector<float>& ExhaustLine::respond(const ExhaustSection* sections, s
     }
     // Deux fois moins de points portent chacun deux fois plus : le même gain à un bruit de même densité.
     gain_ = static_cast<float>(std::sqrt(energy)) * dsp::noiseShare(sr_);
-    return impulse_;
 }
 
 }  // namespace revforge

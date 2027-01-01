@@ -194,6 +194,72 @@ private:
 };
 
 /**
+ * Un filtre à phase minimale tiré de son module, par le cepstre réel : pour une caisse et pour une entrée d'air. Le calcul est long : il se fait d'un
+ * coup, ou par étapes (`step`) pendant que l'ancien son joue encore. Le résultat est le même. N'alloue rien après `init`.
+ */
+class MinimumPhase {
+public:
+    /** `points` : ceux de la réponse ; `kept` : ceux qu'on garde, la fin en fondu. */
+    void init(int points, int kept, float rate) {
+        size_ = points * 2;
+        kept_ = kept;
+        rate_ = rate;
+        fft_.init(size_);
+        re_.assign(static_cast<std::size_t>(size_), 0.0f);
+        im_.assign(static_cast<std::size_t>(size_), 0.0f);
+    }
+    void begin() { at_ = 0; }
+    bool done() const { return at_ > size_ / 2 + 1; }
+
+    /** Encore `bins` fréquences, ou la fin. `logGain` : le logarithme du module voulu à cette fréquence (Hz). Rend vrai quand `out` est écrit. */
+    template <typename LogGain>
+    bool step(int bins, float* out, LogGain&& logGain) {
+        const int half = size_ / 2;
+        if (at_ <= half) {
+            for (const int end = at_ + bins; at_ <= half && at_ < end; ++at_) {
+                const float value = static_cast<float>(logGain(static_cast<double>(at_) * static_cast<double>(rate_) / size_));
+                re_[static_cast<std::size_t>(at_)] = value;
+                im_[static_cast<std::size_t>(at_)] = 0.0f;
+                if (at_ > 0 && at_ < half) {
+                    re_[static_cast<std::size_t>(size_ - at_)] = value;
+                    im_[static_cast<std::size_t>(size_ - at_)] = 0.0f;
+                }
+            }
+            return false;
+        }
+        if (done()) return true;
+        fft_.transform(re_.data(), im_.data(), true);
+        const float scale = 1.0f / static_cast<float>(size_);
+        for (int n = 0; n < size_; ++n) {
+            const float folded = n == 0 || n == half ? 1.0f : (n < half ? 2.0f : 0.0f);
+            re_[static_cast<std::size_t>(n)] *= scale * folded;
+            im_[static_cast<std::size_t>(n)] = 0.0f;
+        }
+        fft_.transform(re_.data(), im_.data(), false);
+        for (int k = 0; k < size_; ++k) {
+            const double magnitude = std::exp(static_cast<double>(re_[static_cast<std::size_t>(k)]));
+            const double angle = static_cast<double>(im_[static_cast<std::size_t>(k)]);
+            re_[static_cast<std::size_t>(k)] = static_cast<float>(magnitude * std::cos(angle));
+            im_[static_cast<std::size_t>(k)] = static_cast<float>(magnitude * std::sin(angle));
+        }
+        fft_.transform(re_.data(), im_.data(), true);
+        for (int n = 0; n < kept_; ++n) {
+            const float rest = static_cast<float>(kept_ - n) / (static_cast<float>(kept_) * 0.25f);
+            const float fade = rest < 1.0f ? rest * rest * (3.0f - 2.0f * rest) : 1.0f;
+            out[n] = re_[static_cast<std::size_t>(n)] * scale * fade;
+        }
+        ++at_;
+        return true;
+    }
+
+private:
+    Fft fft_;
+    std::vector<float> re_, im_;
+    int size_ = 0, kept_ = 0, at_ = 0;
+    float rate_ = 48000.0f;
+};
+
+/**
  * Convolution uniforme partitionnée : toute une réponse impulsionnelle pour environ 1 % d'un cœur.
  * Échantillon par échantillon, avec son propre compteur : le résultat ne dépend pas de la taille des
  * blocs. Latence : une partition. Aucune allocation après `init`.

@@ -575,6 +575,21 @@ invariant to it. Its filtered noises keep their per-sample variance, and lose 6 
 one headless Chromium picks), idle in the cabin went from 43.7 to 46.5 dB(A), open windows only gained +0.7 dB, and the windows test
 failed one time in two. The CLI still renders at `--rate`, 44.1 kHz by default.
 
+**The level of detail** (`EngineSound::setDetail`). A phone cannot compute four cars in full. The reduced computation is the same model, at half the rate: the same
+gas, the same line, the same parts, then an upsampling by two (`dsp::HalfBandUp`, 47 taps, flat up to 10 kHz, 59 dB down at 14 kHz). Nothing in it is
+copied or recorded. Three things do not carry over as they are from one rate to the other. A noise drawn at each sample has twice the density when there are half as many
+of them: `dsp::noiseShare` gives it back. The partitions of the convolutions delay their source by a duration that depends on the rate: `dsp::sameTime` keeps the same durations,
+otherwise exhaust and intake would no longer mix the same way. The line's response starts at the same instant in both computations (`ExhaustLine::startWith`).
+
+From one to the other, the new computation takes over the state of the first (`State::follow`), its crankshaft is held in phase (`leader`), it runs for 0.45 s unheard, then a
+60 ms crossfade. What an engine has that is long to compute, its line and its cabin, is prepared in pieces (`prepare`) while the former sound is still playing, including when the car
+changes: 9 to 12 ms in a single block would have made a gap. At the `distant` level, the four wheels are a single source and one tyre rolls with the power of all four; the two exhaust
+outlets stay apart, because they blow in turn and would cancel at a single point (−6.6 dB on a W16).
+
+Against the full computation, each octave up to 4 kHz stays within 1 dB, the one at 8 kHz loses 2 to 6 dB, and the treble stops at about 11 kHz (`tests/detail_test.cpp`).
+Known gaps: the block of `bike_four` at very high rpm (+6.5 dB around 250 Hz, probably the instant of the impacts rounded to a sample, twice as long), that of
+`bike_supercharged` (+3.4 dB), the intake and underfloor of `iron_six_warhorse` at 4 kHz (+2.8 and −3.7 dB), the exhaust of `three_cyl_turbo` at 4 kHz (+1.6 dB).
+
 **Engine placement** (`placement`) changes the position of the block and the intake, that of the seat and the firewall, the
 length of the line (about 0.4 times for mid-engine, 0.25 times for rear-engine), and the share of mass on the front: these
 effects are linked. In the cabin, the block and the intake gain 3 to 5 dB behind the seats. **At full throttle, the
