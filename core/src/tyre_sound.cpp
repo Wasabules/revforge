@@ -104,10 +104,10 @@ constexpr float kSquealFullLoadN = 800.0f;
 constexpr std::array<float, 3> kHarmonic{0.36f, 0.16f, 0.11f};
 // Trois groupes de pains, d'épaule en épaule : chacun sa note et son poids (supposé ; les prises montrent des raies larges de 60 à
 // 200 Hz, qui battent).
-constexpr std::array<float, TyreSound::kVoices> kVoiceNote{1.0f, 1.045f, 0.955f};
-constexpr std::array<float, TyreSound::kVoices> kVoiceLevel{0.80f, 0.45f, 0.40f};
+constexpr simd::F4 kVoiceNote{1.0f, 1.045f, 0.955f};
+constexpr simd::F4 kVoiceLevel{0.80f, 0.45f, 0.40f};
 // Leur pente diffère un peu : l'épaule chargée crie la première (supposé).
-constexpr std::array<float, TyreSound::kVoices> kVoiceGrowth{0.0f, -25.0f, -45.0f};
+constexpr simd::F4 kVoiceGrowth{0.0f, -25.0f, -45.0f};
 // Le bruit qui entretient la vibration sous le seuil (1/s), et la part de la cadence de renouvellement des pains qui brouille la phase.
 constexpr float kForcing = 0.4f;
 // Plus loin du seuil que cela (1/s), il n'y a rien à entretenir : le bruit coloré serait 30 dB sous le frottement.
@@ -231,10 +231,10 @@ void TyreSound::init(float sampleRate, std::uint32_t salt, float note) {
     squealNoise_.state = 0x2545F491u ^ salt;
     for (int b = 0; b < kBands; ++b) {
         const std::size_t i = static_cast<std::size_t>(b);
-        bands_[i].set(kBandHz[i], kBandQ, sampleRate);
+        bands_[i / 4].set(b % 4, kBandHz[i], kBandQ, sampleRate);
         bandNorm_[i] = 1.0f / bandNoiseStd(kBandHz[i], kBandQ, sampleRate);
     }
-    patternBand_.set(500.0f, kPatternQ, sampleRate);
+    bands_[kPattern / 4].set(kPattern % 4, 500.0f, kPatternQ, sampleRate);
     roadTop_.set(kRoadTopHz, 0.707f, sampleRate);
     dull_.set(900.0f, 0.707f, sampleRate);
     dullHz_ = 900.0f;
@@ -280,16 +280,16 @@ void TyreSound::control(const ChassisWheel& in, bool rolling) {
         const std::size_t i = static_cast<std::size_t>(b);
         const float db = kBandDb[i] - kBandDb[3] + kBandSlope[i] * logV;
         const float pa = rolls ? base * km::exp(0.11512925f * db) : 0.0f;
-        bandGain_[i].aim(pa * bandNorm_[i], n);
+        bandGain_.aim(b, pa * bandNorm_[i], n);
         power += pa * pa;
     }
     const float patternHz = km::coerceIn(roll / kPitchM, 40.0f, kPatternTopHz);
     if (rolls) {
-        patternBand_.set(patternHz, kPatternQ, sr_);
+        bands_[kPattern / 4].set(kPattern % 4, patternHz, kPatternQ, sr_);
         patternNorm_ = 1.0f / bandNoiseStd(patternHz, kPatternQ, sr_);
     }
     const float pattern = rolls ? base * kPatternShare * km::exp(0.11512925f * kBandSlope[3] * logV) : 0.0f;
-    patternGain_.aim(pattern * patternNorm_, n);
+    bandGain_.aim(kPattern, pattern * patternNorm_, n);
     rollingPa_ = km::sqrt(power + pattern * pattern);
     if (ground.dullHz > 0.0f && ground.dullHz != dullHz_) {
         dullHz_ = ground.dullHz;
@@ -300,8 +300,7 @@ void TyreSound::control(const ChassisWheel& in, bool rolling) {
     // la résonance de l'air du pneu sa taille.
     structureN_ = rolls ? kStructureN * rough * ground.rolling * creeping * roll / 25.0f : 0.0f;
     // Immobile : des zéros exacts, une fois le passe-bas de l'herbe vidé.
-    rollingIdle_ = !rolls && patternGain_.idle() && !ringing(dull_) && !ringing(roadTop_);
-    for (const Ramp& g : bandGain_) rollingIdle_ = rollingIdle_ && g.idle();
+    rollingIdle_ = !rolls && bandGain_.idle() && !ringing(dull_) && !ringing(roadTop_);
     if (rollingIdle_) {
         settle(dull_);
         settle(roadTop_);
@@ -342,7 +341,7 @@ void TyreSound::control(const ChassisWheel& in, bool rolling) {
     // ── Le cri ──
     growth_ = pressed > 0.0f ? growthPerS(ground, slideMs_, roll, sliding_, patch) : -1000.0f;
     float strongest = 0.0f;
-    for (const Voice& v : voices_) strongest = km::max(strongest, v.re * v.re + v.im * v.im);
+    for (int k = 0; k < kVoices; ++k) strongest = km::max(strongest, re_[k] * re_[k] + im_[k] * im_[k]);
     // Rien à entretenir : le pneu ne frotte pas, ou son taux de croissance est trop loin du seuil pour que son bruit coloré s'entende.
     const bool far = slidePa <= 0.0f || growth_ < kFarPerS;
     squealIdle_ = strongest < 1e-7f && far;
@@ -355,7 +354,7 @@ void TyreSound::control(const ChassisWheel& in, bool rolling) {
     const float wander = 1.0f + kRoadFm * road / kShortDb * ground.roughness;
     squealHz_ = km::min(block * note_ * km::sqrt(km::max(modulus, 0.3f)) * stick * wander, 0.45f * sr_);
     if (squealIdle_) {
-        for (Voice& v : voices_) v.re = v.im = 0.0f;
+        re_ = im_ = simd::F4{};
         growthRamp_ = Ramp{growth_, 0.0f, growth_};
         pitch_ = Ramp{squealHz_, 0.0f, squealHz_};
         level_ = Ramp{};
@@ -386,18 +385,39 @@ void TyreSound::control(const ChassisWheel& in, bool rolling) {
     rotationRate_ = in.rollMs / (2.0f * kPi * km::max(in.radiusM, 0.1f)) * dt_;
 }
 
-float TyreSound::roadSample() {
-    const float noise = roadNoise_.next();
-    float out = 0.0f;
-    for (int b = 0; b < kBands; ++b) {
-        const std::size_t i = static_cast<std::size_t>(b);
-        bands_[i].process(noise);
-        out += bands_[i].bp * bands_[i].k * bandGain_[i].now;
-        bandGain_[i].next();
+void TyreSound::gatherRolling(const std::array<TyreSound*, kWheels>& tyres) {
+    const float n = static_cast<float>(kControlSamples);
+    TyreSound& first = *tyres[0];
+    const auto total = [&tyres](auto&& gainOf) {
+        float power = 0.0f;
+        for (const TyreSound* tyre : tyres) {
+            const float gain = gainOf(*tyre);
+            power += gain * gain;
+        }
+        return km::sqrt(power);
+    };
+    for (int b = 0; b < kBands; ++b) first.bandGain_.turn(b, total([b](const TyreSound& t) { return t.bandGain_.goalOf(b); }), n);
+    first.bandGain_.turn(kPattern, total([](const TyreSound& t) { return t.bandGain_.goalOf(kPattern) / t.patternNorm_; }) * first.patternNorm_, n);
+    for (TyreSound* tyre : tyres) {
+        if (tyre != &first) {
+            for (int b = 0; b <= kPattern; ++b) tyre->bandGain_.turn(b, 0.0f, n);
+        }
+        tyre->rollingIdle_ = tyre->bandGain_.idle() && !ringing(tyre->dull_) && !ringing(tyre->roadTop_);
+        if (tyre->rollingIdle_) {
+            settle(tyre->dull_);
+            settle(tyre->roadTop_);
+        }
     }
-    patternBand_.process(noise);
-    out += patternBand_.bp * patternBand_.k * patternGain_.now;
-    patternGain_.next();
+}
+
+float TyreSound::roadSample() {
+    const simd::F4 noise = simd::all(roadNoise_.next());
+    float out = 0.0f;
+    for (std::size_t i = 0; i < bands_.size(); ++i) {
+        bands_[i].process(noise);
+        out = simd::sum(out, bands_[i].bp * bands_[i].k * bandGain_.now[i]);
+        bandGain_.now[i] += bandGain_.step[i];
+    }
     // Au-dessus, CNOSSOS perd 13 dB à 4 kHz et 24 à 8 kHz : un passe-bas, que les flancs des bandes ne font pas.
     roadTop_.process(out);
     out = roadTop_.lp;
@@ -418,41 +438,43 @@ float TyreSound::squealSample() {
     const float spinning = km::coerceIn(km::abs(rotationRate_) * sr_ / 2.0f, 0.0f, 1.0f);
     const float fm = fm_.now + kRotationFm * spinning * dsp::sinTurns(turn);
     const float am = km::max(1.0f + am_.now + kRotationAm * spinning * dsp::sinTurns(turn + 0.25f), 0.0f);
-    float out = 0.0f;
+    // Les trois voix de front ; la quatrième case reste à zéro. Les tirages gardent leur ordre, voix après voix.
+    using simd::F4;
+    F4 turnBy{}, pushRe{}, pushIm{};
     for (int k = 0; k < kVoices; ++k) {
-        const std::size_t i = static_cast<std::size_t>(k);
-        Voice& v = voices_[i];
-        // La forme normale : ȧ = (σ − s·|a|²)·a + bruit, et la phase qui diffuse.
-        const float m = v.re * v.re + v.im * v.im;
-        const float g = (growthRamp_.now + kVoiceGrowth[i] - kSaturation * m) * dt_;
-        const float turnBy = smear_ * squealNoise_.next();
-        const float re = v.re + g * v.re - turnBy * v.im + add_ * squealNoise_.next();
-        const float im = v.im + g * v.im + turnBy * v.re + add_ * squealNoise_.next();
-        // Le pas d'Euler allonge un peu ce qu'il fait tourner : on le ramène (au premier ordre).
-        const float keep = 1.0f - 0.5f * turnBy * turnBy;
-        v.re = re * keep;
-        v.im = im * keep;
-        const float hz = pitch_.now * kVoiceNote[i];
-        v.phase += static_cast<double>(hz * (1.0f + fm) * dt_);
-        v.phase -= std::floor(v.phase);
-        const float phase = static_cast<float>(v.phase);
-        const float c = dsp::sinTurns(phase + 0.25f);
-        const float s = dsp::sinTurns(phase);
-        const float zr = v.re * c - v.im * s;
-        const float zi = v.re * s + v.im * c;
-        float wave = zr;
-        // Les harmoniques : les puissances de la vibration.
-        float pr = zr, pi = zi;
-        for (std::size_t h = 0; h < kHarmonic.size(); ++h) {
-            const float nr = pr * zr - pi * zi;
-            const float ni = pr * zi + pi * zr;
-            pr = nr;
-            pi = ni;
-            if (hz * static_cast<float>(h + 2) > 0.42f * sr_) break;
-            wave += kHarmonic[h] * (pr * harmonicCos_[h] - pi * harmonicSin_[h]);
-        }
-        out += kVoiceLevel[i] * wave;
+        turnBy[k] = squealNoise_.next();
+        pushRe[k] = squealNoise_.next();
+        pushIm[k] = squealNoise_.next();
     }
+    turnBy *= smear_;
+    // La forme normale : ȧ = (σ − s·|a|²)·a + bruit, et la phase qui diffuse.
+    const F4 g = (growthRamp_.now + kVoiceGrowth - kSaturation * (re_ * re_ + im_ * im_)) * dt_;
+    const F4 nextRe = re_ + g * re_ - turnBy * im_ + add_ * pushRe;
+    const F4 nextIm = im_ + g * im_ + turnBy * re_ + add_ * pushIm;
+    // Le pas d'Euler allonge un peu ce qu'il fait tourner : on le ramène (au premier ordre).
+    const F4 keep = 1.0f - 0.5f * turnBy * turnBy;
+    re_ = nextRe * keep;
+    im_ = nextIm * keep;
+    const F4 hz = pitch_.now * kVoiceNote, advance = hz * (1.0f + fm) * dt_;
+    F4 phase{};
+    for (int k = 0; k < kVoices; ++k) {
+        double& at = phases_[static_cast<std::size_t>(k)];
+        at += static_cast<double>(advance[k]);
+        at -= std::floor(at);
+        phase[k] = static_cast<float>(at);
+    }
+    const F4 c = dsp::sinTurns(phase + 0.25f), s = dsp::sinTurns(phase);
+    const F4 zr = re_ * c - im_ * s, zi = re_ * s + im_ * c;
+    F4 wave = zr;
+    // Les harmoniques : les puissances de la vibration.
+    F4 pr = zr, pi = zi;
+    for (std::size_t h = 0; h < kHarmonic.size(); ++h) {
+        const F4 nr = pr * zr - pi * zi;
+        pi = pr * zi + pi * zr;
+        pr = nr;
+        wave += simd::where(hz * static_cast<float>(h + 2) <= 0.42f * sr_, kHarmonic[h] * (pr * harmonicCos_[h] - pi * harmonicSin_[h]));
+    }
+    float out = simd::sum(0.0f, kVoiceLevel * wave);
     out *= level_.now * am;
     growthRamp_.next();
     level_.next();

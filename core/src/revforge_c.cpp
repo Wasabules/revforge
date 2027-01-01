@@ -944,6 +944,10 @@ void revforge_sound_set_perspective(revforge_sound* sound, float share) {
     if (sound != nullptr) sound->sound->setPerspective(share);
 }
 
+void revforge_sound_set_detail(revforge_sound* sound, int32_t detail) {
+    if (sound != nullptr && detail >= 0 && detail < REVFORGE_DETAILS) sound->sound->setDetail(static_cast<revforge::Detail>(detail));
+}
+
 void revforge_sound_set_listener(revforge_sound* sound, int32_t listener) {
     if (sound == nullptr || listener < REVFORGE_LISTENER_OUTSIDE || listener > REVFORGE_LISTENER_MIC) return;
     if (sound->car != nullptr) {

@@ -29,6 +29,8 @@ export type SourceName = (typeof SOURCES)[number];
 /** Les familles de sons d'un mélange, par cause ; chacune à 1 par défaut : le son du modèle, au bit près. */
 export declare const MIX: { readonly exhaust: 0; readonly intake: 1; readonly turbo: 2; readonly engine: 3; readonly transmission: 4; readonly tyres: 5; readonly wind: 6 };
 export type MixName = keyof typeof MIX;
+export declare const DETAIL: { readonly full: 0; readonly reduced: 1; readonly distant: 2 };
+export type DetailName = keyof typeof DETAIL;
 /** Le gain de chaque famille (0 à 4) ; une absente garde le sien. */
 export type Mix = Partial<Record<MixName, number>>;
 export type Vec3 = [number, number, number];
@@ -354,6 +356,8 @@ export interface PresetInfo {
   description: string;
 }
 
+/** Ce navigateur a les instructions vectorielles du WebAssembly : `revforge-simd.wasm` y rend le même son que `revforge.wasm`, pour un tiers de calcul en moins. */
+export declare function supportsSimd(): boolean;
 export declare function loadRevforge(source?: WasmSource): Promise<Revforge>;
 export declare function compileRevforge(source?: WasmSource): Promise<WebAssembly.Module>;
 export declare function wasmBytes(source?: string | URL | ArrayBuffer | Uint8Array): Promise<ArrayBuffer>;
@@ -377,6 +381,8 @@ declare abstract class Voice {
   setMix(mix: Mix): void;
   /** La part (0 à 1) de l'effet de la place d'écoute que garde la sortie ; 0 par défaut, 0,7 à 1 pour un jeu. */
   setPerspective(share: number): void;
+  /** Le détail du calcul : `full`, le son de référence ; `reduced`, la moitié du coût, rien au-dessus de 11 kHz ; `distant`, sources regroupées en plus. En fondu. */
+  setDetail(detail: DetailName | number): void;
   setListener(listener: ListenerName | number): void;
   setListenerPose(pose: ListenerPose): void;
   readonly levelDbA: number;
@@ -523,6 +529,8 @@ export declare class RevforgeNode {
   setVolume(volume: number): void;
   setMix(mix: Mix): void;
   setPerspective(share: number): void;
+  /** Le détail du calcul : `full`, le son de référence ; `reduced`, la moitié du coût, rien au-dessus de 11 kHz ; `distant`, sources regroupées en plus. En fondu. */
+  setDetail(detail: DetailName | number): void;
   setListener(listener: ListenerName | number): void;
   setListenerPose(pose: ListenerPose): void;
   /** Le dernier coût du rendu reçu (`measure`). */

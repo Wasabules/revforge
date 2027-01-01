@@ -40,6 +40,8 @@ private:
     float seatRandom();
 
     float sr_;
+    /** Ce que garde chaque tirage d'un bruit continu (`dsp::noiseShare`). */
+    float noiseShare_;
     std::uint32_t pushrodRng_ = 0x6C8E9CF5u;
     std::uint32_t seatRng_ = 0x2F7A3D91u;
     dsp::Svf pushrodBand_;

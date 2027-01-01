@@ -28,7 +28,7 @@ float draw(std::uint32_t& state) {
 
 }  // namespace
 
-ValvetrainSound::ValvetrainSound(float sampleRate) : sr_(sampleRate) {
+ValvetrainSound::ValvetrainSound(float sampleRate) : sr_(sampleRate), noiseShare_(dsp::noiseShare(sampleRate)) {
     pushrodDecay_ = km::exp(-1.0f / (kPushrodDecayS * sr_));
     seatDecay_ = km::exp(-1.0f / (kSeatDecayS * sr_));
     pushrodBand_.set(2000.0f, kPushrodQ, sr_);
@@ -55,7 +55,7 @@ float ValvetrainSound::pushrodSample(bool hit) {
         pushrodRise_ = 0.0f;
     }
     pushrodRise_ = km::min(pushrodRise_ + 1.0f / (kAttackS * sr_), 1.0f);
-    pushrodBand_.process(noise * pushrodEnv_ * pushrodRise_);
+    pushrodBand_.process(noise * noiseShare_ * pushrodEnv_ * pushrodRise_);
     pushrodEnv_ *= pushrodDecay_;
     return pushrodBand_.bp;
 }
@@ -84,7 +84,7 @@ float ValvetrainSound::seatSample(bool closing, float landing, float bounceS) {
         }
     }
     seatRise_ = km::min(seatRise_ + 1.0f / (kAttackS * sr_), 1.0f);
-    const float tick = noise * seatEnv_ * seatRise_;
+    const float tick = noise * noiseShare_ * seatEnv_ * seatRise_;
     seatBand_.process(tick);
     seatBandHigh_.process(tick);
     seatEnv_ *= seatDecay_;

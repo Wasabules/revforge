@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Construit le WebAssembly de la bibliothèque (cible revforge_lib_wasm) et le place dans le paquet, sous le nom revforge.wasm.
+# Construit le WebAssembly de la bibliothèque et le place dans le paquet : revforge.wasm, et revforge-simd.wasm pour qui a les instructions vectorielles.
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -10,6 +10,7 @@ if ! command -v emcmake >/dev/null 2>&1; then
     source "$emsdk/emsdk_env.sh" >/dev/null 2>&1
 fi
 emcmake cmake -S "$root" -B "$root/build-wasm" -G Ninja -DREVFORGE_LIBRARY_MEMORY_MB="${REVFORGE_LIBRARY_MEMORY_MB:-16}" >/dev/null
-cmake --build "$root/build-wasm" --target revforge_lib_wasm
+cmake --build "$root/build-wasm" --target revforge_lib_wasm revforge_lib_simd_wasm
 cp "$root/build-wasm/revforge-lib.wasm" "$here/revforge.wasm"
-echo "packages/revforge/revforge.wasm : $(wc -c < "$here/revforge.wasm") octets"
+cp "$root/build-wasm/revforge-lib-simd.wasm" "$here/revforge-simd.wasm"
+for f in revforge.wasm revforge-simd.wasm; do echo "packages/revforge/$f : $(wc -c < "$here/$f") octets"; done

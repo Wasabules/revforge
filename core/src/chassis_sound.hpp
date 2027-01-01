@@ -30,6 +30,11 @@ public:
 
     void setDrive(const ChassisDrive& drive);
     bool fed() const { return fed_; }
+    const ChassisDrive& drive() const { return drive_; }
+    /** De loin : un seul pneu roule pour les quatre (`TyreSound::gatherRolling`). */
+    void setGathered(bool on) { gathers_ = on; }
+    /** Reprend l'état des roues là où en est `o`, calculé à une autre cadence. */
+    void follow(const ChassisSound& o);
     /** Un échantillon : la pression à 1 m de chaque roue (Pa), et la pression à la tête dans l'habitacle, par la caisse (Pa). */
     void sample(std::array<float, kWheels>& wheels, float& cabin);
 
@@ -110,8 +115,11 @@ private:
     float rollingForce();
 
     float sr_;
+    /** Ce que garde chaque tirage d'un bruit continu (`dsp::noiseShare`). */
+    float noiseShare_;
     float dt_;
     bool fed_ = false;
+    bool gathers_ = false;
     ChassisDrive drive_;
     std::array<Wheel, kWheels> wheels_{};
     int controlLeft_ = 0;

@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { DRIVER, Revforge, RevforgeError, START, compileRevforge, loadRevforge } from '../index.js';
+import { DETAIL, DRIVER, Revforge, RevforgeError, START, compileRevforge, loadRevforge, supportsSimd } from '../index.js';
 
 const RATE = 48000;
 const BLOCK = 128;
@@ -74,6 +74,28 @@ test("le rendu est déterministe : le même d'une instance à l'autre, avec ou s
     for (const other of others) other.process(BLOCK);
   });
   assert.equal(crowded, alone);
+});
+
+test('le module vectoriel et le module simple rendent le même son, au bit près', async () => {
+  assert.ok(supportsSimd(), 'node lit les instructions vectorielles');
+  const hashes = [];
+  for (const file of ['revforge.wasm', 'revforge-simd.wasm']) {
+    const lib = await loadRevforge(new URL(`../${file}`, import.meta.url)), ground = lib.createFlatTerrain(), car = lib.createVehicle({ preset: 'hot_hatch_turbo' });
+    for (const detail of Object.keys(DETAIL)) {
+      const sound = lib.createSound({ sampleRate: RATE });
+      sound.setDetail(detail);
+      sound.setListenerPose({ position: [-6, 1, 1.5], forward: [1, 0, 0], up: [0, 0, 1], seconds: 0 });
+      let hash = 0xcbf29ce484222325n;
+      for (let i = 0; i < 3 * 120; i++) {
+        car.stepAlone(1 / 120, { steeringWheelRad: Math.sin(i / 60), throttle: i % 120 < 90 ? 1 : 0, brake: 0 }, ground);
+        sound.pushVehicle(car);
+        for (const channel of sound.renderAround(RATE / 120)) hash = fnv(hash, channel);
+      }
+      hashes.push(hash);
+    }
+  }
+  assert.equal(new Set(hashes).size, 3);
+  assert.deepEqual(hashes.slice(0, 3), hashes.slice(3));
 });
 
 test('le mode découplé, une physique sans son et un son à part, rend le son de la voiture au bit près', () => {
@@ -152,4 +174,30 @@ test("les erreurs remontent avec leur code et leur place dans le JSON ; l'état 
   assert.ok(sources[0].some((x) => x !== 0));
   const [, , around] = car.renderAround(BLOCK);
   assert.ok(around.some((x) => x !== 0));
+});
+
+test('le détail du calcul : complet, rien ne change ; réduit ou lointain, le même niveau pour bien moins cher', () => {
+  const play = (detail) => {
+    const sound = new Revforge(module).createSound({ preset: 'hot_hatch_turbo', sampleRate: RATE });
+    if (detail !== undefined) sound.setDetail(detail);
+    let hash = 0xcbf29ce484222325n, energy = 0;
+    for (let i = 0; i < 750; i++) {
+      const t = (i * BLOCK) / RATE;
+      sound.setInput({ time: t, rpm: 3000, throttle: 0.6, load: 0.6, boost: 0.5, gear: 3, clutch: 1, speedMs: 20 });
+      const [left, right] = sound.render(BLOCK);
+      hash = fnv(fnv(hash, left), right);
+      if (i >= 375) for (const x of left) energy += x * x;
+    }
+    return { hash, db: 10 * Math.log10(energy / (375 * BLOCK)) };
+  };
+  const full = play();
+  assert.equal(play('full').hash, full.hash);
+  for (const detail of ['reduced', 'distant', DETAIL.distant]) {
+    const less = play(detail);
+    assert.notEqual(less.hash, full.hash);
+    assert.ok(Math.abs(less.db - full.db) < 1.5, `${detail} : ${less.db.toFixed(1)} dB au lieu de ${full.db.toFixed(1)}`);
+  }
+  const sound = new Revforge(module).createSound({ preset: 'city_14', sampleRate: RATE });
+  assert.throws(() => sound.setDetail('blurry'), RangeError);
+  assert.throws(() => sound.setDetail(3), RangeError);
 });

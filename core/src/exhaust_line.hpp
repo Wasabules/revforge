@@ -1,5 +1,6 @@
 #pragma once
 
+#include <memory>
 #include <vector>
 
 #include "dsp.hpp"
@@ -47,6 +48,7 @@ public:
     static constexpr int kImpulseLength = 4096;
 
     explicit ExhaustLine(float sampleRate);
+    ~ExhaustLine();
 
     /**
      * Calcule la réponse de cette ligne, pour ce diamètre de tube (m, voir `exhaustPipeM`) et cette longueur de voiture : de ce qui entre
@@ -61,6 +63,9 @@ public:
     const std::vector<float>& compute(Exhaust exhaust, float scale, double pipeM, int cylinders = 4, double filterResistance = 0.0, double mufflerSize = 1.0);
     /** De même, pour la ligne d'une rangée de ce moteur : celle que le son applique, et que le site dessine. */
     const std::vector<float>& compute(const EngineProfile& p);
+    /** La même, d'avance et par étapes : `begin`, puis `prepare` tant qu'il rend faux, `bins` fréquences à la fois ; `compute` finit ce qui reste. */
+    void begin(const EngineProfile& p);
+    bool prepare(int bins);
     /**
      * La chambre de détente : diffuseur, ventre et cône de retour par marches, puis la pointe, un petit silencieux garni et la sortie.
      * `chambers` chambres en parallèle ne font qu'un tube de `chambers` fois leur section : mêmes longueurs, donc même accord.
@@ -69,6 +74,8 @@ public:
 
     /** Énergie de la dernière réponse (racine de la somme des carrés) : sert à ce qui doit suivre son niveau. */
     float gain() const { return gain_; }
+    /** Le prochain calcul part du même instant que celui de `o`, à une autre cadence : chacune trouverait le premier front un peu ailleurs. */
+    void startWith(const ExhaustLine& o) { startS_ = o.skippedS_; }
     /** Atténuation (dB) par rapport au tube seul, moyennée dans cette bande : ce que la ligne retire. */
     double lossDb(double fromHz, double toHz) const;
 
@@ -82,17 +89,27 @@ public:
     static double outletEndCorrection(double ka);
 
 private:
-    /** Des tronçons à la réponse : commun à toutes les lignes. */
-    /** `filterResistance` et `filterAfter` : le filtre à particules après ce tronçon (0 : pas de filtre, voir `compute`). */
-    const std::vector<float>& respond(const ExhaustSection* sections, std::size_t count, float scale, double baseArea, double branchOmega,
-                                      double filterResistance, std::size_t filterAfter);
+    /** Les tronçons d'une ligne, et où en est sa réponse. */
+    struct Work;
+    void beginLine(Exhaust exhaust, float scale, double pipeM, int cylinders, double filterResistance, double mufflerSize);
+    void beginExpansion(const ExpansionChamber& chamber, int chambers, float scale, double displacementM3);
+    const std::vector<float>& finish();
+    /** Ses étapes : les chambres qui étalent l'aigu, en trois fois, puis la matrice de chaque fréquence, puis la réponse. */
+    void scatterRooms();
+    void flattenRooms();
+    void gatherRooms();
+    void transfer(int bins);
+    void toTime();
     static constexpr int kFftSize = kImpulseLength * 2;
     float sr_;
+    std::unique_ptr<Work> work_;
     dsp::Fft fft_;
     std::vector<float> re_, im_, impulse_;
     std::vector<float> outlet_;  // |débit de sortie / débit d'entrée| de la dernière ligne, par case de FFT
     std::vector<float> roomRe_, roomIm_;  // ce que ses chambres font de l'aigu, de même : elles l'étalent
     float gain_ = 1.0f;
+    float skippedS_ = 0.0f;  // ce que la réponse laisse de côté avant son premier front (s)
+    float startS_ = -1.0f;   // ce qu'on lui demande de laisser, une fois ; négatif : à elle de trouver
 };
 
 }  // namespace revforge

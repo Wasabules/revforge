@@ -194,6 +194,12 @@ inline constexpr int kSources = static_cast<int>(Source::Count);
 enum class MixPart { Exhaust, Intake, Turbo, Engine, Transmission, Tyres, Wind, Count };
 inline constexpr int kMixParts = static_cast<int>(MixPart::Count);
 
+/**
+ * Ce que le calcul du son détaille (`EngineSound::setDetail`). `Full` : tout, à la fréquence demandée. `Reduced` : les mêmes causes à la moitié de cette
+ * fréquence. `Distant` : en plus, les sources regroupées et un seul pneu pour quatre, pour une voiture que la caméra ne suit pas.
+ */
+enum class Detail { Full, Reduced, Distant };
+
 struct SourcePlace {
     Point3 at;
     /** Taille de la source (m) : on ne peut pas s'approcher plus près d'elle que cette distance. */

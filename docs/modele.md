@@ -573,6 +573,22 @@ Les vitres ouvertes transforment la vitre du conducteur en trou (30 % de fuite) 
 
 **La fréquence d'échantillonnage.** Le site calcule le son à 48 kHz quelle que soit la carte son (`SIMULATION_RATE`, engine.ts) : le simulateur n'y est pas invariant. Ses bruits filtrés gardent leur variance par échantillon, et perdent 6 dB de densité quand la fréquence quadruple ; à 192 kHz (celle que prend Chromium sans fenêtre), le ralenti dans l'habitacle passait de 43,7 à 46,5 dB(A), vitres ouvertes ne gagnaient plus que +0,7 dB, et le test des vitres échouait une fois sur deux. La CLI rend toujours à `--rate`, 44,1 kHz par défaut.
 
+**Le détail du calcul** (`EngineSound::setDetail`). Un téléphone n'a pas de quoi calculer quatre voitures en entier. Le calcul réduit est le même modèle, à la moitié de la
+fréquence : le même gaz, la même ligne, les mêmes pièces, et un suréchantillonnage par deux (`dsp::HalfBandUp`, 47 points, plat jusqu'à 10 kHz, 59 dB de moins à 14 kHz). Rien n'y est
+recopié ni enregistré. Trois choses ne se transportent pas telles quelles d'une fréquence à l'autre. Un bruit tiré à chaque échantillon a deux fois plus de densité quand il y en a
+deux fois moins : `dsp::noiseShare` la rend. Les partitions des convolutions retardent leur source d'une durée qui dépend de la fréquence : `dsp::sameTime` garde les
+mêmes durées, sans quoi l'échappement et l'admission ne se mêleraient plus pareil. La réponse de la ligne commence au même instant dans les deux calculs
+(`ExhaustLine::startWith`).
+
+De l'un à l'autre, le nouveau calcul reprend l'état du premier (`State::follow`), son vilebrequin est tenu en phase (`leader`), il tourne 0,45 s sans s'entendre, puis un fondu de
+60 ms. Ce qu'un moteur a de long, sa ligne et son habitacle, se calcule par morceaux (`prepare`) pendant que l'ancien son joue encore, y compris quand on change de
+voiture : 9 à 12 ms d'un seul bloc auraient fait un trou. Au détail `distant`, les quatre roues ne sont plus qu'une source, et un pneu roule avec la puissance des quatre ; les deux sorties
+d'échappement restent séparées, car elles soufflent tour à tour et se détruiraient en un même point (−6,6 dB sur un W16).
+
+Face au calcul complet, chaque octave jusqu'à 4 kHz reste à 1 dB près, celle de 8 kHz perd de 2 à 6 dB, et l'aigu s'arrête vers 11 kHz (`tests/detail_test.cpp`). Les écarts
+connus : le bloc de `bike_four` à très haut régime (+6,5 dB vers 250 Hz, sans doute l'instant des chocs arrondi à l'échantillon, deux fois plus long), celui de
+`bike_supercharged` (+3,4 dB), l'admission et le soubassement de `iron_six_warhorse` à 4 kHz (+2,8 et −3,7 dB), l'échappement de `three_cyl_turbo` à 4 kHz (+1,6 dB).
+
 **L'emplacement du moteur** (`placement`) change la place du bloc et de l'admission, celle du siège et de la cloison, la longueur de la ligne (environ 0,4 fois en central, 0,25 fois
 en arrière), et la part de la masse sur l'avant : ces effets sont liés. Dans l'habitacle, le bloc et l'admission gagnent de 3 à 5 dB derrière les sièges. **À plein gaz, la sortie
 reste devant et masque cet écart.** Citadine, ligne d'origine : avant 74,4, central 70,7, arrière 74,5 dB(A) ; ligne confort : 67,0, 66,0 et 68,5.

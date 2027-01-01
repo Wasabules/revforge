@@ -11,6 +11,8 @@ export const START = Object.freeze({ warm: 0, cold: 1, half_hour: 2, two_hours: 
 export const LISTENER = Object.freeze({ outside: 0, cabin: 1, bay: 2, front: 3, side: 4, far: 5, pipe: 6, mic: 7 });
 export const SOURCES = Object.freeze(['exhaustA', 'exhaustB', 'intake', 'bay', 'underfloor', 'road', 'wheelFrontLeft', 'wheelFrontRight', 'wheelRearLeft', 'wheelRearRight']);
 /** Les familles de sons d'un mélange (`setMix`), par cause : chacune à 1 par défaut, le son du modèle. */
+/** Le détail du calcul d'un son (`setDetail`) : complet ; réduit, la moitié du coût ; lointain, pour une voiture à plus de quelques dizaines de mètres. */
+export const DETAIL = Object.freeze({ full: 0, reduced: 1, distant: 2 });
 export const MIX = Object.freeze({ exhaust: 0, intake: 1, turbo: 2, engine: 3, transmission: 4, tyres: 5, wind: 6 });
 export const STATE_FLAGS = Object.freeze({
   running: 0x1, cranking: 0x2, stalled: 0x4, cut: 0x8, shifting: 0x10, electric: 0x20, boxBroken: 0x40, startFailed: 0x80, lugging: 0x100,
@@ -60,9 +62,19 @@ export class RevforgeError extends Error {
   }
 }
 
+// Le plus petit module qui emploie une instruction vectorielle (`i8x16.popcnt`).
+const SIMD_PROBE = new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 10, 1, 8, 0, 65, 0, 253, 15, 253, 98, 11]);
+/**
+ * Ce navigateur a-t-il les instructions vectorielles du WebAssembly (Chrome 91, Firefox 89, Safari 16.4) ? Alors `revforge-simd.wasm` rend le même son
+ * que `revforge.wasm`, au bit près, pour un tiers de calcul en moins.
+ */
+export function supportsSimd() {
+  return WebAssembly.validate(SIMD_PROBE);
+}
+
 /**
  * Charge le module : `source` est une URL, des octets (ArrayBuffer, Uint8Array), un `WebAssembly.Module`, ou rien (le
- * fichier revforge.wasm à côté de ce script). Rend un `Revforge` : une instance, sa mémoire, ses voitures et ses sons.
+ * fichier revforge-simd.wasm ou revforge.wasm à côté de ce script, selon `supportsSimd`). Rend un `Revforge` : une instance, sa mémoire, ses voitures et ses sons.
  */
 export async function loadRevforge(source) {
   const module = await compileRevforge(source);
@@ -79,7 +91,7 @@ export async function compileRevforge(source) {
 export async function wasmBytes(source) {
   if (source instanceof ArrayBuffer) return source;
   if (ArrayBuffer.isView(source)) return source.buffer.slice(source.byteOffset, source.byteOffset + source.byteLength);
-  const url = source ?? new URL('./revforge.wasm', import.meta.url);
+  const url = source ?? (supportsSimd() ? new URL('./revforge-simd.wasm', import.meta.url) : new URL('./revforge.wasm', import.meta.url));
   if (typeof process !== 'undefined' && process.versions?.node && String(url).startsWith('file:')) {
     const { readFile } = await import('node:fs/promises');
     const bytes = await readFile(new URL(url));
@@ -275,6 +287,13 @@ function mixOf(mix) {
   });
 }
 
+/** Un détail donné par son nom ou son numéro ; un inconnu se dit. */
+function detailOf(detail) {
+  const value = typeof detail === 'string' ? DETAIL[detail] : detail;
+  if (!Object.values(DETAIL).includes(value)) throw new RangeError(`revforge: detail ${detail}`);
+  return value;
+}
+
 /** L'écoute, le volume et le niveau : communs à la voiture et au son. */
 class Voice {
   /** 0 à 1 (0,7 par défaut). */
@@ -291,6 +310,10 @@ class Voice {
    */
   setPerspective(share) {
     this.revforge.rf.revforge_sound_set_perspective(this.voice, share);
+  }
+  /** Le détail du calcul : `'full'`, `'reduced'` ou `'distant'`. En fondu, à tout moment ; le premier passage sous `'full'` prépare le second calcul. */
+  setDetail(detail) {
+    this.revforge.rf.revforge_sound_set_detail(this.voice, detailOf(detail));
   }
   /** Une position toute prête : `LISTENER.outside`, `'cabin'`… */
   setListener(listener) {
@@ -628,7 +651,7 @@ export class Sound extends Voice {
 
 /**
  * Le nœud audio : `mode` 'car' (toute la voiture dans le worklet, comme le site ; la page l'envoie en commandes) ou 'sound'
- * (le son seul ; la page garde sa physique et lui passe ses états, `follow`). `wasm` : URL, octets ou rien (revforge.wasm à
+ * (le son seul ; la page garde sa physique et lui passe ses états, `follow`). `wasm` : URL, octets ou rien (le module que lit ce navigateur, à
  * côté de ce script). `around` : une seconde sortie, un canal, ce que la voiture envoie tout autour d'elle (mode 'sound' seulement ;
  * `node.node.connect(echo, 1)`). Rend un `RevforgeNode`, déjà prêt, à connecter (`node.connect(context.destination)`).
  */
@@ -708,6 +731,8 @@ export class RevforgeNode {
   setVolume(volume) { this.send({ type: 'volume', volume }); }
   setMix(mix) { this.send({ type: 'mix', mix: mixOf(mix) }); }
   setPerspective(share) { this.send({ type: 'perspective', share }); }
+  /** Le détail du calcul : `'full'`, `'reduced'` ou `'distant'`. Le mieux est de le dire avant le premier son d'une voiture qui n'est pas celle du joueur. */
+  setDetail(detail) { this.send({ type: 'detail', detail: detailOf(detail) }); }
   setListener(listener) { this.send({ type: 'listener', listener: typeof listener === 'string' ? LISTENER[listener] : listener }); }
   setListenerPose(pose) { this.send({ type: 'pose', pose }); }
 

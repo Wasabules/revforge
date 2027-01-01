@@ -73,7 +73,7 @@ bool belted(const GearboxSpec& spec) { return spec.cvt.fitted || spec.roller.fit
 
 }  // namespace
 
-GearboxSound::GearboxSound(float sampleRate) : sr_(sampleRate), dt_(1.0f / sampleRate), sine_(dsp::sineTable()), variator_(sampleRate) {
+GearboxSound::GearboxSound(float sampleRate) : sr_(sampleRate), noiseShare_(dsp::noiseShare(sampleRate)), dt_(1.0f / sampleRate), sine_(dsp::sineTable()), variator_(sampleRate) {
     noise_.state = 0x6B1A73u;
     const float controlSeconds = static_cast<float>(kControlSamples) / sr_;
     smoothFast_ = 1.0f - km::exp(-controlSeconds / 0.002f);
@@ -311,12 +311,12 @@ void GearboxSound::control() {
     const float limit = km::max(static_cast<float>(spec_.limitNm), spec_.roller.fitted ? 2.0f : 50.0f);
     const float torqueAbs = km::abs(torque_);
     for (std::size_t k = 0; k < wander_.size(); ++k) {
-        wander_[k] += (noise_.next() * 2.0f - wander_[k]) * wanderCoef_;
-        wanderSlow_[k] += (noise_.next() * 2.0f - wanderSlow_[k]) * wanderSlowCoef_;
+        wander_[k] += (hiss() * 2.0f - wander_[k]) * wanderCoef_;
+        wanderSlow_[k] += (hiss() * 2.0f - wanderSlow_[k]) * wanderSlowCoef_;
     }
-    drift_ += (noise_.next() * 2.0f - drift_) * driftCoef_;
+    drift_ += (hiss() * 2.0f - drift_) * driftCoef_;
     // La jupe de chaque raie : ce bruit n'a pas besoin d'être tiré à chaque échantillon, il reste sous 170 Hz.
-    roughTarget_ += (noise_.next() * 2.5f - roughTarget_) * roughCoef_;
+    roughTarget_ += (hiss() * 2.5f - roughTarget_) * roughCoef_;
     roughStep_ = (roughTarget_ - rough_) / static_cast<float>(kControlSamples);
     // En part de la vitesse : énorme à l'arrêt, négligeable sur autoroute.
     const float wheelOmega = km::abs(outputOmega_) / km::max(static_cast<float>(spec_.finalDrive), 1.0f);
@@ -354,10 +354,11 @@ void GearboxSound::control() {
             const float fade = km::coerceIn((nyquist - hz) / (0.1f * nyquist), 0.0f, 1.0f);
             const std::size_t w = (k + static_cast<std::size_t>(i) * 2u) % wander_.size();
             const float swing = km::max(1.0f + kWanderDepth * wander_[w] + kWanderSlowDepth * wanderSlow_[w], 0.12f);
-            s.gain[k] = force * fade * swing * swing;
+            s.gain[k / 4][h % 4] = force * fade * swing * swing;
             if (fade > 0.0f) count = h + 1;
-            s.offset[k] = v.phase[k] + (v.phaseCoast[k] - v.phase[k]) * flank_;
+            s.offset[k / 4][h % 4] = v.phase[k] + (v.phaseCoast[k] - v.phase[k]) * flank_;
         }
+        for (int h = v.harmonics; h < 4 * kLanes; ++h) s.gain[static_cast<std::size_t>(h / 4)][h % 4] = 0.0f;
         s.harmonics = count;
         s.forceStep = (bearing * speed * v.weight - s.forceNow) / static_cast<float>(kControlSamples);
     }
@@ -412,9 +413,12 @@ float GearboxSound::whine() {
         const float pitch = s.pitchFrom + (s.pitchTo - s.pitchFrom) * within;
         const float at = within + pitch + 1.0f;
         float sum = 0.0f;
-        for (int h = 0; h < s.harmonics; ++h) {
-            const std::size_t k = static_cast<std::size_t>(h);
-            sum += s.gain[k] * fastSin(at * static_cast<float>(h + 1) + s.offset[k]);
+        for (int h = 0; h < s.harmonics; h += 4) {
+            const std::size_t k = static_cast<std::size_t>(h / 4);
+            const simd::F4 rank = simd::F4{1.0f, 2.0f, 3.0f, 4.0f} + static_cast<float>(h);
+            const simd::F4 position = (at * rank + s.offset[k]) * static_cast<float>(dsp::kSineSize);
+            const simd::I4 whole = simd::toInt(position);
+            sum = simd::sum(sum, s.gain[k] * dsp::sineBetween(sine_, whole & (dsp::kSineSize - 1), position - simd::toFloat(whole)));
         }
         total += sum * amp * wiggle * s.forceNow;
     }
@@ -512,13 +516,13 @@ float GearboxSound::transients() {
         lastClicks_ = clicks;
     }
     if (bang_ > 1e-2f) {
-        out += bang_ * (0.6f + 0.4f * noise_.next());
+        out += bang_ * (0.6f + 0.4f * hiss());
         bang_ *= bangDecay_;
     } else {
         bang_ = 0.0f;
     }
     if (click_ > 1e-2f) {
-        out += click_ * noise_.next();
+        out += click_ * hiss();
         click_ *= clickDecay_;
     } else {
         click_ = 0.0f;
@@ -539,14 +543,14 @@ float GearboxSound::transients() {
         // Le levier rebondit vers 120 Hz (mesuré sur un vrai grattement) : la force bat à ce rythme.
         grindChatter_ = wrapTurns(grindChatter_ + 120.0f * dt_);
         const float chatter = 0.55f + 0.45f * fastSin(grindChatter_);
-        out += grindHit_ * chatter * (noise_.next() * 0.5f + 0.5f);
+        out += grindHit_ * chatter * (hiss() * 0.5f + 0.5f);
         grindHit_ *= grindDecay_;
     } else {
         grindHit_ = 0.0f;
     }
     // Le cône qui frotte : sous l'huile, presque rien, mais il annonce le passage.
     if (coneLevel_ > 1e-2f) {
-        coneBand_.process(noise_.next());
+        coneBand_.process(hiss());
         out += coneBand_.bp * coneLevel_;
     }
     return out;
@@ -581,17 +585,17 @@ float GearboxSound::sample(float enginePhase) {
     // Le souffle de l'huile, des roulements et du contact des dents : un seul bruit, large, que le carter colore.
     const float broad = contactLevel_ + bearingLevel_;
     if (broad > 1e-3f) {
-        broadBand_.process(noise_.next());
+        broadBand_.process(hiss());
         force += broadBand_.bp * broad;
     }
     if (slipLevel_ > 1e-3f) {
         // L'embrayage qui patine broute un peu : un à-coup lent, à la fréquence propre du disque.
         judderPhase_ = wrapTurns(judderPhase_ + 13.0f * dt_);
-        slipBand_.process(noise_.next());
+        slipBand_.process(hiss());
         force += slipBand_.bp * slipLevel_ * (0.75f + 0.25f * fastSin(judderPhase_));
     }
     if (releaseLevel_ > 1e-3f) {
-        releaseBand_.process(noise_.next());
+        releaseBand_.process(hiss());
         force += releaseBand_.bp * releaseLevel_;
     }
 

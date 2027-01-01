@@ -4,6 +4,7 @@
 #include <vector>
 
 #include "dsp.hpp"
+#include "simd.hpp"
 #include "revforge/engine_config.hpp"
 
 /**
@@ -99,6 +100,12 @@ struct Shelf {
         y1 = y;
         return y;
     }
+    /** Ce qui s'éteint s'éteint pour de bon : sous le plus petit nombre normal, chaque opération coûterait vingt fois son prix. */
+    void settle() {
+        if (km::abs(x1) < kNothing) x1 = 0.0f;
+        if (km::abs(y1) < kNothing) y1 = 0.0f;
+    }
+    static constexpr float kNothing = 1e-20f;
 };
 
 /** Pondération A numérique : les pôles analogiques, le plus aigu corrigé de la déformation fréquentielle. */
@@ -177,6 +184,7 @@ public:
      * allocation ; ne change rien aux oreilles.
      */
     void setAround(bool on);
+    bool givesAround() const { return aroundOn_; }
     /** Le dernier échantillon de ce rayonnement (Pa à 1 m) : toutes les sources, sans l'ombre de la caisse ni la distance, mais à l'heure où la tête les
      *  entend, donc au même Doppler. */
     float around() const { return around_; }
@@ -198,6 +206,15 @@ public:
     bool inJet() const { return jetExposed_; }
     /** La pression du vent et des bouffées dans le jet, pour chaque sortie (Pa) : à donner avant `process` si `inJet`. */
     void setJetSignal(int outlet, float pascals) { jetSignal_[static_cast<std::size_t>(outlet)] = pascals; }
+    /**
+     * De loin, des sources voisines n'en font qu'une : les roues et le plancher partent de la route, en fondu de `kGatherS`. Une source vidée de son bruit
+     * ne coûte plus rien : quatre ou cinq trajets au lieu de dix. Les deux sorties d'un échappement restent à leur place : leurs explosions alternent,
+     * et s'annuleraient en partie au même point.
+     */
+    void setGathered(bool on) { gathers_ = on; }
+    static constexpr float kGatherS = 0.05f;
+    /** Reprend l'écoute là où en est `o`, calculé à une autre cadence : la tête, son mouvement, son regard. Les trajets s'y rangent au prochain contrôle. */
+    void follow(const SoundField& o);
 
 private:
     struct Path {
@@ -206,18 +223,19 @@ private:
         float gain = 0.0f;
         float gainStep = 0.0f;
     };
-    struct Ear {
-        Path direct, mirror;
-        float mirrorDamp = 0.0f;
-        float mirrorCoef = 1.0f;
-        Shelf head;
-        // L'ancien point d'écoute, le temps du fondu d'un saut : ses chemins figés, ses filtres.
-        Path oldDirect, oldMirror;
-        float oldMirrorDamp = 0.0f;
-        Shelf oldHead;
+    /**
+     * Les quatre trajets d'une source, calculés ensemble (`simd.hpp`) : vers l'oreille gauche et la droite, direct (cases 0 et 1) et par le sol (2 et 3).
+     * L'amorti du sol et l'ombre de la tête n'ont que deux cases utiles.
+     */
+    struct Paths {
+        simd::F4 delay = simd::all(1.0f), delayStep{}, gain{}, gainStep{};
+        simd::F4 damp{};                                        // ce que le sol renvoie en ordre (0 et 1)
+        simd::F4 b0{1.0f, 1.0f, 0.0f, 0.0f}, b1{}, a1{}, x1{}, y1{};  // l'ombre de la tête, un `Shelf` par oreille (0 et 1)
+        static int lane(int side, bool mirror) { return side + (mirror ? 2 : 0); }
+        void still() { delayStep = gainStep = simd::F4{}; }
     };
     struct Emitter {
-        std::vector<float> ring;
+        std::vector<float> ring;  // un tour, puis ses trois premières cases : quatre voisines se lisent d'un coup
         int at = 0;
         int idle = 0;
         Shelf directivity, maskLow, maskHigh;
@@ -226,7 +244,7 @@ private:
         float excess = 0.0f;       // le détour autour de la caisse (m), en train de rejoindre celui de la géométrie
         float air = 0.0f;
         float airCoef = 1.0f;
-        std::array<Ear, 2> ears{};
+        Paths paths, oldPaths;  // `oldPaths` : l'ancien point d'écoute, figé, le temps du fondu d'un saut
         SourcePlace place{};
         bool enabled = true;
         bool moved = false;
@@ -234,6 +252,14 @@ private:
         float mirrorCoherence = 1.0f;
     };
 
+    /** Range `x` au bout de la ligne d'une source. */
+    void push(Emitter& e, float x) const {
+        e.at = (e.at + 1) & mask_;
+        e.ring[static_cast<std::size_t>(e.at)] = x;
+        if (e.at < 3) e.ring[static_cast<std::size_t>(e.at + mask_ + 1)] = x;
+    }
+    /** Ce qui arrive à chaque oreille (cases 0 et 1), et les trajets avancés d'un échantillon. */
+    simd::F4 hear(const Emitter& e, Paths& p) const;
     void updateGeometry(int controlSamples, bool snap, bool cut = false);
     void updateEmitter(Emitter& emitter, int index, int controlSamples, bool snap);
     void updateShadow(Emitter& emitter);
@@ -244,6 +270,8 @@ private:
     float spread(const std::array<float, kSources>& in, float fade);
     /** `process` pendant le fondu d'un saut : l'ancien chemin et le nouveau, mêlés. */
     void processFading(const std::array<float, kSources>& in, float& left, float& right);
+    /** Les sources une fois regroupées (`setGathered`), et leur fondu avancé d'un échantillon. */
+    const std::array<float, kSources>& gathered(const std::array<float, kSources>& in);
     /** Le saut lui-même : les chemins d'avant figés, puis la tête à sa nouvelle place. */
     void cut(int controlSamples);
 
@@ -253,6 +281,7 @@ private:
     bool dirty_ = true;
     bool snap_ = true;
     bool movedAny_ = false;
+    float mirrorCoef_ = 1.0f;
     CarAcoustics car_;
     std::array<Emitter, kSources> emitters_;
     Point3 head_{}, target_{};
@@ -310,6 +339,10 @@ private:
     int fadeLeft_ = 0;
     float fadeShare_ = 1.0f;
     float fadeStep_ = 0.0f;
+    // Les sources regroupées : ce qu'on veut, et où en est le fondu.
+    bool gathers_ = false;
+    float gather_ = 0.0f;
+    std::array<float, kSources> merged_{};
 };
 
 /**
@@ -321,8 +354,11 @@ class CabinPath {
 public:
     explicit CabinPath(float rate);
 
-    /** Calcule les filtres de cette voiture : long, à faire pendant un silence. */
+    /** Calcule les filtres de cette voiture, ou ce qu'il en reste après `prepare` : long, à faire pendant un silence. */
     void setCar(const CarAcoustics& car);
+    /** Les calcule d'avance, sans toucher à ceux qui servent : `begin`, puis `prepare` tant qu'il rend faux, `bins` fréquences à la fois. */
+    void begin(const CarAcoustics& car);
+    bool prepare(int bins);
     /**
      * `structure` : force dans les supports moteur, en unités de pression à la tête. `chassis` : ce que les suspensions font
      * entrer par la caisse (vibreur, bosse, talonnement), déjà en pascals à la tête (`ChassisSound`) : 0 sans sons du châssis.
@@ -334,16 +370,17 @@ public:
     /** La réponse de la caisse : 1024 points à 48 kHz, 21 ms. À plus haute fréquence d'échantillonnage, autant de millisecondes. */
     static constexpr int kFirLength = 1024;
     static int groupOf(Source source);
-    /** Le nombre de points de la réponse à cette fréquence : une puissance de deux, au moins `kFirLength`, la même durée qu'à 48 kHz. */
+    /** Le nombre de points de la réponse à cette fréquence : une puissance de deux, la même durée qu'à 48 kHz, et `kFirLength` au moins hors de la demi-cadence. */
     static int firLengthFor(float rate);
 
 private:
-    void design(int group, const CarAcoustics& car);
-
     float rate_;
     int firLength_ = kFirLength;
-    dsp::Fft fft_;
-    std::vector<float> re_, im_, fir_;
+    dsp::MinimumPhase design_;
+    std::array<std::vector<float>, kGroups> firs_;
+    /** La voiture que l'on prépare, et le groupe où l'on en est : `kGroups`, c'est prêt ; négatif, rien n'est commencé. */
+    CarAcoustics next_;
+    int group_ = -1;
     std::array<dsp::Convolver, kGroups> filters_;
     std::array<dsp::AllPass, 3> roomLeft_, roomRight_;
     std::array<dsp::Svf, 3> modes_;

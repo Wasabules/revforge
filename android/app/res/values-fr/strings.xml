@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Revforge, les voix</string>
+    <string name="choose_car">Votre voiture</string>
+    <string name="cars">Voitures</string>
+    <string name="fewer">Une voiture de moins</string>
+    <string name="more">Une voiture de plus</string>
+    <string name="threads">Calcul</string>
+    <string name="threads_each">Un fil par voiture</string>
+    <string name="threads_one">Un seul fil</string>
+    <string name="my_detail">La vôtre</string>
+    <string name="others_detail">Les autres</string>
+    <string name="detail_full">Complet</string>
+    <string name="detail_half">Réduit</string>
+    <string name="detail_distant">Lointain</string>
+    <string name="loads">Part d\'un cœur, pire bloc, cœur</string>
+    <string name="load_share">%1$.1f %%</string>
+    <string name="load_worst">%1$.1f ms, c%2$s</string>
+    <string name="summary">Total %1$.0f %% d\'un cœur, mélange %2$.1f %%\nBlocs manqués %3$d, trous à la sortie %4$d\nTampon %5$.0f ms, avance des fils %6$.0f ms\nBloc de sortie %7$d échantillons, priorité %8$d</string>
+    <string name="rpm">%1$d tr/min</string>
+    <string name="speed">%1$d km/h</string>
+    <string name="start">Démarrer</string>
+    <string name="stop">Couper</string>
+    <string name="restart">Relancer</string>
+    <string name="throttle">Accélérateur</string>
+    <string name="brake">Frein</string>
+    <string name="no_audio">Aucune sortie audio ne s\'ouvre sur cet appareil.</string>
+    <string name="bench">Mesurer cet appareil</string>
+    <string name="bench_note">Le banc mesure ce que coûte une voix, puis cherche combien de voitures tiennent. Il est muet et dure moins d\'une minute. Laissez l\'application au premier plan : le système ralentit ce qui tourne derrière.</string>
+    <string name="bench_interrupted">Le banc s\'est arrêté avant la fin. Relancez-le en laissant l\'application au premier plan.</string>
+    <string name="copy">Copier</string>
+    <string name="copied">Copié</string>
+    <string name="share">Partager</string>
+    <string name="close">Fermer</string>
+    <string name="power_save">Économie d\'énergie en marche</string>
+</resources>

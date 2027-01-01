@@ -128,15 +128,24 @@ if(EMSCRIPTEN)
     string(REPLACE "(" "" name "${name}")
     string(APPEND REVFORGE_LIBRARY_EXPORTS ",_${name}")
   endforeach()
-  add_executable(revforge_lib_wasm wasm/library.cpp)
-  target_link_libraries(revforge_lib_wasm PRIVATE revforge_core)
-  set_target_properties(revforge_lib_wasm PROPERTIES OUTPUT_NAME revforge-lib SUFFIX .wasm)
-  target_compile_options(revforge_lib_wasm PRIVATE -fno-exceptions -fno-rtti)
-  target_link_options(revforge_lib_wasm PRIVATE
-    --no-entry -O3 -sSTANDALONE_WASM -sFILESYSTEM=0 -sMALLOC=emmalloc
-    -sALLOW_MEMORY_GROWTH=0 -sINITIAL_MEMORY=${REVFORGE_LIBRARY_MEMORY_MB}MB -sSTACK_SIZE=256KB
-    -sERROR_ON_UNDEFINED_SYMBOLS=1
-    "-sEXPORTED_FUNCTIONS=${REVFORGE_LIBRARY_EXPORTS}")
+  # Deux fois le même module, qui rend le même son au bit près : l'un se charge partout, l'autre demande les instructions vectorielles du
+  # WebAssembly (core/src/simd.hpp ; Chrome 91, Firefox 89, Safari 16.4) et coûte un tiers de moins. Le paquet choisit (`supportsSimd`).
+  get_target_property(REVFORGE_CORE_SOURCES revforge_core SOURCES)
+  add_library(revforge_core_simd STATIC ${REVFORGE_CORE_SOURCES})
+  target_include_directories(revforge_core_simd PUBLIC core/include PRIVATE core/src ${GENERATED_DIR})
+  target_compile_options(revforge_core_simd PUBLIC -msimd128 -ffp-contract=off -fno-fast-math -fno-exceptions -fno-rtti)
+  foreach(variant "" "_simd")
+    string(REPLACE "_" "-" suffix "${variant}")
+    add_executable(revforge_lib${variant}_wasm wasm/library.cpp)
+    target_link_libraries(revforge_lib${variant}_wasm PRIVATE revforge_core${variant})
+    set_target_properties(revforge_lib${variant}_wasm PROPERTIES OUTPUT_NAME revforge-lib${suffix} SUFFIX .wasm)
+    target_compile_options(revforge_lib${variant}_wasm PRIVATE -fno-exceptions -fno-rtti)
+    target_link_options(revforge_lib${variant}_wasm PRIVATE
+      --no-entry -O3 -sSTANDALONE_WASM -sFILESYSTEM=0 -sMALLOC=emmalloc
+      -sALLOW_MEMORY_GROWTH=0 -sINITIAL_MEMORY=${REVFORGE_LIBRARY_MEMORY_MB}MB -sSTACK_SIZE=256KB
+      -sERROR_ON_UNDEFINED_SYMBOLS=1
+      "-sEXPORTED_FUNCTIONS=${REVFORGE_LIBRARY_EXPORTS}")
+  endforeach()
   # La ligne de commande en WebAssembly, pour les essais seulement (tools/check_library.mjs, sous le WASI de node) : les empreintes
   # golden_vehicle_* et golden_host_* rejouées dans le WebAssembly. Elle importe le WASI : elle n'est ni livrée ni chargée par une page.
   add_executable(revforge_render_wasm cli/render.cpp)
@@ -149,7 +158,7 @@ else()
   target_link_libraries(revforge-render PRIVATE revforge_core)
 
   enable_testing()
-  add_executable(revforge_tests tests/main.cpp tests/engine_sound_test.cpp tests/engine_config_test.cpp tests/driving_model_test.cpp tests/powertrain_test.cpp tests/gearbox_test.cpp tests/cvt_test.cpp tests/acoustics_test.cpp tests/starter_test.cpp tests/shift_modes_test.cpp tests/turbo_test.cpp tests/consumption_test.cpp tests/retro_body_test.cpp tests/air_filter_test.cpp tests/turbo_pipe_test.cpp tests/anti_lag_test.cpp tests/valvetrain_test.cpp tests/supercharger_test.cpp tests/carburetor_test.cpp tests/rotary_test.cpp tests/jonctions_test.cpp tests/architecture_test.cpp tests/atmosphere_test.cpp tests/thermal_test.cpp tests/combustion_test.cpp tests/ecu_test.cpp tests/injection_test.cpp tests/cam_test.cpp tests/valve_float_test.cpp tests/boost_control_test.cpp tests/twin_turbo_test.cpp tests/charge_air_test.cpp tests/two_stroke_test.cpp tests/tyre_test.cpp tests/cold_start_test.cpp tests/depart_test.cpp tests/demarreur_test.cpp tests/roues_test.cpp tests/chassis_sound_test.cpp tests/preset_reader_test.cpp tests/library_test.cpp tests/tmeasy_test.cpp tests/vehicule_test.cpp tests/conduite_test.cpp tests/tyre_sound_test.cpp tests/boite_roues_test.cpp tests/souffle_test.cpp tests/surge_sound_test.cpp tests/open_gate_test.cpp tests/exhaust_gas_test.cpp tests/moto_test.cpp tests/moto_roule_test.cpp tests/scooter_test.cpp tests/lean_burn_test.cpp)
+  add_executable(revforge_tests tests/main.cpp tests/engine_sound_test.cpp tests/engine_config_test.cpp tests/driving_model_test.cpp tests/powertrain_test.cpp tests/gearbox_test.cpp tests/cvt_test.cpp tests/acoustics_test.cpp tests/starter_test.cpp tests/shift_modes_test.cpp tests/turbo_test.cpp tests/consumption_test.cpp tests/retro_body_test.cpp tests/air_filter_test.cpp tests/turbo_pipe_test.cpp tests/anti_lag_test.cpp tests/valvetrain_test.cpp tests/supercharger_test.cpp tests/carburetor_test.cpp tests/rotary_test.cpp tests/jonctions_test.cpp tests/architecture_test.cpp tests/atmosphere_test.cpp tests/thermal_test.cpp tests/combustion_test.cpp tests/ecu_test.cpp tests/injection_test.cpp tests/cam_test.cpp tests/valve_float_test.cpp tests/boost_control_test.cpp tests/twin_turbo_test.cpp tests/charge_air_test.cpp tests/two_stroke_test.cpp tests/tyre_test.cpp tests/cold_start_test.cpp tests/depart_test.cpp tests/demarreur_test.cpp tests/roues_test.cpp tests/chassis_sound_test.cpp tests/preset_reader_test.cpp tests/library_test.cpp tests/tmeasy_test.cpp tests/vehicule_test.cpp tests/conduite_test.cpp tests/tyre_sound_test.cpp tests/boite_roues_test.cpp tests/souffle_test.cpp tests/surge_sound_test.cpp tests/open_gate_test.cpp tests/exhaust_gas_test.cpp tests/moto_test.cpp tests/moto_roule_test.cpp tests/scooter_test.cpp tests/lean_burn_test.cpp tests/detail_test.cpp)
   target_include_directories(revforge_tests PRIVATE tests/vendor core/src)
   target_link_libraries(revforge_tests PRIVATE revforge_core)
   target_compile_definitions(revforge_tests PRIVATE REVFORGE_PRESETS_JSON="${CMAKE_CURRENT_SOURCE_DIR}/presets/presets.json")
@@ -190,6 +199,8 @@ else()
   # Une moto et son pilote, par l'interface C : le cabré du départ, puis couchée sur le vibreur, le gravier et l'herbe.
   library_trial(alone_bike_wheelie b66ad688 13ee69c1)
   library_trial(host60_hot_hatch ff2eba97 8357573c)
+  # Le détail du calcul, en roulant : au lointain à 1 s, au complet à 3 s, au réduit à 4,5 s.
+  library_trial(alone_hatch_detail ab538050 caefb675)
   # Pneu de TNO : 7f5415df b28e2bb9 -> 3a98b594 33b85ecc. Les roues de l'hôte sont sur le pneu de Revforge (tyre.hpp).
   library_trial(wheels_tyre_city 16b58078 5ec27bf9)
   # Pneu de TNO : 7f5ca3b2 415ea4bd -> e9d37d72 1f354562. Les pneus sont ceux de l'hôte, mais les freins de Revforge se dimensionnent

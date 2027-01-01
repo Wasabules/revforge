@@ -43,7 +43,7 @@ constexpr float kFadeToShare = 0.45f;
 
 }  // namespace
 
-SuperchargerSound::SuperchargerSound(float sampleRate) : sr_(sampleRate) {
+SuperchargerSound::SuperchargerSound(float sampleRate) : sr_(sampleRate), drawShare_(dsp::noiseShare(sampleRate)) {
     jitterCoef_ = 1.0f - km::exp(-kTwoPi * kJitterHz / sr_);
     levelCoef_ = 1.0f - km::exp(-1.0f / (kLevelTauS * sr_));
     rushTopCoef_ = 1.0f - km::exp(-kTwoPi * kRushTopHz / sr_);
@@ -134,8 +134,8 @@ void SuperchargerSound::sample(float cycleIncrement, float firing, float& casing
     casing = 0.0f;
     inlet = 0.0f;
 
-    const float noise = random();
-    const float rushDraw = random();
+    const float noise = random() * drawShare_;
+    const float rushDraw = random() * drawShare_;
     rushBand_.process(rushDraw);
     rushTop_ += (rushBand_.bp - rushTop_) * rushTopCoef_;
     inlet = rushTop_ * rush_;
@@ -147,7 +147,7 @@ void SuperchargerSound::sample(float cycleIncrement, float firing, float& casing
         return;
     }
 
-    jitter_ += (random() * kPhaseJitter - jitter_) * jitterCoef_;
+    jitter_ += (random() * drawShare_ * kPhaseJitter - jitter_) * jitterCoef_;
     if (wheel) {
         // La roue rayonne vers son entrée, et sort par le conduit d'admission, comme un turbo : l'ordre 2 de l'arbre, du balourd et des
         // jeux, dans son souffle étroit, et le passage des aubes, que le conduit et l'air éteignent peu à peu vers les aigus.

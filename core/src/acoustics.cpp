@@ -385,7 +385,8 @@ void AWeighting::init(float rate) {
     constexpr double f1 = 20.598997, f2 = 107.65265, f3 = 737.86223, f4 = 12194.217;
     const double warp = 2.0 * fs;
     const double w1 = 2.0 * kPi * f1, w2 = 2.0 * kPi * f2, w3 = 2.0 * kPi * f3;
-    const double w4 = warp * std::tan(kPi * f4 / fs);
+    // À demi-cadence, ce pôle est au-delà de ce qu'elle représente, et prédéformé il ferait diverger le filtre : juste au quart de la cadence, à la place.
+    const double w4 = rate < dsp::kReducedBelow ? 8.0 * f4 : warp * std::tan(kPi * f4 / fs);
     // Bilinéaire d'une paire de pôles réels (s + a)(s + b), avec un numérateur donné.
     const auto section = [warp](double a, double b, bool highPass) {
         Section s;
@@ -464,10 +465,11 @@ SoundField::SoundField(float rate) : rate_(rate) {
     int size = 2;
     while (static_cast<float>(size) < kMaxDelayS * rate + 8.0f) size *= 2;
     mask_ = size - 1;
-    for (Emitter& emitter : emitters_) emitter.ring.assign(static_cast<std::size_t>(size), 0.0f);
+    for (Emitter& emitter : emitters_) emitter.ring.assign(static_cast<std::size_t>(size) + 3, 0.0f);
     echoRing_.assign(static_cast<std::size_t>(size), 0.0f);
     aroundRing_.assign(static_cast<std::size_t>(size), 0.0f);
     airPerMetre8k_ = static_cast<float>(airAbsorptionDbPerM(8000.0));
+    mirrorCoef_ = 1.0f - poleOf(kMirrorCoherentHz, rate);
     // Mêmes retards que l'ancienne pièce à gauche, d'autres à droite : les deux oreilles ne se ressemblent plus.
     ambientLeft_[0].init(rate, 0.0031f, 0.55f);
     ambientLeft_[1].init(rate, 0.0073f, 0.5f);
@@ -548,16 +550,8 @@ void SoundField::cut(int controlSamples) {
     tracking_ = false;
     // L'ancien point d'écoute reste tel quel le temps du fondu : ses retards et ses gains figés.
     for (Emitter& emitter : emitters_) {
-        for (Ear& ear : emitter.ears) {
-            ear.oldDirect = ear.direct;
-            ear.oldDirect.delayStep = 0.0f;
-            ear.oldDirect.gainStep = 0.0f;
-            ear.oldMirror = ear.mirror;
-            ear.oldMirror.delayStep = 0.0f;
-            ear.oldMirror.gainStep = 0.0f;
-            ear.oldMirrorDamp = ear.mirrorDamp;
-            ear.oldHead = ear.head;
-        }
+        emitter.oldPaths = emitter.paths;
+        emitter.oldPaths.still();
     }
     for (auto& outlet : jetGain_) {
         for (JetGain& gain : outlet) gain.old = gain.value;
@@ -633,14 +627,7 @@ void SoundField::control(int controlSamples) {
         updateGeometry(controlSamples, snap_);
         snap_ = false;
     } else {
-        for (Emitter& emitter : emitters_) {
-            for (Ear& ear : emitter.ears) {
-                ear.direct.delayStep = 0.0f;
-                ear.direct.gainStep = 0.0f;
-                ear.mirror.delayStep = 0.0f;
-                ear.mirror.gainStep = 0.0f;
-            }
-        }
+        for (Emitter& emitter : emitters_) emitter.paths.still();
         for (auto& outlet : jetGain_) {
             for (JetGain& gain : outlet) gain.step = 0.0f;
         }
@@ -785,22 +772,22 @@ void SoundField::updateEmitter(Emitter& e, int index, int controlSamples, bool s
     const float my = ty;
     const float mz = mirrorZ - head_.z;
     const float mirrorCentre = km::max(length3(mx, my, mz), 1e-3f);
-    // Sous 250 Hz, le trajet et son écho restent en phase, quoi qu'il arrive. Au-dessus, seule une part reste cohérente.
-    const float mirrorCoef = 1.0f - poleOf(kMirrorCoherentHz, rate_);
+    // Sous 250 Hz (`mirrorCoef_`), le trajet et son écho restent en phase, quoi qu'il arrive. Au-dessus, seule une part reste cohérente.
     e.mirrorCoherence = e.place.groundCoherence;
 
     // Une source muette ne suit pas ses rampes : ses valeurs sautent directement, sans que rien ne s'entende.
     const bool jump = snap || e.idle > mask_;
-    const auto setPath = [&](Path& path, float metres, float gain) {
+    Paths& paths = e.paths;
+    const auto setPath = [&](int lane, float metres, float gain) {
         const float delay = km::coerceIn(km::min(metres, kMaxDistanceM) / soundSpeed_ * rate_, kMinDelaySamples, kMaxDelayS * rate_);
         if (jump) {
-            path.delay = delay;
-            path.gain = gain;
-            path.delayStep = 0.0f;
-            path.gainStep = 0.0f;
+            paths.delay[lane] = delay;
+            paths.gain[lane] = gain;
+            paths.delayStep[lane] = 0.0f;
+            paths.gainStep[lane] = 0.0f;
         } else {
-            path.delayStep = (delay - path.delay) / static_cast<float>(controlSamples);
-            path.gainStep = (gain - path.gain) / static_cast<float>(controlSamples);
+            paths.delayStep[lane] = (delay - paths.delay[lane]) / static_cast<float>(controlSamples);
+            paths.gainStep[lane] = (gain - paths.gain[lane]) / static_cast<float>(controlSamples);
         }
     };
 
@@ -833,10 +820,9 @@ void SoundField::updateEmitter(Emitter& e, int index, int controlSamples, bool s
     };
 
     if (!stereo_) {
-        Ear& ear = e.ears[0];
-        ear.mirrorCoef = mirrorCoef;
-        setPath(ear.direct, centre, level / km::sqrt(centre * centre + extent2));
-        setPath(ear.mirror, mirrorCentre, level * reflect / km::sqrt(mirrorCentre * mirrorCentre + extent2));
+        paths.still();
+        setPath(Paths::lane(0, false), centre, level / km::sqrt(centre * centre + extent2));
+        setPath(Paths::lane(0, true), mirrorCentre, level * reflect / km::sqrt(mirrorCentre * mirrorCentre + extent2));
         setJetGain(0, head_);
         return;
     }
@@ -849,7 +835,6 @@ void SoundField::updateEmitter(Emitter& e, int index, int controlSamples, bool s
     const float axisY = earGiven_ ? ear_.y : cosine;
     const float axisZ = earGiven_ ? ear_.z : 0.0f;
     for (int side = 0; side < 2; ++side) {
-        Ear& ear = e.ears[static_cast<std::size_t>(side)];
         const float sign = side == 0 ? 1.0f : -1.0f;
         const float along = earGiven_ ? tx * axisX + ty * axisY + tz * axisZ : tx * axisX + ty * axisY;
         const float cosAngle = km::coerceIn(along * sign / centre, -1.0f, 1.0f);
@@ -858,10 +843,13 @@ void SoundField::updateEmitter(Emitter& e, int index, int controlSamples, bool s
         const float alongMirror = earGiven_ ? mx * axisX + my * axisY + mz * axisZ : mx * axisX + my * axisY;
         const float cosMirror = km::coerceIn(alongMirror * sign / mirrorCentre, -1.0f, 1.0f);
         const float pathMirror = earPathM(mirrorCentre, acosClamped(cosMirror));
-        ear.mirrorCoef = mirrorCoef;
-        setPath(ear.direct, path, level / km::sqrt(path * path + extent2));
-        setPath(ear.mirror, pathMirror, level * reflect / km::sqrt(pathMirror * pathMirror + extent2));
-        ear.head.set(1248.0f, headShadowAlpha(theta), rate_);
+        setPath(Paths::lane(side, false), path, level / km::sqrt(path * path + extent2));
+        setPath(Paths::lane(side, true), pathMirror, level * reflect / km::sqrt(pathMirror * pathMirror + extent2));
+        Shelf head;
+        head.set(1248.0f, headShadowAlpha(theta), rate_);
+        paths.b0[side] = head.b0;
+        paths.b1[side] = head.b1;
+        paths.a1[side] = head.a1;
         setJetGain(side, {head_.x + axisX * sign * kHeadRadius, head_.y + axisY * sign * kHeadRadius, earGiven_ ? head_.z + axisZ * sign * kHeadRadius : head_.z});
     }
 }
@@ -963,14 +951,88 @@ float SoundField::jetWind(int side, float share) {
     return wind;
 }
 
-void SoundField::process(const std::array<float, kSources>& in, float& left, float& right) {
+const std::array<float, kSources>& SoundField::gathered(const std::array<float, kSources>& in) {
+    const float wanted = gathers_ ? 1.0f : 0.0f;
+    if (gather_ != wanted) gather_ = km::coerceIn(gather_ + (gathers_ ? 1.0f : -1.0f) / (kGatherS * rate_), 0.0f, 1.0f);
+    merged_ = in;
+    const float keep = 1.0f - gather_;
+    const auto move = [this, keep](Source from, Source to) {
+        float& x = merged_[static_cast<std::size_t>(from)];
+        merged_[static_cast<std::size_t>(to)] += x * gather_;
+        x *= keep;
+    };
+    move(Source::Underfloor, Source::Road);
+    for (int wheel = 0; wheel < kWheelSources; ++wheel) move(wheelSource(wheel), Source::Road);
+    return merged_;
+}
+
+void SoundField::follow(const SoundField& o) {
+    const float samples = rate_ / o.rate_;
+    head_ = o.head_;
+    target_ = o.target_;
+    facing_ = o.facing_;
+    facingWanted_ = o.facingWanted_;
+    facesCar_ = o.facesCar_;
+    maxSpeed_ = o.maxSpeed_;
+    inside_ = o.inside_;
+    bayOpen_ = o.bayOpen_;
+    ambient_ = o.ambient_;
+    echoShare_ = o.echoShare_;
+    outsideGain_ = o.outsideGain_;
+    outsideStep_ = 0.0f;
+    tracking_ = o.tracking_;
+    trackFrom_ = o.trackFrom_;
+    trackTo_ = o.trackTo_;
+    trackDone_ = o.trackDone_ * samples;
+    trackTotal_ = o.trackTotal_ * samples;
+    posed_ = o.posed_;
+    earGiven_ = o.earGiven_;
+    ear_ = o.ear_;
+    earFrom_ = o.earFrom_;
+    earTo_ = o.earTo_;
+    cutPending_ = o.cutPending_;
+    fadeLeft_ = 0;
+    fadeShare_ = 1.0f;
+    fadeStep_ = 0.0f;
+    snap_ = o.snap_;
+    dirty_ = true;
+}
+
+simd::F4 SoundField::hear(const Emitter& e, Paths& p) const {
+    using simd::F4;
+    const simd::I4 whole = simd::toInt(p.delay);
+    const F4 t = p.delay - simd::toFloat(whole);
+    // Pour chaque trajet, les quatre échantillons autour de son retard, du plus ancien au plus récent.
+    const float* ring = e.ring.data();
+    const auto taps = [&](int lane) { return simd::load(ring + ((e.at - whole[lane] - 2) & mask_)); };
+    F4 x2 = taps(0), x1 = taps(1), x0 = taps(2), xm1 = taps(3);
+    simd::transpose(x2, x1, x0, xm1);
+    // Interpolation de Lagrange d'ordre 3 : plate jusqu'aux aigus, sans clic quand le retard glisse.
+    const F4 a = t - 1.0f, b = t - 2.0f, c = t + 1.0f, ct = c * t;
+    const F4 y = (c * a * b * 0.5f) * x0 - (t * a * b / 6.0f) * xm1 - (ct * b * 0.5f) * x1 + (ct * a / 6.0f) * x2;
+    const F4 echo = __builtin_shufflevector(y, y, 2, 3, 2, 3), echoGain = __builtin_shufflevector(p.gain, p.gain, 2, 3, 2, 3);
+    p.damp += (echo - p.damp) * mirrorCoef_;
+    F4 out = y * p.gain + (p.damp + (echo - p.damp) * e.mirrorCoherence) * echoGain;
+    p.delay += p.delayStep;
+    p.gain += p.gainStep;
+    if (stereo_) {
+        const F4 shaded = p.b0 * out + p.b1 * p.x1 + p.a1 * p.y1;
+        p.x1 = out;
+        p.y1 = shaded;
+        out = shaded;
+    }
+    return out;
+}
+
+void SoundField::process(const std::array<float, kSources>& given, float& left, float& right) {
     if (fadeLeft_ > 0) {
-        processFading(in, left, right);
+        processFading(given, left, right);
         return;
     }
-    if (aroundOn_) around_ = spread(in, 1.0f);
-    float outL = 0.0f, outR = 0.0f, send = 0.0f;
-    const int ears = stereo_ ? 2 : 1;
+    if (aroundOn_) around_ = spread(given, 1.0f);
+    const std::array<float, kSources>& in = gathers_ || gather_ > 0.0f ? gathered(given) : given;
+    simd::F4 heard{};
+    float send = 0.0f;
     for (int i = 0; i < kSources; ++i) {
         Emitter& e = emitters_[static_cast<std::size_t>(i)];
         if (!e.enabled) continue;
@@ -986,41 +1048,22 @@ void SoundField::process(const std::array<float, kSources>& in, float& left, flo
         }
         const float shaped = e.maskHigh.process(e.maskLow.process(e.directivity.process(raw)));
         e.air += (shaped - e.air) * e.airCoef;
+        if (e.idle > 0) {
+            // Elle se tait : ses filtres s'éteignent, puis son trajet se vide.
+            if (km::abs(e.air) < Shelf::kNothing) e.air = 0.0f;
+            for (Shelf* filter : {&e.directivity, &e.maskLow, &e.maskHigh, &e.shadow}) filter->settle();
+            e.paths.damp = simd::settled(e.paths.damp, Shelf::kNothing);
+            e.paths.x1 = simd::settled(e.paths.x1, Shelf::kNothing);
+            e.paths.y1 = simd::settled(e.paths.y1, Shelf::kNothing);
+        }
         const float x = e.air;
         // Le lieu renvoie ce qui part de tous les côtés : le jet n'en retient rien.
         send += x;
-        e.at = (e.at + 1) & mask_;
-        e.ring[static_cast<std::size_t>(e.at)] = i <= static_cast<int>(Source::ExhaustB) ? e.shadow.process(x) : x;
+        push(e, i <= static_cast<int>(Source::ExhaustB) ? e.shadow.process(x) : x);
         if (outsideGain_ <= 0.0f && outsideStep_ == 0.0f) continue;
-        for (int side = 0; side < ears; ++side) {
-            Ear& ear = e.ears[static_cast<std::size_t>(side)];
-            const auto tap = [&e, this](float delay) {
-                const int whole = static_cast<int>(delay);
-                const float t = delay - static_cast<float>(whole);
-                const int newest = e.at - whole + 1;
-                const float xm1 = e.ring[static_cast<std::size_t>(newest & mask_)];
-                const float x0 = e.ring[static_cast<std::size_t>((newest - 1) & mask_)];
-                const float x1 = e.ring[static_cast<std::size_t>((newest - 2) & mask_)];
-                const float x2 = e.ring[static_cast<std::size_t>((newest - 3) & mask_)];
-                // Interpolation de Lagrange d'ordre 3 : plate jusqu'aux aigus, sans clic quand le retard glisse.
-                const float a = t - 1.0f;
-                const float b = t - 2.0f;
-                const float c = t + 1.0f;
-                return (-t * a * b / 6.0f) * xm1 + (c * a * b / 2.0f) * x0 + (-c * t * b / 2.0f) * x1 + (c * t * a / 6.0f) * x2;
-            };
-            float y = tap(ear.direct.delay) * ear.direct.gain;
-            const float echo = tap(ear.mirror.delay);
-            ear.mirrorDamp += (echo - ear.mirrorDamp) * ear.mirrorCoef;
-            y += (ear.mirrorDamp + (echo - ear.mirrorDamp) * e.mirrorCoherence) * ear.mirror.gain;
-            ear.direct.delay += ear.direct.delayStep;
-            ear.direct.gain += ear.direct.gainStep;
-            ear.mirror.delay += ear.mirror.delayStep;
-            ear.mirror.gain += ear.mirror.gainStep;
-            if (stereo_) y = ear.head.process(y);
-            if (side == 0) outL += y;
-            else outR += y;
-        }
+        heard += hear(e, e.paths);
     }
+    float outL = heard[0], outR = heard[1];
     send = placeEcho(send, 1.0f);
     float wetL = send;
     for (auto& room : ambientLeft_) wetL = room.process(wetL);
@@ -1043,11 +1086,12 @@ void SoundField::process(const std::array<float, kSources>& in, float& left, flo
     outsideGain_ += outsideStep_;
 }
 
-void SoundField::processFading(const std::array<float, kSources>& in, float& left, float& right) {
-    float outL = 0.0f, outR = 0.0f, send = 0.0f;
-    const int ears = stereo_ ? 2 : 1;
+void SoundField::processFading(const std::array<float, kSources>& given, float& left, float& right) {
+    simd::F4 heard{};
+    float send = 0.0f;
     const float share = fadeShare_;
-    if (aroundOn_) around_ = spread(in, share);
+    if (aroundOn_) around_ = spread(given, share);
+    const std::array<float, kSources>& in = gathers_ || gather_ > 0.0f ? gathered(given) : given;
     for (int i = 0; i < kSources; ++i) {
         Emitter& e = emitters_[static_cast<std::size_t>(i)];
         if (!e.enabled) continue;
@@ -1063,44 +1107,12 @@ void SoundField::processFading(const std::array<float, kSources>& in, float& lef
         e.air += (shaped - e.air) * e.airCoef;
         const float x = e.air;
         send += x;
-        e.at = (e.at + 1) & mask_;
-        e.ring[static_cast<std::size_t>(e.at)] = i <= static_cast<int>(Source::ExhaustB) ? e.shadow.process(x) : x;
-        for (int side = 0; side < ears; ++side) {
-            Ear& ear = e.ears[static_cast<std::size_t>(side)];
-            const auto tap = [&e, this](float delay) {
-                const int whole = static_cast<int>(delay);
-                const float t = delay - static_cast<float>(whole);
-                const int newest = e.at - whole + 1;
-                const float xm1 = e.ring[static_cast<std::size_t>(newest & mask_)];
-                const float x0 = e.ring[static_cast<std::size_t>((newest - 1) & mask_)];
-                const float x1 = e.ring[static_cast<std::size_t>((newest - 2) & mask_)];
-                const float x2 = e.ring[static_cast<std::size_t>((newest - 3) & mask_)];
-                const float a = t - 1.0f;
-                const float b = t - 2.0f;
-                const float c = t + 1.0f;
-                return (-t * a * b / 6.0f) * xm1 + (c * a * b / 2.0f) * x0 + (-c * t * b / 2.0f) * x1 + (c * t * a / 6.0f) * x2;
-            };
-            // Le nouveau point d'écoute, comme dans `process`.
-            float y = tap(ear.direct.delay) * ear.direct.gain;
-            const float echo = tap(ear.mirror.delay);
-            ear.mirrorDamp += (echo - ear.mirrorDamp) * ear.mirrorCoef;
-            y += (ear.mirrorDamp + (echo - ear.mirrorDamp) * e.mirrorCoherence) * ear.mirror.gain;
-            ear.direct.delay += ear.direct.delayStep;
-            ear.direct.gain += ear.direct.gainStep;
-            ear.mirror.delay += ear.mirror.delayStep;
-            ear.mirror.gain += ear.mirror.gainStep;
-            if (stereo_) y = ear.head.process(y);
-            // L'ancien, figé, qui s'efface.
-            float old = tap(ear.oldDirect.delay) * ear.oldDirect.gain;
-            const float oldEcho = tap(ear.oldMirror.delay);
-            ear.oldMirrorDamp += (oldEcho - ear.oldMirrorDamp) * ear.mirrorCoef;
-            old += (ear.oldMirrorDamp + (oldEcho - ear.oldMirrorDamp) * e.mirrorCoherence) * ear.oldMirror.gain;
-            if (stereo_) old = ear.oldHead.process(old);
-            y = old + (y - old) * share;
-            if (side == 0) outL += y;
-            else outR += y;
-        }
+        push(e, i <= static_cast<int>(Source::ExhaustB) ? e.shadow.process(x) : x);
+        // Le nouveau point d'écoute, comme dans `process`, et l'ancien, figé, qui s'efface.
+        const simd::F4 y = hear(e, e.paths), old = hear(e, e.oldPaths);
+        heard += old + (y - old) * share;
     }
+    float outL = heard[0], outR = heard[1];
     send = placeEcho(send, share);
     float wetL = send;
     for (auto& room : ambientLeft_) wetL = room.process(wetL);
@@ -1129,17 +1141,16 @@ void SoundField::processFading(const std::array<float, kSources>& in, float& lef
 int CabinPath::firLengthFor(float rate) {
     // La réponse doit garder sa durée, donc sa résolution en fréquence (23 Hz) : à 192 kHz, 1024 points n'en font plus que 5 ms, et
     // tout ce qui se passe sous 200 Hz (la caisse, le plancher) se perd entre deux points.
-    int length = kFirLength;
+    int length = dsp::sameTime(kFirLength, rate);
     while (static_cast<double>(length) * 48000.0 < static_cast<double>(kFirLength) * static_cast<double>(rate)) length *= 2;
     return length;
 }
 
 CabinPath::CabinPath(float rate) : rate_(rate), firLength_(firLengthFor(rate)) {
-    fft_.init(firLength_ * 2);
-    re_.assign(static_cast<std::size_t>(firLength_) * 2, 0.0f);
-    im_.assign(static_cast<std::size_t>(firLength_) * 2, 0.0f);
-    fir_.assign(static_cast<std::size_t>(firLength_), 0.0f);
-    for (dsp::Convolver& filter : filters_) filter.init(128, firLength_ / 128);
+    design_.init(firLength_, firLength_, rate);
+    for (std::vector<float>& fir : firs_) fir.assign(static_cast<std::size_t>(firLength_), 0.0f);
+    const int partition = dsp::sameTime(128, rate);
+    for (dsp::Convolver& filter : filters_) filter.init(partition, firLength_ / partition);
     roomLeft_[0].init(rate, 0.0031f, 0.55f);
     roomLeft_[1].init(rate, 0.0073f, 0.5f);
     roomLeft_[2].init(rate, 0.0127f, 0.45f);
@@ -1160,42 +1171,23 @@ int CabinPath::groupOf(Source source) {
     }
 }
 
-void CabinPath::design(int group, const CarAcoustics& car) {
-    const Source source = group == 0 ? Source::ExhaustA : (group == 1 ? Source::Bay : Source::Road);
-    const int size = firLength_ * 2;
-    const int half = firLength_;
-    // Module voulu, en log : le filtre à phase minimale s'en déduit par le cepstre réel.
-    for (int k = 0; k <= half; ++k) {
-        const double hz = std::max(static_cast<double>(k) * static_cast<double>(rate_) / size, 15.0);
-        const float value = static_cast<float>(std::log(std::max(cabinTransfer(hz, car, source), 1e-7)));
-        re_[static_cast<std::size_t>(k)] = value;
-        im_[static_cast<std::size_t>(k)] = 0.0f;
-        if (k > 0 && k < half) {
-            re_[static_cast<std::size_t>(size - k)] = value;
-            im_[static_cast<std::size_t>(size - k)] = 0.0f;
-        }
+void CabinPath::begin(const CarAcoustics& car) {
+    next_ = car;
+    // Pas de parois, donc rien à calculer : la tête n'y entre jamais.
+    group_ = openAir(car) ? kGroups : 0;
+    design_.begin();
+}
+
+bool CabinPath::prepare(int bins) {
+    // Rien de commencé, ou tout est prêt.
+    if (group_ < 0 || group_ >= kGroups) return true;
+    const Source source = group_ == 0 ? Source::ExhaustA : (group_ == 1 ? Source::Bay : Source::Road);
+    const auto logGain = [&](double hz) { return std::log(std::max(cabinTransfer(std::max(hz, 15.0), next_, source), 1e-7)); };
+    if (design_.step(bins, firs_[static_cast<std::size_t>(group_)].data(), logGain)) {
+        ++group_;
+        design_.begin();
     }
-    fft_.transform(re_.data(), im_.data(), true);
-    const float scale = 1.0f / static_cast<float>(size);
-    for (int n = 0; n < size; ++n) {
-        const float folded = n == 0 || n == half ? 1.0f : (n < half ? 2.0f : 0.0f);
-        re_[static_cast<std::size_t>(n)] *= scale * folded;
-        im_[static_cast<std::size_t>(n)] = 0.0f;
-    }
-    fft_.transform(re_.data(), im_.data(), false);
-    for (int k = 0; k < size; ++k) {
-        const double magnitude = std::exp(static_cast<double>(re_[static_cast<std::size_t>(k)]));
-        const double angle = static_cast<double>(im_[static_cast<std::size_t>(k)]);
-        re_[static_cast<std::size_t>(k)] = static_cast<float>(magnitude * std::cos(angle));
-        im_[static_cast<std::size_t>(k)] = static_cast<float>(magnitude * std::sin(angle));
-    }
-    fft_.transform(re_.data(), im_.data(), true);
-    for (int n = 0; n < firLength_; ++n) {
-        const float rest = static_cast<float>(firLength_ - n) / (static_cast<float>(firLength_) * 0.25f);
-        const float fade = rest < 1.0f ? rest * rest * (3.0f - 2.0f * rest) : 1.0f;
-        fir_[static_cast<std::size_t>(n)] = re_[static_cast<std::size_t>(n)] * scale * fade;
-    }
-    filters_[static_cast<std::size_t>(group)].setImpulse(fir_.data(), firLength_);
+    return group_ >= kGroups;
 }
 
 void CabinPath::setCar(const CarAcoustics& car) {
@@ -1204,7 +1196,10 @@ void CabinPath::setCar(const CarAcoustics& car) {
         reset();
         return;
     }
-    for (int group = 0; group < kGroups; ++group) design(group, car);
+    if (group_ < 0 || !(next_ == car)) begin(car);
+    while (!prepare(firLength_ + 1)) {}
+    group_ = -1;
+    for (std::size_t group = 0; group < filters_.size(); ++group) filters_[group].setImpulse(firs_[group].data(), firLength_);
     const CabinSpec& spec = cabinSpec(car.insulation);
     // Les modes de la caisse : c/2L dans chaque direction, plus francs quand rien n'absorbe.
     const float depth = car.cabinBackM + car.cabinFrontM;

@@ -163,47 +163,30 @@ double IntakePath::gainDb(AirFilter filter, const IntakeGeometry& geometry, doub
 }
 
 IntakePath::IntakePath(float sampleRate) : sr_(sampleRate) {
-    fft_.init(kFftSize);
-    re_.assign(kFftSize, 0.0f);
-    im_.assign(kFftSize, 0.0f);
-    impulse_.assign(kLength, 0.0f);
+    impulse_.assign(static_cast<std::size_t>(dsp::sameTime(kLength, sampleRate)), 0.0f);
+    design_.init(kLength, static_cast<int>(impulse_.size()), sampleRate);
 }
 
-const std::vector<float>& IntakePath::compute(AirFilter filter, const IntakeGeometry& geometry) {
-    const int half = kFftSize / 2;
+void IntakePath::begin(AirFilter filter, const IntakeGeometry& geometry) {
+    filter_ = filter;
+    geometry_ = geometry;
+    begun_ = true;
+    ready_ = false;
+    design_.begin();
+}
+
+bool IntakePath::prepare(int bins) {
     const double top = 0.45 * static_cast<double>(sr_);
     // Le module voulu, en log : la phase minimale s'en déduit par le cepstre réel, comme pour l'habitacle.
     const double napier = std::log(10.0) / 20.0;
-    for (int k = 0; k <= half; ++k) {
-        const double hz = std::min(std::max(static_cast<double>(k) * static_cast<double>(sr_) / kFftSize, 15.0), top);
-        const float value = static_cast<float>(gainDb(filter, geometry, hz) * napier);
-        re_[static_cast<std::size_t>(k)] = value;
-        im_[static_cast<std::size_t>(k)] = 0.0f;
-        if (k > 0 && k < half) {
-            re_[static_cast<std::size_t>(kFftSize - k)] = value;
-            im_[static_cast<std::size_t>(kFftSize - k)] = 0.0f;
-        }
-    }
-    fft_.transform(re_.data(), im_.data(), true);
-    const float scale = 1.0f / static_cast<float>(kFftSize);
-    for (int n = 0; n < kFftSize; ++n) {
-        const float folded = n == 0 || n == half ? 1.0f : (n < half ? 2.0f : 0.0f);
-        re_[static_cast<std::size_t>(n)] *= scale * folded;
-        im_[static_cast<std::size_t>(n)] = 0.0f;
-    }
-    fft_.transform(re_.data(), im_.data(), false);
-    for (int k = 0; k < kFftSize; ++k) {
-        const double magnitude = std::exp(static_cast<double>(re_[static_cast<std::size_t>(k)]));
-        const double angle = static_cast<double>(im_[static_cast<std::size_t>(k)]);
-        re_[static_cast<std::size_t>(k)] = static_cast<float>(magnitude * std::cos(angle));
-        im_[static_cast<std::size_t>(k)] = static_cast<float>(magnitude * std::sin(angle));
-    }
-    fft_.transform(re_.data(), im_.data(), true);
-    for (int n = 0; n < kLength; ++n) {
-        const float rest = static_cast<float>(kLength - n) / (static_cast<float>(kLength) * 0.25f);
-        const float fade = rest < 1.0f ? rest * rest * (3.0f - 2.0f * rest) : 1.0f;
-        impulse_[static_cast<std::size_t>(n)] = re_[static_cast<std::size_t>(n)] * scale * fade;
-    }
+    if (!ready_) ready_ = design_.step(bins, impulse_.data(), [&](double hz) { return gainDb(filter_, geometry_, std::min(std::max(hz, 15.0), top)) * napier; });
+    return ready_;
+}
+
+const std::vector<float>& IntakePath::compute(AirFilter filter, const IntakeGeometry& geometry) {
+    if (!begun_ || filter != filter_ || !(geometry == geometry_)) begin(filter, geometry);
+    while (!prepare(kLength + 1)) {}
+    begun_ = false;
     return impulse_;
 }
 

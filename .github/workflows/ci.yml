@@ -34,7 +34,9 @@ jobs:
       # La bibliothèque : le même son que le natif et que le site, au bit près (le véhicule et les roues d'un hôte compris, et les
       # empreintes golden_vehicle_* et golden_host_* rejouées par la ligne de commande en WebAssembly) ; puis les essais du paquet npm.
       - run: node tools/check_library.mjs build-wasm/revforge-lib.wasm build/revforge-minimal build-wasm/revforge.wasm
-      - run: cp build-wasm/revforge-lib.wasm packages/revforge/revforge.wasm
+      # Le module vectoriel : le même son, au bit près.
+      - run: node tools/check_library.mjs build-wasm/revforge-lib-simd.wasm build/revforge-minimal build-wasm/revforge.wasm
+      - run: cp build-wasm/revforge-lib.wasm packages/revforge/revforge.wasm && cp build-wasm/revforge-lib-simd.wasm packages/revforge/revforge-simd.wasm
       - run: npm test
         working-directory: packages/revforge
       - run: cp build-wasm/revforge.wasm web/public/revforge.wasm

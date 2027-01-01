@@ -34,6 +34,8 @@
 
   /** Le dépôt d'origine : le code du simulateur, sa bibliothèque et ses documents. */
   const REPOSITORY = 'https://github.com/Wasabules/revforge';
+  /** Le jeu construit sur ce simulateur, dans la langue de la page. */
+  const GAME = $derived(`https://wasabules.github.io/revforge-circuit/?lang=${lang()}`);
 
   /** Pendant un glissé, ce qui coûte attend que le curseur reste immobile ce temps-là : la fiche, le son, les pièces de la vue du moteur. */
   const PAUSE_MS = 150;
@@ -685,6 +687,7 @@
           {#each PAGES as item (item.id)}
             <a href={pageLink(item.id)} aria-current={page === item.id ? 'page' : undefined} onclick={(event) => openPage(event, item.id)} data-testid="page-{item.id}">{t(item.label)}</a>
           {/each}
+          <a href={GAME} target="_blank" rel="noopener" title={t('page.game.title')} data-testid="game-link">{t('page.game')}</a>
           <a href={REPOSITORY} target="_blank" rel="noopener" title={t('page.source.title')} data-testid="source-link">GitHub</a>
         </nav>
       </header>
@@ -904,7 +907,7 @@
 
   <footer>
     <p aria-hidden="true">{t('header.tagline')}</p>
-    <p>{t('footer.note')} <a href={REPOSITORY} target="_blank" rel="noopener" data-testid="source-footer">{t('footer.source')}</a></p>
+    <p>{t('footer.note')} <a href={REPOSITORY} target="_blank" rel="noopener" data-testid="source-footer">{t('footer.source')}</a> · <a href={GAME} target="_blank" rel="noopener" data-testid="game-footer">{t('footer.game')}</a></p>
   </footer>
 
   <!-- Les volets restent montés, cachés : leur état survit, et le lien, la position d'écoute et la fiche continuent de vivre. -->
