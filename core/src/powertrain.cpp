@@ -226,7 +226,11 @@ const BodySpec& bodySpec(Body body) {
     // roue de 0,1 kg·m². Voir « Le scooter » dans docs/modele.md.
     static const BodySpec scooter{0.55, 1.16, 0.60, 0.40, 0.2f, 0.3, 2, 1.64f, 0.65f, 1.03f, 0.27f, 0.30f, EnginePlacement::Mid, 0.0, -0.031,
                                   {true, true, 0.45f, 0.30f, 0.33f, 1.45f, -0.20f, -0.20f, 0.48f, 0.42f, 0.72f}, 0.1};
+    // Une berline familiale à hayon des années 90 : Cx de 0,30 sur 2,03 m², une traction au moteur en travers devant l'essieu. Voir « La berline des années
+    // 90 » dans docs/modele.md.
+    static const BodySpec sedan{0.61, 2.74, 0.54, 0.61, 1.05f, 0.34, 5, 4.444f, 1.755f, 1.38f, 0.76f, 0.235f, EnginePlacement::Front, 0.0, 0.0, {}, 0.0, 1.52f};
     switch (body) {
+        case Body::Sedan: return sedan;
         case Body::Scooter: return scooter;
         case Body::Compact: return compact;
         case Body::Coupe: return coupe;
@@ -239,6 +243,10 @@ const BodySpec& bodySpec(Body body) {
     }
     return city;
 }
+
+double dragAreaOf(const CarConfig& car) { return car.dragArea > 0.0f ? static_cast<double>(car.dragArea) : bodySpec(car.body).dragArea; }
+
+double downforceAreaOf(const CarConfig& car) { return car.downforceArea > 0.0f ? static_cast<double>(car.downforceArea) : bodySpec(car.body).downforceArea; }
 
 EnginePlacement placementOf(const CarConfig& car) {
     // Le moteur d'une moto ou d'une monoplace a une seule place : c'est autour de lui qu'on construit le reste.
@@ -308,7 +316,7 @@ CarAcoustics carAcousticsOf(const CarConfig& car, const EngineProfile& profile) 
     const float engineX = rearAxle + static_cast<float>(engineFromRearAxle(body, placement));
     a.engine = {engineX, 0.0f, 0.6f};
     // La tête du conducteur : assis loin du train avant, sauf si un moteur central l'en rapproche.
-    const float seatX = placement == EnginePlacement::Mid ? rearAxle + 1.45f : frontAxle - 1.7f;
+    const float seatX = placement == EnginePlacement::Mid ? rearAxle + 1.45f : frontAxle - body.seatBehindFrontM;
     a.seat = {seatX, 0.37f, body.heightM - 0.22f};
     a.cabinFrontM = placement == EnginePlacement::Mid ? 0.95f : 0.85f;
     a.cabinBackM = placement == EnginePlacement::Mid ? 0.25f : 0.95f;
@@ -911,7 +919,7 @@ double wheelRadiusM(const CarConfig& car) {
 }
 
 double downforceN(const Powertrain& p, double speedMs) {
-    const double area = bodySpec(p.car.body).downforceArea;
+    const double area = downforceAreaOf(p.car);
     return area > 0.0 ? 0.5 * kAirDensity * airDensityRatioOf(p.engine) * area * speedMs * speedMs : 0.0;
 }
 
@@ -922,11 +930,10 @@ double wheelieLimitN(const CarConfig& car) {
 }
 
 double roadLoadN(const Powertrain& p, double speedMs) {
-    const BodySpec& body = bodySpec(p.car.body);
     const double rolling = speedMs > 0.1 ? kRollingResistance * static_cast<double>(p.car.massKg) * kGravity : 0.0;
     // La traînée suit la masse volumique de l'air du jour : exactement 1,2 kg/m³ à 20 °C au niveau de la mer.
     const double density = kAirDensity * airDensityRatioOf(p.engine);
-    return 0.5 * density * body.dragArea * speedMs * speedMs + rolling;
+    return 0.5 * density * dragAreaOf(p.car) * speedMs * speedMs + rolling;
 }
 
 /** Ce que garde la courroie d'un variateur à galets à la vitesse de pointe, pour choisir son pont (supposé ; `rollerLossNm` le calcule ensuite). */

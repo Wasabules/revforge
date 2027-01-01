@@ -7,7 +7,7 @@ import { choisir, mesures, ouvrir } from './aide';
 
 /** Les deux pages (le tableau de bord et les mesures), la galerie des préréglages et le lien vers le dépôt. */
 
-const PRESETS: { id: string; inspiredBy: string; category: string }[] = JSON.parse(readFileSync(new URL('../../presets/presets.json', import.meta.url), 'utf-8'));
+const PRESETS: { id: string; inspiredBy?: string; category: string }[] = JSON.parse(readFileSync(new URL('../../presets/presets.json', import.meta.url), 'utf-8'));
 const PRESET_CATEGORIES = [...readFileSync(new URL('../src/lib/config.ts', import.meta.url), 'utf-8').match(/PRESET_CATEGORIES = \[([^\]]*)\]/)![1].matchAll(/'(\w+)'/g)].map((found) => found[1]);
 const REPOSITORY = 'https://github.com/Wasabules/revforge';
 const telemetry = (page: Page) => page.evaluate(() => (window as any).__revforge.telemetry());
@@ -87,9 +87,9 @@ test('la fiche technique dit le moteur monté, et ne montre que ce qu’il a', a
   await expect(sheet).not.toContainText(/NaN|undefined|Infinity/);
 });
 
-test('la galerie : une carte par préréglage, rangée, avec la voiture connue dont il s’inspire', async ({ page }) => {
+test('la galerie : une carte par préréglage, rangée, avec la voiture connue dont il s’inspire s’il en cite une', async ({ page }) => {
   for (const preset of PRESETS) {
-    expect(preset.inspiredBy, preset.id).toBeTruthy();
+    if (preset.inspiredBy !== undefined) expect(preset.inspiredBy, preset.id).toBeTruthy();
     expect(PRESET_CATEGORIES, preset.id).toContain(preset.category);
   }
   await open(page);
@@ -100,7 +100,8 @@ test('la galerie : une carte par préréglage, rangée, avec la voiture connue d
   for (const preset of PRESETS) {
     const card = page.getByTestId(`preset-${preset.id}`);
     await expect(card).toContainText(frPresets[preset.id].name);
-    await expect(card).toContainText(`Inspiré de : ${preset.inspiredBy}`);
+    if (preset.inspiredBy) await expect(card).toContainText(`Inspiré de : ${preset.inspiredBy}`);
+    else await expect(card).not.toContainText('Inspiré de');
   }
   // Un clic monte la voiture ; le volet reste ouvert, pour en écouter une autre.
   await page.getByTestId('preset-v12').click();
@@ -131,6 +132,45 @@ test('le jeu en 3D est à un clic, en haut et en bas de page, dans la langue de 
     await expect(link).toHaveAttribute('target', '_blank');
     await expect(link).toHaveAttribute('rel', /noopener/);
   }
+});
+
+test('la voiture montée se conduit dans le jeu en 3D, par son lien de partage, qui la rend telle quelle', async ({ page }) => {
+  await open(page);
+  await ouvrir(page, 'share');
+  const play = page.getByTestId('play-car'), link = async () => new URL((await play.getAttribute('href'))!);
+  for (const id of ['v12', 'iron_six_warhorse']) {
+    await page.getByTestId(`preset-${id}`).click();
+    await expect(page.getByTestId('preset')).toHaveAttribute('data-preset', id);
+    const { origin, pathname, search, hash } = await link();
+    expect(origin + pathname + search).toBe('https://wasabules.github.io/revforge-circuit/?lang=fr');
+    expect(hash).toBe(new URL(page.url()).hash);
+    expect(hash).toMatch(/^#m=\d+\./);
+  }
+  await expect(play).toHaveAttribute('target', '_blank');
+  await expect(play).toHaveAttribute('rel', /noopener/);
+  // Le jeu n'a pas de voiture électrique.
+  await page.getByTestId('preset-electric').click();
+  await expect(play).toHaveCount(0);
+});
+
+test('la page rechargée reconnaît son préréglage, et son lien garde tout ce qu’il écrit', async ({ page }) => {
+  await open(page);
+  await choisir(page, 'iron_six_warhorse');
+  await page.reload();
+  await expect(page.getByTestId('preset')).toHaveAttribute('data-preset', 'iron_six_warhorse');
+  // Un préréglage qui dépasse les bornes des curseurs y serait ramené à la relecture : il ne se reconnaîtrait plus.
+  const lost = await page.evaluate((presets) => {
+    const { encodeConfig, decodeConfig } = (window as any).__revforge;
+    const base = decodeConfig('4.inline.2000.84.6800.stock.natural.petrol.0.off.dump_valve');
+    return presets.flatMap(({ id, name, description, inspiredBy, category, frontDiff, rearDiff, centerDiff, ...car }: any) => {
+      void [name, description, inspiredBy, category, frontDiff, rearDiff, centerDiff];
+      const back = decodeConfig(encodeConfig({ ...base, ...car }));
+      // « 1.0 » et « 1 » sont le même rapport.
+      if (car.boxRatios) car.boxRatios = car.boxRatios.split(',').map(Number).join(',');
+      return Object.keys(car).filter((key) => back[key] !== car[key]).map((key) => `${id}.${key} : ${car[key]} → ${back[key]}`);
+    });
+  }, PRESETS as any[]);
+  expect(lost).toEqual([]);
 });
 
 test('à la largeur d’un téléphone, ni les mesures ni la galerie ne débordent', async ({ page }) => {

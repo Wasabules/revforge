@@ -66,6 +66,8 @@ TEST_CASE("démarrage à froid : chaque préréglage démarre par -20 °C, tient
         if (p.car.body == Body::Formula) continue;
         // Le méthanol ne s'évapore presque pas à froid : un moteur qui en brûle ne prend pas sous 0 °C. Celui-ci démarre à 20 °C (essai suivant).
         if (p.engine.fuelGrade == FuelGrade::Methanol) continue;
+        // L'E85 d'été non plus par ce froid-là (demarreur_test.cpp) ; il prend à 15 °C (plus bas).
+        if (p.engine.fuelGrade == FuelGrade::E85) continue;
         for (const bool starter : {true, false}) {
             CAPTURE(std::string(all[k].id));
             CAPTURE(starter);
@@ -86,6 +88,18 @@ TEST_CASE("démarrage à froid : le moteur au méthanol démarre après une nuit
     CHECK_FALSE(mild.stalled);
     CHECK(mild.idleLowRpm > 0.9 * idleRpmOf(p));
     CHECK(mild.kmh > 5.0);
+    CHECK(coldRun(p, -20.0, true).kmh == 0.0);
+}
+
+TEST_CASE("démarrage à froid : un moteur à l'E85 démarre à 15 et à 20 °C, et pas par -20 °C") {
+    const Powertrain p = findPreset("sedan_record")->powertrain();
+    for (const double air : {15.0, 20.0}) {
+        CAPTURE(air);
+        const ColdRun mild = coldRun(p, air, true);
+        CHECK_FALSE(mild.stalled);
+        CHECK(mild.idleLowRpm > 0.9 * idleRpmOf(p));
+        CHECK(mild.kmh > 5.0);
+    }
     CHECK(coldRun(p, -20.0, true).kmh == 0.0);
 }
 

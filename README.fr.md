@@ -6,7 +6,7 @@
 
 **[Essayer dans le navigateur](https://wasabules.github.io/revforge/?lang=fr)** (son activé, au casque si possible).
 
-**[Conduire en 3D](https://wasabules.github.io/revforge-circuit/?lang=fr)** : [Revforge Circuit](https://github.com/Wasabules/revforge-circuit), un petit jeu de conduite, est la démo technique de la bibliothèque. Sa physique et tous ses bruits de moteur et de pneus viennent de ce simulateur.
+**[Conduire en 3D](https://wasabules.github.io/revforge-circuit/?lang=fr)** : [Revforge Circuit](https://github.com/Wasabules/revforge-circuit), un petit jeu de conduite, est la démo technique de la bibliothèque. Sa physique et tous ses bruits de moteur et de pneus viennent de ce simulateur, et la voiture montée sur le site s'y ouvre d'un clic (« Préréglages et partage »).
 
 Il n'y a aucun échantillon sonore. Tout ce qu'on entend est calculé, échantillon par échantillon, par le modèle qui fait avancer la voiture : le couple vient du moteur que tu as construit, le régime de l'embrayage et de la boîte que tu as choisis, et le son de ce que fait le gaz en sortant.
 

@@ -135,7 +135,7 @@ export function expansionSections(config: EngineConfig, baseArea: number): LineS
 }
 
 /** Longueur de ligne de chaque carrosserie : recopie de `BodySpec::exhaustScale`. */
-const LINE_SCALE: Record<EngineConfig['body'], number> = { city: 0.85, compact: 1, coupe: 1.1, supercar: 0.45, van: 1.25, retro: 0.98, motorcycle: 0.3, formula: 0.3, scooter: 0.2 };
+const LINE_SCALE: Record<EngineConfig['body'], number> = { city: 0.85, compact: 1, coupe: 1.1, supercar: 0.45, van: 1.25, retro: 0.98, motorcycle: 0.3, formula: 0.3, scooter: 0.2, sedan: 1.05 };
 
 /**
  * Une ligne par rangée, jusqu'à l'air libre : celle d'une moto ou d'une monoplace en V à deux sorties, sans turbo ni volume.

@@ -1215,6 +1215,20 @@ Face aux chiffres publiés : 8,3 s et 217 km/h en manuelle (E30 325i, vus cités
 
 **Ce qui manque :** la résistance au roulement (0,0095) et l'adhérence sont celles de pneus récents, pour toutes les voitures. Le moteur n'a ni carburateur ni allumage d'époque : c'est le même modèle de couple, et sa consommation garde l'écart du tableau « Face aux chiffres publiés ».
 
+## La berline des années 90
+
+`Body::Sedan` est une familiale à hayon de grande diffusion, traction, moteur en travers devant l'essieu. Comme la précédente, elle n'ajoute aucun calcul : `BodySpec` et `chassisChoiceOf` donnent ses chiffres.
+
+| Grandeur | Retenu | D'où ça vient |
+|---|---:|---|
+| Cx, surface, CdA | 0,30, 2,03 m², 0,61 m² | Cx publié ; la surface est **supposée**, 0,84 × largeur × hauteur |
+| Dimensions | 4,44 × 1,755 × 1,38 m, empattement 2,74 m, voies 1,485 m | Cotes publiées d'une voiture de cette classe |
+| Masse, jantes | 1300 kg, 15 pouces | Publiées |
+| Poids sur l'avant, centre de gravité | 61 %, 0,54 m | **Supposés** |
+| Suspension | 1,05 Hz devant, 1,15 Hz derrière, 5,8 °/g de roulis | **Supposée**, réglée pour le confort : des ressorts d'acier, pas une suspension hydraulique |
+
+Le préréglage `sedan_16v` est un 2,0 l à seize soupapes, 86 mm d'alésage, 10,4:1, 6300 tr/min. Rien n'y est réglé pour coller à un chiffre publié : le modèle donne 165 N·m et 85 kW pour 97 à 99 kW publiés, et 11,05 s de 0 à 100 km/h pour 10 à 11,4 s.
+
 ## Le filtre à air
 
 Quatre filtres (`AirFilter`, `core/src/air_filter.cpp`) : papier d'origine dans sa boîte, panneau sport dans la même boîte, cône à l'air libre, cornets. Le papier est la référence : les couples sont calibrés sur lui, et avec lui aucun de ces calculs ne s'exécute. Tout le reste est écrit par rapport à lui. Le réglage n'agit pas sur un moteur électrique, qui n'a pas de filtre.
@@ -1544,6 +1558,23 @@ Les préréglages, face aux chiffres publiés ; rien n'y est réglé pour coller
 - Le frottement ne dépend pas de l'architecture : les sept paliers d'un VR6 coûtent autant que les quatre d'un V6.
 - Une ligne par culasse : les quatre turbos d'une Veyron, deux par culasse, chacun sur quatre cylindres, ne sont pas modélisés.
 - L'écoute reste à faire, en particulier du W16 et du VR6 face à de vrais enregistrements.
+
+## La traînée et l'appui réglables
+
+`CarConfig::dragArea` (Cx fois la surface frontale, m²) et `downforceArea` (l'appui, m²) remplacent ceux de la carrosserie ; 0, le défaut, les garde, et rien ne change au bit près. Les deux modèles de conduite les lisent par `dragAreaOf` et `downforceAreaOf`. La brique véhicule partage l'appui entre les essieux comme les ailerons de la carrosserie si elle en a, sinon comme le poids. Clés `dragArea` et `downforceArea` d'un préréglage, `--drag-area` et `--downforce-area` en ligne de commande, deux réglages du volet de la voiture sur le site.
+
+Le préréglage `sedan_record` s'en sert : la berline des années 90 refaite pour la ligne droite. **Tout y est un choix plausible**, aucune voiture réelle n'en a donné les chiffres : V8 biturbo de 7,0 l à l'E85, 2,4 bar, 2271 N·m à 4350 tr/min et 1656 kW à 7400, séquentielle à six rapports, quatre roues motrices, 1500 kg, `dragArea` 0,46 m² (un Cx de 0,24 sur 1,9 m²), `downforceArea` 0,30 m². Mesuré sur la brique véhicule, à plat, pleins gaz depuis l'arrêt :
+
+| Ce qui change | 400 km/h | 500 km/h | Après 70 s |
+|---|---|---|---|
+| le préréglage | 14,3 s, 795 m | 26,9 s, 2431 m | 520 km/h |
+| `dragArea` 0,43 | 14,2 s, 785 m | 25,5 s, 2246 m | 525 km/h |
+| 1650 kg | 15,3 s, 863 m | 30,6 s, 2849 m | 515 km/h |
+| roues arrière motrices | 19,9 s, 1114 m | 32,8 s, 2771 m | 516 km/h |
+
+Elle s'arrête de sa pointe en 10,1 s et 691 m. Avec la traînée et l'absence d'appui de la berline de série, le même moteur ne passe pas 500 km/h en 30 s (`tests/aero_test.cpp`). À l'E85 d'été, elle démarre à 15 °C et pas par −20 °C.
+
+**Limites.** La portance ne dépend ni de l'assiette ni de la garde au sol ; les pneus n'ont ni limite de vitesse ni échauffement : aucun pneu de route n'est fait pour 500 km/h. Le son de ce moteur n'a pas été jugé à l'écoute.
 
 ## L'air ambiant
 
@@ -3126,6 +3157,8 @@ Mesuré par `measurePerformance` : `revforge-render --out none --preset X --scen
 | `bike_crossplane` (151 kW, 276 kg, arrière) | — | 3,29 | 3,29 | 3,29 | 3,29 | 4,41 | 4,58 | — |
 | `bike_supercharged` (183 kW, 313 kg, arrière) | — | 3,53 | 3,53 | 3,53 | 3,53 | 4,32 | 4,48 | 2,9 à 3 s (de mémoire) |
 | `formula_v6` (459 kW, 800 kg, propulsion) | — | 3,31 | 3,68 | 3,31 | 3,68 | 4,11 | 3,70 | 2,6 s (de mémoire) |
+| `sedan_16v` (85 kW, 1300 kg, traction) | — | 11,05 | — | 10,92 | 11,05 | 10,96 | 10,81 | 10 à 11,4 s (familiales 2.0 16V de 97 à 99 kW) |
+| `sedan_record` (1656 kW, 1500 kg, 4 roues ; launch à 4500) | — | 4,65 | — | 4,66 | 4,66 | 3,27 | 3,23 | — |
 | `formula_v10` (685 kW, 605 kg, propulsion) | — | 3,19 | 3,74 | 3,19 | 3,71 | 4,01 | 3,41 | — |
 
 Ce qui se lit :

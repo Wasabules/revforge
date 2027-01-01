@@ -402,6 +402,7 @@ the compiled one exactly.
   choice to the builder.
 - `tyre` (`touring`, `summer`, `sport`, `semislick`, `drag`): the grip of the tyres. Absent, touring ones for the car alone, those of
   the body style for the vehicle brick.
+- `dragArea` and `downforceArea` (m²): what the air holds back and what it presses down. Absent or 0, those of the body style.
 - For the vehicle brick only (`revforge_vehicle_create_json`): `abs`, `tcs` (traction control by the brakes), `esp` (booleans;
   absent, on). Neither the compiled presets nor the car and its sound depend on them.
 - Unknown keys are ignored. Integer fields refuse a fraction; numbers are read without locale and rounded once to float.

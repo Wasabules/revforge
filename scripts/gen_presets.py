@@ -40,7 +40,7 @@ PRECHAMBER = {"none": "None", "passive": "Passive", "active": "Active"}
 OIL_GRADE = {"5w30": "Sae5W30", "0w20": "Sae0W20", "10w40": "Sae10W40", "15w40": "Sae15W40", "20w50": "Sae20W50", "sae30": "Sae30"}
 # Le collecteur d'échappement : mêmes valeurs que HEADERS de web/src/lib/config.ts.
 HEADERS = {"stock": "Stock", "equal": "Equal", "long": "Long", "cast": "Cast", "cast_center": "CastCenter"}
-BODY = {"city": "City", "compact": "Compact", "coupe": "Coupe", "supercar": "Supercar", "van": "Van", "retro": "Retro", "motorcycle": "Motorcycle", "formula": "Formula", "scooter": "Scooter"}
+BODY = {"city": "City", "compact": "Compact", "coupe": "Coupe", "supercar": "Supercar", "van": "Van", "retro": "Retro", "motorcycle": "Motorcycle", "formula": "Formula", "scooter": "Scooter", "sedan": "Sedan"}
 DRIVE = {"front": "Front", "rear": "Rear", "all": "All"}
 # Les différentiels, que lisent seulement les roues d'un hôte : mêmes noms que --front-diff, --rear-diff et --center-diff de la CLI.
 TYRE = {"touring": "Touring", "summer": "Summer", "sport": "Sport", "semislick": "SemiSlick", "drag": "Drag", "slick": "Slick"}
@@ -105,7 +105,7 @@ def main(source, target):
             f"{{Body::{BODY[p['body']]}, {p['massKg']}, {p['rimInch']}, Drive::{DRIVE[p['drive']]}, "
             f"EnginePlacement::{PLACEMENT[p['placement']]}, Insulation::{INSULATION[p['insulation']]}, false, "
             f"Differential::{DIFFERENTIAL[p.get('frontDiff', 'open')]}, Differential::{DIFFERENTIAL[p.get('rearDiff', 'open')]}, "
-            f"Differential::{DIFFERENTIAL[p.get('centerDiff', 'open')]}, {real(p.get('centerSplit', 0.5))}, TyreGrade::{TYRE[p.get('tyre', 'touring')]}}}"
+            f"Differential::{DIFFERENTIAL[p.get('centerDiff', 'open')]}, {real(p.get('centerSplit', 0.5))}, TyreGrade::{TYRE[p.get('tyre', 'touring')]}, {real(p.get('dragArea', 0))}, {real(p.get('downforceArea', 0))}}}"
         )
         # La boîte : tout est optionnel, un champ absent laisse le choix au constructeur (zéro).
         ratios = ", ".join(f"{float(r)}f" for r in str(p.get("boxRatios", "")).split(",") if r)

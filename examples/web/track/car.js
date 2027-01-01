@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { buildFormula, buildMotorcycle, buildScooter } from './open.js';
 
-const PAINT = { 0: 0x2f7dd1, 1: 0xd94f2b, 2: 0xc9a227, 3: 0xe0e0e0, 4: 0xf2f2ee, 5: 0x8c2f39 };
+const PAINT = { 0: 0x2f7dd1, 1: 0xd94f2b, 2: 0xc9a227, 3: 0xe0e0e0, 4: 0xf2f2ee, 5: 0x8c2f39, 9: 0x3f6f5c };
 /**
  * Les silhouettes, en part de la longueur depuis le milieu (avant positif) : pied du pare-brise, haut du pare-brise, arrière du toit, pied
  * de la lunette ; `nose` : de combien l'avant descend sous la ligne de caisse (m). Du dessin seulement : la physique n'en sait rien.
@@ -16,6 +16,7 @@ const PROFILES = {
   3: { windshield: 0.1, roofFront: -0.1, roofRear: -0.24, backlight: -0.43, nose: 0.14 },
   4: { windshield: 0.36, roofFront: 0.29, roofRear: -0.48, backlight: -0.5, nose: 0.08 },
   5: { windshield: 0.13, roofFront: -0.03, roofRear: -0.22, backlight: -0.3, nose: 0.06 },
+  9: { windshield: 0.17, roofFront: 0.02, roofRear: -0.25, backlight: -0.38, nose: 0.14 },
 };
 
 /** Du repère de la caisse (x avant, y gauche, z haut) à celui du groupe three.js qui la porte. */

@@ -181,10 +181,14 @@ void rf_set_gear_ratio(int gear, float ratio) {
     if (gear >= 1 && gear <= kMaxGears) g_car->powertrain().gearbox.ratios[static_cast<std::size_t>(gear - 1)] = ratio;
 }
 
-void rf_set_car(int body, int massKg, int rimInch, int drive, int placement, int insulation, int tyre) {
+void rf_set_car(int body, int massKg, int rimInch, int drive, int placement, int insulation, int tyre, float dragArea, float downforceArea) {
     const bool windows = g_car->powertrain().car.windowsOpen;
     g_car->powertrain().car = CarConfig{static_cast<Body>(body), massKg, rimInch, static_cast<Drive>(drive), static_cast<EnginePlacement>(placement), static_cast<Insulation>(insulation), windows};
-    g_car->powertrain().car.tyre = static_cast<TyreGrade>(tyre);
+    CarConfig& car = g_car->powertrain().car;
+    car.tyre = static_cast<TyreGrade>(tyre);
+    // Un argument omis arrive en NaN : l'air de la carrosserie.
+    car.dragArea = dragArea > 0.0f ? dragArea : 0.0f;
+    car.downforceArea = downforceArea > 0.0f ? downforceArea : 0.0f;
     applyPowertrain();
 }
 

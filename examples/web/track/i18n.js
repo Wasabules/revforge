@@ -19,6 +19,7 @@ const EN = {
   'body.motorcycle': 'Motorcycle',
   'body.formula': 'Formula 1',
   'body.scooter': 'Scooter',
+  'body.sedan': '90s sedan',
   tyres: 'Tyres',
   'tyre.body': 'As fitted',
   'tyre.touring': 'Touring',
@@ -122,6 +123,7 @@ const FR = {
   'body.motorcycle': 'Moto',
   'body.formula': 'Formule 1',
   'body.scooter': 'Scooter',
+  'body.sedan': 'Berline années 90',
   tyres: 'Pneus',
   'tyre.body': "D'origine",
   'tyre.touring': 'Tourisme',
@@ -225,6 +227,8 @@ const FR_PRESETS = {
   formula_v6: 'Formule 1 V6 turbo',
   formula_v10: 'Formule 1 V10',
   scooter_50: 'Scooter 50 deux temps',
+  sedan_16v: 'Berline 2.0 16V des années 90',
+  sedan_record: 'Berline de record, 500 km/h',
 };
 
 const DICTS = { en: EN, fr: FR };

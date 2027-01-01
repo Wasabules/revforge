@@ -21,8 +21,8 @@ namespace {
 
 constexpr double kG = 9.81;
 constexpr double kDeg = portable::kPi / 180.0;
-const Body kBodies[] = {Body::City, Body::Compact, Body::Coupe, Body::Supercar, Body::Van, Body::Retro};
-const char* const kBodyNames[] = {"citadine", "compacte", "coupé", "supercar", "fourgon", "années 80"};
+const Body kBodies[] = {Body::City, Body::Compact, Body::Coupe, Body::Supercar, Body::Van, Body::Retro, Body::Sedan};
+const char* const kBodyNames[] = {"citadine", "compacte", "coupé", "supercar", "fourgon", "années 80", "berline"};
 
 /** La voiture d'une carrosserie, à la masse de référence de l'étude (comme vehicule_test.cpp). */
 Powertrain bodyCar(Body body) {
@@ -34,6 +34,7 @@ Powertrain bodyCar(Body body) {
         case Body::Supercar: id = "flat_six", mass = 1600; break;
         case Body::Van: id = "diesel_four", mass = 1950; break;
         case Body::Retro: id = "retro_coupe", mass = 1100; break;
+        case Body::Sedan: id = "sedan_16v", mass = 1400; break;
         case Body::City: break;
     }
     const Preset* preset = findPreset(id);
@@ -169,7 +170,7 @@ TEST_CASE("véhicule : les trois modes libres de la caisse s'amortissent, et ceu
     // amortisseur qui laisse plus d'un rebond. Ici : en roulant, au plus 15 % de dépassement et un seul passage de l'autre côté ; à l'arrêt,
     // au plus celui de la Tracer.
     int formerFails = 0, cases = 0;
-    for (std::size_t b = 0; b < 6; ++b) {
+    for (std::size_t b = 0; b < std::size(kBodies); ++b) {
         const Powertrain p = bodyCar(kBodies[b]);
         const ChassisSpec c = chassisSpecOf(p);
         const ChassisSpec former = formerChassis(p);
@@ -291,7 +292,7 @@ double wattsHump(double x) {
 TEST_CASE("véhicule : après un dos d'âne ou une bosse, la caisse se calme en un rebond") {
     // Le dos d'âne de Watts à 30 km/h : la caisse plonge derrière lui, remonte une fois, et c'est fini. Avant : quatre à six balancements.
     int formerFails = 0;
-    for (std::size_t b = 0; b < 6; ++b) {
+    for (std::size_t b = 0; b < std::size(kBodies); ++b) {
         const Powertrain p = bodyCar(kBodies[b]);
         const ChassisSpec c = chassisSpecOf(p);
         const ChassisSpec former = formerChassis(p);
@@ -308,8 +309,8 @@ TEST_CASE("véhicule : après un dos d'âne ou une bosse, la caisse se calme en 
         CHECK(hump.airborne == 0.0);
         if (last(was) > 6.0) ++formerFails;
     }
-    MESSAGE("contre-épreuve : l'amortissement d'avant échoue pour " << formerFails << " carrosseries sur 6");
-    CHECK(formerFails == 6);
+    MESSAGE("contre-épreuve : l'amortissement d'avant échoue pour " << formerFails << " carrosseries sur " << std::size(kBodies));
+    CHECK(formerFails == static_cast<int>(std::size(kBodies)));
     // Watts, TRRL LR597 (1973) : une Mini Clubman sur ce dos d'âne, 0,58 g à 24 km/h et 0,93 g à 32 km/h sur les genoux du passager, sans perte de
     // contact, caisse à +89 mm, roue avant à 51 mm ; Alppivuori et Laitakari 1981, 0,5 à 0,9 g crête à crête à 30 km/h (vu cité).
     const Powertrain city = bodyCar(Body::City);
@@ -326,7 +327,7 @@ TEST_CASE("véhicule : au freinage la caisse plonge comme une voiture, et se rep
     // VW Polo 2021 à l'IMU : 1,63 °/g au freinage, 2,53 à l'accélération (Jensen et al., MSSP 2025) ; sept voitures à 0,7-0,86 g, 2,4 à 3,4 °/g de
     // crête (AAFS 2008, calculé). Avant : 5,0 °/g sur la citadine, et cinq balancements à l'arrêt.
     int formerFails = 0;
-    for (std::size_t b = 0; b < 6; ++b) {
+    for (std::size_t b = 0; b < std::size(kBodies); ++b) {
         const Powertrain p = bodyCar(kBodies[b]);
         auto stop = [&](const ChassisSpec& c, double* perG) {
             Vehicle car(p, c);
@@ -377,7 +378,7 @@ TEST_CASE("véhicule : au freinage la caisse plonge comme une voiture, et se rep
 }
 
 TEST_CASE("véhicule : le frottement sec ne fige pas la voiture de travers et ne fait aucun bruit à l'arrêt") {
-    for (std::size_t b = 0; b < 6; ++b) {
+    for (std::size_t b = 0; b < std::size(kBodies); ++b) {
         const Powertrain p = bodyCar(kBodies[b]);
         Vehicle car(p);
         car.setAids(plainAids());

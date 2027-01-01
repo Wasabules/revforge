@@ -41,7 +41,7 @@ export type Prechamber = 'none' | 'passive' | 'active';
 /** Le collecteur d'échappement. */
 export type Headers = 'stock' | 'equal' | 'long' | 'cast' | 'cast_center';
 export type OilGrade = '5w30' | '0w20' | '10w40' | '15w40' | '20w50' | 'sae30';
-export type Body = 'city' | 'compact' | 'coupe' | 'supercar' | 'van' | 'retro' | 'motorcycle' | 'formula' | 'scooter';
+export type Body = 'city' | 'compact' | 'coupe' | 'supercar' | 'van' | 'retro' | 'motorcycle' | 'formula' | 'scooter' | 'sedan';
 export type Drive = 'front' | 'rear' | 'all';
 export type BoxKind = 'synchro' | 'dog' | 'sequential' | 'dual_clutch' | 'converter' | 'cvt' | 'rollers';
 export type BoxFamily = 'matched' | 'short' | 'close' | 'long' | 'custom';
@@ -175,6 +175,9 @@ export interface EngineConfig {
   insulation: Insulation;
   /** Ses pneus : ce que la route laisse passer du moteur. */
   tyre: Tyre;
+  /** L'air d'une carrosserie retravaillée (m²) : Cx × surface, −Cz × surface ; 0 : ceux de la carrosserie. */
+  dragArea: number;
+  downforceArea: number;
 }
 
 /** Les familles de la galerie des préréglages, dans l'ordre où elle les montre. */
@@ -185,8 +188,8 @@ export interface Preset {
   id: string;
   name: string;
   description: string;
-  /** Une voiture connue dont il s'inspire : une référence pour s'y retrouver, jamais une promesse de lui ressembler en tout. */
-  inspiredBy: string;
+  /** Une voiture connue dont il s'inspire : une référence pour s'y retrouver, jamais une promesse de lui ressembler en tout. Absente s'il n'en cite pas. */
+  inspiredBy?: string;
   category: PresetCategory;
   config: EngineConfig;
 }
@@ -398,6 +401,7 @@ export const BODIES: { value: Body; label: string; massKg: number; rimInch: numb
   { value: 'formula', get label() { return t('body.formula'); }, massKg: 800, rimInch: 18, drive: 'rear', placement: 'mid', insulation: 'light', tyre: 'slick', open: true },
   // 75 kg de scooter et 75 kg de pilote.
   { value: 'scooter', get label() { return t('body.scooter'); }, massKg: 150, rimInch: 10, drive: 'rear', placement: 'mid', insulation: 'light', open: true },
+  { value: 'sedan', get label() { return t('body.sedan'); }, massKg: 1300, rimInch: 15, drive: 'front', placement: 'front' },
 ];
 /** Une moto, un scooter ou une monoplace : la tête est dehors, l'isolation et la place du moteur ne se choisissent pas. */
 export const isOpenBody = (c: Pick<EngineConfig, 'body'>): boolean => BODIES.find((item) => item.value === c.body)?.open === true;
@@ -484,11 +488,13 @@ export const LIMITS = {
   strokeMm: STROKE_LIMITS,
   /** Jusqu'à 20 000 : un V10 de Formule 1 des années 2000 en prenait 19 000. */
   redlineRpm: { min: 3000, max: 20000, step: 100 },
-  boostBar: { min: 0.3, max: 3.5, step: 0.1 },
+  boostBar: { min: 0.3, max: 3.6, step: 0.1 },
   turboPipeMm: { min: 150, max: 3000, step: 50 },
   /** Depuis 100 kg : un scooter et un pilote léger. */
   massKg: { min: 100, max: 3000, step: 25 },
   rimInch: { min: 14, max: 22, step: 1 },
+  dragArea: { min: 0.2, max: 2, step: 0.01 },
+  downforceArea: { min: 0.05, max: 5, step: 0.05 },
   scooterRimInch: { min: 10, max: 14, step: 1 },
   boxGears: { min: 2, max: 8, step: 1 },
   boxRatio: { min: 0.4, max: 6, step: 0.01 },
@@ -632,6 +638,8 @@ const DEFAULTS: EngineConfig = {
   placement: 'front',
   insulation: 'standard',
   tyre: 'touring',
+  dragArea: 0,
+  downforceArea: 0,
 };
 
 /** L'état au départ du site, une nuit dehors : le résumé ne dit que ce qui en diffère. */
@@ -641,19 +649,20 @@ export const PRESETS: Preset[] = (presetData as Record<string, unknown>[]).map((
   const { id, name, description, inspiredBy, category, ...config } = entry;
   return {
     id: id as string,
-    inspiredBy: inspiredBy as string,
+    inspiredBy: inspiredBy as string | undefined,
     category: category as PresetCategory,
     // L'anglais vient du fichier, le français du dictionnaire : relus à chaque affichage, ils suivent la langue.
     get name() { return presetText(id as string, 'name', name as string); },
     get description() { return presetText(id as string, 'description', description as string); },
-    config: { ...DEFAULTS, ...(config as Partial<EngineConfig>) },
+    // Les rapports s'écrivent comme le lien les relit (« 1 », pas « 1.0 ») : au rechargement de la page, le préréglage se reconnaît.
+    config: { ...DEFAULTS, ...(config as Partial<EngineConfig>), boxRatios: String(config.boxRatios ?? '').split(',').filter(Boolean).map(Number).join(',') },
   };
 });
 
 export const CUSTOM_ID = 'custom';
 
 export function sameConfig(a: EngineConfig, b: EngineConfig): boolean {
-  const sameCar = a.body === b.body && a.massKg === b.massKg && a.rimInch === b.rimInch && a.drive === b.drive && a.placement === b.placement && a.insulation === b.insulation && a.tyre === b.tyre;
+  const sameCar = a.body === b.body && a.massKg === b.massKg && a.rimInch === b.rimInch && a.drive === b.drive && a.placement === b.placement && a.insulation === b.insulation && a.tyre === b.tyre && a.dragArea === b.dragArea && a.downforceArea === b.downforceArea;
   if (a.electric || b.electric) return a.electric === b.electric && sameCar;
   return (Object.keys(DEFAULTS) as (keyof EngineConfig)[]).every((key) => a[key] === b[key]);
 }
@@ -855,7 +864,7 @@ export function tuningArgs(c: EngineConfig): number[] {
 
 /** Arguments de rf_set_car, dans l'ordre du C. */
 export function carArgs(c: EngineConfig): number[] {
-  return [index(BODIES, c.body), c.massKg, c.rimInch, index(DRIVES, c.drive), index(PLACEMENTS, c.placement), index(INSULATIONS, c.insulation), index(TYRES, c.tyre)];
+  return [index(BODIES, c.body), c.massKg, c.rimInch, index(DRIVES, c.drive), index(PLACEMENTS, c.placement), index(INSULATIONS, c.insulation), index(TYRES, c.tyre), c.dragArea, c.downforceArea];
 }
 
 /** Arguments de rf_set_gearbox, dans l'ordre du C. */
@@ -885,7 +894,8 @@ export function gearRatios(c: EngineConfig): number[] {
 
 // Les champs ajoutés suivent après un « _ » : la pression, avant eux, peut contenir un point. Toujours à la fin, pour que les anciens liens restent valides.
 function encodeCar(c: EngineConfig): string {
-  return `${c.body}.${c.massKg}.${c.rimInch}.${c.drive}.${c.boostBar}_${c.placement}_${c.insulation}_${c.routing}_${c.turboSize}_${c.superchargerKind}_${c.antiLag}_${c.turboPipeMm}_${c.camshaft}_${c.airFilter}_${c.fuelSystem}${c.tyre === DEFAULTS.tyre ? '' : `_${c.tyre}`}`;
+  const shaped = c.dragArea !== 0 || c.downforceArea !== 0;
+  return `${c.body}.${c.massKg}.${c.rimInch}.${c.drive}.${c.boostBar}_${c.placement}_${c.insulation}_${c.routing}_${c.turboSize}_${c.superchargerKind}_${c.antiLag}_${c.turboPipeMm}_${c.camshaft}_${c.airFilter}_${c.fuelSystem}${shaped ? `_${c.tyre}_${c.dragArea}_${c.downforceArea}` : c.tyre === DEFAULTS.tyre ? '' : `_${c.tyre}`}`;
 }
 
 export function encodeConfig(c: EngineConfig): string {
@@ -974,7 +984,7 @@ function decodeCar(text: string | undefined): Partial<EngineConfig> {
   // Les anciens liens n'ont pas de voiture : on garde celle par défaut.
   if (!text) return {};
   // « twin_screw » contient le séparateur : on le met à part le temps de couper. Le format du lien ne change pas.
-  const [main, placement, insulation, routing, turboSize, chargerField, antiLag, turboPipe, camshaft, airFilter, fuelSystem, tyre] = text.replace('_twin_screw', '_twin-screw').split('_');
+  const [main, placement, insulation, routing, turboSize, chargerField, antiLag, turboPipe, camshaft, airFilter, fuelSystem, tyre, dragArea, downforceArea] = text.replace('_twin_screw', '_twin-screw').split('_');
   const superchargerKind = chargerField?.replace('-', '_');
   // La pression peut contenir un point : tout ce qui suit la transmission lui appartient.
   const [body, mass, rim, drive, ...pressure] = main.split('.');
@@ -1000,6 +1010,8 @@ function decodeCar(text: string | undefined): Partial<EngineConfig> {
     ...(AIR_FILTERS.some((item) => item.value === airFilter) ? { airFilter: airFilter as AirFilter } : {}),
     ...(FUEL_SYSTEMS.some((item) => item.value === fuelSystem) ? { fuelSystem: fuelSystem as FuelSystem } : {}),
     ...(TYRES.some((item) => item.value === tyre) ? { tyre: tyre as Tyre } : {}),
+    ...(Number(dragArea) > 0 ? { dragArea: clamp(Number(dragArea), LIMITS.dragArea.min, LIMITS.dragArea.max) } : {}),
+    ...(Number(downforceArea) > 0 ? { downforceArea: clamp(Number(downforceArea), LIMITS.downforceArea.min, LIMITS.downforceArea.max) } : {}),
   };
 }
 
