@@ -101,6 +101,7 @@ void usage() {
         "          --front-diff|--rear-diff|--center-diff open|locked|clutch|torsen|viscous --center-split FRONT_SHARE (0.5)\n"
         "          (the differentials: read only by the wheels of a host, --scenario host)\n"
         "          --tyre touring|summer|sport|semislick|drag|slick  how much of the engine the road lets through (touring); also over a --preset\n"
+        "          --drag-area M2 (drag coefficient x frontal area) --downforce-area M2 (what the air presses); 0: the body's own; also over a --preset\n"
         "Gearbox:  --gearbox synchro|dog|sequential|dual_clutch|converter|cvt|rollers --gears N --family matched|short|close|long\n"
         "          --ratios 3.2,2.0,1.4,1.1,0.9 --final X --teeth helical|spur --helix DEG --module MM --limit NM\n"
         "          --flywheel single|dual_mass\n"
@@ -1131,6 +1132,8 @@ int main(int argc, char** argv) {
     std::optional<Differential> frontDiffChoice, rearDiffChoice, centerDiffChoice;
     std::optional<float> centerSplitChoice;
     std::optional<TyreGrade> tyreChoice;
+    std::optional<float> dragAreaChoice;
+    std::optional<float> downforceAreaChoice;
     int hostHz = 60;
     double hostBrakeS = 0.0;
     VehicleTrial vehicleTrial;
@@ -1259,6 +1262,8 @@ int main(int argc, char** argv) {
             vehicleTrial.gradeSet = true;
             tyreChoice = vehicleTrial.grade;
         }
+        else if (arg == "--drag-area") dragAreaChoice = std::max(number(value), 0.0f);
+        else if (arg == "--downforce-area") downforceAreaChoice = std::max(number(value), 0.0f);
         else if (arg == "--abs") vehicleTrial.aids.abs = value != "off";
         else if (arg == "--esp") vehicleTrial.aids.stability = value != "off";
         else if (arg == "--tcs") vehicleTrial.aids.tractionBrakes = value != "off";
@@ -1421,6 +1426,8 @@ int main(int argc, char** argv) {
     if (centerDiffChoice) powertrain.car.centerDiff = *centerDiffChoice;
     if (centerSplitChoice) powertrain.car.centerFrontShare = *centerSplitChoice;
     if (tyreChoice) powertrain.car.tyre = *tyreChoice;
+    if (dragAreaChoice) powertrain.car.dragArea = *dragAreaChoice;
+    if (downforceAreaChoice) powertrain.car.downforceArea = *downforceAreaChoice;
     // Un deux-temps balayé par son carter n'a ni diesel ni suralimentation : ce qui n'existe pas revient à ce qui existe.
     if (coherentTwoStroke(powertrain.engine)) std::fprintf(stderr, "two-stroke: crankcase-scavenged, petrol and naturally aspirated only (at most %d cylinders)\n", powertrain.engine.pistons());
     // Les calculs coûteux de ce moteur, gardés pour toute la durée du rendu : ceux de la fiche et ceux du modèle.

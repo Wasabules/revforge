@@ -446,6 +446,15 @@ namespace {
  * Un essieu de deux-roues : sa roue entière. Le ressort et l'amortisseur sont comptés le long de l'axe où elle coulisse (`along`, le cosinus de
  * la chasse à l'avant) : c'est ce que portent les tubes d'une fourche.
  */
+/** La portance d'un essieu (m²) : celle de la carrosserie, ou l'appui réglé, réparti comme ses ailerons, sinon comme le poids : l'équilibre reste le même. */
+double liftAreaOf(const CarConfig& car, const ChassisChoice& c, bool front) {
+    const double own = front ? c.liftFront : c.liftRear;
+    if (!(car.downforceArea > 0.0f)) return own;
+    const double wings = c.liftFront + c.liftRear;
+    const double share = bodySpec(car.body).downforceArea > 0.0 ? c.liftFront / wings : frontShareOf(car);
+    return -static_cast<double>(car.downforceArea) * (front ? share : 1.0 - share);
+}
+
 void motorcycleAxle(AxleSpec& axle, const ChassisSpec& s, const ChassisChoice& c, bool front, double along) {
     const double grip = tyreGradeGrip(c.grade == TyreGrade::Drag ? TyreGrade::SemiSlick : c.grade);
     axle.halfTrackM = 0.0;
@@ -466,7 +475,6 @@ void motorcycleAxle(AxleSpec& axle, const ChassisSpec& s, const ChassisChoice& c
     axle.reboundTravelM = c.reboundTravelM;
     axle.bumpStopEngageM = c.bumpStopEngageM;
     axle.frictionN = front ? c.frictionFrontN : c.frictionRearN;
-    axle.liftArea = front ? c.liftFront : c.liftRear;
     // Un pneu de moto, par newton (de mémoire, Cossalter, § 2) : en travers, une rigidité de dérive de 12 à 20 par radian et une rigidité de carrossage
     // proche de 1, d'où une moto qui tourne penchée, presque sans dérive. Son sommet, un peu au-dessus de celui d'une voiture.
     TmeasySpec& t = axle.tyre;
@@ -539,6 +547,8 @@ ChassisSpec motorcycleSpecOf(const Powertrain& p, const ChassisChoice& c) {
     s.rear.xM = xr - xs;
     motorcycleAxle(s.front, s, c, true, portable::cos(s.moto.rake));
     motorcycleAxle(s.rear, s, c, false, 1.0);
+    s.front.liftArea = liftAreaOf(p.car, c, true);
+    s.rear.liftArea = liftAreaOf(p.car, c, false);
     // Pas de volant : la commande est une inclinaison (`Vehicle::twoWheels`), sans démultiplication.
     s.steering.ratio = 1.0;
     s.steering.maxRoadAngle = s.moto.maxSteer;
@@ -548,7 +558,7 @@ ChassisSpec motorcycleSpecOf(const Powertrain& p, const ChassisChoice& c) {
     s.brakes.handbrakeNm = c.handbrakeNmAtReference * m / c.referenceMassKg;
     s.brakes.riseSeconds = 0.20;
     s.brakes.abs = c.abs;
-    s.dragArea = body.dragArea;
+    s.dragArea = dragAreaOf(p.car);
     s.pressureHeightM = 0.62;
     s.airDensity = kAirDensity * airDensityRatioOf(p.engine);
     // Chaque roue est deux moitiés jumelles pour la transmission.
@@ -640,7 +650,7 @@ ChassisSpec chassisSpecOf(const Powertrain& p, const ChassisChoice& c) {
         // Le rayon libre : le rayon de roulement, plus le tiers de l'écrasement statique (Rill : r_D ≈ ⅔·r₀ + ⅓·r_S ; de mémoire).
         axle.tyre.radiusM = r + axle.staticLoadN / axle.tyre.verticalNPerM / 3.0;
         axle.brakeMaxNm = 0.5 * (front ? c.brakeFrontShare : 1.0 - c.brakeFrontShare) * brakeTotal;
-        axle.liftArea = front ? c.liftFront : c.liftRear;
+        axle.liftArea = liftAreaOf(car, c, front);
         axle.frictionN = front ? c.frictionFrontN : c.frictionRearN;
         axle.staticCamber = (front ? c.camberFrontDeg : c.camberRearDeg) * kDeg;
         axle.staticToe = (front ? c.toeFrontDeg : c.toeRearDeg) * kDeg;
@@ -676,7 +686,7 @@ ChassisSpec chassisSpecOf(const Powertrain& p, const ChassisChoice& c) {
     s.brakes.handbrakeNm = c.handbrakeNmAtReference * m / c.referenceMassKg;
     s.brakes.abs = c.abs;
 
-    s.dragArea = body.dragArea;
+    s.dragArea = dragAreaOf(p.car);
     s.pressureHeightM = 0.5 * static_cast<double>(body.heightM);
     s.airDensity = kAirDensity * airDensityRatioOf(p.engine);
     const DrivelineSpec line = drivelineSpecOf(p);

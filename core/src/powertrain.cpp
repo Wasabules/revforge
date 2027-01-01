@@ -244,6 +244,10 @@ const BodySpec& bodySpec(Body body) {
     return city;
 }
 
+double dragAreaOf(const CarConfig& car) { return car.dragArea > 0.0f ? static_cast<double>(car.dragArea) : bodySpec(car.body).dragArea; }
+
+double downforceAreaOf(const CarConfig& car) { return car.downforceArea > 0.0f ? static_cast<double>(car.downforceArea) : bodySpec(car.body).downforceArea; }
+
 EnginePlacement placementOf(const CarConfig& car) {
     // Le moteur d'une moto ou d'une monoplace a une seule place : c'est autour de lui qu'on construit le reste.
     const BodySpec& body = bodySpec(car.body);
@@ -915,7 +919,7 @@ double wheelRadiusM(const CarConfig& car) {
 }
 
 double downforceN(const Powertrain& p, double speedMs) {
-    const double area = bodySpec(p.car.body).downforceArea;
+    const double area = downforceAreaOf(p.car);
     return area > 0.0 ? 0.5 * kAirDensity * airDensityRatioOf(p.engine) * area * speedMs * speedMs : 0.0;
 }
 
@@ -926,11 +930,10 @@ double wheelieLimitN(const CarConfig& car) {
 }
 
 double roadLoadN(const Powertrain& p, double speedMs) {
-    const BodySpec& body = bodySpec(p.car.body);
     const double rolling = speedMs > 0.1 ? kRollingResistance * static_cast<double>(p.car.massKg) * kGravity : 0.0;
     // La traînée suit la masse volumique de l'air du jour : exactement 1,2 kg/m³ à 20 °C au niveau de la mer.
     const double density = kAirDensity * airDensityRatioOf(p.engine);
-    return 0.5 * density * body.dragArea * speedMs * speedMs + rolling;
+    return 0.5 * density * dragAreaOf(p.car) * speedMs * speedMs + rolling;
 }
 
 /** Ce que garde la courroie d'un variateur à galets à la vitesse de pointe, pour choisir son pont (supposé ; `rollerLossNm` le calcule ensuite). */

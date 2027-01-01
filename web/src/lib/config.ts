@@ -175,6 +175,9 @@ export interface EngineConfig {
   insulation: Insulation;
   /** Ses pneus : ce que la route laisse passer du moteur. */
   tyre: Tyre;
+  /** L'air d'une carrosserie retravaillée (m²) : Cx × surface, −Cz × surface ; 0 : ceux de la carrosserie. */
+  dragArea: number;
+  downforceArea: number;
 }
 
 /** Les familles de la galerie des préréglages, dans l'ordre où elle les montre. */
@@ -490,6 +493,8 @@ export const LIMITS = {
   /** Depuis 100 kg : un scooter et un pilote léger. */
   massKg: { min: 100, max: 3000, step: 25 },
   rimInch: { min: 14, max: 22, step: 1 },
+  dragArea: { min: 0.2, max: 2, step: 0.01 },
+  downforceArea: { min: 0.05, max: 5, step: 0.05 },
   scooterRimInch: { min: 10, max: 14, step: 1 },
   boxGears: { min: 2, max: 8, step: 1 },
   boxRatio: { min: 0.4, max: 6, step: 0.01 },
@@ -633,6 +638,8 @@ const DEFAULTS: EngineConfig = {
   placement: 'front',
   insulation: 'standard',
   tyre: 'touring',
+  dragArea: 0,
+  downforceArea: 0,
 };
 
 /** L'état au départ du site, une nuit dehors : le résumé ne dit que ce qui en diffère. */
@@ -654,7 +661,7 @@ export const PRESETS: Preset[] = (presetData as Record<string, unknown>[]).map((
 export const CUSTOM_ID = 'custom';
 
 export function sameConfig(a: EngineConfig, b: EngineConfig): boolean {
-  const sameCar = a.body === b.body && a.massKg === b.massKg && a.rimInch === b.rimInch && a.drive === b.drive && a.placement === b.placement && a.insulation === b.insulation && a.tyre === b.tyre;
+  const sameCar = a.body === b.body && a.massKg === b.massKg && a.rimInch === b.rimInch && a.drive === b.drive && a.placement === b.placement && a.insulation === b.insulation && a.tyre === b.tyre && a.dragArea === b.dragArea && a.downforceArea === b.downforceArea;
   if (a.electric || b.electric) return a.electric === b.electric && sameCar;
   return (Object.keys(DEFAULTS) as (keyof EngineConfig)[]).every((key) => a[key] === b[key]);
 }
@@ -856,7 +863,7 @@ export function tuningArgs(c: EngineConfig): number[] {
 
 /** Arguments de rf_set_car, dans l'ordre du C. */
 export function carArgs(c: EngineConfig): number[] {
-  return [index(BODIES, c.body), c.massKg, c.rimInch, index(DRIVES, c.drive), index(PLACEMENTS, c.placement), index(INSULATIONS, c.insulation), index(TYRES, c.tyre)];
+  return [index(BODIES, c.body), c.massKg, c.rimInch, index(DRIVES, c.drive), index(PLACEMENTS, c.placement), index(INSULATIONS, c.insulation), index(TYRES, c.tyre), c.dragArea, c.downforceArea];
 }
 
 /** Arguments de rf_set_gearbox, dans l'ordre du C. */
@@ -886,7 +893,8 @@ export function gearRatios(c: EngineConfig): number[] {
 
 // Les champs ajoutés suivent après un « _ » : la pression, avant eux, peut contenir un point. Toujours à la fin, pour que les anciens liens restent valides.
 function encodeCar(c: EngineConfig): string {
-  return `${c.body}.${c.massKg}.${c.rimInch}.${c.drive}.${c.boostBar}_${c.placement}_${c.insulation}_${c.routing}_${c.turboSize}_${c.superchargerKind}_${c.antiLag}_${c.turboPipeMm}_${c.camshaft}_${c.airFilter}_${c.fuelSystem}${c.tyre === DEFAULTS.tyre ? '' : `_${c.tyre}`}`;
+  const shaped = c.dragArea !== 0 || c.downforceArea !== 0;
+  return `${c.body}.${c.massKg}.${c.rimInch}.${c.drive}.${c.boostBar}_${c.placement}_${c.insulation}_${c.routing}_${c.turboSize}_${c.superchargerKind}_${c.antiLag}_${c.turboPipeMm}_${c.camshaft}_${c.airFilter}_${c.fuelSystem}${shaped ? `_${c.tyre}_${c.dragArea}_${c.downforceArea}` : c.tyre === DEFAULTS.tyre ? '' : `_${c.tyre}`}`;
 }
 
 export function encodeConfig(c: EngineConfig): string {
@@ -975,7 +983,7 @@ function decodeCar(text: string | undefined): Partial<EngineConfig> {
   // Les anciens liens n'ont pas de voiture : on garde celle par défaut.
   if (!text) return {};
   // « twin_screw » contient le séparateur : on le met à part le temps de couper. Le format du lien ne change pas.
-  const [main, placement, insulation, routing, turboSize, chargerField, antiLag, turboPipe, camshaft, airFilter, fuelSystem, tyre] = text.replace('_twin_screw', '_twin-screw').split('_');
+  const [main, placement, insulation, routing, turboSize, chargerField, antiLag, turboPipe, camshaft, airFilter, fuelSystem, tyre, dragArea, downforceArea] = text.replace('_twin_screw', '_twin-screw').split('_');
   const superchargerKind = chargerField?.replace('-', '_');
   // La pression peut contenir un point : tout ce qui suit la transmission lui appartient.
   const [body, mass, rim, drive, ...pressure] = main.split('.');
@@ -1001,6 +1009,8 @@ function decodeCar(text: string | undefined): Partial<EngineConfig> {
     ...(AIR_FILTERS.some((item) => item.value === airFilter) ? { airFilter: airFilter as AirFilter } : {}),
     ...(FUEL_SYSTEMS.some((item) => item.value === fuelSystem) ? { fuelSystem: fuelSystem as FuelSystem } : {}),
     ...(TYRES.some((item) => item.value === tyre) ? { tyre: tyre as Tyre } : {}),
+    ...(Number(dragArea) > 0 ? { dragArea: clamp(Number(dragArea), LIMITS.dragArea.min, LIMITS.dragArea.max) } : {}),
+    ...(Number(downforceArea) > 0 ? { downforceArea: clamp(Number(downforceArea), LIMITS.downforceArea.min, LIMITS.downforceArea.max) } : {}),
   };
 }
 

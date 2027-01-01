@@ -1123,7 +1123,7 @@ static bool vehicleBody(const Powertrain& powertrain, int32_t body) {
 constexpr const char* kNoChassis = "a motorcycle body needs a motorcycle preset, and a motorcycle preset needs a motorcycle body";
 
 static revforge_vehicle* createVehicle(const Powertrain& powertrain, const CarFile::Vehicle& file, int32_t body, int32_t tyre, revforge_error* error) {
-    if (body < REVFORGE_BODY_CAR || body > REVFORGE_BODY_FORMULA || tyre < REVFORGE_TYRE_BODY || tyre > REVFORGE_TYRE_SLICK) {
+    if (body < REVFORGE_BODY_CAR || body > REVFORGE_BODY_SEDAN || tyre < REVFORGE_TYRE_BODY || tyre > REVFORGE_TYRE_SLICK) {
         fail(error, REVFORGE_ERROR_ARGUMENT, "body or tyre out of range");
         return nullptr;
     }
@@ -1162,7 +1162,7 @@ revforge_vehicle* revforge_vehicle_create_json(const char* json, size_t length, 
 int32_t revforge_vehicle_configure(revforge_vehicle* vehicle, const char* preset_id, int32_t body, int32_t tyre, revforge_error* error) {
     clearError(error);
     if (vehicle == nullptr) return fail(error, REVFORGE_ERROR_ARGUMENT, "no vehicle");
-    if (body < REVFORGE_BODY_CAR || body > REVFORGE_BODY_FORMULA || tyre < REVFORGE_TYRE_BODY || tyre > REVFORGE_TYRE_SLICK) {
+    if (body < REVFORGE_BODY_CAR || body > REVFORGE_BODY_SEDAN || tyre < REVFORGE_TYRE_BODY || tyre > REVFORGE_TYRE_SLICK) {
         return fail(error, REVFORGE_ERROR_ARGUMENT, "body or tyre out of range");
     }
     return guarded(error, static_cast<int32_t>(REVFORGE_ERROR_MEMORY), [&]() -> int32_t {
@@ -1180,7 +1180,7 @@ int32_t revforge_vehicle_configure(revforge_vehicle* vehicle, const char* preset
 int32_t revforge_vehicle_configure_json(revforge_vehicle* vehicle, const char* json, size_t length, int32_t body, int32_t tyre, revforge_error* error) {
     clearError(error);
     if (vehicle == nullptr) return fail(error, REVFORGE_ERROR_ARGUMENT, "no vehicle");
-    if (body < REVFORGE_BODY_CAR || body > REVFORGE_BODY_FORMULA || tyre < REVFORGE_TYRE_BODY || tyre > REVFORGE_TYRE_SLICK) {
+    if (body < REVFORGE_BODY_CAR || body > REVFORGE_BODY_SEDAN || tyre < REVFORGE_TYRE_BODY || tyre > REVFORGE_TYRE_SLICK) {
         return fail(error, REVFORGE_ERROR_ARGUMENT, "body or tyre out of range");
     }
     return guarded(error, static_cast<int32_t>(REVFORGE_ERROR_MEMORY), [&]() -> int32_t {

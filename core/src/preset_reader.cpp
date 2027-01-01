@@ -910,6 +910,8 @@ private:
         if (k == "rearDiff") return readEnum(c.rearDiff, kDifferentials);
         if (k == "centerDiff") return readEnum(c.centerDiff, kDifferentials);
         if (k == "centerSplit") return readFloat(c.centerFrontShare);
+        if (k == "dragArea") return readFloat(c.dragArea);
+        if (k == "downforceArea") return readFloat(c.downforceArea);
         // Ses pneus : absents, ceux de référence, et la brique véhicule prend ceux de la carrosserie.
         if (k == "tyre") {
             car.vehicle.hasTyre = true;

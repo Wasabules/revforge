@@ -657,6 +657,7 @@
       car: [
         isOpenBody(c) ? t('summary.openCar', { body: label(BODIES, c.body), mass: c.massKg }) : t('summary.car', { body: label(BODIES, c.body), mass: c.massKg, drive: label(DRIVES, c.drive) }),
         part(c.tyre !== 'touring' && t('summary.tyre', { tyre: label(TYRES, c.tyre) })),
+        part((c.dragArea > 0 || c.downforceArea > 0) && t('summary.aero')),
         part(c.ambientC !== 20 && t('summary.ambient', { c: c.ambientC })),
         part(c.altitudeM !== 0 && t('summary.altitude', { m: whole(c.altitudeM) })),
         // Ce qui diffère du défaut du site, une nuit dehors (le C++ et la CLI, eux, partent chauds).

@@ -40,6 +40,9 @@ struct CarConfig {
     float centerFrontShare = 0.5f;
     // Ses pneus : ce que la route laisse passer du moteur, donc la pression et le bruit qu'il peut faire en bas.
     TyreGrade tyre = TyreGrade::Touring;
+    // L'air, quand on a retravaillé la carrosserie (m²) : Cx × surface frontale, et −Cz × surface frontale. 0 : ceux de la carrosserie.
+    float dragArea = 0.0f;
+    float downforceArea = 0.0f;
 
     bool operator==(const CarConfig&) const = default;
 };
@@ -90,6 +93,10 @@ struct BodySpec {
 };
 
 const BodySpec& bodySpec(Body body);
+
+/** Ce que l'air freine et appuie sur cette voiture (m²) : ses réglages, sinon sa carrosserie. */
+double dragAreaOf(const CarConfig& car);
+double downforceAreaOf(const CarConfig& car);
 
 /** Où est le moteur, une fois le choix « selon la carrosserie » résolu. */
 EnginePlacement placementOf(const CarConfig& car);
@@ -190,7 +197,7 @@ struct Gearing {
 
 /** Rayon de roulement selon la jante (m). */
 double wheelRadiusM(const CarConfig& car);
-/** Ce que l'air appuie sur les roues à cette vitesse (N) : zéro sans `BodySpec::downforceArea`. */
+/** Ce que l'air appuie sur les roues à cette vitesse (N) : zéro sans `downforceAreaOf`. */
 double downforceN(const Powertrain& p, double speedMs);
 /**
  * Ce qu'une roue arrière peut porter au plus, en force de traction (N) : au-delà, un deux-roues cabre. Le poids est alors tout entier sur la roue arrière, et

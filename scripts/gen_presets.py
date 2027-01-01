@@ -105,7 +105,7 @@ def main(source, target):
             f"{{Body::{BODY[p['body']]}, {p['massKg']}, {p['rimInch']}, Drive::{DRIVE[p['drive']]}, "
             f"EnginePlacement::{PLACEMENT[p['placement']]}, Insulation::{INSULATION[p['insulation']]}, false, "
             f"Differential::{DIFFERENTIAL[p.get('frontDiff', 'open')]}, Differential::{DIFFERENTIAL[p.get('rearDiff', 'open')]}, "
-            f"Differential::{DIFFERENTIAL[p.get('centerDiff', 'open')]}, {real(p.get('centerSplit', 0.5))}, TyreGrade::{TYRE[p.get('tyre', 'touring')]}}}"
+            f"Differential::{DIFFERENTIAL[p.get('centerDiff', 'open')]}, {real(p.get('centerSplit', 0.5))}, TyreGrade::{TYRE[p.get('tyre', 'touring')]}, {real(p.get('dragArea', 0))}, {real(p.get('downforceArea', 0))}}}"
         )
         # La boîte : tout est optionnel, un champ absent laisse le choix au constructeur (zéro).
         ratios = ", ".join(f"{float(r)}f" for r in str(p.get("boxRatios", "")).split(",") if r)

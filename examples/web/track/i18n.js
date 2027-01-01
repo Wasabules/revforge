@@ -228,6 +228,7 @@ const FR_PRESETS = {
   formula_v10: 'Formule 1 V10',
   scooter_50: 'Scooter 50 deux temps',
   sedan_16v: 'Berline 2.0 16V des années 90',
+  sedan_record: 'Berline de record, 500 km/h',
 };
 
 const DICTS = { en: EN, fr: FR };

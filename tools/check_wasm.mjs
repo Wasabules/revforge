@@ -1176,7 +1176,7 @@ for (const [cylinders, headers] of [[6, 'equal'], [10, 'long']]) {
   const presetOf = (id, changes = {}) => {
     const p = { ...(file.presets ?? file).find((item) => item.id === id), ...changes };
     const rf = load();
-    rf.rf_set_car(BODY[p.body], p.massKg, p.rimInch, DRIVE[p.drive], PLACEMENT[p.placement], INSULATION[p.insulation], TYRE[p.tyre ?? 'touring']);
+    rf.rf_set_car(BODY[p.body], p.massKg, p.rimInch, DRIVE[p.drive], PLACEMENT[p.placement], INSULATION[p.insulation], TYRE[p.tyre ?? 'touring'], p.dragArea ?? 0, p.downforceArea ?? 0);
     p.boxRatios.split(',').forEach((ratio, i) => rf.rf_set_gear_ratio(i + 1, Number(ratio)));
     rf.rf_set_gearbox(BOX[p.boxKind], p.boxGears, FAMILY[p.boxFamily], p.boxFinal, TEETH[p.boxTeeth ?? 'helical'], 0, 0, 0, 0, p.boxRollerG ?? 0, p.boxClutchIn ?? 0, p.boxContraSpring ?? 0);
     tune(rf, Object.fromEntries(Object.entries(p).filter(([key]) => key in TUNING).map(([key, value]) => [key, CODES[key]?.[value] ?? Number(value)])));
