@@ -654,7 +654,8 @@ export const PRESETS: Preset[] = (presetData as Record<string, unknown>[]).map((
     // L'anglais vient du fichier, le français du dictionnaire : relus à chaque affichage, ils suivent la langue.
     get name() { return presetText(id as string, 'name', name as string); },
     get description() { return presetText(id as string, 'description', description as string); },
-    config: { ...DEFAULTS, ...(config as Partial<EngineConfig>) },
+    // Les rapports s'écrivent comme le lien les relit (« 1 », pas « 1.0 ») : au rechargement de la page, le préréglage se reconnaît.
+    config: { ...DEFAULTS, ...(config as Partial<EngineConfig>), boxRatios: String(config.boxRatios ?? '').split(',').filter(Boolean).map(Number).join(',') },
   };
 });
 

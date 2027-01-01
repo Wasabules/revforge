@@ -153,8 +153,11 @@ test('la voiture montée se conduit dans le jeu en 3D, par son lien de partage, 
   await expect(play).toHaveCount(0);
 });
 
-test('le lien de partage d’un préréglage garde tout ce qu’il écrit', async ({ page }) => {
+test('la page rechargée reconnaît son préréglage, et son lien garde tout ce qu’il écrit', async ({ page }) => {
   await open(page);
+  await choisir(page, 'iron_six_warhorse');
+  await page.reload();
+  await expect(page.getByTestId('preset')).toHaveAttribute('data-preset', 'iron_six_warhorse');
   // Un préréglage qui dépasse les bornes des curseurs y serait ramené à la relecture : il ne se reconnaîtrait plus.
   const lost = await page.evaluate((presets) => {
     const { encodeConfig, decodeConfig } = (window as any).__revforge;
@@ -162,6 +165,8 @@ test('le lien de partage d’un préréglage garde tout ce qu’il écrit', asyn
     return presets.flatMap(({ id, name, description, inspiredBy, category, frontDiff, rearDiff, centerDiff, ...car }: any) => {
       void [name, description, inspiredBy, category, frontDiff, rearDiff, centerDiff];
       const back = decodeConfig(encodeConfig({ ...base, ...car }));
+      // « 1.0 » et « 1 » sont le même rapport.
+      if (car.boxRatios) car.boxRatios = car.boxRatios.split(',').map(Number).join(',');
       return Object.keys(car).filter((key) => back[key] !== car[key]).map((key) => `${id}.${key} : ${car[key]} → ${back[key]}`);
     });
   }, PRESETS as any[]);
