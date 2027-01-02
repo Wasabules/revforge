@@ -209,7 +209,7 @@ function aloneTrial(preset, body, tyre, aids, listener, seconds, steer = 1.2, sh
   return [heard, states, `x=${out.view().getFloat64(64, true).toFixed(3)} v=${out.view().getFloat64(120, true).toFixed(3)}`];
 }
 
-function hostedTrial(preset, hz, seconds) {
+function hostedTrial(preset, hz, seconds, dated = false) {
   const rf = instance(library);
   const vehicle = rf.revforge_vehicle_create(cText(rf, preset), -1, -1, 0);
   const terrain = trialTerrain(rf);
@@ -228,7 +228,7 @@ function hostedTrial(preset, hz, seconds) {
   const out = block(rf, 1280);
   const car = block(rf, 120);
   const ray = block(rf, 48);
-  const pose = block(rf, 44);
+  const pose = block(rf, 56);
   let heard = 2166136261, states = 2166136261;
   const steps = Math.trunc(seconds * hz);
   const dt = 1.0 / hz;
@@ -281,7 +281,7 @@ function hostedTrial(preset, hz, seconds) {
     const rel = unrotate(q, [60.0 - body.position[0], -9.0 - body.position[1], 1.5 - body.position[2]]);
     const look = unrotate(q, [0.0, 1.0, 0.0]);
     const p = pose.view();
-    p.setUint32(0, 44, true);
+    p.setUint32(0, 56, true);
     for (let k = 0; k < 3; k++) {
       p.setFloat32(4 + 4 * k, rel[k] + mount.acoustic[k], true);
       p.setFloat32(16 + 4 * k, look[k], true);
@@ -290,6 +290,7 @@ function hostedTrial(preset, hz, seconds) {
     p.setFloat32(32, 0, true);
     p.setFloat32(36, 1.0, true);
     p.setFloat32(40, i === 0 ? 0.0 : dt, true);
+    p.setFloat64(48, dated ? 1.0 + t : 0.0, true);
     rf.revforge_sound_set_listener_pose(sound, pose.pointer);
     rf.revforge_sound_push_vehicle(sound, vehicle);
     rf.revforge_sound_render(sound, buffers.left, buffers.right, buffers.frames);
@@ -374,6 +375,7 @@ if (trialsPath && existsSync(trialsPath)) {
     alone_bike_wheelie: () => aloneTrial('bike_four', -1, -1, 7, 0, 9.0, 0.5, 1.0),
     alone_hatch_detail: () => aloneTrial('hot_hatch_turbo', -1, -1, 7, 0, 6.5, 1.2, 0, true),
     host60_hot_hatch: () => hostedTrial('hot_hatch_turbo', 60, 9.0),
+    host60_dated: () => hostedTrial('hot_hatch_turbo', 60, 5.0, true),
     wheels_tyre_city: () => wheelsTrial('city_14', 0, 1100.0, 0.61, 60, 10.0),
     wheels_torque_hot_hatch: () => wheelsTrial('hot_hatch_turbo', 1, 1400.0, 0.6, 120, 10.0),
   };

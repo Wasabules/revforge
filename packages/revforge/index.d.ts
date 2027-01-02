@@ -75,6 +75,12 @@ export interface ListenerPose {
   up?: Vec3;
   /** La durée de l'image, pour la vraie vitesse (et le Doppler) ; 0 : un saut de caméra, fondu de 30 ms. */
   seconds?: number;
+  /**
+   * La date de cette place (s, au-dessus de zéro) : l'instant de ce que montre l'image, sur une horloge qui avance à la vitesse du temps
+   * (`performance.now() / 1000` si rien d'autre). Le son suit alors le trajet à sa propre horloge : la note du Doppler ne tremble pas quand les images
+   * ou le fil du son sont irréguliers. `seconds` ne dit plus que s'il y a un saut (0). Absente : sans date.
+   */
+  time?: number;
 }
 
 /** revforge_car_state. */

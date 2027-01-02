@@ -323,9 +323,13 @@ camera of the world gets there by the inverse of the car's pose.
 - **A player's volumes** (`revforge_sound_set_mix`, `setMix` in the npm package): a gain from 0 to 4 for each family of sounds
   (exhaust, intake, turbo, engine, transmission, tyres and wheels, wind), with a 50 ms fade. At 1, the default, the sound is the
   model's, bit for bit; any other value is a matter of taste, and the dB(A) level follows it.
-- **Irregular frames**: a page or a game does not send its poses at perfect intervals, and an ear that arrives before the next one
-  stops: the Doppler pitch trembles. Giving three times the frame's duration as `seconds` smooths it: at constant speed, the ear
-  follows at the right speed, two frames behind.
+- **Irregular frames**: a page or a game does not send its poses at perfect intervals, and the audio thread wakes up in bursts (32 ms
+  is not rare in a browser): without a date, the ear's speed jumps, and the Doppler pitch trembles. Give each pose its date in `time`:
+  the instant of what the frame shows (in seconds, above zero, on a clock that runs at the speed of time). The sound keeps the poses and
+  travels along their path on its own clock, as late as their arrivals require (usually 40 to 70 ms), with a continuous speed from one
+  pose to the next. Measured in a real game, at 145 km/h: the pitch was off by 45 cents sixteen times per second, and now follows the
+  exact pitch within 5 cents. `seconds` then only says whether there is a cut (0). After a gap of more than a quarter of a second, the
+  next pose is a cut. Without `time`, the pose takes `seconds`.
 - **Perspective** (`revforge_sound_set_perspective`, `setPerspective`), from 0 to 1. The output narrows the gap between an idle and
   full throttle, which a loudspeaker cannot render. At 0, the default, it narrows what the head hears: a camera moving from 6 to
   17 m behind the car loses 7 dB(A) in reality, and 2 at the output. At 1, it narrows what the car makes, 1 m from it: distance,
@@ -342,8 +346,9 @@ camera of the world gets there by the inverse of the car's pose.
 
 The level stays physical from end to end: nothing compensates for a position, a body or an exhaust; only the loudness mapping
 after the level meter (`revforge_tone_gain`) brings the real level towards the output. The dB(A) read is an estimate. Without
-these calls, nothing changes: the default listening is that of the site and the fingerprints are unchanged. Limit: delays
-stop growing beyond about 65 m (0.2 s).
+these calls, nothing changes: the default listening is that of the site and the fingerprints are unchanged. Limit: the memory of the
+sound in flight. A voice (`revforge_sound_create`) hears the full Doppler up to 150 m, then it fades out, to about 225 m; the sound of
+a car (`revforge_car_sound`) loses it at once at 110 m.
 
 ## A tunnel
 
@@ -480,11 +485,11 @@ WebAssembly per 60 Hz frame (`hot_hatch_turbo`, `v8_cross_plane`), and 91 µs na
 to 12.7 % of one core at 48 kHz in stereo (the car's sound alone, 5.5 to 8 %). The test track measures itself in the browser
 (Playwright, headless, software rendering): physics 0.3 to 0.5 ms per 60 Hz frame, rendering 2 to 5 ms per frame, and the
 worklet's sound 10 % (Firefox) to 26 % (Chromium) of real time, inflated by the software renderer sharing the cores. A vehicle
-takes about 54 KB of the module, its sound the 1.4 MB of any sound.
+takes about 54 KB of the module, its sound the 2.4 MB of any voice.
 
-Memory per car: about 1.4 MB with its sound (the delay lines of the ten sources, of the echo and of the all-round output take 768 KB at 48 kHz; the cabin and exhaust
-convolutions most of the rest), 1 MB more once a reduced computation has been asked for, about 30 KB without sound (physics only), plus its memo when the engine has expensive tables
-(a few to a few tens of kilobytes). The library's WebAssembly module has a fixed memory of 16 MB, without growth: eleven
+Memory per car: about 1.6 MB with its sound (the delay lines of the ten sources, of the echo and of the all-round output take 768 KB at 48 kHz; the cabin and exhaust
+convolutions most of the rest), 2.4 MB for a voice (`revforge_sound_create`), whose lines are twice as long, 1 to 1.4 MB more once a reduced computation has been asked for, about 30 KB without sound (physics only), plus its memo when the engine has expensive tables
+(a few to a few tens of kilobytes). The library's WebAssembly module has a fixed memory of 24 MB, without growth: nine voices or a dozen
 cars with sound, or hundreds without (`REVFORGE_LIBRARY_MEMORY_MB` at configure time to change it). Configuring a car (creating
 it, changing its engine) costs from under a millisecond to some tens of milliseconds (a calibrated boost control): do it outside
 the audio thread when you can.
@@ -505,5 +510,5 @@ the audio thread when you can.
   but slow; link it to a `Memo` (`config.engine.memo.memo = &memo`).
 - Creating and configuring allocate; only `revforge_sound_render*` and `revforge_car_process` once configured are real-time.
 - The interface uses no exceptions; out of memory aborts in WebAssembly (no exceptions there), and returns NULL (or `REVFORGE_ERROR_MEMORY`) natively.
-- The listening delays saturate beyond about 65 m.
+- The listening delays saturate: gradually beyond 150 m for a voice, at 110 m for the sound of a car.
 - The sound is judged by ear: measurements and tests do not say whether it sounds right.

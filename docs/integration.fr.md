@@ -327,9 +327,13 @@ z vers le haut. Une caméra du monde s'y ramène par l'inverse de la pose de la 
 - **Les volumes d'un joueur** (`revforge_sound_set_mix`, `setMix` du paquet npm) : un gain de 0 à 4 par famille de sons (échappement,
   admission, turbo, moteur, transmission, pneus et roues, vent), en fondu de 50 ms. À 1, le défaut, le son est celui du modèle, au
   bit près ; toute autre valeur est un goût, et le niveau en dB(A) la suit.
-- **Des images irrégulières** : une page ou un jeu n'envoie pas ses poses à intervalle parfait, et une oreille qui arrive avant la
-  suivante s'arrête : la note du Doppler tremble. Donner trois fois la durée de l'image à `seconds` la lisse : à vitesse constante,
-  l'oreille suit à la bonne vitesse, deux images derrière.
+- **Des images irrégulières** : une page ou un jeu n'envoie pas ses poses à intervalle parfait, et le fil du son se réveille par à-coups
+  (32 ms ne sont pas rares dans un navigateur) : sans date, la vitesse de l'oreille saute, et la note du Doppler tremble. Donner à `time`
+  la date de chaque pose, l'instant de ce que montre l'image (en secondes, au-dessus de zéro, sur une horloge qui avance à la vitesse du
+  temps). Le son garde les poses et parcourt leur trajet à sa propre horloge, avec le retard que demandent leurs arrivées (d'ordinaire de
+  40 à 70 ms), et une vitesse continue d'une pose à l'autre. Mesuré dans un vrai jeu, à 145 km/h : la note s'écartait de 45 centièmes
+  de demi-ton seize fois par seconde, et suit maintenant la note exacte à 5 centièmes près. `seconds` ne dit plus que s'il y a un saut
+  (0). Après une interruption de plus d'un quart de seconde, la pose suivante est un saut. Sans `time`, la pose dure `seconds`.
 - **La perspective** (`revforge_sound_set_perspective`, `setPerspective`), de 0 à 1. La sortie resserre l'écart entre un ralenti et
   un plein gaz, qu'un haut-parleur ne rend pas. À 0, le défaut, elle resserre ce que la tête entend : une caméra qui passe de 6 à
   17 m derrière la voiture perd 7 dB(A) en vrai, et 2 à la sortie. À 1, elle resserre ce que fait la voiture, à 1 m d'elle : la
@@ -346,8 +350,9 @@ z vers le haut. Une caméra du monde s'y ramène par l'inverse de la pose de la 
 
 Le niveau reste physique de bout en bout : rien ne compense une position, une caisse ou un échappement ; seule la correspondance
 après le sonomètre (`revforge_tone_gain`) ramène le niveau réel vers la sortie. Le dB(A) lu est une estimation. Sans ces appels,
-rien ne change : l'écoute par défaut est celle du site, et les empreintes sont inchangées. Limite : les retards cessent de croître
-au-delà de 65 m environ (0,2 s).
+rien ne change : l'écoute par défaut est celle du site, et les empreintes sont inchangées. Limite : la mémoire du son en vol. Une voix
+(`revforge_sound_create`) entend le Doppler en entier jusqu'à 150 m, puis il s'efface peu à peu, jusqu'à 225 m environ ; le son d'une
+voiture (`revforge_car_sound`) le perd d'un coup à 110 m.
 
 ## Un tunnel
 
@@ -491,12 +496,12 @@ WebAssembly par image de 60 Hz (`hot_hatch_turbo`, `v8_cross_plane`), et 91 µs 
 prend de 10,6 à 12,7 % d'un cœur à 48 kHz en stéréo (le son de la voiture seul, de 5,5 à 8 %). La piste d'essai se mesure elle-même
 dans le navigateur (Playwright, sans écran, rendu logiciel) : la physique de 0,3 à 0,5 ms par image de 60 Hz, le rendu de 2 à 5 ms
 par image, et le son du worklet de 10 % (Firefox) à 26 % (Chromium) du temps réel, gonflé par le rendu logiciel qui partage les
-cœurs. Un véhicule prend environ 54 ko du module, son son les 1,4 Mo de tout son.
+cœurs. Un véhicule prend environ 54 ko du module, son son les 2,4 Mo de toute voix.
 
-Mémoire par voiture : environ 1,4 Mo avec son son (les lignes à retard des dix sources, de l'écho et du rayonnement tout autour prennent 768 ko à 48 kHz, les convolutions
-de l'habitacle et de l'échappement l'essentiel du reste), 1 Mo de plus dès qu'on en a demandé un calcul réduit, environ 30 ko sans son (la physique seule), plus son mémo quand le moteur
-a des tables coûteuses (de quelques ko à quelques dizaines). Le module WebAssembly de la bibliothèque a une mémoire fixe de 16 Mo,
-sans croissance : onze voitures avec son, ou des centaines sans (`REVFORGE_LIBRARY_MEMORY_MB` à la configuration pour
+Mémoire par voiture : environ 1,6 Mo avec son son (les lignes à retard des dix sources, de l'écho et du rayonnement tout autour prennent 768 ko à 48 kHz, les convolutions
+de l'habitacle et de l'échappement l'essentiel du reste), 2,4 Mo pour une voix (`revforge_sound_create`), dont les lignes sont deux fois plus longues, 1 à 1,4 Mo de plus dès qu'on en a demandé un calcul réduit, environ 30 ko sans son (la physique seule), plus son mémo quand le moteur
+a des tables coûteuses (de quelques ko à quelques dizaines). Le module WebAssembly de la bibliothèque a une mémoire fixe de 24 Mo,
+sans croissance : neuf voix ou une douzaine de voitures avec son, ou des centaines sans (`REVFORGE_LIBRARY_MEMORY_MB` à la configuration pour
 la changer). Configurer une voiture (la créer, changer son moteur) coûte de moins d'une milliseconde à quelques dizaines (une
 régulation de pression étalonnée) : à faire hors du fil audio quand on le peut.
 
@@ -518,5 +523,5 @@ régulation de pression étalonnée) : à faire hors du fil audio quand on le pe
   temps réel.
 - L'interface n'utilise pas d'exceptions ; un manque de mémoire arrête tout en WebAssembly (pas d'exceptions), et rend NULL (ou
   `REVFORGE_ERROR_MEMORY`) en natif.
-- Les retards de l'écoute saturent au-delà de 65 m environ.
+- Les retards de l'écoute saturent : peu à peu au-delà de 150 m pour une voix, à 110 m pour le son d'une voiture.
 - Le son se juge à l'oreille : les mesures et les essais ne disent pas s'il sonne juste.

@@ -14,6 +14,8 @@ namespace {
 // ── Le champ extérieur ──
 constexpr float kMaxDelayS = 0.33f;  // la même mémoire qu'à 0,2 s, arrondie à une puissance de deux
 constexpr float kMaxDistanceM = 110.0f;  // au-delà, le retard ne grandit plus : plus de Doppler
+// La caméra d'un jeu (`reachFar`) : deux fois plus de mémoire, la plus grande qui tienne dans la puissance de deux suivante à 48 kHz.
+constexpr float kFarDelayS = 0.68f;
 constexpr float kMinDelaySamples = 1.0f;
 constexpr float kSmoothS = 0.12f;
 // Résistivité d'un enrobé : le sol renvoie presque tout (de l'ordre de 2·10⁷ Pa·s/m²).
@@ -461,13 +463,35 @@ float LevelMeter::db() const {
 
 // ── Le champ extérieur ──
 
-SoundField::SoundField(float rate) : rate_(rate) {
+void SoundField::sizeRings(float seconds) {
     int size = 2;
-    while (static_cast<float>(size) < kMaxDelayS * rate + 8.0f) size *= 2;
+    while (static_cast<float>(size) < seconds * rate_ + 8.0f) size *= 2;
     mask_ = size - 1;
     for (Emitter& emitter : emitters_) emitter.ring.assign(static_cast<std::size_t>(size) + 3, 0.0f);
     echoRing_.assign(static_cast<std::size_t>(size), 0.0f);
     aroundRing_.assign(static_cast<std::size_t>(size), 0.0f);
+}
+
+void SoundField::reachFar() {
+    if (far_) return;
+    far_ = true;
+    sizeRings(kFarDelayS);
+}
+
+float SoundField::delayOf(float metres) const {
+    if (!far_) return km::coerceIn(km::min(metres, kMaxDistanceM) / soundSpeed_ * rate_, kMinDelaySamples, kMaxDelayS * rate_);
+    constexpr float kRoomM = kFarReachM - kFarKneeM;
+    float reached = metres;
+    if (metres > kFarKneeM) {
+        // Une tangente hyperbolique : droite au genou, puis le retard cesse peu à peu de grandir, et la note revient sans saut.
+        const float e = km::exp(-2.0f * (metres - kFarKneeM) / kRoomM);
+        reached = kFarKneeM + kRoomM * (1.0f - e) / (1.0f + e);
+    }
+    return km::coerceIn(reached / soundSpeed_ * rate_, kMinDelaySamples, static_cast<float>(mask_ - 7));
+}
+
+SoundField::SoundField(float rate) : rate_(rate) {
+    sizeRings(kMaxDelayS);
     airPerMetre8k_ = static_cast<float>(airAbsorptionDbPerM(8000.0));
     mirrorCoef_ = 1.0f - poleOf(kMirrorCoherentHz, rate);
     // Mêmes retards que l'ancienne pièce à gauche, d'autres à droite : les deux oreilles ne se ressemblent plus.
@@ -505,6 +529,7 @@ void SoundField::setCar(const CarAcoustics& car, bool hasExhaust) {
 
 void SoundField::setTarget(const Point3& at, float facing, float maxSpeed) {
     target_ = at;
+    path_.clear();
     tracking_ = false;
     posed_ = false;
     earGiven_ = false;
@@ -515,10 +540,19 @@ void SoundField::setTarget(const Point3& at, float facing, float maxSpeed) {
     dirty_ = true;
 }
 
-void SoundField::setPose(const Point3& at, const Point3& leftEar, float seconds) {
+void SoundField::setPose(const Point3& at, const Point3& leftEar, float seconds, double time) {
     const float norm = length3(leftEar.x, leftEar.y, leftEar.z);
     const bool given = norm > 1e-6f;
     const Point3 ear = given ? Point3{leftEar.x / norm, leftEar.y / norm, leftEar.z / norm} : Point3{};
+    if (time > 0.0) {
+        path_.push({at, ear, time, seconds <= 0.0f});
+        cutPending_ = false;
+        tracking_ = false;
+        posed_ = true;
+        dirty_ = true;
+        return;
+    }
+    path_.clear();
     // D'où partent les oreilles : l'axe donné jusqu'ici, ou celui du regard vers la voiture.
     const float sine = static_cast<float>(std::sin(static_cast<double>(facing_)));
     const float cosine = static_cast<float>(std::cos(static_cast<double>(facing_)));
@@ -579,6 +613,29 @@ void SoundField::setStereo(bool stereo) {
 void SoundField::control(int controlSamples) {
     if (cutPending_) {
         cut(controlSamples);
+        return;
+    }
+    if (!path_.empty()) {
+        // Le trajet daté d'une caméra, à l'horloge du son.
+        Point3 ear;
+        const bool jumped = path_.advance(static_cast<double>(controlSamples) / static_cast<double>(rate_), target_, ear);
+        if (path_.waiting() && !snap_) {
+            // Quelques dizaines de millisecondes où l'on était, puis le saut.
+            updateGeometry(controlSamples, false);
+            return;
+        }
+        earGiven_ = ear.x != 0.0f || ear.y != 0.0f || ear.z != 0.0f;
+        facesCar_ = !earGiven_;
+        earTo_ = ear;
+        if (jumped && !snap_) {
+            cut(controlSamples);
+            return;
+        }
+        head_ = target_;
+        if (earGiven_) ear_ = ear;
+        updateGeometry(controlSamples, snap_);
+        snap_ = false;
+        dirty_ = true;
         return;
     }
     if (tracking_) {
@@ -779,7 +836,7 @@ void SoundField::updateEmitter(Emitter& e, int index, int controlSamples, bool s
     const bool jump = snap || e.idle > mask_;
     Paths& paths = e.paths;
     const auto setPath = [&](int lane, float metres, float gain) {
-        const float delay = km::coerceIn(km::min(metres, kMaxDistanceM) / soundSpeed_ * rate_, kMinDelaySamples, kMaxDelayS * rate_);
+        const float delay = delayOf(metres);
         if (jump) {
             paths.delay[lane] = delay;
             paths.gain[lane] = gain;
@@ -856,7 +913,7 @@ void SoundField::updateEmitter(Emitter& e, int index, int controlSamples, bool s
 
 void SoundField::updateEcho(int controlSamples, bool snap) {
     const float metres = length3(head_.x, head_.y, head_.z), far = metres / kEchoReachM;
-    const float delay = km::coerceIn(km::min(metres, kMaxDistanceM) / soundSpeed_ * rate_, kMinDelaySamples, kMaxDelayS * rate_);
+    const float delay = delayOf(metres);
     const float gain = km::sqrt(2.0f / (1.0f + far * far));
     echo_.delayStep = snap ? 0.0f : (delay - echo_.delay) / static_cast<float>(controlSamples);
     echo_.gainStep = snap ? 0.0f : (gain - echo_.gain) / static_cast<float>(controlSamples);
@@ -980,6 +1037,7 @@ void SoundField::follow(const SoundField& o) {
     echoShare_ = o.echoShare_;
     outsideGain_ = o.outsideGain_;
     outsideStep_ = 0.0f;
+    path_ = o.path_;
     tracking_ = o.tracking_;
     trackFrom_ = o.trackFrom_;
     trackTo_ = o.trackTo_;

@@ -4,6 +4,7 @@
 #include <vector>
 
 #include "dsp.hpp"
+#include "listener_path.hpp"
 #include "simd.hpp"
 #include "revforge/engine_config.hpp"
 
@@ -158,9 +159,17 @@ public:
      * Pour un jeu : la tête va de là où elle est jusqu'à `at` en ligne droite, en `seconds` exactement, à la vitesse que cela
      * fait : la vraie vitesse relative, donc le vrai Doppler, sans plafond. `leftEar` : l'axe des oreilles, vers la gauche
      * (unitaire, repère de la voiture) ; nul, la tête regarde la voiture comme avec `setTarget`. `seconds` nul : un saut de
-     * caméra, fondu enchaîné de `kCutFadeS` entre l'ancien point d'écoute et le nouveau, sans clic.
+     * caméra, fondu enchaîné de `kCutFadeS` entre l'ancien point d'écoute et le nouveau, sans clic. `time` : la date de cette place
+     * (s, au-dessus de zéro) sur l'horloge du jeu ; la tête suit alors le trajet de ces places (`ListenerPath`), et `seconds` ne dit
+     * plus que s'il y a un saut.
      */
-    void setPose(const Point3& at, const Point3& leftEar, float seconds);
+    void setPose(const Point3& at, const Point3& leftEar, float seconds, double time = 0.0);
+    /**
+     * Pour la caméra d'un jeu : des lignes à retard deux fois plus longues, et un Doppler jusqu'à `kFarReachM`, qui s'efface à partir de `kFarKneeM` au
+     * lieu de cesser d'un coup à 110 m. Alloue : avant le premier son.
+     */
+    void reachFar();
+    static constexpr float kFarReachM = 225.0f, kFarKneeM = 150.0f;
     /** La durée du fondu d'un saut de caméra. */
     static constexpr float kCutFadeS = 0.03f;
     const Point3& position() const { return head_; }
@@ -264,6 +273,9 @@ private:
     void updateEmitter(Emitter& emitter, int index, int controlSamples, bool snap);
     void updateShadow(Emitter& emitter);
     void updateEcho(int controlSamples, bool snap);
+    /** Le retard d'un trajet, en échantillons. */
+    float delayOf(float metres) const;
+    void sizeRings(float seconds);
     /** Ce que le lieu renvoie de `sent` ; `fade` : la part du nouveau point d'écoute, pendant un saut. */
     float placeEcho(float sent, float fade);
     /** Ce que la voiture envoie tout autour (`around`) ; `fade` : la part du nouveau point d'écoute, pendant un saut. */
@@ -281,6 +293,7 @@ private:
     bool dirty_ = true;
     bool snap_ = true;
     bool movedAny_ = false;
+    bool far_ = false;
     float mirrorCoef_ = 1.0f;
     CarAcoustics car_;
     std::array<Emitter, kSources> emitters_;
@@ -330,6 +343,8 @@ private:
     Point3 trackFrom_{}, trackTo_{};
     float trackDone_ = 0.0f;
     float trackTotal_ = 0.0f;
+    // Les places datées d'un jeu : vide, sans elles.
+    ListenerPath path_;
     // La place vient d'une caméra (`setPose`), et non d'une position toute prête.
     bool posed_ = false;
     bool earGiven_ = false;

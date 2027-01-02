@@ -35,7 +35,8 @@ async function open(page: Page, changes: Record<string, unknown> = {}, preset = 
 /** Le temps que le démarreur tourne, de la clé à la prise, lu à la télémétrie (30 fois par seconde). */
 async function crankSeconds(page: Page) {
   await page.getByTestId('start').click();
-  await expect.poll(() => telemetry(page).then((t) => t.cranking), { timeout: 5_000 }).toBe(1);
+  // Chaud, il ne tourne que 0,7 s : aux intervalles d'origine, jusqu'à une seconde, on le manquait sur une machine lente.
+  await expect.poll(() => telemetry(page).then((t) => t.cranking), { timeout: 5_000, intervals: [30] }).toBe(1);
   const from = Date.now();
   let lowest = 99;
   let amps = 0;

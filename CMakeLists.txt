@@ -34,6 +34,7 @@ add_library(revforge_core STATIC
   core/src/engine_sound.cpp
   core/src/exhaust_line.cpp
   core/src/acoustics.cpp
+  core/src/listener_path.cpp
   core/src/sound_sheet.cpp
   core/src/starter_sound.cpp
   core/src/gearbox.cpp
@@ -120,7 +121,7 @@ if(EMSCRIPTEN)
 
   # La bibliothèque en WebAssembly (packages/revforge) : l'interface de revforge.h, tirée de l'en-tête lui-même, plus l'allocation des
   # tampons. Mémoire fixe, sans croissance, sans import, sans exceptions : de quoi faire tourner plusieurs voitures (docs/integration.md).
-  set(REVFORGE_LIBRARY_MEMORY_MB 16 CACHE STRING "Mémoire fixe du module de la bibliothèque (Mo)")
+  set(REVFORGE_LIBRARY_MEMORY_MB 24 CACHE STRING "Mémoire fixe du module de la bibliothèque (Mo)")
   file(STRINGS ${CMAKE_CURRENT_SOURCE_DIR}/core/include/revforge.h REVFORGE_API_LINES REGEX "^REVFORGE_API .*revforge_[a-z0-9_]+\\(")
   set(REVFORGE_LIBRARY_EXPORTS _revforge_wasm_alloc,_revforge_wasm_free,_revforge_wasm_heap_used)
   foreach(line IN LISTS REVFORGE_API_LINES)
@@ -158,7 +159,7 @@ else()
   target_link_libraries(revforge-render PRIVATE revforge_core)
 
   enable_testing()
-  add_executable(revforge_tests tests/main.cpp tests/engine_sound_test.cpp tests/engine_config_test.cpp tests/driving_model_test.cpp tests/powertrain_test.cpp tests/gearbox_test.cpp tests/cvt_test.cpp tests/acoustics_test.cpp tests/starter_test.cpp tests/shift_modes_test.cpp tests/turbo_test.cpp tests/consumption_test.cpp tests/retro_body_test.cpp tests/air_filter_test.cpp tests/turbo_pipe_test.cpp tests/anti_lag_test.cpp tests/valvetrain_test.cpp tests/supercharger_test.cpp tests/carburetor_test.cpp tests/rotary_test.cpp tests/jonctions_test.cpp tests/architecture_test.cpp tests/atmosphere_test.cpp tests/thermal_test.cpp tests/combustion_test.cpp tests/ecu_test.cpp tests/injection_test.cpp tests/cam_test.cpp tests/valve_float_test.cpp tests/boost_control_test.cpp tests/twin_turbo_test.cpp tests/charge_air_test.cpp tests/two_stroke_test.cpp tests/tyre_test.cpp tests/cold_start_test.cpp tests/depart_test.cpp tests/demarreur_test.cpp tests/roues_test.cpp tests/chassis_sound_test.cpp tests/preset_reader_test.cpp tests/library_test.cpp tests/tmeasy_test.cpp tests/vehicule_test.cpp tests/conduite_test.cpp tests/tyre_sound_test.cpp tests/boite_roues_test.cpp tests/souffle_test.cpp tests/surge_sound_test.cpp tests/open_gate_test.cpp tests/exhaust_gas_test.cpp tests/moto_test.cpp tests/moto_roule_test.cpp tests/scooter_test.cpp tests/lean_burn_test.cpp tests/detail_test.cpp tests/levier_test.cpp tests/aero_test.cpp)
+  add_executable(revforge_tests tests/main.cpp tests/engine_sound_test.cpp tests/engine_config_test.cpp tests/driving_model_test.cpp tests/powertrain_test.cpp tests/gearbox_test.cpp tests/cvt_test.cpp tests/acoustics_test.cpp tests/starter_test.cpp tests/shift_modes_test.cpp tests/turbo_test.cpp tests/consumption_test.cpp tests/retro_body_test.cpp tests/air_filter_test.cpp tests/turbo_pipe_test.cpp tests/anti_lag_test.cpp tests/valvetrain_test.cpp tests/supercharger_test.cpp tests/carburetor_test.cpp tests/rotary_test.cpp tests/jonctions_test.cpp tests/architecture_test.cpp tests/atmosphere_test.cpp tests/thermal_test.cpp tests/combustion_test.cpp tests/ecu_test.cpp tests/injection_test.cpp tests/cam_test.cpp tests/valve_float_test.cpp tests/boost_control_test.cpp tests/twin_turbo_test.cpp tests/charge_air_test.cpp tests/two_stroke_test.cpp tests/tyre_test.cpp tests/cold_start_test.cpp tests/depart_test.cpp tests/demarreur_test.cpp tests/roues_test.cpp tests/chassis_sound_test.cpp tests/preset_reader_test.cpp tests/library_test.cpp tests/tmeasy_test.cpp tests/vehicule_test.cpp tests/conduite_test.cpp tests/tyre_sound_test.cpp tests/boite_roues_test.cpp tests/souffle_test.cpp tests/surge_sound_test.cpp tests/open_gate_test.cpp tests/exhaust_gas_test.cpp tests/moto_test.cpp tests/moto_roule_test.cpp tests/scooter_test.cpp tests/lean_burn_test.cpp tests/detail_test.cpp tests/levier_test.cpp tests/aero_test.cpp tests/listener_path_test.cpp)
   target_include_directories(revforge_tests PRIVATE tests/vendor core/src)
   target_link_libraries(revforge_tests PRIVATE revforge_core)
   target_compile_definitions(revforge_tests PRIVATE REVFORGE_PRESETS_JSON="${CMAKE_CURRENT_SOURCE_DIR}/presets/presets.json")
@@ -199,6 +200,8 @@ else()
   # Une moto et son pilote, par l'interface C : le cabré du départ, puis couchée sur le vibreur, le gravier et l'herbe.
   library_trial(alone_bike_wheelie b66ad688 13ee69c1)
   library_trial(host60_hot_hatch ff2eba97 8357573c)
+  # Le même, ses places de caméra datées : le trajet de l'oreille (`ListenerPath`).
+  library_trial(host60_dated 321d213c 08c46549)
   # Le détail du calcul, en roulant : au lointain à 1 s, au complet à 3 s, au réduit à 4,5 s.
   library_trial(alone_hatch_detail ab538050 caefb675)
   # Pneu de TNO : 7f5415df b28e2bb9 -> 3a98b594 33b85ecc. Les roues de l'hôte sont sur le pneu de Revforge (tyre.hpp).

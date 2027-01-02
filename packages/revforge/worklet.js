@@ -4,7 +4,7 @@
 // compris), en octets, à la cadence de la physique ; il rejoint chaque état en ligne droite. Sans SharedArrayBuffer : de simples
 // messages. `measure` : une fois par seconde, ce que coûte le rendu (message 'stats').
 const STATE_BYTES = 120;
-const POSE_BYTES = 44;
+const POSE_BYTES = 56;
 const INPUT_BYTES = 48;
 
 function utf8(text) {
@@ -134,6 +134,7 @@ class RevforgeProcessor extends AudioWorkletProcessor {
           view.setFloat32(28 + 4 * i, p.up?.[i] ?? (i === 2 ? 1 : 0), true);
         }
         view.setFloat32(40, p.seconds ?? 0, true);
+        view.setFloat64(48, p.time ?? 0, true);
         rf.revforge_sound_set_listener_pose(this.voice, this.scratch);
         break;
       }
