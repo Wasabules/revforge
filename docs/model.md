@@ -516,6 +516,9 @@ No gain is entered per position: everything follows from this layout and from `S
 7. **The place**: a little reverberation, so as not to listen in a vacuum. At the site's positions, its level does not depend on distance. For a
    game's camera (`setPose`), which goes further and at the car's speed, it leaves from the car: its delay, its distance and its Doppler, 10 dB below
    it at 6 m and 6.5 dB far away (assumed). Without that, it covered the car from 18 m on, at the engine's own pitch: a pass-by had no Doppler left.
+   A game dates its places (`ListenerPose::time`): `ListenerPath` keeps their path and travels along it on the sound's clock, with Hermite
+   cubics, just late enough to have the next place. Without a date, a long frame or an audio thread woken every 32 ms made the ear's speed
+   jump, and the pitch trembled by 45 cents at 145 km/h, by a semitone and more at 500.
 8. **The head**: stereo using Brown and Duda. A path around a sphere of 8.75 cm to each ear (hence the time difference), and
    a shadow shelf α(θ) (hence the level difference). No HRTF: the cost of one convolution per source and per ear, plus
    measured data to ship, for a gain in elevation and front-back perception, 3 to 10 dB on the shadow behind the head.

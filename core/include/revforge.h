@@ -414,7 +414,8 @@ REVFORGE_API void revforge_sound_set_listener(revforge_sound* sound, int32_t lis
 
 /**
  * L'écoute d'un jeu, dans le repère de la voiture : une caméra du monde s'y ramène par l'inverse de la pose de la voiture.
- * L'appelant met `size` à `sizeof(revforge_listener_pose)`.
+ * L'appelant met `size` à `sizeof(revforge_listener_pose)`. Une voix (`revforge_sound_create`) entend le Doppler jusqu'à 225 m, le son d'une
+ * voiture (`revforge_car_sound`) jusqu'à 110.
  */
 typedef struct revforge_listener_pose {
     uint32_t size;
@@ -427,6 +428,13 @@ typedef struct revforge_listener_pose {
      * 30 ms entre l'ancien point d'écoute et le nouveau, sans clic.
      */
     float seconds;
+    /**
+     * La date de cette place (s, au-dessus de zéro) : l'instant de ce que montre l'image, sur une horloge du jeu qui avance à la vitesse du temps.
+     * Les images et le fil du son ne sont jamais réguliers : sans date, la note du Doppler tremble. Avec elle, le son garde les places reçues et suit
+     * leur trajet à sa propre horloge, quelques dizaines de millisecondes derrière ; `seconds` ne dit plus que s'il y a un saut (0). Une date déjà
+     * donnée est ignorée. 0, ou un `size` d'avant ce champ : sans date.
+     */
+    double time;
 } revforge_listener_pose;
 
 REVFORGE_API void revforge_sound_set_listener_pose(revforge_sound* sound, const revforge_listener_pose* pose);

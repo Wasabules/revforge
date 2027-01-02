@@ -151,7 +151,7 @@ void alone(const char* name, const char* preset, int32_t body, int32_t tyre, uin
  * Le véhicule sous un hôte : un solide intégré par Euler semi-implicite à `hz`, comme un moteur de jeu, ses rayons lancés sur le sol des
  * essais, la force et le couple rendus appliqués avec sa gravité. Une caméra au bord de la piste écoute le passage, Doppler compris.
  */
-void hosted(const char* name, const char* preset, int hz, double seconds) {
+void hosted(const char* name, const char* preset, int hz, double seconds, bool dated = false) {
     revforge_vehicle* v = revforge_vehicle_create(preset, REVFORGE_BODY_CAR, REVFORGE_TYRE_BODY, nullptr);
     revforge_terrain* terrain = trialTerrain();
     revforge_sound* sound = revforge_sound_create(nullptr, kRate, nullptr);
@@ -225,6 +225,7 @@ void hosted(const char* name, const char* preset, int hz, double seconds) {
         pose.forward[2] = static_cast<float>(look.z);
         pose.up[2] = 1.0f;
         pose.seconds = i == 0 ? 0.0f : static_cast<float>(dt);
+        if (dated) pose.time = 1.0 + t;
         revforge_sound_set_listener_pose(sound, &pose);
         revforge_sound_push_vehicle(sound, v);
         revforge_sound_render(sound, left, right, frames);
@@ -316,6 +317,7 @@ int main(int argc, char** argv) {
     if (wanted("alone_bike_wheelie")) alone("alone_bike_wheelie", "bike_four", REVFORGE_BODY_CAR, REVFORGE_TYRE_BODY, REVFORGE_AIDS_ALL, REVFORGE_LISTENER_OUTSIDE, 9.0, 0.5, 1.0);
     if (wanted("alone_hatch_detail")) alone("alone_hatch_detail", "hot_hatch_turbo", REVFORGE_BODY_CAR, REVFORGE_TYRE_BODY, REVFORGE_AIDS_ALL, REVFORGE_LISTENER_OUTSIDE, 6.5, 1.2, 0.0, true);
     if (wanted("host60_hot_hatch")) hosted("host60_hot_hatch", "hot_hatch_turbo", 60, 9.0);
+    if (wanted("host60_dated")) hosted("host60_dated", "hot_hatch_turbo", 60, 5.0, true);
     if (wanted("wheels_tyre_city")) wheels("wheels_tyre_city", "city_14", REVFORGE_WHEEL_LINK_TYRE, 1100.0, 0.61, 60, 10.0);
     if (wanted("wheels_torque_hot_hatch")) wheels("wheels_torque_hot_hatch", "hot_hatch_turbo", REVFORGE_WHEEL_LINK_TORQUE, 1400.0, 0.6, 120, 10.0);
     return 0;

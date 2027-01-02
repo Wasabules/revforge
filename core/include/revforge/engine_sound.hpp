@@ -46,6 +46,12 @@ struct ListenerPose {
      * enchaîné de 30 ms entre l'ancien point d'écoute et le nouveau, sans clic.
      */
     float seconds = 0.0f;
+    /**
+     * La date de cette place sur l'horloge du jeu (s, au-dessus de zéro) : l'instant de ce que montre l'image. Le son suit alors le trajet à sa propre
+     * horloge, et la note du Doppler ne tremble pas quand les images ou le fil du son sont irréguliers ; `seconds` ne dit plus que s'il y a un saut (0).
+     * 0 : sans date, `seconds` comme ci-dessus.
+     */
+    double time = 0.0;
 };
 
 /**
@@ -180,6 +186,8 @@ public:
     void setListenerPosition(float x, float y, float z, float maxSpeed = 15.0f);
     /** Une position et une orientation données par un jeu, sans plafond de vitesse (`ListenerPose`). Sans elle, rien ne change. */
     void setListenerPose(const ListenerPose& pose);
+    /** Pour la caméra d'un jeu : un Doppler jusqu'à 225 m au lieu de 110, pour 0,8 Mo de plus à 48 kHz. Alloue : avant le premier son. */
+    void reachFar();
     /** Où est la tête en ce moment, dans le repère de la voiture. */
     float listenerX() const;
     float listenerY() const;
@@ -245,6 +253,7 @@ private:
     std::atomic<Reduced*> reduced_{nullptr};
     std::atomic<int> detail_{0};
     bool started_ = false;
+    bool far_ = false;
     std::atomic<float> targetRpm_{0.0f};
     std::atomic<float> volume_{0.7f};
 };

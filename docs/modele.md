@@ -523,6 +523,9 @@ position : tout découle de ce plan et de `SoundField`, dans cet ordre :
 7. **Le lieu** : un peu de réverbération, pour ne pas écouter dans le vide. Aux positions du site, son niveau ne dépend pas de la distance. Pour la
    caméra d'un jeu (`setPose`), qui s'éloigne plus et à la vitesse de la voiture, il part de la voiture : son retard, sa distance et son Doppler, 10 dB
    sous elle à 6 m et 6,5 dB au loin (supposé). Sans cela, il la couvrait dès 18 m, à la note du moteur : un passage n'avait plus de Doppler.
+   Un jeu date ses places (`ListenerPose::time`) : `ListenerPath` en garde le trajet et le parcourt à l'horloge du son, par des cubiques de
+   Hermite, juste assez en retard pour avoir la place suivante. Sans date, une image longue ou un fil du son réveillé toutes les 32 ms faisait
+   sauter la vitesse de l'oreille, et la note tremblait de 45 centièmes de demi-ton à 145 km/h, d'un demi-ton et plus à 500.
 8. **La tête** : stéréo par Brown et Duda. Trajet autour d'une sphère de 8,75 cm jusqu'à chaque oreille (donc l'écart de temps), et étagère
    d'ombre α(θ) (donc l'écart de niveau). Pas de HRTF : coût d'une convolution par source et par oreille, données mesurées à embarquer,
    pour un gain sur l'élévation et le devant-derrière, de 3 à 10 dB sur l'ombre derrière la tête. Sans elle, la localisation avant-arrière

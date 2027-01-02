@@ -81,7 +81,7 @@ static_assert(sizeof(revforge_vehicle_output) == 1368 && offsetof(revforge_vehic
               offsetof(revforge_vehicle_output, wheels) == 224);
 static_assert(sizeof(revforge_sound_input) == 48 && offsetof(revforge_sound_input, time_s) == 8 && offsetof(revforge_sound_input, gear) == 32 &&
               offsetof(revforge_sound_input, wheel_slip_ms) == 44);
-static_assert(sizeof(revforge_listener_pose) == 44 && offsetof(revforge_listener_pose, forward) == 16 && offsetof(revforge_listener_pose, seconds) == 40);
+static_assert(sizeof(revforge_listener_pose) == 56 && offsetof(revforge_listener_pose, forward) == 16 && offsetof(revforge_listener_pose, seconds) == 40 && offsetof(revforge_listener_pose, time) == 48);
 static_assert(sizeof(revforge_error) == 268 && offsetof(revforge_error, message) == 12);
 
 // Les pistes sèches : une par `Source`, dans le même ordre (engine_config.hpp).
@@ -120,6 +120,7 @@ static_assert(sizeof(SoundFrame) == 696 && sizeof(SoundSetup) == 2152, "les octe
 struct ListenerCommand {
     int kind = 0;  // 1 : toute prête, 2 : pose
     int preset = 0;
+    std::uint32_t order = 0;  // l'ordre où le jeu les a données
     ListenerPose pose;
 };
 
@@ -380,6 +381,8 @@ ListenerPose poseOf(const revforge_listener_pose& p) {
     pose.forward = {p.forward[0], p.forward[1], p.forward[2]};
     pose.up = {p.up[0], p.up[1], p.up[2]};
     pose.seconds = p.seconds;
+    // Le champ ajouté ensuite : un appelant plus ancien ne le donne pas.
+    if (p.size >= offsetof(revforge_listener_pose, time) + sizeof p.time && std::isfinite(p.time)) pose.time = p.time;
     return pose;
 }
 
@@ -390,7 +393,7 @@ ListenerPose poseOf(const revforge_listener_pose& p) {
  * (`revforge_car_sound`), qui vit dans son fil et reçoit tout tout de suite.
  */
 struct revforge_sound {
-    explicit revforge_sound(int rate) : sampleRate(static_cast<float>(rate)), owned(std::make_unique<EngineSound>(rate)), sound(owned.get()) {}
+    explicit revforge_sound(int rate) : sampleRate(static_cast<float>(rate)), owned(std::make_unique<EngineSound>(rate)), sound(owned.get()) { owned->reachFar(); }
     revforge_sound(Car& parent) : sampleRate(parent.sampleRate()), sound(&parent.sound()), car(&parent) {}
 
     float sampleRate;
@@ -413,8 +416,14 @@ struct revforge_sound {
     Mailbox<SoundSetup> setups;
     Mailbox<ListenerCommand> listener;
     std::atomic<std::uint32_t> cuts{0};
+    // Les places datées : toutes comptent, pas seulement la dernière. Un anneau à un écrivain et un lecteur.
+    static constexpr std::uint32_t kPlaces = 32;
+    std::array<ListenerCommand, kPlaces> places;
+    std::atomic<std::uint32_t> placesIn{0}, placesOut{0};
 
     // Au fil du jeu.
+    std::uint32_t listenerOrder = 0;
+    bool missedCut = false;
     bool pushedSetup = false;
     std::uint32_t pushedGeneration = 0;
     // La voiture ou le véhicule dont vient la configuration envoyée : une autre poignée renvoie la sienne, même génération.
@@ -452,14 +461,25 @@ struct revforge_sound {
         const bool cut = seen != cutsSeen;
         cutsSeen = seen;
         ListenerCommand command;
-        if (listener.read(command)) {
+        bool waiting = listener.read(command);
+        const auto listen = [&] {
+            waiting = false;
             if (command.kind == 1) {
                 sound->setListener(static_cast<Listener>(command.preset));
             } else if (command.kind == 2) {
                 if (cut) command.pose.seconds = 0.0f;
                 sound->setListenerPose(command.pose);
             }
+        };
+        const std::uint32_t last = placesIn.load(std::memory_order_acquire);
+        for (std::uint32_t at = placesOut.load(std::memory_order_relaxed); at != last; ++at) {
+            const ListenerCommand& place = places[at % kPlaces];
+            // Dans l'ordre où le jeu les a donnés.
+            if (waiting && static_cast<std::int32_t>(place.order - command.order) > 0) listen();
+            sound->setListenerPose(place.pose);
         }
+        placesOut.store(last, std::memory_order_release);
+        if (waiting) listen();
         SoundFrame frame;
         if (frames.read(frame)) follower.push(frame.drive, frame.time);
     }
@@ -967,11 +987,12 @@ void revforge_sound_set_listener(revforge_sound* sound, int32_t listener) {
     ListenerCommand command;
     command.kind = 1;
     command.preset = listener;
+    command.order = ++sound->listenerOrder;
     sound->listener.write(command);
 }
 
 void revforge_sound_set_listener_pose(revforge_sound* sound, const revforge_listener_pose* pose) {
-    if (sound == nullptr || pose == nullptr || pose->size < sizeof(revforge_listener_pose)) return;
+    if (sound == nullptr || pose == nullptr || pose->size < offsetof(revforge_listener_pose, seconds) + sizeof(float)) return;
     const ListenerPose converted = poseOf(*pose);
     if (sound->car != nullptr) {
         sound->sound->setListenerPose(converted);
@@ -980,6 +1001,20 @@ void revforge_sound_set_listener_pose(revforge_sound* sound, const revforge_list
     ListenerCommand command;
     command.kind = 2;
     command.pose = converted;
+    command.order = ++sound->listenerOrder;
+    if (converted.time > 0.0) {
+        const std::uint32_t at = sound->placesIn.load(std::memory_order_relaxed);
+        if (at - sound->placesOut.load(std::memory_order_acquire) >= revforge_sound::kPlaces) {
+            // Personne ne rend (un son en pause) : les places en trop se perdent, pas le saut qu'elles portaient.
+            sound->missedCut = true;
+            return;
+        }
+        if (sound->missedCut) command.pose.seconds = 0.0f;
+        sound->missedCut = false;
+        sound->places[at % revforge_sound::kPlaces] = command;
+        sound->placesIn.store(at + 1, std::memory_order_release);
+        return;
+    }
     sound->listener.write(command);
     // Un saut ne doit pas se perdre si une autre pose le suit avant le rendu.
     if (converted.seconds <= 0.0f) sound->cuts.fetch_add(1, std::memory_order_acq_rel);

@@ -3063,6 +3063,7 @@ void EngineSound::setDetail(Detail detail) {
     if (s_->sr < dsp::kReducedBelow) return;
     if (detail != Detail::Full && held_ == nullptr) {
         held_ = std::make_unique<Reduced>(s_->sr, 0x3A51C7D);
+        if (far_) held_->state.field.reachFar();
         for (std::size_t k = 0; k < kMixParts; ++k) held_->state.mixWanted[k].store(s_->mixWanted[k].load(std::memory_order_relaxed), std::memory_order_relaxed);
         held_->state.perspectiveWanted.store(s_->perspectiveWanted.load(std::memory_order_relaxed), std::memory_order_relaxed);
         reduced_.store(held_.get(), std::memory_order_release);
@@ -3348,8 +3349,13 @@ void EngineSound::setListenerPose(const ListenerPose& pose) {
     const Point3 left{up.y * f.z - up.z * f.y, up.z * f.x - up.x * f.z, up.x * f.y - up.y * f.x};
     each([&](State& s) {
         s.presetPosition = false;
-        s.field.setPose(pose.at, left, pose.seconds);
+        s.field.setPose(pose.at, left, pose.seconds, pose.time);
     });
+}
+
+void EngineSound::reachFar() {
+    s_->field.reachFar();
+    far_ = true;
 }
 
 float EngineSound::listenerX() const { return heard().field.position().x; }

@@ -41,7 +41,7 @@ const ERROR_BYTES = 268;
 // revforge_car_state, revforge_sound_input, revforge_listener_pose : décalages de revforge.h (vérifiés en C++ par static_assert).
 const STATE_BYTES = 120;
 const INPUT_BYTES = 48;
-const POSE_BYTES = 44;
+const POSE_BYTES = 56;
 // Les roues d'un hôte et le véhicule (revforge_wheels_step, revforge_wheel_torques, revforge_body_state, revforge_vehicle_mount,
 // revforge_vehicle_input, revforge_vehicle_output).
 const WHEELS_STEP_BYTES = 280;
@@ -102,7 +102,7 @@ export async function wasmBytes(source) {
   return response.arrayBuffer();
 }
 
-/** Une instance du module : sa mémoire est fixe (16 Mo), de quoi porter une quinzaine de voitures avec son. */
+/** Une instance du module : sa mémoire est fixe (24 Mo), de quoi porter une dizaine de voitures avec son. */
 export class Revforge {
   constructor(module) {
     const { exports } = new WebAssembly.Instance(module, {});
@@ -276,6 +276,7 @@ function writePose(revforge, pose) {
     view.setFloat32(28 + 4 * i, up[i] ?? 0, true);
   }
   view.setFloat32(40, pose.seconds ?? 0, true);
+  view.setFloat64(48, pose.time ?? 0, true);
   return revforge.scratch;
 }
 
